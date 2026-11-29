@@ -44,7 +44,7 @@ for (const [index, { entry, name }] of ENTRIES.entries()) {
 }
 chmodSync("dist/cli.js", 0o755);
 
-execFileSync(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.types.json"], {
+execFileSync(process.execPath, ["node_modules/typescript-7/bin/tsc", "-p", "tsconfig.types.json"], {
   stdio: "inherit",
 });
 writeFileSync("dist/source-identity.d.ts", 'export * from "./types/source-identity.js";\n');

@@ -199,7 +199,7 @@ export { commit, dirty, snapshotSourceIdentity, restoreSourceIdentity, SourceIde
     aliasSource,
     consumerSource.replaceAll("@andornaut/delivery-kit/build/", "@andornaut/delivery-kit/"),
   );
-  node(consumer, join(root, "node_modules/typescript/bin/tsc"), [
+  node(consumer, join(root, "node_modules/typescript-7/bin/tsc"), [
     "--noEmit",
     "--strict",
     "--module",

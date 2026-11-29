@@ -7,6 +7,9 @@ import { defineConfig } from "eslint/config";
 import { createNodeResolver } from "eslint-plugin-import-x/node-resolver";
 import noCycle from "eslint-plugin-import-x/rules/no-cycle";
 import globals from "globals";
+// WORKAROUND: typescript-eslint needs the TypeScript 6 API, which TypeScript 7 does not ship
+// (https://github.com/typescript-eslint/typescript-eslint/issues/10940). `typescript` aliases
+// @typescript/typescript6 for it, and the type checks run tsc from the `typescript-7` alias.
 import ts from "typescript-eslint";
 
 import { plugins, sourceRules, toolingRules } from "./eslint.config.base.mjs";

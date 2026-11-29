@@ -51,7 +51,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "tsc && npm --prefix tests/contract run check",
+    "check": "node node_modules/typescript-7/bin/tsc && npm --prefix tests/contract run check",
     "contract": "node scripts/contract.ts",
     "format": "prettier --write . && eslint --fix .",
     "lint": "npm run lint:node && npm run lint:markdown",
@@ -76,7 +76,8 @@
     "lint-staged": "^17.6.1",
     "markdownlint-cli2": "0.24.0",
     "prettier": "^3.9.10",
-    "typescript": "^7.0.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-7": "npm:typescript@^7.0.2",
     "typescript-eslint": "^8.71.2",
     "vite": "^8.3.5",
     "vitest": "^5.1.1"
