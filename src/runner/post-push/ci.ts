@@ -229,7 +229,11 @@ async function poll(
   const required = new Set(ci.requiredNames);
   let last: string | undefined;
   let state = requiredState(required, []);
-  while (context.clock.now() < deadline && options.signal?.aborted !== true) {
+  // Poll at least once: a timeout must report what the checks were, not a deadline that lapsed
+  // before the first query.
+  let polled = false;
+  while ((!polled || context.clock.now() < deadline) && options.signal?.aborted !== true) {
+    polled = true;
     try {
       // Sequential polling is the mechanism.
       // eslint-disable-next-line no-await-in-loop

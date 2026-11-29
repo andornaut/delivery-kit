@@ -86,6 +86,27 @@ describe("watchCi", () => {
     expect(decide([run(9, "Other", "completed", "failure")])).toBeUndefined();
   });
 
+  it("polls the checks once even when the deadline passes before the first poll", async () => {
+    const { clock, context, status } = setup();
+    // The clock crosses the whole deadline between starting the watch and its first poll.
+    const now = clock.now;
+    clock.now = () => {
+      const value = now();
+      clock.time += context.config.ci.timeoutSeconds;
+      return value;
+    };
+    let polls = 0;
+    const result = await watchCi(context, SHA, {
+      checks: () => {
+        polls += 1;
+        return Promise.resolve([run(1, "Lint", "completed", "failure")]);
+      },
+    });
+    expect(polls).toBe(1);
+    expect(result).toBe("failure");
+    expect(status()).toBe("failure\n");
+  });
+
   it("reports lost GitHub authentication as its own cause, not as a timeout", async () => {
     const { context, events, status } = setup();
     let polls = 0;
