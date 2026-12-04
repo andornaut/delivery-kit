@@ -80,7 +80,7 @@ describe("check-config", () => {
     const legacy = await run(root, "check-config");
     expect(legacy.code).toBe(EXIT_INVALID);
     expect(legacy.err).toContain(
-      'var/route.json schema 1 is not supported: remove "monitor" and set "schema" to 2',
+      'var/route.json: review route schema 1 is not supported: remove "monitor" and set "schema" to 2',
     );
     writeFixtureJson(layout.routeFile, { ...route, schema: 2, targets: ["game-coordinator"] });
     expect((await run(root, "check-config")).err).toContain(

@@ -47,6 +47,23 @@ qualifying it against every surviving record it can read, including unrotated an
 logs. Draining the cursor alone leaves those records in place. Check reader and resident
 startup on the rollback pins before the cutover.
 
+## Move the workspace reader to Coordination Kit 10
+
+Delivery Kit 8.9 bundles Coordination Kit 10.0.0 and accepts installed
+Coordination Kit below 11.0.0. Coordination Kit 10 changes only filesystem
+compaction. The review brief, event ingest, `review deliver` results and
+reservation file format are unchanged.
+
+1. Keep the current Coordination Kit reader installed while replacing each
+   Delivery Kit resident at its idle, drained singleton boundary. Verify the
+   exact pin, effective controls, event ingestion and scheduled review route.
+2. After every resident runs Delivery Kit 8.9, follow the
+   [Coordination Kit 10.0 upgrade notes](https://github.com/andornaut/coordination-kit/blob/v10.0.0/docs/guides/upgrading.md)
+   to move the workspace reader to 10.0.0. An older resident reports a 10.0.0
+   CLI out of range and defers reviews and event delivery.
+3. Verify the first genuine scheduled review and the next ordinary departure
+   for each app.
+
 ## Move the workspace reader to Coordination Kit 9
 
 Delivery Kit 8.8 bundles Coordination Kit 9.0.0 and uses its `--app` subprocess

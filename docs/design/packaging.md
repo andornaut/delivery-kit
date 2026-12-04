@@ -55,3 +55,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | dk-0059 | Qualify Delivery Kit with Coordination Kit 8                          | [dk-0059.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0059.md) |
 | dk-0060 | Use app selectors at the coordinator CLI seam                         | [dk-0060.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0060.md) |
 | dk-0061 | Retire the release-6.1 branch and scratch archive                     | [dk-0061.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0061.md) |
+| dk-0062 | Accept Coordination Kit 10                                            | [dk-0062.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0062.md) |

@@ -16,7 +16,7 @@ import { COORDINATOR_CLI, KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
 const RECIPIENT = "00000000-0000-4000-8000-000000000002";
 const RECIPIENT_ROLE = "game-coordinator";
-const RANGE = ">=3.0.0 <10.0.0";
+const RANGE = ">=3.0.0 <11.0.0";
 /** The released coordinator CLI installed from this checkout's locked bundle pin. */
 const RELEASED_MAJOR = (() => {
   try {
@@ -35,7 +35,7 @@ const RELEASED_MAJOR = (() => {
   }
 })();
 const RELEASED_IN_RANGE =
-  RELEASED_MAJOR !== undefined && RELEASED_MAJOR >= 3 && RELEASED_MAJOR < 10;
+  RELEASED_MAJOR !== undefined && RELEASED_MAJOR >= 3 && RELEASED_MAJOR < 11;
 
 /** A game with the observer at minutes 20 and 50 and departures at 00 and 10. */
 function cadenceGame(
@@ -188,6 +188,7 @@ suite("review cadence", () => {
     { selector: "--game", version: "7.7.9" },
     { gameAlias: true, selector: "--app", version: "7.8.0" },
     { selector: "--app", version: "9.0.0" },
+    { selector: "--app", version: "10.0.0" },
   ])(
     "the legacy runner probes the coordinator root's $version CLI before using $selector",
     async ({ gameAlias, selector, version }) => {
@@ -629,7 +630,7 @@ suite("review cadence", () => {
     CASE_TIMEOUT_MS,
   );
 
-  contract.each(["2.0.1", "10.0.0"])(
+  contract.each(["2.0.1", "11.0.0"])(
     "out-of-range coordinator CLI %s defers with cli-version, and the runner still departs",
     async (version) => {
       const ws = workspace();
