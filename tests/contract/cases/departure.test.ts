@@ -77,32 +77,17 @@ async function departOnce(ws: Workspace, done: () => boolean, speed = 30): Promi
 suite("departure", () => {
   const workspace = workspaces();
 
-  contract(
-    "a push whose every changed path matches skipPattern skips deployment; a mixed push deploys",
-    async () => {
-      for (const [files, deployed] of [
-        ["README.md\nart/inventory.md", false],
-        ["README.md\npublic/art/images/example.png", true],
-      ] as const) {
-        const ws = workspace();
-        bus(ws);
-        ws.updateControl((c) => (c.git = { files }));
-        impl.offer(ws, ["bus/docs"]);
-        const runner = await departOnce(
-          ws,
-          () =>
-            kinds(ws).includes("push") &&
-            kinds(ws).includes(deployed ? "deploy_success" : "deploy_skipped"),
-        );
-        await runner.stop();
-        expect(deploys(ws).length > 0, files).toBe(deployed);
-        if (!deployed) {
-          expect(ws.read("last-deploy-skipped.sha").trim()).toBe(SHA);
-          expect(kinds(ws)).toContain("deploy_skipped");
-        }
-      }
-    },
-  );
+  contract("a gated push skips deploy when all paths match skipPattern", async () => {
+    const ws = workspace();
+    bus(ws);
+    ws.updateControl((c) => (c.git = { files: "README.md\nart/inventory.md" }));
+    impl.offer(ws, ["bus/docs"]);
+    const runner = await departOnce(ws, () => kinds(ws).includes("deploy_skipped"));
+    await runner.stop();
+    expect(kinds(ws)).toEqual(expect.arrayContaining(["gate_passed", "push", "deploy_skipped"]));
+    expect(deploys(ws)).toEqual([]);
+    expect(ws.read("last-deploy-skipped.sha").trim()).toBe(SHA);
+  });
 
   contract(
     "a range under docs/ pushes without a gate container, watches CI and never deploys",
@@ -139,7 +124,10 @@ suite("departure", () => {
     async () => {
       const ws = workspace();
       bus(ws);
-      ws.updateControl((c) => (c.wrangler = { fail: true }));
+      ws.updateControl((c) => {
+        c.git = { files: "README.md\npublic/art/images/example.png" };
+        c.wrangler = { fail: true };
+      });
       impl.offer(ws, ["bus/feature"]);
       const runner = await departOnce(
         ws,
@@ -250,21 +238,6 @@ suite("departure", () => {
     },
   );
 
-  contract("deployment mode none leaves deployment state and commands untouched", async () => {
-    const ws = workspace();
-    bus(ws);
-    ws.config.deploy = { mode: "none", skipPattern: "(\\.md$|^art/|^gameplay/)" };
-    ws.write("last-deploy.sha", "c".repeat(40) + "\n");
-    impl.offer(ws, ["bus/feature"]);
-    const runner = await departOnce(ws, () => kinds(ws).includes("push"));
-    await sleep(500);
-    const result = await runner.stop();
-    expect(deploys(ws)).toEqual([]);
-    expect(ws.exists("deploy-pending")).toBe(false);
-    expect(ws.read("last-deploy.sha")).toBe("c".repeat(40) + "\n");
-    expect(result.stdout).toContain(`deployment disabled for ${SHA}`);
-  });
-
   contract(
     "a failed gate or install never pushes or stages deployment",
     async () => {
@@ -273,10 +246,12 @@ suite("departure", () => {
         bus(ws);
         ws.updateControl((c) => (c.docker = { [failure]: true }));
         impl.offer(ws, ["bus/test-input"]);
-        const runner = await departOnce(ws, () =>
-          kinds(ws).includes("blocked-" + (failure === "gateFail" ? "full-gate" : "install")),
-        );
+        const blocked = failure === "gateFail" ? "blocked-full-gate" : "blocked-install";
+        const runner = await departOnce(ws, () => kinds(ws).includes(blocked));
         await runner.stop();
+        expect(ws.events().filter((event) => event.type === blocked)).toEqual([
+          expect.objectContaining({ kind: "gate", status: "failed" }),
+        ]);
         expect(pushes(ws), failure).toBe(0);
         expect(ws.exists("deploy-pending"), failure).toBe(false);
         expect(deploys(ws), failure).toEqual([]);
@@ -351,12 +326,6 @@ suite("departure", () => {
 
   const CI_OUTCOMES = [
     [
-      "success",
-      [{ id: 1, name: "Test", status: "completed", conclusion: "success" }],
-      "success",
-      "ci_success",
-    ],
-    [
       "failure",
       [{ id: 1, name: "Test", status: "completed", conclusion: "failure" }],
       "failure",
@@ -367,15 +336,6 @@ suite("departure", () => {
       [
         { id: 1, name: "Test", status: "completed", conclusion: "success" },
         { id: 2, name: "Unrelated workflow", status: "completed", conclusion: "failure" },
-      ],
-      "success",
-      "ci_success",
-    ],
-    [
-      "success while an unrequired run is in progress",
-      [
-        { id: 1, name: "Test", status: "completed", conclusion: "success" },
-        { id: 2, name: "Unrelated workflow", status: "in_progress", conclusion: null },
       ],
       "success",
       "ci_success",

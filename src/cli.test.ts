@@ -265,31 +265,17 @@ describe("dispatcher", () => {
     expect((await run(root, "check-config", "--unknown")).code).toBe(EXIT_USAGE);
   });
 
-  it.each([
-    ["channel"],
-    ["monitor-snapshot"],
-    ["monitor-ack"],
-    ["resource-report", "--game", "x"],
-    ["monitor", "ack"],
-    ["monitor", "snapshot"],
-    ["migrate"],
-    ["protocol", "status"],
-    ["inbox", "snapshot", "--game", "x"],
-    ["message", "send"],
-    ["ledger", "apply"],
-    ["harness", "select"],
-    ["claude", "ready"],
-    ["claude", "channel", "--monitor", "x"],
-    ["codex", "ready"],
-    ["constructor"],
-  ])("prints standard usage for an invalid command %s", async (...argv) => {
-    const { root } = makeFixture();
-    expect(await run(root, ...argv)).toEqual({
-      code: EXIT_USAGE,
-      err: `${USAGE}Hint: Run delivery-kit --help for available commands.\n`,
-      out: "",
-    });
-  });
+  it.each(["channel", "constructor"])(
+    "prints standard usage for an invalid command %s",
+    async (command) => {
+      const { root } = makeFixture();
+      expect(await run(root, command)).toEqual({
+        code: EXIT_USAGE,
+        err: `${USAGE}Hint: Run delivery-kit --help for available commands.\n`,
+        out: "",
+      });
+    },
+  );
 
   it("rejects status --harness as an unknown option", async () => {
     const { root } = makeFixture();

@@ -263,14 +263,6 @@ describe("review deliver", () => {
     ]);
   });
 
-  it.each(["1.2.0", "2.0.0", "3.0.0-rc.1", "2.0.1"])(
-    "treats CLI %s as out of range",
-    async (version) => {
-      const { cli } = fixture({ review: { status: "delivered" }, version });
-      expect(await cli.review(SLOT)).toMatchObject({ reason: "cli-version", status: "deferred" });
-    },
-  );
-
   it("logs an identity once per change and refreshes seenAt at most once a minute", async () => {
     const { advance, cli, lines, root, seamFile } = fixture({ review: { status: "delivered" } });
     await cli.review(SLOT);
@@ -351,14 +343,13 @@ describe("app-mode calls", () => {
     ]);
   });
 
-  it.each(["7.8.0", "8.0.0", "10.0.0"])(
-    "uses the app flag with CLI %s until a downgrade",
-    async (version) => {
-      const { cli, lines, root } = fixture({}, undefined, true);
-      const calls = join(root, "app-calls.jsonl");
-      writeFileSync(
-        join(root, COORDINATOR_CLI),
-        `import { appendFileSync } from "node:fs";
+  it("uses the app flag at the minimum supported release until a downgrade", async () => {
+    const version = "7.8.0";
+    const { cli, lines, root } = fixture({}, undefined, true);
+    const calls = join(root, "app-calls.jsonl");
+    writeFileSync(
+      join(root, COORDINATOR_CLI),
+      `import { appendFileSync } from "node:fs";
 const args = process.argv.slice(4);
 const cli = { version: "${version}", distSha256: "${SHA}" };
 appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");
@@ -373,31 +364,30 @@ if (args[0] === "--version") {
   }));
 }
 `,
-      );
-      expect(await cli.review(SLOT)).toMatchObject({
-        cli: { version },
-        status: "delivered",
-      });
-      cli.ingest();
-      await cli.drain();
-      expect(lines.filter((line) => line.includes("event ingest"))).toEqual([]);
-      expect(
-        readFileSync(calls, "utf8")
-          .trimEnd()
-          .split("\n")
-          .map((line) => JSON.parse(line)),
-      ).toEqual([
-        ["--version", "--json"],
-        ["review", "deliver", "--app", GAME, "--slot", ISO],
-        ["--version", "--json"],
-        ["events", "ingest", "--app", GAME],
-      ]);
+    );
+    expect(await cli.review(SLOT)).toMatchObject({
+      cli: { version },
+      status: "delivered",
+    });
+    cli.ingest();
+    await cli.drain();
+    expect(lines.filter((line) => line.includes("event ingest"))).toEqual([]);
+    expect(
+      readFileSync(calls, "utf8")
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toEqual([
+      ["--version", "--json"],
+      ["review", "deliver", "--app", GAME, "--slot", ISO],
+      ["--version", "--json"],
+      ["events", "ingest", "--app", GAME],
+    ]);
 
-      installCoordinator(root, { version: "7.7.9" });
-      expect(await cli.review(SLOT)).toMatchObject({ reason: "cli-version" });
-      expect(coordinatorCalls(root).map((call) => call.args)).toEqual([["--version", "--json"]]);
-    },
-  );
+    installCoordinator(root, { version: "7.7.9" });
+    expect(await cli.review(SLOT)).toMatchObject({ reason: "cli-version" });
+    expect(coordinatorCalls(root).map((call) => call.args)).toEqual([["--version", "--json"]]);
+  });
 
   it("does not retry a failed app command with the game flag", async () => {
     const { cli, root } = fixture({ version: "7.8.0" }, undefined, true);

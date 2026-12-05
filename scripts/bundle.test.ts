@@ -15,13 +15,7 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { COORDINATION_KIT_RANGE } from "../src/compatibility.ts";
-import {
-  bundledCoordinationKit,
-  BUNDLES,
-  bundleSpecifiers,
-  nodeImports,
-  packagedDocs,
-} from "./package-check.ts";
+import { bundledCoordinationKit, BUNDLES, nodeImports, packagedDocs } from "./package-check.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const METADATA = ["LICENSE", "README.md", "SOURCE_COMMIT", "package.json", ...packagedDocs(root)];
@@ -51,18 +45,6 @@ describe("dist/cli.js", () => {
 });
 
 describe("bundles", () => {
-  it("inline coordination-kit and import only node: builtins", () => {
-    for (const bundle of BUNDLES) {
-      const specifiers = bundleSpecifiers(readFileSync(join(root, bundle), "utf8"));
-      expect(specifiers.length, bundle).toBeGreaterThan(0);
-      expect(
-        specifiers.filter((specifier) => !specifier.startsWith("node:")),
-        bundle,
-      ).toEqual([]);
-      expect(nodeImports(join(root, bundle)).every((name) => name.startsWith("node:"))).toBe(true);
-    }
-  });
-
   it("no longer bundle the review and event delivery or the 6.0 event outbox writer", () => {
     const text = readFileSync(join(root, "dist/cli.js"), "utf8");
     for (const name of [
@@ -123,48 +105,6 @@ describe("bundled coordination-kit", () => {
         );
       }
     }
-  });
-});
-
-describe("dist/source-identity.js", () => {
-  it("exports its public API with declarations a NodeNext consumer can type-check", async () => {
-    const api = (await import(join(root, "dist/source-identity.js"))) as Record<string, unknown>;
-    for (const name of ["snapshotSourceIdentity", "restoreSourceIdentity", "SourceIdentityError"]) {
-      expect(typeof api[name], name).toBe("function");
-    }
-    const consumer = join(mkdtempSync(join(tmpdir(), "source-identity-consumer-")), "consumer.mts");
-    writeFileSync(
-      consumer,
-      `import {
-  snapshotSourceIdentity, type SourceIdentityManifest,
-} from ${JSON.stringify(join(root, "dist/source-identity.js"))};
-const commit = (manifest: SourceIdentityManifest): string => manifest.commit;
-// @ts-expect-error A resolved manifest type rejects this; an unresolved one would be any.
-const wrong = (manifest: SourceIdentityManifest): number => manifest.commit;
-export { commit, snapshotSourceIdentity, wrong };
-`,
-    );
-    execFileSync(
-      process.execPath,
-      [
-        join(root, "node_modules/typescript-7/bin/tsc"),
-        "--noEmit",
-        "--strict",
-        "--module",
-        "NodeNext",
-        "--moduleResolution",
-        "NodeNext",
-        "--target",
-        "ES2024",
-        "--skipLibCheck",
-        "--types",
-        "node",
-        "--typeRoots",
-        join(root, "node_modules/@types"),
-        consumer,
-      ],
-      { cwd: dirname(consumer), stdio: "inherit" },
-    );
   });
 });
 

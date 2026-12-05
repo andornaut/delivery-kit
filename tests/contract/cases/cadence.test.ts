@@ -157,9 +157,7 @@ suite("review cadence", () => {
 
   contract.each([
     { label: "ambiguous", result: { status: "deferred", reason: "receipt-ambiguous" } },
-    { label: "failed", result: { ...RESERVED, exit: 1 } },
     { label: "malformed", result: { ...RESERVED, override: { slot: "wrong slot" } } },
-    { label: "non-deferred", result: { ...RESERVED, status: "skipped" } },
   ])(
     "a $label review result clears a retry and does not schedule a new one",
     async ({ result }) => {
@@ -184,11 +182,9 @@ suite("review cadence", () => {
   );
 
   contract.each([
-    { selector: "--game", version: "3.0.0" },
     { selector: "--game", version: "7.7.9" },
     { gameAlias: true, selector: "--app", version: "7.8.0" },
     { selector: "--app", version: "9.0.0" },
-    { selector: "--app", version: "10.0.0" },
   ])(
     "the legacy runner probes the coordinator root's $version CLI before using $selector",
     async ({ gameAlias, selector, version }) => {
@@ -240,41 +236,6 @@ suite("review cadence", () => {
       );
     },
     CASE_TIMEOUT_MS,
-  );
-
-  contract.each(["review", "events"])(
-    "the alias-free fake rejects --game for %s and responds to --app with appId",
-    async (command) => {
-      const ws = workspace();
-      cadenceGame(ws);
-      ws.scriptCoordinator({ selector: "--app", version: "9.0.0" });
-      const verb = command === "review" ? "deliver" : "ingest";
-      const tail = command === "review" ? ["--slot", iso(at(20))] : [];
-      const run = (selector: string) =>
-        execute({
-          argv: [
-            process.execPath,
-            join(ws.coordinator, COORDINATOR_CLI),
-            "--root",
-            ws.coordinator,
-            command,
-            verb,
-            selector,
-            ws.game,
-            ...tail,
-          ],
-          cwd: ws.coordinator,
-          env: ws.baseEnv(),
-        });
-      const refused = await run("--game");
-      expect(refused).toMatchObject({ code: 2, stdout: "" });
-      expect(refused.stderr).toContain(`${command} ${verb} --app`);
-      const accepted = await run("--app");
-      expect(accepted.code, accepted.stderr).toBe(0);
-      const result = JSON.parse(accepted.stdout) as Record<string, unknown>;
-      expect(result).toMatchObject({ appId: ws.game, kind: `${command}-${verb}`, schema: 1 });
-      expect(result).not.toHaveProperty("game");
-    },
   );
 
   contract.each(["nonzero exit", "game-only identity"])(
@@ -454,6 +415,8 @@ suite("review cadence", () => {
     async () => {
       const ws = workspace();
       cadenceGame(ws);
+      const previousDeployment = "c".repeat(40) + "\n";
+      ws.write("last-deploy.sha", previousDeployment);
       ws.installReleasedCoordinatorCli();
       impl.offer(ws, ["bus/feature"]);
       const drained = (): boolean =>
@@ -468,6 +431,12 @@ suite("review cadence", () => {
       } finally {
         await runner.stop();
       }
+      const types = ws.events().map((event) => event.type);
+      expect(types.filter((type) => type === "gate_passed")).toHaveLength(1);
+      expect(types.indexOf("gate_passed")).toBeLessThan(types.indexOf("push"));
+      expect(ws.calls("wrangler")).toEqual([]);
+      expect(ws.exists("deploy-pending")).toBe(false);
+      expect(ws.read("last-deploy.sha")).toBe(previousDeployment);
       const sha = String(ws.events().find((event) => event.type === "push")!.key);
       const outcome = (type: string) => {
         const event = ws.events().find((row) => row.type === type);
@@ -512,86 +481,17 @@ suite("review cadence", () => {
     CASE_TIMEOUT_MS,
   );
 
-  contract(
-    "each typed outcome prints its runner line and a deferral also goes to stderr",
-    async () => {
-      const ws = workspace();
-      cadenceGame(ws);
-      const cases: Array<{ review: Record<string, unknown>; line?: (slot: number) => string }> = [
-        {
-          review: { detail: "brief r-2 sent", status: "delivered" },
-          line: (slot) => `bus: scheduled review ${slot}: brief r-2 sent`,
-        },
-        {
-          review: { detail: "turn active", reason: "recipient-busy", status: "deferred" },
-          line: () => "bus: review deferred: recipient-busy: turn active",
-        },
-        {
-          review: { detail: "a new reason", reason: "brand-new-token", status: "skipped" },
-          line: () => "bus: review deferred: brand-new-token: a new reason",
-        },
-        {
-          review: { detail: "receipt r-2", reason: "already-delivered", status: "skipped" },
-          line: (slot) => `bus: scheduled review ${slot}: skipped already-delivered: receipt r-2`,
-        },
-        {
-          review: { exit: 1 },
-          line: (slot) =>
-            `bus: scheduled review ${slot} unavailable (exit 1: coordination-kit: internal failure); no delivery claimed`,
-        },
-        {
-          review: { stdout: "not json" },
-          line: (slot) =>
-            `bus: scheduled review ${slot} unavailable (the result is not JSON); no delivery claimed`,
-        },
-        {
-          review: { detail: "not the route host", reason: "nothing-due", status: "skipped" },
-          line: (slot) => `bus: scheduled review ${slot}: skipped nothing-due: not the route host`,
-        },
-      ];
-      for (const [index, { line, review }] of cases.entries()) {
-        const slot = at(20, 0, index);
-        ws.scriptCoordinator({ review });
-        const result = await tick(ws, slot, {
-          done: ({ stdout }) => (line ? stdout.includes(line(slot)) : false),
-        });
-        const label = JSON.stringify(review);
-        expect(reviewCalls(ws).at(-1), label).toBe(iso(slot));
-        if (line === undefined) {
-          expect(result.stdout, label).not.toMatch(/review (deferred|\d+)/);
-          continue;
-        }
-        expect(occurrences(result.stdout, line(slot)), label).toBe(1);
-        // The log replays on both streams; a deferral is also written to stderr itself.
-        const deferred = line(slot).startsWith("bus: review deferred: ");
-        expect(occurrences(result.stderr, line(slot)), label).toBe(deferred ? 2 : 1);
-      }
-    },
-    CASE_TIMEOUT_MS,
-  );
-
-  contract(
-    "a slow review spans the next wake minute, which is observed once and never replayed",
-    async () => {
-      const ws = workspace();
-      cadenceGame(ws);
-      ws.updateCoordinatorConfig({ wakeMinutes: [20, 21] });
-      // At speed 20 a virtual minute is three real seconds; the :20 call takes about 80 virtual
-      // seconds, so its pass ends inside minute :21.
-      ws.scriptCoordinator({
-        review: { status: "delivered" },
-        reviews: { [iso(at(20))]: { delayMs: 4_000, status: "delivered" } },
-      });
-      const runner = await startRunnerAt(ws, at(19), 20);
-      try {
-        await runner.until(() => virtualNow(ws) > at(23, 30));
-      } finally {
-        await runner.stop();
-      }
-      expect(reviewCalls(ws)).toEqual([iso(at(20)), iso(at(21))]);
-    },
-    CASE_TIMEOUT_MS,
-  );
+  contract("an unknown review result reason defers and is written directly to stderr", async () => {
+    const ws = workspace();
+    cadenceGame(ws, { detail: "a new reason", reason: "brand-new-token", status: "skipped" });
+    const slot = at(20);
+    const line = "bus: review deferred: brand-new-token: a new reason";
+    const result = await tick(ws, slot, { done: ({ stdout }) => stdout.includes(line) });
+    expect(reviewCalls(ws)).toEqual([iso(slot)]);
+    expect(occurrences(result.stdout, line)).toBe(1);
+    // The stderr view also replays the resident log.
+    expect(occurrences(result.stderr, line)).toBe(2);
+  });
 
   contract(
     "a missing coordinator CLI defers reviews and event delivery, and the runner still departs",

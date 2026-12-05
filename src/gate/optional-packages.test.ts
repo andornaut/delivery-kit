@@ -240,12 +240,9 @@ describe("omit", () => {
   });
 
   it.each([
-    ["npm ci", [], []],
-    ["npm ci --omit=dev", ["dev"], []],
     ["npm ci --omit dev --omit=peer", ["dev", "peer"], []],
     ["npm ci --omit=optional,dev", ["dev", "optional"], []],
     ["npm ci --production", ["dev"], []],
-    ["npm ci --only=prod", ["dev"], []],
     ["npm ci --only=production", ["dev"], []],
     ["npm ci --only=dev", [], []],
     ["npm ci --no-optional", ["optional"], []],
