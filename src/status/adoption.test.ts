@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { holdLock } from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
-import { logIdentity } from "../state/eventlog.ts";
+import { logIdentity } from "../state/eventlog-read.ts";
 import { EVENTS_FILE, formatLine, makeEvent, startedDetail } from "../state/events.ts";
 import { recordIdentity } from "../state/identity.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";

@@ -7,7 +7,7 @@ import { coordinationKitReport } from "../compatibility.ts";
 import { errnoCode, fileSha256, readText, readTrimmed } from "../lib/files.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
 import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/control.ts";
-import { eventLogReport } from "../state/eventlog.ts";
+import { eventLogReport } from "../state/eventlog-read.ts";
 import { readIdentity } from "../state/identity.ts";
 import { type BusPaths, ciStatusFile, legacyOutboxIssue } from "../state/paths.ts";
 import { coordinatorCliReport } from "../state/seam.ts";

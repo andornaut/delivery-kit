@@ -25,6 +25,11 @@ whose bundled coordination-kit is outside the supported range, and `status` repo
 version; before each departure the runner compares the loaded package with the installed one
 and finishes on the loaded code until an idle replacement. Desired delivery control is a persistent record that the runner observes.
 
+Gate orchestration lives in `src/gate/gate.ts`. The workspace module stages and verifies
+source and copies outputs. The container module owns Docker invocation and diagnostics.
+Status and observer adoption use `src/state/eventlog-read.ts` for cursor and log queries.
+The event log writer owns append, recovery and rotation and reuses those queries.
+
 Reference: [runner](../reference/runner.md), [configuration](../reference/configuration.md), [state](../reference/state.md).
 
 ## Source layout

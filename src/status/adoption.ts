@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { errnoCode } from "../lib/files.ts";
-import { logIdentity, readCursor, rotatedLogs } from "../state/eventlog.ts";
+import { logIdentity, readCursor, rotatedLogs } from "../state/eventlog-read.ts";
 import { cursorRefersTo, type EventCursor, parseLine } from "../state/events.ts";
 import type { BusPaths } from "../state/paths.ts";
 import { coordinatorCliReport } from "../state/seam.ts";

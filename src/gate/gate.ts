@@ -13,22 +13,24 @@
 // locked in the gated commit. The container is removed, also after a failure or timeout. The npm
 // cache lives in the game's named volume.
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readFileSync, readlinkSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import type { GateStep, ProjectConfig } from "@andornaut/coordination-kit/build/shared";
 
-import { assertNotInterrupted, type Exec, type ExecResult, Interrupted } from "../lib/exec.ts";
+import { type Exec, type ExecResult, Interrupted } from "../lib/exec.ts";
 import { errorMessage } from "../lib/values.ts";
-import { checkoutMount, npmCacheArgs, npmVolume, userArgs } from "./container.ts";
 import {
-  approvedGateConfigBlob,
+  checkoutMount,
+  diagnostic,
+  docker,
+  npmCacheArgs,
+  npmVolume,
+  userArgs,
+} from "./container.ts";
+import {
   captureGateIdentity,
-  GATE_CONFIG_SCRIPT,
-  GATE_GIT_CONTEXT,
   GATE_GIT_ENV,
-  GATE_IDENTITY_SCRIPT,
-  GATE_VERIFY_IDENTITY_SCRIPT,
   type GateIdentity,
   releaseGateIdentity,
 } from "./identity.ts";
@@ -42,6 +44,14 @@ import {
   presenceScript,
   skippedOptionalReason,
 } from "./optional-packages.ts";
+import {
+  copyGateResults,
+  GATE_LOGS,
+  GATE_SOURCE,
+  GATE_WORK,
+  stageGateSource,
+  verifyGateSource,
+} from "./workspace.ts";
 
 /** What a gate needs from the runner: its child processes, log, game and gate settings. */
 interface GateContext {
@@ -60,10 +70,6 @@ export function stepLogName(index: number, name: string): string {
   return `${String(index).padStart(2, "0")}-${name.replace(/[^A-Za-z0-9_.-]/g, "_")}.log`;
 }
 
-/** The container paths: the read-only checkout, its copy and the step logs. */
-const GATE_WORK = "/tmp/work";
-const GATE_LOGS = "/tmp/gate-logs";
-const GATE_SOURCE = "/src";
 export const GATE_LABEL = "delivery-kit-gate";
 /** An upper bound for install and for the gate steps; the container is removed after it. */
 const GATE_TIMEOUT_SECONDS = 4 * 3600;
@@ -161,28 +167,12 @@ function createArgs(
   ];
 }
 
-async function docker(
-  context: GateContext,
-  args: readonly string[],
-  logFile?: string,
-  timeoutMs?: number,
-): Promise<ExecResult> {
-  const result = await context.exec({
-    args,
-    command: "docker",
-    ...(logFile === undefined ? {} : { logFile }),
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-  });
-  // A gate stopped by the runner's shutdown is not a gate failure; removal still runs.
-  return args[0] === "rm" ? result : assertNotInterrupted(`docker ${args[0] ?? ""}`, result);
-}
-
 /**
  * Remove every gate container left for this game, for example by a stopped runner. Called
  * under departure.lock, so no gate of this game is running.
  */
 async function removeLeftoverGates(context: GateContext): Promise<string[]> {
-  const listed = await docker(context, [
+  const listed = await docker(context.exec, [
     "ps",
     "--all",
     "--filter",
@@ -193,7 +183,7 @@ async function removeLeftoverGates(context: GateContext): Promise<string[]> {
   const names = listed.status === 0 ? listed.stdout.split("\n").filter((name) => name !== "") : [];
   for (const name of names) {
     // eslint-disable-next-line no-await-in-loop
-    await docker(context, ["rm", "--force", name]);
+    await docker(context.exec, ["rm", "--force", name]);
   }
   return names;
 }
@@ -236,15 +226,6 @@ function failed(stage: "full-gate" | "install", reason: string): GateOutcome {
 
 function blockedGate(reason: string): GateOutcome {
   return { failure: "infrastructure", ok: false, reason };
-}
-
-/** The first line of a Docker diagnostic, or the exit status when it printed none. */
-function diagnostic(result: ExecResult): string {
-  const line = `${result.stderr}\n${result.stdout}`
-    .split("\n")
-    .map((row) => row.trim())
-    .find((row) => row !== "");
-  return line ?? (result.status === null ? "no exit status" : `exit ${String(result.status)}`);
 }
 
 function timedOut(result: ExecResult): boolean {
@@ -313,7 +294,7 @@ async function optionalPackagesProblem(
   if (!hasOptionalPackages(lock)) {
     return undefined;
   }
-  const probe = await docker(context, ["exec", name, "sh", "-c", platformScript(GATE_WORK)]);
+  const probe = await docker(context.exec, ["exec", name, "sh", "-c", platformScript(GATE_WORK)]);
   if (probe.status === NO_NODE) {
     return (
       `the gate image ${context.config.gate.image} has no node; ` +
@@ -329,7 +310,7 @@ async function optionalPackagesProblem(
   if (expected.length === 0) {
     return undefined;
   }
-  const listed = await docker(context, [
+  const listed = await docker(context.exec, [
     "exec",
     name,
     "sh",
@@ -345,152 +326,6 @@ async function optionalPackagesProblem(
   return skippedOptionalReason(log, platform, expected, present);
 }
 
-/** Tools the gate image provides besides sh, for the copy, the loopback check and step logs. */
-const GATE_TOOLS = ["git", "tar", "ls", "tail"] as const;
-/** COPY_SCRIPT exit statuses: a required tool is missing (named on stdout), or the tree differs. */
-const MISSING_TOOL = 3;
-const TREE_MISMATCH = 4;
-
-// Probe the image's tools, copy the read-only checkout (without its .git link) and confirm the
-// copy is the commit's tree.
-const COPY_SCRIPT = [
-  [
-    `for tool in ${GATE_TOOLS.join(" ")}; do`,
-    `command -v "$tool" >/dev/null 2>&1 || { echo "$tool"; exit ${MISSING_TOOL}; };`,
-    "done",
-  ].join(" "),
-  GATE_GIT_ENV,
-  `mkdir -p ${GATE_WORK} ${GATE_LOGS}`,
-  `tar -C ${GATE_SOURCE} --exclude=./.git -cf - . | tar -x -C ${GATE_WORK}`,
-  `cd ${GATE_WORK}`,
-  "git init -q --template=",
-  GATE_GIT_CONTEXT,
-  "git add -A -f",
-  "actual=$(git write-tree)",
-  "rm -rf .git",
-  `{ test "$actual" = "$EXPECTED_TREE" || exit ${TREE_MISMATCH}; }`,
-].join(" && ");
-
-/** Copy the checkout in; the reason it could not, or undefined. */
-async function copyIn(
-  context: GateContext,
-  name: string,
-  identity: GateIdentity,
-): Promise<string | undefined> {
-  const tree = identity.manifest.tree;
-  const copy = await docker(context, [
-    "exec",
-    "-e",
-    `EXPECTED_TREE=${tree}`,
-    name,
-    "sh",
-    "-c",
-    COPY_SCRIPT,
-  ]);
-  if (copy.status === 0) {
-    const transferred = await docker(context, [
-      "cp",
-      "--quiet",
-      identity.archive,
-      `${name}:/tmp/gate-source-identity.tar`,
-    ]);
-    if (transferred.status !== 0) {
-      return `copying fresh gate source identity failed: ${diagnostic(transferred)}`;
-    }
-    return verifyIdentity(context, name, identity, GATE_IDENTITY_SCRIPT);
-  }
-  if (copy.status === MISSING_TOOL) {
-    const tool = copy.stdout.trim() || "required tool";
-    return `the gate image ${context.config.gate.image} has no ${tool}; it needs sh, ${GATE_TOOLS.join(", ")}`;
-  }
-  if (copy.status === TREE_MISMATCH) {
-    return "gate container copy of the checkout does not match the departure commit";
-  }
-  return `copying the checkout into the gate container failed: ${diagnostic(copy)}`;
-}
-
-/** Verify exact metadata and actual source without rewriting either. */
-async function verifyIdentity(
-  context: GateContext,
-  name: string,
-  identity: GateIdentity,
-  script = GATE_VERIFY_IDENTITY_SCRIPT,
-): Promise<string | undefined> {
-  let configBlob = identity.configBlob;
-  if (script === GATE_VERIFY_IDENTITY_SCRIPT) {
-    const configuration = await docker(context, [
-      "exec",
-      "-e",
-      `EXPECTED_COMMIT=${identity.manifest.commit}`,
-      "-e",
-      `EXPECTED_TREE=${identity.manifest.tree}`,
-      name,
-      "sh",
-      "-c",
-      GATE_CONFIG_SCRIPT,
-    ]);
-    const approved =
-      configuration.status === 0 ? approvedGateConfigBlob(configuration.stdout) : undefined;
-    if (approved === undefined) {
-      return "gate source identity validation failed: unsafe or unavailable Git configuration";
-    }
-    configBlob = approved;
-  }
-  const verified = await docker(context, [
-    "exec",
-    "-e",
-    `EXPECTED_COMMIT=${identity.manifest.commit}`,
-    "-e",
-    `EXPECTED_TREE=${identity.manifest.tree}`,
-    "-e",
-    `EXPECTED_ARCHIVE_BLOB=${identity.archiveBlob}`,
-    "-e",
-    `EXPECTED_OBJECTS_BLOB=${identity.objectsBlob}`,
-    "-e",
-    `EXPECTED_CONFIG_BLOB=${configBlob}`,
-    name,
-    "sh",
-    "-c",
-    script,
-  ]);
-  return verified.status === 0
-    ? undefined
-    : `gate source identity validation failed: ${diagnostic(verified)}`;
-}
-
-/** The build outputs a passing, verified gate copies back into the scratch worktree. */
-const GATE_OUTPUTS = ["dist", "node_modules"] as const;
-
-async function copyOut(
-  context: GateContext,
-  name: string,
-  input: GateInput,
-  built: boolean,
-): Promise<void> {
-  await docker(context, ["cp", "--quiet", `${name}:${GATE_LOGS}/.`, input.logs]);
-  if (!built) {
-    return;
-  }
-  for (const output of GATE_OUTPUTS) {
-    const path = `${GATE_WORK}/${output}`;
-    // eslint-disable-next-line no-await-in-loop
-    if ((await docker(context, ["exec", name, "test", "-d", path])).status !== 0) {
-      continue;
-    }
-    mkdirSync(join(input.work, output), { recursive: true });
-    // eslint-disable-next-line no-await-in-loop
-    const copied = await docker(context, [
-      "cp",
-      "--quiet",
-      `${name}:${path}/.`,
-      join(input.work, output),
-    ]);
-    if (copied.status !== 0) {
-      throw new Error(`docker cp of ${output}/ failed: ${copied.stderr.trim()}`);
-    }
-  }
-}
-
 async function gate(
   context: GateContext,
   name: string,
@@ -499,22 +334,22 @@ async function gate(
 ): Promise<GateOutcome> {
   const { gate: settings } = context.config;
   const timeoutMs = GATE_TIMEOUT_SECONDS * 1000;
-  const created = await docker(context, createArgs(context, name, input, identity));
+  const created = await docker(context.exec, createArgs(context, name, input, identity));
   if (created.status !== 0) {
     return blockedGate(`docker create of the gate container failed: ${diagnostic(created)}`);
   }
-  const started = await docker(context, ["start", name]);
+  const started = await docker(context.exec, ["start", name]);
   if (started.status !== 0) {
     return blockedGate(`docker start of the gate container failed: ${diagnostic(started)}`);
   }
-  const copyProblem = await copyIn(context, name, identity);
+  const copyProblem = await stageGateSource(context.exec, settings.image, name, identity);
   if (copyProblem !== undefined) {
     return blockedGate(copyProblem);
   }
   if (settings.install !== "") {
     const log = join(input.logs, "install.log");
     const install = await docker(
-      context,
+      context.exec,
       ["exec", name, "sh", "-c", `${GATE_GIT_ENV} && cd ${GATE_WORK} && ${settings.install}`],
       log,
       timeoutMs,
@@ -532,11 +367,11 @@ async function gate(
     }
   }
   // Every gate step runs without network: disconnect, then confirm only loopback remains.
-  const detached = await docker(context, ["network", "disconnect", "bridge", name]);
+  const detached = await docker(context.exec, ["network", "disconnect", "bridge", name]);
   if (detached.status !== 0) {
     return blockedGate(`docker network disconnect failed: ${diagnostic(detached)}`);
   }
-  const offline = await docker(context, [
+  const offline = await docker(context.exec, [
     "exec",
     name,
     "sh",
@@ -546,12 +381,12 @@ async function gate(
   if (offline.status !== 0) {
     return blockedGate("gate container still has a network interface; gate not run");
   }
-  const identityProblem = await verifyIdentity(context, name, identity);
+  const identityProblem = await verifyGateSource(context.exec, name, identity);
   if (identityProblem !== undefined) {
     return blockedGate(identityProblem);
   }
   const result = await docker(
-    context,
+    context.exec,
     ["exec", name, "sh", "-c", gateScript(settings.steps)],
     undefined,
     timeoutMs,
@@ -598,7 +433,7 @@ export async function runGate(
       }
     }
     // Logs are copied out whatever the outcome; the outputs only from a passing, verified gate.
-    await copyOut(context, name, input, outcome.ok);
+    await copyGateResults(context.exec, name, outcome.ok, input);
   } catch (error) {
     if (error instanceof Interrupted) {
       throw error;
@@ -608,11 +443,11 @@ export async function runGate(
       outcome = blockedGate(errorMessage(error));
     }
   } finally {
-    const removed = await docker(context, ["rm", "--force", name]);
+    const removed = await docker(context.exec, ["rm", "--force", name]);
     if (identity !== undefined) {
       let absent = removed.status === 0;
       if (!absent) {
-        const listed = await docker(context, [
+        const listed = await docker(context.exec, [
           "ps",
           "--all",
           "--filter",

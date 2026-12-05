@@ -1,5 +1,4 @@
-// Container argument rules shared by the gate and verification containers.
-import { statSync } from "node:fs";
+// Docker commands and argument rules for isolated containers.
 //
 // Every container runs as the dedicated uid 19001, which owns nothing on the host, with
 // HOME=/tmp. Every host bind mount is read-only, and no container writes to the host:
@@ -11,6 +10,10 @@ import { statSync } from "node:fs";
 //
 // A named volume mounted at /var/tmp copies that directory's mode (1777) when the volume is
 // first created, so uid 19001 can write the npm cache inside it without a root step.
+
+import { statSync } from "node:fs";
+
+import { assertNotInterrupted, type Exec, type ExecResult } from "../lib/exec.ts";
 
 const CONTAINER_USER = "19001:19001";
 const VOLUME_TARGET = "/var/tmp";
@@ -46,4 +49,29 @@ export function npmCacheArgs(volume: string): string[] {
 /** Read access to a host checkout: join its group, then bind it read-only at `target`. */
 export function checkoutMount(source: string, target: string): string[] {
   return ["--group-add", String(statSync(source).gid), ...bindMount(source, target)];
+}
+
+export async function docker(
+  exec: Exec,
+  args: readonly string[],
+  logFile?: string,
+  timeoutMs?: number,
+): Promise<ExecResult> {
+  const result = await exec({
+    args,
+    command: "docker",
+    ...(logFile === undefined ? {} : { logFile }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  });
+  // A gate stopped by the runner's shutdown is not a gate failure; removal still runs.
+  return args[0] === "rm" ? result : assertNotInterrupted(`docker ${args[0] ?? ""}`, result);
+}
+
+/** The first line of a Docker diagnostic, or the exit status when it printed none. */
+export function diagnostic(result: ExecResult): string {
+  const line = `${result.stderr}\n${result.stdout}`
+    .split("\n")
+    .map((row) => row.trim())
+    .find((row) => row !== "");
+  return line ?? (result.status === null ? "no exit status" : `exit ${String(result.status)}`);
 }

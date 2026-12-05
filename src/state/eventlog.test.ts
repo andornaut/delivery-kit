@@ -20,7 +20,8 @@ import {
   makeGame,
   type TestGame,
 } from "../testing/game.ts";
-import { EventLog, eventLogReport, logIdentity, workDone } from "./eventlog.ts";
+import { EventLog, workDone } from "./eventlog.ts";
+import { eventLogReport, logIdentity } from "./eventlog-read.ts";
 import { eventId, makeEvent, type RunnerEvent } from "./events.ts";
 import { busPaths } from "./paths.ts";
 
