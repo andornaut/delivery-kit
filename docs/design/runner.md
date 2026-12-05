@@ -75,3 +75,4 @@ and the contract suite exercises the installed CLI.
 | dk-0055 | Align Delivery Kit CLI ergonomics with Coordination Kit                            | [dk-0055.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0055.md) |
 | dk-0056 | Organize Delivery Kit around cohesive module boundaries                            | [dk-0056.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0056.md) |
 | dk-0065 | Separate gate responsibilities and event log readers                               | [dk-0065.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0065.md) |
+| dk-0066 | Associate runner scratch with its gate attempt                                     | [dk-0066.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0066.md) |
