@@ -16,7 +16,7 @@ interface GateAssociation {
 
 /** Associate only the fresh scratch that this invocation owns. */
 export function openGateAttempt(context: BusContext, association: GateAssociation) {
-  const { sha, slot, requestId } = association;
+  const { requestId, sha, slot } = association;
   const directory = join(context.paths.gateLogsDir, `gate-${sha.slice(0, 12)}`);
   mkdirSync(directory, { recursive: true });
   const logs = mkdtempSync(join(directory, "attempt."));
@@ -26,13 +26,13 @@ export function openGateAttempt(context: BusContext, association: GateAssociatio
     writeLines(
       `${logs}.json`,
       JSON.stringify({
-        schema: 1,
-        owner: { kind: "runner", appId: context.game.id },
         association: requestId === undefined ? { slot } : { requestId },
+        nextBoundary,
+        owner: { appId: context.game.id, kind: "runner" },
+        payload,
+        schema: 1,
         sha,
         status,
-        payload,
-        nextBoundary,
       }),
     );
   };
@@ -42,7 +42,6 @@ export function openGateAttempt(context: BusContext, association: GateAssociatio
     context.log(`bus: could not record gate scratch ${logs}: ${errorMessage(error)}`);
   }
   return {
-    logs,
     finish(status: Exclude<GateStatus, "checking">): void {
       try {
         record(
@@ -52,7 +51,9 @@ export function openGateAttempt(context: BusContext, association: GateAssociatio
             ? "remove checked attempt logs"
             : "operator confirms diagnostic use ended",
         );
-        if (status !== "passed") return;
+        if (status !== "passed") {
+          return;
+        }
         const current = lstatSync(logs);
         if (
           !current.isDirectory() ||
@@ -67,5 +68,6 @@ export function openGateAttempt(context: BusContext, association: GateAssociatio
         context.log(`bus: could not finalize gate scratch ${logs}: ${errorMessage(error)}`);
       }
     },
+    logs,
   };
 }
