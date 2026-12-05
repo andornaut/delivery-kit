@@ -1,0 +1,72 @@
+import { lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { writeLines } from "../../lib/files.ts";
+import { errorMessage } from "../../lib/values.ts";
+import type { BusContext } from "../context.ts";
+
+type GateStatus =
+  | "checking"
+  | "passed"
+  | "step-failed"
+  | "infrastructure-failed"
+  | "interrupted"
+  | "unknown";
+
+interface GateAssociation {
+  readonly sha: string;
+  readonly slot: number;
+  readonly requestId?: string;
+}
+
+/** Associate only the fresh scratch that this invocation owns. */
+export function openGateAttempt(context: BusContext, association: GateAssociation) {
+  const { sha, slot, requestId } = association;
+  const directory = join(context.paths.gateLogsDir, `gate-${sha.slice(0, 12)}`);
+  mkdirSync(directory, { recursive: true });
+  const logs = mkdtempSync(join(directory, "attempt."));
+  writeLines(join(logs, "commit.sha"), sha);
+  const identity = lstatSync(logs);
+  const record = (status: GateStatus, payload: string | null, nextBoundary: string): void => {
+    writeLines(
+      `${logs}.json`,
+      JSON.stringify({
+        schema: 1,
+        owner: { kind: "runner", appId: context.game.id },
+        association: requestId === undefined ? { slot } : { requestId },
+        sha,
+        status,
+        payload,
+        nextBoundary,
+      }),
+    );
+  };
+  try {
+    record("checking", logs, "gate outcome");
+  } catch (error) {
+    context.log(`bus: could not record gate scratch ${logs}: ${errorMessage(error)}`);
+  }
+  return {
+    logs,
+    finish(status: Exclude<GateStatus, "checking">): void {
+      try {
+        record(
+          status,
+          logs,
+          status === "passed"
+            ? "remove checked attempt logs"
+            : "operator confirms diagnostic use ended",
+        );
+        if (status !== "passed") return;
+        const current = lstatSync(logs);
+        if (!current.isDirectory() || current.dev !== identity.dev || current.ino !== identity.ino) {
+          throw new Error("attempt directory identity changed");
+        }
+        rmSync(logs, { recursive: true });
+        record(status, null, "closed");
+      } catch (error) {
+        context.log(`bus: could not finalize gate scratch ${logs}: ${errorMessage(error)}`);
+      }
+    },
+  };
+}

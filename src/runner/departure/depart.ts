@@ -1,5 +1,4 @@
 // One trunk-based departure under departure.lock. See "Departures" in docs/reference/runner.md.
-import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 
 import { holdLockAsync } from "@andornaut/coordination-kit/build/shared";
@@ -35,6 +34,7 @@ import {
   removeWorktree,
   skipReason,
 } from "../trunk.ts";
+import { openGateAttempt } from "./gate-attempt.ts";
 import { requestStore, validateRequest } from "./requests.ts";
 
 /** Seconds after its slot (a request: after it starts) that a departure re-checks a high load. */
@@ -384,10 +384,8 @@ async function gateAndPush(
   // A worktree left by an interrupted departure is replaced.
   await removeWorktree(context, work);
   await git(context.exec, game.repo, ["worktree", "add", "-q", "--detach", work, head]);
-  const gateDir = join(paths.gateLogsDir, `gate-${short}`);
-  mkdirSync(gateDir, { recursive: true });
-  const logs = mkdtempSync(join(gateDir, "attempt."));
-  writeLines(join(logs, "commit.sha"), head);
+  const gateAttempt = openGateAttempt(context, { ...attempt, sha: head });
+  const { logs } = gateAttempt;
   context.log(`${attempt.when} bus departs with main ${head}; gate logs: ${logs}`);
   const before = await treeFingerprint(context.exec, work);
   const unchanged = async (): Promise<string | undefined> =>
@@ -406,10 +404,14 @@ async function gateAndPush(
       ),
     sha: head,
     work,
+  }).catch((error: unknown) => {
+    gateAttempt.finish(error instanceof Interrupted ? "interrupted" : "unknown");
+    throw error;
   });
   if (!outcome.ok) {
     context.log(outcome.reason);
     if (outcome.failure === "infrastructure") {
+      gateAttempt.finish("infrastructure-failed");
       await removeWorktree(context, work);
       return blocked(
         context,
@@ -427,6 +429,7 @@ async function gateAndPush(
       outcome.stage,
       outcome.reason.split("\n")[0] ?? "",
     );
+    gateAttempt.finish("step-failed");
     await removeWorktree(context, work);
     return blocked(
       context,
@@ -442,6 +445,7 @@ async function gateAndPush(
   writeLines(join(work, ".bus-built.sha"), head);
   // The gate outcome coordination-kit's COMPLETE needs; gate_skipped is the docs-only counterpart.
   context.events.emit("gate_passed", head, `Gate passed for ${head}.`);
+  gateAttempt.finish("passed");
   const failed = await pushHead(context, attempt, head);
   if (failed !== undefined) {
     await removeWorktree(context, work);

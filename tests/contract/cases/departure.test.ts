@@ -12,6 +12,7 @@ import { SHA, type Workspace } from "../lib/workspace.ts";
 const RECIPIENT = "00000000-0000-4000-8000-000000000001";
 const EVERY_MINUTE = Array.from({ length: 60 }, (_, m) => String(m).padStart(2, "0"));
 const WRANGLER = "node_modules/wrangler/bin/wrangler.js";
+const GATE_ATTEMPTS = `gate-logs/gate-${SHA.slice(0, 12)}`;
 
 /** The gate outputs 1.0 copies out of its container with docker cp. */
 function copiedOut(ws: Workspace): string[] {
@@ -87,6 +88,16 @@ suite("departure", () => {
     expect(kinds(ws)).toEqual(expect.arrayContaining(["gate_passed", "push", "deploy_skipped"]));
     expect(deploys(ws)).toEqual([]);
     expect(ws.read("last-deploy-skipped.sha").trim()).toBe(SHA);
+    const attempts = ws.list(GATE_ATTEMPTS);
+    expect(attempts).toEqual([expect.stringMatching(/^attempt\..+\.json$/u)]);
+    expect(ws.readJson(`${GATE_ATTEMPTS}/${attempts[0]!}`)).toMatchObject({
+      association: { slot: expect.any(Number) },
+      nextBoundary: "closed",
+      owner: { appId: ws.game, kind: "runner" },
+      payload: null,
+      sha: SHA,
+      status: "passed",
+    });
   });
 
   contract(
@@ -258,6 +269,17 @@ suite("departure", () => {
         // Only the gate logs are copied out of a failed gate.
         const outputs = copiedOut(ws).filter((source) => source !== "/tmp/gate-logs/.");
         expect(outputs, failure).toEqual([]);
+        const files = ws.list(GATE_ATTEMPTS);
+        const receipt = files.find((file) => file.endsWith(".json"))!;
+        expect(files).toContain(receipt.slice(0, -5));
+        const payload = ws.path(GATE_ATTEMPTS, receipt.slice(0, -5));
+        expect(ws.readJson(`${GATE_ATTEMPTS}/${receipt}`)).toMatchObject({
+          nextBoundary: "operator confirms diagnostic use ended",
+          payload,
+          sha: SHA,
+          status: "step-failed",
+        });
+        expect(readFileSync(`${payload}/commit.sha`, "utf8").trim()).toBe(SHA);
       }
     },
     CASE_TIMEOUT_MS,

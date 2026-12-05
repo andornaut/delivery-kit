@@ -36,6 +36,14 @@ An unmigrated `bus/events` outbox blocks startup and remains in place. Use the
 
 The gate's npm cache is the Docker volume `delivery-kit-npm-<id>`.
 
+Each new gate log attempt has a sibling `attempt.<id>.json` receipt under
+`gate-logs/gate-<short-sha>/`. It records the app runner, full SHA, scheduled slot
+or ad hoc request, gate outcome, and any live log payload. After a verified pass,
+the gate's output has been consumed and the runner removes its exact log directory.
+The receipt remains with `payload: null`. Failed or interrupted gates preserve
+diagnostics until the delivery operator confirms the last consumer is done.
+Deployment artifacts remain governed by the separate pending-deployment lifecycle.
+
 Coordination Kit owns the external coordination state root. The legacy protocol used
 `<stateRoot>/accounting` and `<stateRoot>/transport/messages`. See the [Coordination Kit 3.0 migration](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/upgrading.md#from-21)
 for retirement and the current configuration pointer.
