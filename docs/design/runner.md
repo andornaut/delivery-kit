@@ -69,3 +69,4 @@ and the contract suite exercises the installed CLI.
 | dk-0054 | Make Delivery Kit app neutral                                                      | [dk-0054.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0054.md) |
 | dk-0055 | Align Delivery Kit CLI ergonomics with Coordination Kit                            | [dk-0055.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0055.md) |
 | dk-0056 | Organize Delivery Kit around cohesive module boundaries                            | [dk-0056.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0056.md) |
+| dk-0065 | Separate gate responsibilities and event log readers                               | [dk-0065.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0065.md) |
