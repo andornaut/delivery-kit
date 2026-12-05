@@ -6,12 +6,7 @@ import { errorMessage } from "../../lib/values.ts";
 import type { BusContext } from "../context.ts";
 
 type GateStatus =
-  | "checking"
-  | "passed"
-  | "step-failed"
-  | "infrastructure-failed"
-  | "interrupted"
-  | "unknown";
+  "checking" | "passed" | "step-failed" | "infrastructure-failed" | "interrupted" | "unknown";
 
 interface GateAssociation {
   readonly sha: string;
@@ -59,7 +54,11 @@ export function openGateAttempt(context: BusContext, association: GateAssociatio
         );
         if (status !== "passed") return;
         const current = lstatSync(logs);
-        if (!current.isDirectory() || current.dev !== identity.dev || current.ino !== identity.ino) {
+        if (
+          !current.isDirectory() ||
+          current.dev !== identity.dev ||
+          current.ino !== identity.ino
+        ) {
           throw new Error("attempt directory identity changed");
         }
         rmSync(logs, { recursive: true });
