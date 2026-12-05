@@ -12,12 +12,15 @@ cursor is the only state it reads back, so `status` reports drain without the st
 appends `runner.started` with its identity token, and `status` derives observer adoption from
 that line, the cursor and the last seen CLI, reading no store or work protocol.
 
-Each departure gates local `main` HEAD in an isolated container, pushes that exact SHA without
-force, watches CI for it and deploys on a pass. Fixes go forward: a red gate records
-`gate-failed/<sha>` and the next departure waits for a new commit. An install that exits 0 but
+A full departure gates local `main` HEAD in an isolated container, pushes that exact SHA without
+force and watches CI. If CI passes, deployment is enabled and the remote ref still matches,
+the runner deploys the gated build. An eligible
+[docs-only range](../reference/runner.md#departures) pushes and watches CI without a gate or deployment.
+Fixes go forward. A red gate records `gate-failed/<sha>` and the next departure waits for a
+new commit. An install that exits 0 but
 leaves out an optional package the commit's lock lists for the container's platform blocks the
-gate as infrastructure, so the next departure retries it. Only the one-minute load
-admits a departure; CPU and memory settings cap execution. The package check refuses a build
+gate as infrastructure, so the next departure retries it. One-minute load controls resource
+admission. CPU and memory settings cap execution. The package check refuses a build
 whose bundled coordination-kit is outside the supported range, and `status` reports the bundled
 version; before each departure the runner compares the loaded package with the installed one
 and finishes on the loaded code until an idle replacement. Desired delivery control is a persistent record that the runner observes.

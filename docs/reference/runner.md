@@ -22,11 +22,8 @@ during one pass is skipped, not replayed.
 For each due slot the observer calls the coordinator-installed `coordination-kit review deliver`,
 logs the line for its result, reports scheduled slots when `scheduledTicks` is set, then requests
 an event ingest ([Coordinator CLI seam](#coordinator-cli-seam)). coordination-kit composes and
-delivers the review and owns the per-slot receipt: a repeated call for a slot returns the recorded
-outcome without another send. The runner keeps no slot receipt. A typed
-`compaction-reserved` deferral retains the exact observed slot in memory for retry in a
-later pass. Each pass handles a newly due slot first and retries at most one retained slot.
-The runner never replays a missed slot.
+delivers the review and owns the per-slot receipt. For the conditions that allow a retry,
+see [Scheduled reviews](review.md#scheduled-reviews).
 
 A departure slot's `scheduled-status` report comes from whichever of the observer and that slot's
 departure appends it first. The observer compares the start epoch in `active-departure` with the
@@ -112,8 +109,8 @@ with `schema` 1, `version` and `distSha256`.
   stdout and one `coordination-kit:` stderr line, which the runner logs), a line that is not one
   JSON object, a second stdout line, a wrong `schema`, `kind`, app ID or `slot`, a timeout and an
   abort claim nothing. The runner logs them and continues; none stops a departure, prevents runner
-  start or ends the runner. The CLI checks for an abort before it writes a slot record, so killing
-  it never leaves a partial record.
+  start or ends the runner. On an ambiguous outcome, inspect Coordination Kit's slot receipt to
+  reconcile delivery.
 - **Timeout:** each spawn has a 45 s deadline. A pass can cross a minute boundary,
   especially when it also retries a reserved slot. On timeout or shutdown the runner kills the
   child's whole process group. The seam runs independently of departures and outside `departure.lock`.
@@ -154,15 +151,17 @@ The workspace CLI's `events ingest` reads it. The schema lives in `src/state/eve
 - **Lines:** one JSON object per line, terminated by `\n`. The file is opened with `O_APPEND`;
   each line is a single `write()` under 4096 bytes, then `fsync`. A `detail` that does not fit is
   cut at a character boundary and ends in `[truncated]`.
-- **Fields:** schema 1 app-mode lines use `appId` with an app-compatible CLI. Legacy
-  workspace lines use `game`. Coordination Kit 7.8.0 accepts either field and rejects
-  conflicting values. Other fields are `schema`, `id`, `kind`, `type`, `key`, `at`, `sha`,
-  `status`, `detail` and `work`. The event ID is the sha256 hex of
+- **Fields:** schema 1 lines use `appId` in app mode and `game` in legacy mode. The workspace
+  mode determines the log field independently of the installed CLI's subprocess selector.
+  Coordination Kit 7.8.0 accepts either field and rejects conflicting values. Other fields are
+  `schema`, `id`, `kind`, `type`, `key`, `at`, `sha`, `status`, `detail` and `work`. The
+  event ID is the sha256 hex of
   `${appId}\n${type}\n${key}`, using the same ID value for either spelling. `sha` is the key
   when it is a commit SHA or is set explicitly for `attempt-captured`. `at` is UTC to the
   second. `detail` carries the operator-facing text.
-- **At most once:** per `(type, key)`, through an in-memory ID set rebuilt at startup from the
-  unrotated log; coordination-kit's store keeps the older IDs unique. A failed append logs
+- **Deduplication:** the runner rebuilds an in-memory ID set from the live log at startup and
+  keeps it across rotations for the lifetime of the runner. Coordination Kit's store deduplicates
+  previously ingested IDs. A failed append logs
   `bus: event TYPE KEY not appended to events.jsonl (...); operator review required` to
   `runner.log` and stderr and never stops a departure. Every appended event requests an ingest.
 - **`runner.started`:** appended at each start once the startup probe settles, keyed by the
@@ -355,7 +354,7 @@ protocol or registry read):
   rotated `events.<epoch>.jsonl` when `events.jsonl` has none. Its token is the `token` field of
   its detail.
 - `current`: the record carries the running runner's token (`identity_status` `current`),
-  `bus/seam.json`'s last seen coordinator CLI is inside `COORDINATOR_CLI_RANGE`, and
+  the last seen coordinator CLI in `bus/seam.json` is in range for the workspace mode, and
   `events.cursor` names the record's file (by `firstId`, or inode and device for a file without
   one) with an offset past the record's line.
 - `stale`: the record carries a different token, for example a previous runner's while the new
@@ -371,7 +370,7 @@ protocol or registry read):
 | `no_runner_started`  | `unknown` | No complete `runner.started` line where the record is read                 |
 | `token_differs`      | `stale`   | The record's token is not the running runner's                             |
 | `cli_unseen`         | `unknown` | `bus/seam.json` holds no coordinator CLI identity                          |
-| `cli_out_of_range`   | `unknown` | The last seen coordinator CLI is outside `COORDINATOR_CLI_RANGE`           |
+| `cli_out_of_range`   | `unknown` | The last seen coordinator CLI is outside the workspace mode's range        |
 | `not_ingested`       | `unknown` | The cursor is absent, invalid, names another file or stops before the line |
 
 Departures, reviews and ingest never depend on the field; it records nothing, changes nothing
@@ -455,11 +454,11 @@ Delivery is trunk-based. Tech merges each reviewed feature branch into the game'
 a real merge or a fast-forward, and never pushes. There is no queue, batch merge,
 cherry-pick, rewrite or revert. Each scheduled or requested departure, under `departure.lock`:
 
-1. Restarts the CI watch of the pending deployment or the last push when it timed out or lost
-   GitHub authentication, then retries a pending deployment whose CI has passed.
-2. Reads the branch named by `git.main` in the canonical checkout and its remote counterpart
-   with `git ls-remote`. A request verifies its captured SHA against the local ref before step 1
-   and keeps that SHA through gate and push.
+1. Restarts timed-out or unauthenticated CI watches for the pending deployment and the last
+   push, then retries any pending deployment whose CI has passed. A requested departure first
+   reads the local branch named by `git.main`, verifies its captured SHA and keeps that SHA.
+2. For a scheduled departure, reads the local branch named by `git.main` in the canonical
+   checkout. Reads the remote counterpart with `git ls-remote` in both cases.
 3. Skips when HEAD is the remote `main` or the last pushed SHA, or has a `gate-failed/<sha>`
    record. Nothing new means nothing departs.
 4. Waits while the one-minute load is at or above `loadLimit`, re-checking it every 60 seconds
@@ -475,8 +474,8 @@ cherry-pick, rewrite or revert. Each scheduled or requested departure, under `de
    rejection is reported as `blocked-push` and nothing is pushed.
 8. Stages the deployment, then watches CI for that exact SHA. A docs-only range never deploys.
 
-The runner never fetches, checks out or moves a ref in the canonical checkout. Its only write there
-is the push of an exact SHA (and the scratch worktree's Git metadata).
+The runner leaves the checked-out files and local branch untouched. Git updates worktree
+metadata when adding or removing a gate worktree and can update the remote-tracking ref on push.
 
 - **Fix forward:** a red gate (install or a gate step exiting non-zero inside the running
   container) leaves `main` unpushed and records `gate-failed/<sha>`, so that SHA is never gated

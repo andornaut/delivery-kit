@@ -56,6 +56,7 @@ detached worktrees and use a Docker cache volume.
 | `desired`            | `state` (`enabled` or `paused`), `reason`, `requester`, `updatedAt` and `revision`.           |
 | `observed`           | Null before a runner claims control; otherwise `state`, `sha`, `updatedAt` and `runnerToken`. |
 | `activities`         | Activity IDs mapped to `state` (`checking`, `deploying` or `failed`), `sha` and `updatedAt`.  |
+| `lastFailure`        | Optional failed observation for the current runner token, or null.                            |
 
 The runner claims observations only after acquiring its singleton locks. Observation writes
 must match its token; an earlier runner cannot overwrite the current runner's observations.
@@ -92,9 +93,10 @@ locks are free and its runner token matches the identity and lock token.
 
 ## Adopt persistent control
 
-Tech installs the upgraded package and replaces its runner only while idle. Before starting
-the new runner, `game-coordinator` uses the upgraded CLI to explicitly initialize the approved desired
-states. An older installed CLI does not implement `control`:
+During an idle, drained replacement, initialize any missing desired record with the upgraded
+CLI and the approved state. In app mode, use the [active bus owner's binding](commands.md#app-mode-authorization)
+and pass that exact role as `--requester`. In a legacy workspace with a registered
+`game-coordinator`, use the corresponding command for each approved state.
 
 ```bash
 delivery-kit control --game GAME_ID --state paused \

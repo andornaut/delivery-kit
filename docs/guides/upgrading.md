@@ -4,12 +4,19 @@ Installation, version-specific upgrade steps and removed command forms.
 
 ## Install and pin
 
-Pin the released Delivery Kit asset as a devDependency and commit the lockfile integrity.
-Each runner uses its app's installed Delivery Kit, which bundles the Coordination Kit utilities
-it needs. Install Coordination Kit directly at the workspace root for coordination commands and
-for the review and ingest CLI that the runner spawns. App mode requires Coordination Kit 7.8.0 or
-later within the supported range. See [Pin guard](../reference/runner.md#pin-guard) for legacy compatibility
-and the [app-mode upgrade procedure](#opt-in-to-app-mode) for adoption and rollback.
+Each runner uses its app's installed Delivery Kit. Pin the release as a devDependency in the
+app checkout and commit the manifest and lockfile. For [Delivery Kit 8.9.0](https://github.com/andornaut/delivery-kit/releases/tag/v8.9.0),
+use Node.js 24.21.0 or later and install the release asset.
+
+```bash
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v8.9.0/delivery-kit-8.9.0.tgz
+```
+
+Delivery Kit bundles the Coordination Kit utilities it needs. Pin Coordination Kit separately
+at the workspace root for coordination commands and for the review and ingest CLI the runner
+spawns. Delivery Kit 8.9.0 bundles 10.1.0 and supports installed CLIs in `>=7.8.0 <11.0.0`
+for app mode and `>=3.0.0 <11.0.0` for legacy mode. See the [Coordination Kit 10 upgrade](#move-the-workspace-reader-to-coordination-kit-10)
+for replacement order and the [app-mode upgrade procedure](#opt-in-to-app-mode) for adoption and rollback.
 
 Change a pin via the devDependency and lockfile, run `npm ci`, then replace the runner while idle
 and drained.
@@ -58,7 +65,7 @@ compaction and its policy events. The review brief, event ingest,
    Delivery Kit resident at its idle, drained singleton boundary. Verify the
    exact pin, effective controls, event ingestion and scheduled review route.
 2. After every resident runs Delivery Kit 8.9, follow the
-   [Coordination Kit 10 upgrade notes](https://github.com/andornaut/coordination-kit/blob/v10.1.0/docs/guides/upgrading.md)
+   [Coordination Kit 10 upgrade notes](https://github.com/andornaut/coordination-kit/blob/v10.1.0/docs/guides/upgrading.md#coordination-kit-100)
    to move the workspace reader to 10.1.0. An older resident reports a 10.x
    CLI out of range and defers reviews and event delivery.
 3. Verify the first genuine scheduled review and the next ordinary departure

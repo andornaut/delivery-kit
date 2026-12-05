@@ -32,8 +32,9 @@ and validates its registry and route when those files are present.
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition or an unavailable
 read, 2 for a usage error or an unexpected failure, and 3 for a refused `run` (held singleton locks or an
 unmigrated legacy outbox). `run` exits 130 on `SIGINT` and 143 on `SIGTERM`. Errors, a
-refused runner start and a refused request go to stderr prefixed `delivery-kit:`. `--help` is
-generated from each command's parser options, so it lists every flag a command accepts.
+refused runner start and a refused request go to stderr prefixed `delivery-kit:`. The main
+help lists the global root option and the legacy selector alias. Command help lists the
+canonical forms.
 
 ## App-mode authorization
 
@@ -56,8 +57,8 @@ See [Configuration](configuration.md#app-mode) to declare the grants and
   An invalid ID exits 1. Omitting `--id` exits 2.
 - `control` persists the desired state approved for the app. The command changes
   admission for subsequent departures without starting a runner or terminating an active batch.
-  `reason` must be non-empty and `requester` resolves through the registry to a role. Stdout is
-  the desired record as one JSON line.
+  `reason` must be non-blank and at most 4096 characters. In legacy mode, `requester` resolves
+  through the registry to a role. Stdout is the desired record as one JSON line.
 - `status --scope app:ID` and `status --scope ID` select one app with the same report as
   `status --app ID`. Use a single selector. Add `--resources` to print the resource report
   in place of the JSON status.

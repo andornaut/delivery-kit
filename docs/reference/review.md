@@ -31,7 +31,8 @@ ingest`. Coordination Kit stores the events and advances `bus/events.cursor`. It
 named recipient actionable outcomes and one COMPLETE report for each successful departure.
 Routine progress stays in event history.
 
-Events are appended at most once per `(type, key)`. Each `blocked-*` report states its own remedy:
+The runner and ingest [deduplicate events](runner.md#event-log) by their stable IDs. Each
+`blocked-*` report states its own remedy:
 `blocked-load` skips the attempt when its 15-minute load window expires at or above
 `loadLimit`. A later departure can retry `blocked-load`, `blocked-gate`, `blocked-fetch` and
 transient push failures. A red gate needs a fix merged on main, a non-fast-forward needs Tech

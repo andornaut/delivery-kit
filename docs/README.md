@@ -1,8 +1,9 @@
 # Documentation
 
-Each app has a repository, `delivery-kit.json`, credentials and a schedule. The workspace root
-holds `config.json`, the registry and runner state under `var/`. A single app can use its own
-repository as the workspace root.
+Each app has a repository and a `delivery-kit.json` that defines its delivery schedule. The
+workspace root holds `coordination-kit.json` and the ignored `.coordination-kit/` state directory by
+default. Existing workspaces can use `config.json` and `var/`. A single app can use its own
+repository as the workspace root. See [configuration](reference/configuration.md) for bus paths.
 
 [Coordination Kit](https://github.com/andornaut/coordination-kit) owns the role registry, durable
 role messages, harness adapters, inbox review and the work store. The resident runner calls the

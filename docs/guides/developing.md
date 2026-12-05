@@ -39,14 +39,15 @@ Remove them when upstream resolves the patched versions without overrides.
 Explicit source or contract paths passed to `npm run verify --` select the corresponding
 suite; unscoped filters apply to both. Standalone `npm run contract -- --lock` regenerates
 the contract lockfile with native npm. Ordinary Git commits run serial local lint-staged,
-with direct Prettier and ESLint fixes that preserve Git's staged/unstaged workflow.
+with Prettier fixes for supported staged files and ESLint fixes for staged JavaScript modules.
 
 CI runs the same native npm commands directly on the runner with the pinned Node version.
 Its `changes` and `lint` jobs run on pushes to `main` and `release-*` branches and on pull
 requests. `lint` checks types, Prettier, ESLint and Markdown. The separate attribution workflow
 runs on branch pushes and pull requests. The `build`, `test`, `contract` and `package` jobs
 skip when the classifier finds a non-empty diff entirely under `docs/`. A change to the
-[root README](../../README.md), an empty diff, a forced push, a new branch or an unverified base runs every job.
+[root README](../../README.md), an empty diff, a forced push, a new branch or a base that cannot
+be verified as an ancestor runs every job.
 
 Package inspection always reports `immutableCommitClaim: false`. Snapshot metadata retains
 `CHECK_REVISION`, `CHECK_SOURCE_SHA256` and `CHECK_SOURCE_DIRTY` when supplied; native
