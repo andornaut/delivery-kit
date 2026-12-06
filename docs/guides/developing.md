@@ -21,7 +21,7 @@ Native npm commands run directly wherever they are invoked. Local prerequisites 
 pinned Node version and the root and contract dependencies.
 Install dependencies with `npm ci` and `npm --prefix tests/contract ci`.
 
-WORKAROUND: root overrides keep `markdownlint-cli2` 0.24.0 on patched Markdown and math
+WORKAROUND: root overrides keep `markdownlint-cli2` 0.24.2 on patched Markdown and math
 dependencies for [GHSA-gg6h-894w-4m9c](https://github.com/advisories/GHSA-gg6h-894w-4m9c)
 and [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
 Remove them when upstream resolves the patched versions without overrides.
