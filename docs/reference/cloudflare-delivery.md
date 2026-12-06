@@ -1,0 +1,109 @@
+# Protected Cloudflare delivery
+
+A game includes the [caller fixture](../../examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
+at .github/workflows/delivery-artifact.yml and replaces its placeholder pin
+with an approved full Delivery Kit commit. It calls .github/workflows/cloudflare-delivery.yml
+on main pushes. Keep the outer job name Protected delivery and the inner names
+Build delivery artifact and Deploy to Cloudflare. The runner observes the
+qualified job names.
+
+## Caller interface
+
+| Input              | Meaning                                                                                                                                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes main and the admission marker.                                                                                            |
+| build_command      | Locked install and release build, run in the exact game checkout without production credentials.                                                                                        |
+| output_directory   | Game-relative deploy output directory, default dist.                                                                                                                                    |
+| wrangler_config    | Game-relative JSON or JSONC config, default wrangler.jsonc.                                                                                                                             |
+| required_checks    | JSON array with workflow and jobs fields. Each workflow is a filename in .github/workflows. Defaults to AI attributions in ai-attributions.yml and Changes, Lint, and Test in test.yml. |
+
+The caller grants contents, actions and checks read access. Supply
+DELIVERY_ADMISSION_ACTOR_ID as a repository variable and CLOUDFLARE_API_TOKEN
+only as a secret of the caller repository's production environment.
+
+## Admission and retry
+
+A read-only eligibility job checks the lightweight tag
+refs/tags/delivery-kit-admitted/<sha>. A confirmed missing tag skips both
+jobs. For the runner's actor, eligibility retries 404s for 30 seconds to
+allow for ref visibility after the atomic push. A present tag with a wrong
+target or an unreadable ref fails. If visibility takes longer than the
+bounded wait, the runner must treat the skipped deploy as a failed
+admitted departure. A subsequent full rerun can pick up the visible tag.
+
+The admitted jobs check the original push actor, workflow identity, exact SHA,
+current main and marker. The operator
+restricts main and protects creation, updates and deletion in the marker
+namespace, with the authorized runner allowed to create markers. Configure
+production for the main branch only and protect review of workflow changes
+on main. Marker retention stays with the operator and runner.
+
+The build uploads the exact output directory, config and a root manifest
+as one immutable artifact identified by the run and producing attempt.
+Hidden build data, including .assetsignore and .worker, is retained.
+The upload reads the output from the build checkout. The deploy job moves
+the downloaded assets into its upload directory on the same filesystem.
+The deploy job validates the precise artifact ID and recorded SHA-256 against
+GitHub, verifies the successful producing job, and downloads with digest
+verification enabled. A rerun of Deploy to Cloudflare alone uses the retained
+build output and does not rerun the build. If the artifact expires, that rerun
+fails. A rerun that includes the build produces a new attempt's artifact.
+
+GitHub serializes production jobs within the caller repository. After the
+environment wait, the deploy job checks admission and waits for the newest
+same-repository push run of each required workflow at the exact SHA. It binds
+each required job to a successful GitHub Actions check in that run's check
+suite. A failed-jobs-only rerun can reuse a successful job from an earlier
+attempt of the same run. Required jobs must succeed. Test may be skipped only in test.yml with a
+verified Changes job and a nonempty docs-only diff on the exact non-forced
+push. The check includes both sides of renames. An incomplete diff fails
+to qualify the skip. The runner should admit only commits for which
+deployment is needed.
+
+The final main and marker reads happen immediately before the credential-bearing
+step. GitHub and Cloudflare cannot make those reads and the upload one atomic
+transaction. The production queue covers this workflow's jobs in one repository.
+Each caller owns its Cloudflare Worker target.
+
+## Deployable data and tools
+
+The output is static assets with an optional already-built JavaScript Worker.
+Wrangler's assets.directory must resolve to output_directory. An optional
+main must be a JavaScript file inside that output. The workflow rewrites
+these two paths into a disposable upload directory. It retains the other
+allowed config options and rejects unknown top-level options, local builds,
+alternate config, containers, escaping paths, links, special files and
+dependency directories. The current games' assets-only and Worker layouts
+use the same interface.
+
+The protected job checks out the reusable workflow's repository at
+job.workflow_sha using GitHub's job context. It installs the checked-in
+Wrangler lock with lifecycle scripts disabled. It validates the config
+before the Cloudflare token is available and uses that exact Wrangler
+installation with --no-bundle. The protected job consumes only game data
+from the build artifact.
+
+The checked-in fixture and local tests cover the caller shape and exercise
+admission, run attempts, check identity and deployed file layout with local
+data. GitHub documents the workflow identity fields and queue: max.
+Actionlint 1.7.12 reports these fields as unknown. Qualify real
+hosted runs and effective repository restrictions before adoption.
+
+## GitHub capabilities
+
+GitHub plan and repository settings control environment availability,
+branch restrictions, and tag rulesets. On private repositories, environments
+and rulesets require an eligible paid plan. Required environment reviewers
+and wait timers have further plan limits. The read-only workflow token
+checks refs and identities. An operator must verify the effective protections
+and bypass actors before adoption. Private reusable workflow access alone
+does not grant its caller token checkout access to another private repository.
+This workflow requires read access to the callable kit source at its exact
+SHA. Keep that source accessible to the caller token or qualify authenticated
+tool checkout separately.
+
+- [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+- [GitHub rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)
+- [GitHub reusable workflows](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations)
+- [GitHub job context](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context)
+- [GitHub concurrency queues](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)

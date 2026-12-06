@@ -1,0 +1,19 @@
+name: Delivery artifact
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  protected-delivery:
+    name: Protected delivery
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    # Replace this fixture pin with the approved full Delivery Kit workflow commit.
+    uses: andornaut/delivery-kit/.github/workflows/cloudflare-delivery.yml@0000000000000000000000000000000000000000
+    with:
+      admission_actor_id: ${{ fromJSON(vars.DELIVERY_ADMISSION_ACTOR_ID) }}
+      build_command: npm ci --ignore-scripts --no-audit --no-fund && npm run build

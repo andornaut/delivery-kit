@@ -1,0 +1,9 @@
+{
+  "name": "delivery-kit-protected-wrangler",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "jsonc-parser": "3.3.1",
+    "wrangler": "4.169.0"
+  }
+}

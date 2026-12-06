@@ -1,0 +1,224 @@
+name: Cloudflare delivery
+on:
+  workflow_call:
+    inputs:
+      admission_actor_id:
+        description: Numeric GitHub account ID of the authorized runner push actor
+        required: true
+        type: number
+      build_command:
+        description: Locked install and release build command in the caller checkout
+        required: true
+        type: string
+      output_directory:
+        description: Caller-relative directory containing the entire deployable output
+        default: dist
+        type: string
+      wrangler_config:
+        description: Caller-relative JSON or JSONC configuration
+        default: wrangler.jsonc
+        type: string
+      required_checks:
+        description: JSON array of independent push workflow files and their exact job names
+        default: >-
+          [{"workflow":"ai-attributions.yml","jobs":["AI attributions"]},
+          {"workflow":"test.yml","jobs":["Changes","Lint","Test"]}]
+        type: string
+
+permissions: {}
+
+jobs:
+  eligibility:
+    name: Check delivery admission
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    outputs:
+      admitted: ${{ steps.marker.outputs.admitted }}
+    steps:
+      - name: Look for the exact lightweight admission tag
+        id: marker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ADMISSION_ACTOR_ID: ${{ inputs.admission_actor_id }}
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFileSync } from "node:fs";
+          import { setTimeout } from "node:timers/promises";
+          const { env } = process;
+          if (env.GITHUB_EVENT_NAME !== "push" || env.GITHUB_REF !== "refs/heads/main" ||
+              !/^[a-f0-9]{40}$/u.test(env.GITHUB_SHA) ||
+              !/^[1-9][0-9]*$/u.test(env.ADMISSION_ACTOR_ID)) {
+            throw new Error("Expected a main push and the authorized admission actor ID");
+          }
+          const tag = "tags/delivery-kit-admitted/" + env.GITHUB_SHA;
+          const base = env.GITHUB_API_URL + "/repos/" + env.GITHUB_REPOSITORY + "/git/ref/";
+          const options = {
+            headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + env.GH_TOKEN },
+            redirect: "error",
+          };
+          // An atomic push may become visible to the branch event before the REST ref read.
+          const attempts = env.GITHUB_ACTOR_ID === env.ADMISSION_ACTOR_ID ? 7 : 1;
+          async function get(ref) {
+            return fetch(base + ref, { ...options, signal: AbortSignal.timeout(10_000) });
+          }
+          for (let attempt = 1; attempt <= attempts; attempt++) {
+            const response = await get(tag);
+            if (response.ok) {
+              const marker = await response.json();
+              if (marker.ref !== "refs/" + tag || marker.object?.type !== "commit" ||
+                  marker.object?.sha !== env.GITHUB_SHA) {
+                throw new Error("Admission tag does not name the exact commit");
+              }
+              appendFileSync(env.GITHUB_OUTPUT, "admitted=true\n");
+              break;
+            }
+            if (response.status !== 404) {
+              throw new Error("Admission tag API returned " + response.status);
+            }
+            if (attempt < attempts) {
+              await setTimeout(5_000);
+              continue;
+            }
+            // A working main read distinguishes a missing tag from a token that sees no refs.
+            const main = await get("heads/main");
+            if (!main.ok || (await main.json()).ref !== "refs/heads/main") {
+              throw new Error("Cannot establish whether the admission tag is absent");
+            }
+            appendFileSync(env.GITHUB_OUTPUT, "admitted=false\n");
+          }
+          JS
+
+  build:
+    name: Build delivery artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+      build_attempt: ${{ github.run_attempt }}
+    steps:
+      - &checkout_kit
+        name: Check out the callable workflow's tool files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: kit
+          sparse-checkout: .github/cloudflare-delivery
+          persist-credentials: false
+      - &setup_tools
+        name: Set up the pinned tool Node version
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+          package-manager-cache: false
+      - &admission
+        name: Confirm exact actor, workflow, main and admission tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ADMISSION_ACTOR_ID: ${{ inputs.admission_actor_id }}
+          CALLABLE_SHA: ${{ job.workflow_sha }}
+          CALLABLE_REPOSITORY: ${{ job.workflow_repository }}
+          CALLABLE_PATH: ${{ job.workflow_file_path }}
+        run: node kit/.github/cloudflare-delivery/workflow.mjs admit
+      - name: Check out the admitted game commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: game
+          persist-credentials: false
+      - name: Set up the game's Node version
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: game/.nvmrc
+          package-manager-cache: false
+      - name: Build the admitted commit
+        working-directory: game
+        env:
+          BUILD_COMMAND: ${{ inputs.build_command }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash --noprofile --norc -e -u -o pipefail -c "$BUILD_COMMAND"
+      - name: Prepare the artifact
+        id: pack
+        env:
+          OUTPUT_DIRECTORY: ${{ inputs.output_directory }}
+          WRANGLER_CONFIG: ${{ inputs.wrangler_config }}
+        run: node kit/.github/cloudflare-delivery/workflow.mjs pack
+      - name: Retain the immutable build
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: delivery-kit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.pack.outputs.paths }}
+          include-hidden-files: true
+          overwrite: false
+          if-no-files-found: error
+          compression-level: 0
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: build
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    concurrency:
+      group: delivery-kit-production
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - *checkout_kit
+      - *setup_tools
+      - *admission
+      - name: Verify the producing attempt and immutable artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ATTEMPT: ${{ needs.build.outputs.build_attempt }}
+          ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.build.outputs.artifact_digest }}
+        run: node kit/.github/cloudflare-delivery/workflow.mjs artifact
+      - name: Download that artifact from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+          path: ${{ runner.temp }}/delivery-artifact
+          digest-mismatch: error
+      - name: Install the callable workflow's frozen deployment tools
+        working-directory: kit/.github/cloudflare-delivery
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Validate and stage deployment data
+        env:
+          BUILD_ATTEMPT: ${{ needs.build.outputs.build_attempt }}
+          OUTPUT_DIRECTORY: ${{ inputs.output_directory }}
+          WRANGLER_CONFIG: ${{ inputs.wrangler_config }}
+        run: node kit/.github/cloudflare-delivery/workflow.mjs prepare
+      - name: Verify the required check identities and recheck admission
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ADMISSION_ACTOR_ID: ${{ inputs.admission_actor_id }}
+          CALLABLE_SHA: ${{ job.workflow_sha }}
+          CALLABLE_REPOSITORY: ${{ job.workflow_repository }}
+          CALLABLE_PATH: ${{ job.workflow_file_path }}
+          REQUIRED_CHECKS: ${{ inputs.required_checks }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_FORCED: ${{ github.event.forced }}
+        run: node kit/.github/cloudflare-delivery/workflow.mjs checks
+      - name: Upload the validated build without bundling
+        working-directory: ${{ runner.temp }}/delivery-cwd
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          exec node "$GITHUB_WORKSPACE/kit/.github/cloudflare-delivery/node_modules/wrangler/bin/wrangler.js" \
+            deploy --config wrangler.json --no-bundle --tag "$GITHUB_SHA"
