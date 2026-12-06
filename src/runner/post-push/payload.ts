@@ -33,6 +33,7 @@ const PRIVATE_ENTRY = /^(?:\.git|\.npmrc|\.env(?:\..*)?|\.dev\.vars(?:\..*)?|\.w
 const CONFIG = "wrangler.jsonc";
 const MARKER = ".bus-built.sha";
 const MODE = 0o777;
+const SETUID_OR_STICKY = 0o5000;
 
 function directory(path: string, create = false): boolean {
   const parent = dirname(path);
@@ -145,7 +146,7 @@ class Materializer {
   copy(source: string, target: string, packageRoot = false): void {
     const stat = lstatSync(source);
     if (stat.isDirectory()) {
-      if ((stat.mode & 0o7000) !== 0) {
+      if ((stat.mode & SETUID_OR_STICKY) !== 0) {
         throw new Error(`Unsafe mode on payload directory: ${source}`);
       }
       mkdirSync(target, { mode: 0o700 });
@@ -183,11 +184,13 @@ class Materializer {
 function digestTree(path: string, directoryModes?: ReadonlyMap<string, number>): string {
   const tree = createHash("sha256").update("delivery-kit payload v1\n");
   const buffer = Buffer.allocUnsafe(128 * 1024);
+  // Sealing clears inherited SGID when it applies the final rwx modes to staging.
+  const unsafeDirectoryMode = directoryModes === undefined ? 0o7000 : SETUID_OR_STICKY;
   function visit(pathname: string, name: string): void {
     const stat = lstatSync(pathname);
     if (stat.isDirectory()) {
       const mode = directoryModes?.get(pathname) ?? stat.mode & MODE;
-      if ((stat.mode & 0o7000) !== 0) {
+      if ((stat.mode & unsafeDirectoryMode) !== 0) {
         throw new Error(`Unsafe mode on payload directory: ${pathname}`);
       }
       tree.update(`${JSON.stringify([name, "directory", mode])}\n`);
