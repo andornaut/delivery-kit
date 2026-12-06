@@ -7,7 +7,6 @@ import type { BusContext } from "../context.ts";
 
 export const DELIVERY_WORKFLOW = "delivery-artifact.yml";
 export const DELIVERY_WORKFLOW_PATH = `.github/workflows/${DELIVERY_WORKFLOW}`;
-export const DELIVERY_BUILD_JOB = "Protected delivery / Build delivery artifact";
 export const DELIVERY_JOB = "Protected delivery / Deploy to Cloudflare";
 
 /** The protected, lightweight ref pushed atomically with a gated main update. */
