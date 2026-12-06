@@ -4,6 +4,6 @@
   "type": "module",
   "dependencies": {
     "jsonc-parser": "3.3.1",
-    "wrangler": "4.169.0"
+    "wrangler": "4.171.0"
   }
 }
