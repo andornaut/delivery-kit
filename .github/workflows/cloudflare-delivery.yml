@@ -35,6 +35,10 @@ jobs:
   eligibility:
     name: Check delivery admission
     runs-on: ubuntu-24.04
+    # Keep the short ref lookup within 3 minutes, including checkout and tag visibility.
+    # Build gets 30 minutes for setup, compilation and artifact upload. Deploy gets 40
+    # minutes for staging, the 30-minute required-check wait and Wrangler upload.
+    # These caps bound runner time on a stall. Drift recognizes "has hung rather than".
     timeout-minutes: 3
     permissions:
       contents: read
