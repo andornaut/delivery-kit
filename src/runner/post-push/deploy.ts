@@ -193,7 +193,8 @@ async function finishPending(context: BusContext, pending: PendingDeploy): Promi
     );
     return false;
   }
-  const status = await upload(context, pending);
+  const log = join(paths.deployDir, `${sha}.log`);
+  const status = await upload(context, pending, log);
   if (status === undefined) {
     return false;
   }
@@ -238,6 +239,7 @@ function legacyAssets(work: string, sha: string): boolean {
 async function upload(
   context: BusContext,
   pending: PendingDeploy,
+  log: string,
 ): Promise<number | null | undefined> {
   const { paths } = context;
   const { sha } = pending;
@@ -267,7 +269,6 @@ async function upload(
       }
     }
     ensureDir(paths.deployDir);
-    const log = join(paths.deployDir, `${sha}.log`);
     context.events.emit(
       "deploy_retry",
       sha,
