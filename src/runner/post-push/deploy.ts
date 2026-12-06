@@ -1,5 +1,6 @@
 // Deployment of already-gated assets after the exact pushed SHA passes CI.
 import {
+  constants,
   cpSync,
   existsSync,
   mkdtempSync,
@@ -254,9 +255,10 @@ async function upload(
         const sealed = verifyPayload(paths.deployDir, pending.digest);
         scratch = mkdtempSync(join(paths.deployDir, "upload-"));
         cpSync(sealed, scratch, {
+          mode: constants.COPYFILE_FICLONE,
+          preserveTimestamps: true,
           recursive: true,
           verbatimSymlinks: true,
-          preserveTimestamps: true,
         });
         work = scratch;
       } catch (error) {
@@ -449,10 +451,20 @@ export async function prepareDeploy(
     }
     const digest = sealPayload(paths.deployDir, gated.work, gated.sha);
     const prepared: SealedDeploy = { schema: 1, sha: gated.sha, digest, attempt };
+    if (previous !== undefined) {
+      recordAbandoned(paths, previous);
+    }
     writeLines(preparedFile(paths), JSON.stringify(prepared));
     retirePayloads(context);
     await removeWorktree(context, gated.work);
   });
+}
+
+function recordAbandoned(paths: BusPaths, prepared: SealedDeploy): void {
+  writeLines(
+    join(paths.deployDir, `${prepared.sha}.${prepared.digest}.abandoned`),
+    JSON.stringify(prepared),
+  );
 }
 
 async function promotePrepared(context: BusContext, prepared: SealedDeploy): Promise<void> {
@@ -542,7 +554,9 @@ async function stagePending(
     return;
   }
   await supersede(context, sha);
-  if (readPrepared(paths) !== undefined) {
+  const previous = readPrepared(paths);
+  if (previous !== undefined) {
+    recordAbandoned(paths, previous);
     unlinkSync(preparedFile(paths));
     fsyncDirectory(paths.deployDir);
     retirePayloads(context);
