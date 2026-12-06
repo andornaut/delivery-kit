@@ -210,7 +210,10 @@ suite("status", () => {
     const loop = await hold(ws.path("loop.lock"));
     try {
       ws.write("active-departure", "1793556000\n");
-      ws.write("deploy-pending", JSON.stringify({ attempt: "test", schema: 2, sha: "a".repeat(40) }));
+      ws.write(
+        "deploy-pending",
+        JSON.stringify({ attempt: "test", schema: 2, sha: "a".repeat(40) }),
+      );
       ws.write(`ci/${"b".repeat(40)}.status`, "running\n");
       ws.write("last-push.sha", "d".repeat(40) + "\n");
       ws.write("requests/one.json", JSON.stringify({ state: "started" }));
