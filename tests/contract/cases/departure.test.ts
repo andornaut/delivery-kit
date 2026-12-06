@@ -1,25 +1,23 @@
 // Scheduled departures use real Git identity with controlled remote, Docker, GitHub and Wrangler
 // behaviour. Every case drives `run` under the virtual clock.
 import { mkdirSync, readFileSync, rmdirSync } from "node:fs";
-import { basename, dirname } from "node:path";
 import { expect } from "vitest";
 
 import { execute, impl, type Resident, startRunner, startRunnerAt } from "../lib/adapter.ts";
 import { CASE_TIMEOUT_MS, contract, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
 import { hold } from "../lib/locks.ts";
+import {
+  admissionRef,
+  attachRemote,
+  commitWorkflow,
+  seedLegacyPending,
+  serveDeployment,
+} from "../lib/protected-delivery.ts";
 import { at, LOAD_WAIT_SECONDS, sleep } from "../lib/time.ts";
-import { type Call, SHA, type Workspace } from "../lib/workspace.ts";
+import { SHA, type Workspace } from "../lib/workspace.ts";
 
 const RECIPIENT = "00000000-0000-4000-8000-000000000001";
 const EVERY_MINUTE = Array.from({ length: 60 }, (_, m) => String(m).padStart(2, "0"));
-const WRANGLER_CONFIG =
-  '{"name":"fixture","compatibility_date":"2025-01-01","assets":{"directory":"./dist"}}\n';
-const WRANGLER_PACKAGE = {
-  bin: { wrangler: "bin/wrangler.js" },
-  name: "wrangler",
-  type: "module",
-  version: "4.0.0",
-};
 const GATE_ATTEMPTS = `gate-logs/gate-${SHA.slice(0, 12)}`;
 
 /** The gate outputs 1.0 copies out of its container with docker cp. */
@@ -40,7 +38,7 @@ function bus(
     departures: options.departures ?? EVERY_MINUTE,
     timezone: "America/Toronto",
   };
-  ws.config.git = { main: "main", remote: "origin", github: options.github ?? "" };
+  ws.config.git = { main: "main", remote: "origin", github: options.github ?? "fixture/project" };
   if (options.reports ?? true) {
     ws.writeRegistry({
       schema: 1,
@@ -58,33 +56,6 @@ function pushCalls(ws: Workspace) {
 
 function pushes(ws: Workspace): number {
   return pushCalls(ws).length;
-}
-
-function deployRecord(ws: Workspace, ...path: string[]) {
-  const record = ws.readJson<{ attempt: unknown; digest: string; schema: number; sha: string }>(
-    ...path,
-  );
-  expect(record).toEqual({
-    attempt: expect.anything(),
-    digest: expect.stringMatching(/^[0-9a-f]{64}$/u),
-    schema: 1,
-    sha: SHA,
-  });
-  return record;
-}
-
-function expectUpload(ws: Workspace, call: Call): void {
-  expect(dirname(call.cwd)).toBe(ws.path("deploy"));
-  expect(basename(call.cwd)).toMatch(/^upload-/u);
-  expect(call).toMatchObject({
-    config: WRANGLER_CONFIG,
-    dist: { "index.html": SHA.slice(0, 8) },
-    gitMetadata: false,
-    manifest: WRANGLER_PACKAGE,
-  });
-  expect(call.args).toEqual(
-    expect.arrayContaining(["--config", "wrangler.jsonc", "--tag", "--message", "--no-bundle"]),
-  );
 }
 
 /**
@@ -135,6 +106,7 @@ suite("departure", () => {
     const runner = await departOnce(ws, () => kinds(ws).includes("deploy_skipped"));
     await runner.stop();
     expect(kinds(ws)).toEqual(expect.arrayContaining(["gate_passed", "push", "deploy_skipped"]));
+    expect(pushCalls(ws)[0]?.args).not.toContain(`${SHA}:${admissionRef(SHA)}`);
     expect(deploys(ws)).toEqual([]);
     expect(ws.read("last-deploy-skipped.sha").trim()).toBe(SHA);
     const attempts = ws.list(GATE_ATTEMPTS);
@@ -154,175 +126,178 @@ suite("departure", () => {
     async () => {
       const ws = workspace();
       bus(ws);
-      ws.updateControl(
-        (c) => (c.git = { files: "docs/reference/runner.md\ndocs/guides/upgrading.md" }),
-      );
-      impl.offer(ws, ["bus/docs"]);
+      attachRemote(ws);
+      const sha = ws.commit("fixture docs", { "docs/reference/runner.md": "Fixture\n" });
       const runner = await departOnce(ws, () => kinds(ws).includes("ci_success"));
       await runner.stop();
       expect(pushes(ws)).toBe(1);
+      expect(ws.git("ls-remote", "origin", "refs/heads/main", admissionRef(sha))).toBe(
+        `${sha}\trefs/heads/main`,
+      );
       expect(containers(ws)).toEqual([]);
       expect(deploys(ws)).toEqual([]);
       expect(ws.exists("deploy-pending")).toBe(false);
-      expect(ws.read("last-deploy-skipped.sha").trim()).toBe(SHA);
+      expect(ws.read("last-deploy-skipped.sha").trim()).toBe(sha);
       // The inputs of coordination-kit's COMPLETE projection: gate skipped, push, CI, deployment.
       const outcome = (type: string) => {
         const event = ws.events().find((row) => row.type === type);
         return [event?.kind, event?.status, event?.sha];
       };
-      expect(outcome("gate_skipped")).toEqual(["gate", "skipped", SHA]);
-      expect(outcome("push")).toEqual(["push", "ok", SHA]);
-      expect(outcome("deploy_skipped")).toEqual(["deploy", "skipped", SHA]);
-      expect(outcome("ci_success")).toEqual(["ci", "ok", SHA]);
+      expect(outcome("gate_skipped")).toEqual(["gate", "skipped", sha]);
+      expect(outcome("push")).toEqual(["push", "ok", sha]);
+      expect(outcome("deploy_skipped")).toEqual(["deploy", "skipped", sha]);
+      expect(outcome("ci_success")).toEqual(["ci", "ok", sha]);
       expect(kinds(ws)).not.toContain("gate_passed");
       expect(kinds(ws)).not.toContain("complete");
     },
   );
 
-  contract("a failed upload retains the sealed payload and retries after restart", async () => {
-    const ws = workspace();
-    bus(ws, { departures: ["00"] });
-    ws.updateControl((c) => {
-      c.git = { files: "README.md\npublic/art/images/example.png" };
-      c.wrangler = { fail: true };
-    });
-    impl.offer(ws, ["bus/feature"]);
-    const runner = await departOnce(
-      ws,
-      () => ws.exists("deploy-pending") && kinds(ws).includes("deploy_failure"),
-    );
-    await runner.stop();
-    const pending = deployRecord(ws, "deploy-pending");
-    const payload = ["deploy", "payloads", pending.digest];
-    expect(ws.read(...payload, "dist", "index.html")).toBe(SHA.slice(0, 8));
-    expect(ws.read(...payload, "wrangler.jsonc")).toBe(WRANGLER_CONFIG);
-    expect(ws.readJson(...payload, "node_modules", "wrangler", "package.json")).toEqual(
-      WRANGLER_PACKAGE,
-    );
-    expect(deploys(ws)).toHaveLength(1);
-    expectUpload(ws, deploys(ws)[0]!);
-    expect(containers(ws)).toHaveLength(2);
-    expect(pushes(ws)).toBe(1);
-
-    ws.updateControl((c) => (c.wrangler = {}));
-    const restarted = await startRunnerAt(ws, at(59, 58, 1), 30);
-    try {
-      await restarted.until(
-        () => !ws.exists("deploy-pending") && kinds(ws).includes("deploy_success"),
-      );
-    } finally {
-      await restarted.stop();
-    }
-    expect(ws.read("last-deploy.sha").trim()).toBe(SHA);
-    expect(ws.exists("deploy", `${SHA}.completed`)).toBe(true);
-    expect(deploys(ws)).toHaveLength(2);
-    expectUpload(ws, deploys(ws)[1]!);
-    expect(containers(ws)).toHaveLength(2);
-    expect(pushes(ws)).toBe(1);
-  });
-
-  contract("a passing gate seals its deploy payload before the exact push", async () => {
+  contract("a passing gate admits the exact main SHA and observes GitHub deployment", async () => {
     const ws = workspace();
     bus(ws);
-    ws.env.DK_FAKE_DEPLOY_BUS = ws.state;
-    impl.offer(ws, ["bus/feature"]);
+    attachRemote(ws);
+    const sha = commitWorkflow(ws);
+    const { jobsPath, receipt } = serveDeployment(ws, sha);
     const runner = await departOnce(ws, () => kinds(ws).includes("deploy_success"));
     await runner.stop();
-    expect(deploys(ws)).toHaveLength(1);
-    expectUpload(ws, deploys(ws)[0]!);
-    expect(pushCalls(ws)).toEqual([
-      expect.objectContaining({
-        args: expect.arrayContaining([`${SHA}:refs/heads/main`]),
-        payloadReady: true,
-        prepared: {
-          attempt: expect.anything(),
-          digest: expect.stringMatching(/^[0-9a-f]{64}$/u),
-          schema: 1,
-          sha: SHA,
-        },
-      }),
+
+    const marker = admissionRef(sha);
+    expect(pushCalls(ws).map((call) => call.args.slice(call.args.indexOf("push")))).toEqual([
+      ["push", "--porcelain", "--atomic", "origin", `${sha}:refs/heads/main`, `${sha}:${marker}`],
     ]);
-    expect(copiedOut(ws)).toEqual([
-      "/tmp/gate-logs/.",
-      "/tmp/work/dist/.",
-      "/tmp/work/node_modules/.",
+    expect(ws.git("ls-remote", "origin", "refs/heads/main", marker).split("\n").sort()).toEqual([
+      `${sha}\trefs/heads/main`,
+      `${sha}\t${marker}`,
     ]);
+    expect(ws.readJson("deploy", `${sha}.completed`)).toEqual({
+      attempt: expect.any(String),
+      remote: receipt,
+      schema: 2,
+      sha,
+    });
+
     const calls = ws.calls();
     const identity = calls.findIndex(
       (call) =>
         call.tool === "docker" &&
-        call.args.includes(`EXPECTED_COMMIT=${SHA}`) &&
-        call.args.includes(`EXPECTED_TREE=${ws.git("rev-parse", `${SHA}^{tree}`)}`),
+        call.args.includes(`EXPECTED_COMMIT=${sha}`) &&
+        call.args.includes(`EXPECTED_TREE=${ws.git("rev-parse", `${sha}^{tree}`)}`),
     );
-    expect(identity).toBeGreaterThan(-1);
-    const identityCall = calls[identity]!;
-    const container = identityCall.args[identityCall.args.indexOf("sh") - 1]!;
-    const state = JSON.parse(
-      readFileSync(`${ws.fakeDir}/containers/${container}.json`, "utf8"),
-    ) as { verified: boolean };
-    expect(state.verified).toBe(true);
     const gate = calls.findIndex(
       (call) => call.tool === "docker" && (call.args.at(-1) ?? "").startsWith("set -e"),
     );
-    const copy = calls.findIndex(
-      (call) =>
-        call.tool === "docker" && (call.args.at(-2) ?? "").endsWith(":/tmp/work/node_modules/."),
-    );
     const push = calls.findIndex((call) => call.tool === "git" && call.args.includes("push"));
-    const deploy = calls.findIndex((call) => call.tool === "wrangler");
+    expect(identity).toBeGreaterThanOrEqual(0);
     expect(gate).toBeGreaterThan(identity);
-    expect(copy).toBeGreaterThan(gate);
-    expect(push).toBeGreaterThan(copy);
-    expect(deploy).toBeGreaterThan(push);
+    expect(push).toBeGreaterThan(gate);
+    expect(calls[gate]?.args.at(-1)).toContain("test");
+    expect(calls[gate]?.args.at(-1)).not.toMatch(/(?:^|[\s;&])build(?:[\s;&]|$)/mu);
+    expect(copiedOut(ws)).toEqual(["/tmp/gate-logs/."]);
+    expect(ws.calls("wrangler")).toEqual([]);
+    expect(
+      calls.findIndex(
+        (call) => call.tool === "gh" && call.args.includes(jobsPath + "?per_page=100"),
+      ),
+    ).toBeGreaterThan(push);
+    expect(kinds(ws).indexOf("deploy_success")).toBeGreaterThan(kinds(ws).indexOf("ci_success"));
   });
 
-  contract("missing gated Wrangler blocks the push with an infrastructure diagnostic", async () => {
+  contract("a rejected admission marker leaves the remote main unchanged", async () => {
     const ws = workspace();
     bus(ws);
-    const remote = ws.remoteHead;
-    ws.updateControl((c) => (c.docker = { noWrangler: true }));
-    impl.offer(ws, ["bus/feature"]);
+    attachRemote(ws);
+    const sha = commitWorkflow(ws);
+    const marker = admissionRef(sha);
+    // A pre-existing tag binds the proposed marker name to a different commit.
+    ws.git("push", "origin", `${SHA}:${marker}`);
     const runner = await departOnce(ws, () =>
       ws.events().some((event) => event.status === "blocked"),
     );
-    const result = await runner.stop();
-    expect(pushes(ws)).toBe(0);
-    expect(ws.remoteHead).toBe(remote);
+    await runner.stop();
+
+    expect(pushes(ws)).toBe(1);
+    expect(ws.git("ls-remote", "origin", "refs/heads/main", marker).split("\n").sort()).toEqual([
+      `${SHA}\trefs/heads/main`,
+      `${SHA}\t${marker}`,
+    ]);
     expect(ws.exists("deploy-pending")).toBe(false);
-    expect(ws.exists("deploy", "prepared.json")).toBe(false);
-    expect(deploys(ws)).toEqual([]);
-    expect(result.stdout).toMatch(/wrangler/iu);
-    expect(result.stdout).toMatch(/missing|not found|enoent|must provide/iu);
+    expect(ws.calls("gh")).toEqual([]);
+    expect(ws.calls("wrangler")).toEqual([]);
   });
 
+  contract.each(["success", "failure"] as const)(
+    "a restart observes a protected GitHub deployment ending in %s",
+    async (outcome) => {
+      const ws = workspace();
+      bus(ws, { departures: ["00"] });
+      const sha = commitWorkflow(ws);
+      serveDeployment(ws, sha, "waiting", 1);
+      impl.offer(ws, ["bus/feature"]);
+      const runner = await departOnce(
+        ws,
+        () =>
+          ws.exists("deploy-pending") &&
+          kinds(ws).includes("ci_success") &&
+          ws
+            .calls("gh")
+            .some((call) => call.args.some((arg) => arg.includes("/actions/workflows/"))),
+      );
+      await runner.stop();
+
+      expect(ws.readJson("deploy-pending")).toMatchObject({ schema: 2, sha });
+      expect(ws.exists("last-deploy.sha")).toBe(false);
+      expect(kinds(ws)).not.toContain("deploy_failure");
+      const checked = ws.calls("gh").length;
+      const { jobsPath, receipt } = serveDeployment(ws, sha, outcome, 2);
+      const restarted = await startRunnerAt(ws, at(59, 58, 1), 30);
+      try {
+        await restarted.until(() => kinds(ws).includes(`deploy_${outcome}`));
+      } finally {
+        await restarted.stop();
+      }
+
+      const observations = ws.calls("gh").slice(checked);
+      expect(observations.some((call) => call.args.includes(jobsPath + "?per_page=100"))).toBe(
+        true,
+      );
+      if (outcome === "success") {
+        expect(ws.read("last-deploy.sha").trim()).toBe(sha);
+        expect(ws.exists("deploy-pending")).toBe(false);
+        expect(ws.readJson("deploy", `${sha}.completed`)).toMatchObject({
+          remote: receipt,
+          schema: 2,
+          sha,
+        });
+      } else {
+        expect(ws.exists("last-deploy.sha")).toBe(false);
+        expect(ws.readJson("deploy-pending")).toMatchObject({ remote: receipt, schema: 2, sha });
+      }
+      expect(pushes(ws)).toBe(1);
+      expect(ws.calls("wrangler")).toEqual([]);
+      expect(copiedOut(ws)).toEqual(["/tmp/gate-logs/."]);
+    },
+  );
+
   contract(
-    "a staging fault after push retains the prepared payload for the next departure",
+    "a staging fault after admission recovers the deployment intent on restart",
     async () => {
       const ws = workspace();
       bus(ws, { departures: ["00"] });
-      ws.env.DK_FAKE_DEPLOY_BUS = ws.state;
-      // A directory at the pending record path makes promotion fail after the push.
+      attachRemote(ws);
+      const sha = commitWorkflow(ws);
+      const { receipt } = serveDeployment(ws, sha);
       mkdirSync(ws.path("deploy-pending"));
-      impl.offer(ws, ["bus/feature"]);
       const runner = await departOnce(
         ws,
         () => kinds(ws).includes("deploy_failure") && ws.read("active-departure") === "",
       );
       await runner.stop();
-      expect(pushes(ws)).toBe(1);
-      expect(ws.remoteHead).toBe(SHA);
-      const failure = ws.events().find((event) => event.type === "deploy_failure");
-      expect(String(failure?.detail)).toContain(`Deployment of pushed ${SHA} could not be staged`);
-      const prepared = deployRecord(ws, "deploy", "prepared.json");
-      expect(pushCalls(ws)[0]).toMatchObject({ payloadReady: true, prepared });
-      expect(ws.read("deploy", "payloads", prepared.digest, "dist", "index.html")).toBe(
-        SHA.slice(0, 8),
-      );
-      expect(deploys(ws)).toEqual([]);
-      expect(containers(ws)).toHaveLength(2);
 
+      const marker = admissionRef(sha);
+      expect(ws.git("ls-remote", "origin", marker)).toBe(`${sha}\t${marker}`);
+      const prepared = ws.readJson("deploy", "prepared.json");
+      expect(prepared).toEqual({ attempt: expect.any(String), schema: 2, sha });
       rmdirSync(ws.path("deploy-pending"));
-      const callsBeforeRestart = ws.calls().length;
       const restarted = await startRunnerAt(ws, at(59, 58, 1), 30);
       try {
         await restarted.until(() => kinds(ws).includes("deploy_success"));
@@ -331,17 +306,28 @@ suite("departure", () => {
       }
       expect(ws.exists("deploy", "prepared.json")).toBe(false);
       expect(ws.exists("deploy-pending")).toBe(false);
-      expect(ws.read("last-deploy.sha").trim()).toBe(SHA);
-      expect(deploys(ws)).toHaveLength(1);
-      expectUpload(ws, deploys(ws)[0]!);
-      const calls = ws.calls().slice(callsBeforeRestart);
-      const remoteRead = calls.findIndex(
-        (call) => call.tool === "git" && call.args.includes("ls-remote"),
-      );
-      expect(remoteRead).toBeGreaterThanOrEqual(0);
-      expect(calls.findIndex((call) => call.tool === "wrangler")).toBeGreaterThan(remoteRead);
-      expect(containers(ws)).toHaveLength(2);
+      expect(ws.readJson("deploy", `${sha}.completed`)).toEqual({ ...prepared, remote: receipt });
       expect(pushes(ws)).toBe(1);
+      expect(ws.calls("wrangler")).toEqual([]);
+    },
+  );
+
+  contract.each(["sealed", "worktree"] as const)(
+    "a retained %s deployment still uploads its bounded legacy assets",
+    async (format) => {
+      const ws = workspace();
+      bus(ws, { departures: ["00"] });
+      seedLegacyPending(ws, format);
+      const runner = await departOnce(ws, () => kinds(ws).includes("deploy_success"));
+      await runner.stop();
+      expect(ws.exists("deploy-pending")).toBe(false);
+      expect(ws.exists("deploy", `${SHA}.completed`)).toBe(true);
+      expect(ws.calls("wrangler")).toEqual([
+        expect.objectContaining({ dist: { "index.html": "retained legacy assets" } }),
+      ]);
+      expect(ws.calls("gh")).toEqual([]);
+      expect(containers(ws)).toEqual([]);
+      expect(pushes(ws)).toBe(0);
     },
   );
 
@@ -535,11 +521,13 @@ suite("departure", () => {
       bus(ws);
       // Keep the unrelated ingest cursor writer out of the stamp cleanup assertion.
       ws.scriptCoordinator({ ingest: { consume: false, status: "skipped" } });
+      const sha = commitWorkflow(ws);
+      serveDeployment(ws, sha);
       const stamps = ["last-push", "last-push.sha", "last-deploy", "last-deploy.sha"];
       for (const name of stamps) ws.write(name, "old\n");
       const before = Object.fromEntries(stamps.map((name) => [name, ws.inode(name)]));
       impl.offer(ws, ["bus/feature"]);
-      const runner = await departOnce(ws, () => ws.read("last-deploy.sha").trim() === SHA);
+      const runner = await departOnce(ws, () => ws.read("last-deploy.sha").trim() === sha);
       await runner.stop();
       for (const name of stamps) expect(ws.inode(name), name).not.toBe(before[name]);
       expect(ws.list().filter((name) => name.endsWith(".tmp"))).toEqual([]);

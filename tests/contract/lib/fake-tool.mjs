@@ -27,6 +27,7 @@ const control = readJson(join(dir, "control.json"), {});
 const identity = readJson(join(dir, "identity.json"), {});
 const sha = control.sha ?? identity.sha;
 const remoteHeadFile = join(dir, "remote-head");
+const remoteAdmissionFile = join(dir, "remote-admission.json");
 
 function readJson(path, fallback) {
   try {
@@ -67,19 +68,7 @@ function git() {
   let rest = args;
   while (rest[0] === "-C" || rest[0] === "-c") rest = rest.slice(2);
   const [command] = rest;
-  const bus = process.env.DK_FAKE_DEPLOY_BUS;
-  if (command === "push" && bus) {
-    // Snapshot the artifacts at the push boundary, before moving the fake remote.
-    const prepared = readJson(join(bus, "deploy", "prepared.json"), null);
-    const payloadReady =
-      /^[0-9a-f]{64}$/u.test(prepared?.digest ?? "") &&
-      ["dist/index.html", "wrangler.jsonc", "node_modules/wrangler/package.json"].every((file) =>
-        existsSync(join(bus, "deploy", "payloads", prepared.digest, file)),
-      );
-    log({ payloadReady, prepared });
-  } else {
-    log();
-  }
+  log();
   if (behaviour.real) passthrough(realBinary("git"), args);
   const last = rest.at(-1) ?? "";
   const out = (text) => process.stdout.write(text);
@@ -99,9 +88,15 @@ function git() {
     case "ls-tree":
       passthrough("/usr/bin/git", args);
       break;
-    case "ls-remote":
-      out(`${remoteHead()}\trefs/heads/main\n`);
-      return 0;
+    case "ls-remote": {
+      const requested = rest.filter((arg) => arg.startsWith("refs/"));
+      const refs = { "refs/heads/main": remoteHead(), ...readJson(remoteAdmissionFile, {}) };
+      const matching = Object.entries(refs).filter(
+        ([ref]) => requested.length === 0 || requested.includes(ref),
+      );
+      for (const [ref, head] of matching) out(`${head}\t${ref}\n`);
+      return matching.length === 0 && rest.includes("--exit-code") ? 2 : 0;
+    }
     case "merge-base":
       out(`${control.base ?? "b".repeat(40)}\n`);
       return 0;
@@ -117,9 +112,16 @@ function git() {
     case "worktree":
       passthrough("/usr/bin/git", args);
       break;
-    case "push":
+    case "push": {
+      const refs = readJson(remoteAdmissionFile, {});
+      for (const refspec of rest) {
+        const [source, target] = refspec.split(":");
+        if (target?.startsWith("refs/tags/delivery-kit-admitted/")) refs[target] = source;
+      }
+      writeFileSync(remoteAdmissionFile, JSON.stringify(refs));
       writeFileSync(remoteHeadFile, sha);
       return 0;
+    }
     default:
       return 0;
   }
@@ -327,7 +329,17 @@ function gh() {
   const behaviour = control.gh ?? {};
   log();
   if (behaviour.exitCode) return behaviour.exitCode;
-  const path = args.find((x) => x.includes("/check-runs")) ?? "";
+  const endpoint = args.find((arg) => /^\/?repos\//u.test(arg)) ?? "";
+  const path = endpoint.replace(/^\//u, "").split("?")[0];
+  if (path.includes("/actions/")) {
+    const response = readJson(join(dir, "github-actions.json"), {})[path];
+    if (response === undefined) {
+      process.stderr.write(`fake gh: no fixture for ${endpoint}\n`);
+      return 1;
+    }
+    process.stdout.write(JSON.stringify(response) + "\n");
+    return 0;
+  }
   const commit = /\/commits\/([0-9a-f]{40})\//.exec(path)?.[1] ?? "";
   const runs = behaviour.checks?.[commit] ?? behaviour.default ?? [];
   process.stdout.write(JSON.stringify(runs) + "\n");

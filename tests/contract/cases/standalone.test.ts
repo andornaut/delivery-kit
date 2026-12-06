@@ -2,6 +2,7 @@ import { expect } from "vitest";
 
 import { cli, execute, impl, startRunner } from "../lib/adapter.ts";
 import { contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
+import { admissionRef, commitWorkflow, serveDeployment } from "../lib/protected-delivery.ts";
 import { at } from "../lib/time.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
@@ -47,7 +48,9 @@ function pushes(ws: Workspace) {
 }
 
 function expectDelivery(ws: Workspace, head: string, deployed: boolean): void {
-  expect(pushes(ws).map((call) => call.args.at(-1))).toEqual([`${head}:refs/heads/main`]);
+  expect(
+    pushes(ws).map((call) => call.args.filter((arg) => arg.startsWith(`${head}:refs/`))),
+  ).toEqual([[`${head}:refs/heads/main`, ...(deployed ? [`${head}:${admissionRef(head)}`] : [])]]);
   const deployEvent = deployed ? "deploy_success" : "deploy_disabled";
   const outcomes = ws
     .events()
@@ -59,7 +62,7 @@ function expectDelivery(ws: Workspace, head: string, deployed: boolean): void {
     ? ["gate_passed", "push", "ci_success", deployEvent]
     : ["gate_passed", "push", deployEvent, "ci_success"];
   expect(outcomes).toEqual(types.map((type) => [ws.game, head, type]));
-  expect(ws.calls("wrangler")).toHaveLength(deployed ? 1 : 0);
+  expect(ws.calls("wrangler")).toEqual([]);
 }
 
 suite("standalone delivery with configured roles", () => {
@@ -81,6 +84,8 @@ suite("standalone delivery with configured roles", () => {
       });
       configure(ws, "Catalog", operator, ["17"]);
       ws.config.deploy = { mode: "wrangler" };
+      const head = commitWorkflow(ws);
+      serveDeployment(ws, head);
       ws.writeRegistry({
         ...ws.registry(),
         operations: { [ws.game]: { busOwner: operator } },
@@ -98,7 +103,6 @@ suite("standalone delivery with configured roles", () => {
       expect(check.code, check.stderr).toBe(0);
       await enable(ws, operator);
 
-      const head = ws.git("rev-parse", "main");
       ws.holdClock(at(16, 59));
       const runner = startRunner(ws);
       try {
