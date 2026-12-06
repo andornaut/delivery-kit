@@ -10,6 +10,7 @@ The operator and API contracts for Delivery Kit, with links to the corresponding
 | [messages.md](messages.md)                     | Common role messaging in Coordination Kit                                  |
 | [review.md](review.md)                         | Scheduled review calls, bus events and remedies                            |
 | [state.md](state.md)                           | State layout, durable writes and delivery control                          |
+| [cloudflare-delivery.md](cloudflare-delivery.md) | Reusable GitHub build, protected deploy and producer setup                 |
 | [runner.md](runner.md)                         | Runner operation, supervision, pin checks, departures and gate containers  |
 | [libraries.md](libraries.md)                   | Public source identity API, its alias and moved subpaths                   |
 | [request-accounting.md](request-accounting.md) | The request ledger in Coordination Kit                                     |

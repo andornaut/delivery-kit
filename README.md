@@ -1,8 +1,9 @@
 # delivery-kit
 
 Delivery Kit runs scheduled and ad hoc trunk-based Git delivery. A full departure gates the
-app's local `main` HEAD in an isolated container, pushes that exact commit, watches CI and deploys
-the gated build when CI passes and deployment is enabled. Eligible
+app's local `main` HEAD in an isolated container and pushes that exact commit. GitHub Actions
+builds and deploys admitted Wrangler releases. Delivery Kit observes the exact CI and deployment
+outcomes. Eligible
 [docs-only ranges](docs/reference/runner.md#departures) push and watch CI without gating or deploying.
 
 ## Install and pin
