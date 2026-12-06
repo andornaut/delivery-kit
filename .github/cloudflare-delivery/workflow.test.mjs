@@ -14,6 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { parse } from "yaml";
+
 import {
   checksPassed,
   pack,
@@ -111,12 +113,12 @@ test("the hosted build and production job depend on admission eligibility", () =
     new URL("../workflows/cloudflare-delivery.yml", import.meta.url),
     "utf8",
   );
-  const build = workflow.split("\n  build:\n")[1].split("\n  deploy:\n")[0];
-  const deploy = workflow.split("\n  deploy:\n")[1];
-  assert.match(build, /^    needs: eligibility$/mu);
-  assert.match(build, /^    if: \$\{\{ needs\.eligibility\.outputs\.admitted == 'true' \}\}$/mu);
-  assert.match(deploy, /^    needs: build$/mu);
-  assert.doesNotMatch(deploy, /^    if:/mu);
+  const { build, deploy, eligibility } = parse(workflow).jobs;
+  assert.equal(eligibility.outputs.admitted, "${{ steps.marker.outputs.admitted }}");
+  assert.equal(build.needs, "eligibility");
+  assert.equal(build.if, "${{ needs.eligibility.outputs.admitted == 'true' }}");
+  assert.equal(deploy.needs, "build");
+  assert.equal(deploy.if, undefined);
 });
 
 test("the workflow eligibility step skips absent markers, waits for delayed visibility, and rejects wrong refs", (t) => {

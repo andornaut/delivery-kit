@@ -1,6 +1,6 @@
 # Protected Cloudflare delivery
 
-A game includes the [caller fixture](https://github.com/andornaut/delivery-kit/blob/v9.0.0/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
+A game includes the [caller fixture](https://github.com/andornaut/delivery-kit/blob/v9.0.1/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
 at .github/workflows/delivery-artifact.yml and replaces its placeholder pin
 with an approved full Delivery Kit commit. It calls .github/workflows/cloudflare-delivery.yml
 on main pushes. Keep the outer job name Protected delivery and the inner names
