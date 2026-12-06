@@ -248,15 +248,14 @@ function checkFacts({
 test("requires coverage of the admitted commit's exact required CI names", async () => {
   const config = JSON.stringify({ ci: { requiredNames: ["Lint", "Test"] } });
   const path = "contents/delivery-kit.json?ref=" + identity.sha;
-  const get = api({
-    [path]: {
-      type: "file",
-      path: "delivery-kit.json",
-      encoding: "base64",
-      content: Buffer.from(config).toString("base64"),
-      size: Buffer.byteLength(config),
-    },
-  });
+  const file = {
+    type: "file",
+    path: "delivery-kit.json",
+    encoding: "base64",
+    content: Buffer.from(config).toString("base64"),
+    size: Buffer.byteLength(config),
+  };
+  const get = api(new Map([[path, file]]));
   await verifyRequiredCheckCoverage(get, identity.sha, [
     { workflow: "test.yml", jobs: ["Test", "Lint"] },
   ]);
