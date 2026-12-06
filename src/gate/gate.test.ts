@@ -582,6 +582,7 @@ describe("runGate", () => {
         expect(lstatSync(stage).isDirectory()).toBe(true);
         expect(existsSync(join(stage, ".git"))).toBe(false);
         expect(readdirSync(stage).sort()).toEqual([
+          ".github",
           "README.md",
           "delivery-kit.json",
           "wrangler.jsonc",

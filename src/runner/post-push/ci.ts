@@ -16,6 +16,7 @@ import { isoSeconds } from "../../lib/values.ts";
 import { unfinishedCiWatches } from "../../state/ci.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
+import { isCiDeployment, readPending, readPrepared } from "./pending-deploy.ts";
 
 type CiResult = "busy" | "failure" | "success" | "timeout" | "unauthenticated";
 
@@ -227,6 +228,13 @@ async function poll(
   const say = (line: string): void =>
     appendFileSync(logFile, `${isoSeconds(context.clock.now() * 1000)} ${line}\n`);
   const required = new Set(ci.requiredNames);
+  if (
+    [readPending(context.paths), readPrepared(context.paths)].some(
+      (pending) => isCiDeployment(pending) && pending.sha === sha,
+    )
+  ) {
+    required.add("Build delivery artifact");
+  }
   let last: string | undefined;
   let state = requiredState(required, []);
   // Poll at least once: a timeout must report what the checks were, not a deadline that lapsed

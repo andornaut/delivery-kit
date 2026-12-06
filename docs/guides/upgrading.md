@@ -32,6 +32,35 @@ Finish or supersede any new-format prepared or pending deployment through
 the qualified runner before installing an older reader. Do not edit the
 binding or recreate the payload from a later build.
 
+## Upgrade to CI-built deployments
+
+Delivery Kit 9 uses CI as the build authority for every Wrangler deployment.
+Prepare each repository's canonical producer before replacing its runner.
+
+1. Add `.github/workflows/delivery-artifact.yml` for pushes to the configured
+   main branch. Give the producer job the check name `Build delivery artifact`.
+   Build the exact checked-out commit with frozen dependencies and the
+   target runner's Node platform and architecture. Keep Cloudflare credentials
+   with the existing runner.
+2. After the CI build, call `delivery-kit pack-ci-deploy --sha "$GITHUB_SHA"
+--output "$RUNNER_TEMP/delivery-kit-payload.tar.gz"`. Upload that one file
+   at the root of a zipped Actions artifact named
+   `delivery-kit-deploy-${{ github.sha }}-${{ github.run_attempt }}`. Keep the
+   artifact available through the project's retry window. Upload failures
+   must fail the producer job.
+3. Verify a producer artifact from a genuine push, then replace the runner
+   at the existing idle, drained singleton boundary. Use the existing
+   GitHub login with Actions read permission. Keep legacy pending files and
+   their inputs in place.
+4. Verify the next ordinary departure. The runner deploys only after
+   required checks pass and the trusted workflow's exact artifact is
+   verified. Later attempts redownload the same bound artifact. An expired
+   artifact stays blocked until a newer push supersedes the deployment.
+
+Local gates still run their configured checks. The Wrangler runner skips
+the gate step named `build` and does not copy deploy outputs from the gate.
+Keep the deployable production build in the producer workflow.
+
 ## Opt in to app mode
 
 A workspace can keep its legacy `games` map and existing operation rules. To adopt

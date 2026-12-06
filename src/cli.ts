@@ -10,6 +10,7 @@ import {
 
 import { checkConfig } from "./commands/check-config.ts";
 import { control } from "./commands/control.ts";
+import { packCiDeploy } from "./commands/pack-ci-deploy.ts";
 import { request } from "./commands/request.ts";
 import { run } from "./commands/run.ts";
 import { runnerStart, runnerStop, runnerUnit } from "./commands/runner.ts";
@@ -26,6 +27,7 @@ const COMMANDS = [
   "control",
   "check-config",
   "request",
+  "pack-ci-deploy",
 ] as const satisfies readonly Command[];
 /** Help text, generated from each command's parser options. */
 export const USAGE = [
@@ -49,6 +51,7 @@ export const USAGE = [
 const HANDLERS: Readonly<Record<Command, Handler>> = {
   "check-config": checkConfig,
   control,
+  "pack-ci-deploy": packCiDeploy,
   request,
   run,
   "runner start": runnerStart,

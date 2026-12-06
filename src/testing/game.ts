@@ -338,6 +338,10 @@ export function makeGame(
       '{"name":"fixture","compatibility_date":"2025-01-01","assets":{"directory":"./dist"}}\n',
     );
     gitSync(game.repo, "add", "--", "wrangler.jsonc");
+    const workflows = join(game.repo, ".github/workflows");
+    mkdirSync(workflows, { recursive: true });
+    writeFileSync(join(workflows, "delivery-artifact.yml"), "name: Fixture producer\n");
+    gitSync(game.repo, "add", "--", ".github/workflows/delivery-artifact.yml");
   }
   commitFile(game.repo, "README.md", "game\n", "initial");
   gitSync(game.repo, "remote", "add", "origin", origin);

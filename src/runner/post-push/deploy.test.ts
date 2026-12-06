@@ -21,12 +21,12 @@ import { withDeliveryRunner } from "../session.ts";
 import {
   deployAfterCi,
   deployNeeded,
-  prepareDeploy,
   readPending,
   retryDeploy,
   sharesAttempt,
   stageDeploy,
 } from "./deploy.ts";
+import { sealPayload } from "./payload.ts";
 
 const failed: ExecResult = { status: 1, stderr: "temporarily unavailable", stdout: "" };
 
@@ -115,14 +115,20 @@ describe("pending deployment lifecycle", () => {
       entered.resolve();
       return deploy.promise;
     });
-    await prepareDeploy(context, pending, true, "first");
-    await stageDeploy(context, pending, true);
-    const { digest } = JSON.parse(readFileSync(context.paths.deployPending, "utf8")) as {
-      digest: string;
-    };
+    const digest = sealPayload(context.paths.deployDir, pending.work, pending.sha);
+    writeLines(
+      context.paths.deployPending,
+      JSON.stringify({ attempt: "first", digest, schema: 1, sha: pending.sha }),
+    );
+    gitSync(test.repo, "worktree", "remove", "--force", pending.work);
     const payload = join(context.paths.deployDir, "payloads", digest);
     const next = gated(commitFile(test.repo, "next.txt", "next\n"));
-    await prepareDeploy(context, next, true, "second");
+    expect(sealPayload(context.paths.deployDir, next.work, next.sha)).toBe(digest);
+    writeLines(
+      join(context.paths.deployDir, "prepared.json"),
+      JSON.stringify({ attempt: "second", digest, schema: 1, sha: next.sha }),
+    );
+    gitSync(test.repo, "worktree", "remove", "--force", next.work);
 
     const first = deployAfterCi(context, pending.sha);
     await entered.promise;

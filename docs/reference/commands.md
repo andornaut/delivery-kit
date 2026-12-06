@@ -19,6 +19,7 @@ apply.
 | `runner stop --app ID [--timeout SECONDS]`                                | Wait until the app's runner is idle and drained, then stop it through its unit or by signal.                                    |
 | `runner start --app ID`                                                   | Start one runner through the app's systemd user unit, or detached without one.                                                  |
 | `status --app ID [--resources]`                                           | Read-only runner identity, singleton, idle and drain report as one JSON line. `--resources` prints the resource report instead. |
+| `pack-ci-deploy --sha SHA --output FILE`                                  | Package the built CI checkout and its pinned Wrangler inputs for the exact SHA.                                                 |
 | `status --scope app:ID [--resources]`                                     | Select the app by scope for the same status report.                                                                             |
 | `control --app ID --state enabled\|paused --reason TEXT --requester ROLE` | Persist desired delivery control with its reason and requesting role.                                                           |
 | `check-config [--app ID]`                                                 | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity.       |

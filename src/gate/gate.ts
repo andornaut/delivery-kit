@@ -196,6 +196,8 @@ interface GateInput {
   readonly logs: string;
   /** The short departure SHA that names the gate container. */
   readonly departure: string;
+  /** Production deploys are built in CI. Run checks and retain no build outputs here. */
+  readonly checksOnly?: boolean;
   /** Called with the verified snapshot commit before gate execution. */
   readonly onCaptured?: (sha: string) => void;
 }
@@ -333,6 +335,13 @@ async function gate(
   identity: GateIdentity,
 ): Promise<GateOutcome> {
   const { gate: settings } = context.config;
+  const steps =
+    input.checksOnly === true
+      ? settings.steps.filter(({ name }) => name !== "build")
+      : settings.steps;
+  if (steps.length === 0) {
+    return blockedGate("configure at least one local check before the CI build");
+  }
   const timeoutMs = GATE_TIMEOUT_SECONDS * 1000;
   const created = await docker(context.exec, createArgs(context, name, input, identity));
   if (created.status !== 0) {
@@ -387,7 +396,7 @@ async function gate(
   }
   const result = await docker(
     context.exec,
-    ["exec", name, "sh", "-c", gateScript(settings.steps)],
+    ["exec", name, "sh", "-c", gateScript(steps)],
     undefined,
     timeoutMs,
   );
@@ -433,7 +442,7 @@ export async function runGate(
       }
     }
     // Logs are copied out whatever the outcome; the outputs only from a passing, verified gate.
-    await copyGateResults(context.exec, name, outcome.ok, input);
+    await copyGateResults(context.exec, name, outcome.ok && input.checksOnly !== true, input);
   } catch (error) {
     if (error instanceof Interrupted) {
       throw error;

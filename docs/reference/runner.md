@@ -513,17 +513,15 @@ metadata when adding or removing a gate worktree and can update the remote-track
   (`ci_timeout`), and a refused GitHub
   authentication stops the watch with `ci_auth_failed`. The next departure restarts either watch,
   so a pending deployment still runs once CI passes.
-- **Deployment:** with `mode` `wrangler` and a range that needs it, the runner seals the gated
-  `dist/`, `wrangler.jsonc` and installed Wrangler inputs before pushing. The prepared record
-  binds the exact SHA and attempt to the payload digest. A sealing failure leaves main unpushed.
-  After push, the record becomes `deploy-pending` and supersedes an older deployment. The next
-  departure can finish that promotion after an interruption if remote main still matches.
-  When CI passes and remote main still matches, the runner verifies the digest and runs the pinned
-  `node_modules/wrangler/bin/wrangler.js deploy --config wrangler.jsonc --no-bundle` in disposable
-  upload scratch. A failed attempt keeps the sealed bytes for retry. The CI and departure paths
-  serialize the pending lifecycle. A completed or superseded record keeps its exact SHA, attempt
-  and digest, and unreferenced payloads are retired. Legacy pending records keep using their
-  original worktree until completion or supersession.
+- **Deployment:** for Wrangler deliveries, the local gate runs the configured checks except
+  `build` and records the exact deployment intent before pushing. CI produces the build.
+  The runner requires the `Build delivery artifact` check alongside existing required checks
+  for that push. After CI passes, it verifies the exact remote main, the producer workflow run
+  and attempt, and the immutable artifact digest. It binds the artifact ID before uploading
+  with the pinned Wrangler and `--no-bundle` in disposable scratch. A retry downloads the same
+  artifact, including after restart. Terminal outcomes retain the binding and release local
+  scratch. Pending records from older runners keep their original worktree or sealed payload
+  until completion or supersession.
 - **`request`:** an operator-authorized one-off departure of the current `main` HEAD with the same
   rules and receipts, including the 15-minute load wait, which starts when the request departs. A
   HEAD that is the last pushed SHA or failed its gate is refused. At departure, the runner compares

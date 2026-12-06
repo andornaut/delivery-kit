@@ -34,11 +34,12 @@ runner saw complete), `requests/` (receipts and `requests.lock`), `unblock/` (Co
 An unmigrated `bus/events` outbox blocks startup and remains in place. Use the
 [6.1.2 migration bridge](../guides/upgrading.md#upgrading-to-80) to import and drain it.
 
-For deployment, `deploy/prepared.json` and `deploy-pending` bind the source SHA and
-attempt to `deploy/payloads/<sha256>/`. The runner protects payloads referenced by
-either record. Terminal `deploy/<sha>.completed` and `deploy/<sha>.superseded` records
-keep the binding and outcome. An existing two-line pending record refers to its original
-gate worktree and remains readable during adoption.
+For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and
+attempt. Once the runner selects a CI artifact, the pending record binds its immutable ID,
+run, attempt, size and SHA-256. Terminal `deploy/<sha>.completed` and
+`deploy/<sha>.superseded` records keep the binding and outcome. A legacy pending record
+can refer to its original gate worktree or to `deploy/payloads/<sha256>/`; the runner
+preserves those inputs until terminal disposition.
 
 The gate's npm cache is the Docker volume `delivery-kit-npm-<id>`.
 

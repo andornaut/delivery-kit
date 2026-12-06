@@ -8,7 +8,6 @@ import type { Exec, ExecResult, ExecSpec } from "../../lib/exec.ts";
 import {
   commitFile,
   type ContextParts,
-  FAKE_WRANGLER,
   fakeExec,
   gateDocker,
   gitSync,
@@ -36,6 +35,9 @@ function setup(
   const test = makeGame((config) => {
     (config.deploy as Record<string, unknown>).mode = mode;
     delete (config.deploy as Record<string, unknown>).skipPattern;
+    if (mode === "wrangler") {
+      (config.gate.steps as unknown[]).push({ name: "build", run: "npm run build" });
+    }
   });
   const events = recordingEvents();
   const started: string[] = [];
@@ -43,6 +45,9 @@ function setup(
   const dockerDown = { value: false };
   const wrangler = { status: 0 };
   const exec = fakeExec((spec) => {
+    if (spec.command === "gh") {
+      return { status: 1, stderr: "fixture GitHub artifact unavailable", stdout: "" };
+    }
     if (spec.command === process.execPath) {
       return { status: wrangler.status, stderr: "", stdout: "" };
     }
@@ -562,68 +567,52 @@ describe("departures at high load", () => {
 });
 
 describe("deployment after CI", () => {
-  it("stages the deployment at push and deploys only when CI passes", async () => {
+  it("stages the CI build without running the local build or retaining a payload", async () => {
+    const { context, exec, test } = setup("wrangler", { noNodeModules: true });
+    const head = mergeFastForward(test, "feature");
+    expect(await depart(context)).toBe(0);
+    expect(originMain(test)).toBe(head);
+    expect(readPending(context.paths)).toEqual({
+      attempt: expect.any(String),
+      schema: 2,
+      sha: head,
+    });
+    expect(
+      exec.calls.some((call) => call.command === process.execPath || call.command === "gh"),
+    ).toBe(false);
+    expect(exec.calls.some((call) => call.args.at(-1)?.includes("npm run build"))).toBe(false);
+    expect(
+      exec.calls.some((call) => call.args.some((arg) => arg.endsWith(":/tmp/work/dist/."))),
+    ).toBe(false);
+    expect(existsSync(join(context.paths.deployDir, "payloads"))).toBe(false);
+    expect(existsSync(join(context.paths.dir, `gate-${head}`))).toBe(false);
+  });
+
+  it("retains a pushed deployment when the CI artifact is unavailable", async () => {
     const { context, exec, kinds, test } = setup("wrangler");
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
-    expect(exec.calls.some((call) => call.command === process.execPath)).toBe(false);
-    const pending = readPending(context.paths);
-    expect(pending?.sha).toBe(head);
-    if (pending === undefined || !("digest" in pending)) {
-      throw new Error("expected a sealed deployment");
-    }
-    const payload = join(context.paths.deployDir, "payloads", pending.digest);
-    expect(existsSync(join(payload, "node_modules", FAKE_WRANGLER))).toBe(true);
-    expect(existsSync(join(context.paths.dir, `gate-${head}`))).toBe(false);
     ciStatus(test, head, "success");
-    expect(await deployAfterCi(context, head)).toBe(true);
-    expect(exec.calls.find((call) => call.command === process.execPath)?.args).toEqual([
-      "node_modules/wrangler/bin/wrangler.js",
-      "deploy",
-      "--config",
-      "wrangler.jsonc",
-      "--no-bundle",
-      "--tag",
-      head.slice(0, 8),
-      "--message",
-      `Scheduled bus ${head}`,
-    ]);
-    expect(exec.calls.find((call) => call.command === process.execPath)?.cwd).toContain("upload-");
-    expect(existsSync(join(context.paths.deployDir, `${head}.completed`))).toBe(true);
-    expect(existsSync(payload)).toBe(false);
-    expect(kinds()).toEqual(expect.arrayContaining(["deploy_retry", "deploy_success"]));
-  });
-
-  it("refuses to push a deployable commit whose gate has no Wrangler", async () => {
-    const { context, exec, kinds, test } = setup("wrangler", { noNodeModules: true });
-    const head = mergeFastForward(test, "feature");
-    expect(await depart(context)).toBe(1);
-    expect(originMain(test)).not.toBe(head);
-    expect(readPending(context.paths)).toBeUndefined();
+    expect(await deployAfterCi(context, head)).toBe(false);
+    expect(readPending(context.paths)).toMatchObject({ schema: 2, sha: head });
     expect(exec.calls.some((call) => call.command === process.execPath)).toBe(false);
-    expect(context.lines).toContainEqual(
-      expect.stringContaining(`deployment payload for ${head} could not be sealed`),
-    );
-    expect(kinds()).toContain("blocked-gate");
-    expect(kinds()).not.toContain("deploy_retry");
-    expect(existsSync(join(context.paths.dir, `gate-${head}`, "dist"))).toBe(true);
+    expect(kinds()).toContain("deploy_failure");
+    expect(kinds()).not.toContain("deploy_success");
   });
 
-  it("retries a failed deployment at the next departure and lets a newer push supersede it", async () => {
-    const { context, test, wrangler } = setup("wrangler");
+  it("blocks a deployable commit without the producer and supersedes a pending CI deployment on a newer push", async () => {
+    const { context, test } = setup("wrangler");
     const first = mergeFastForward(test, "first");
     expect(await depart(context)).toBe(0);
-    ciStatus(test, first, "success");
-    wrangler.status = 1;
-    expect(await deployAfterCi(context, first)).toBe(false);
-    wrangler.status = 0;
+    gitSync(test.repo, "rm", ".github/workflows/delivery-artifact.yml");
+    commitFile(test.repo, "second.txt", "second");
+    expect(await depart(context)).toBe(1);
+    expect(originMain(test)).toBe(first);
+    expect(readPending(context.paths)?.sha).toBe(first);
+    commitFile(test.repo, ".github/workflows/delivery-artifact.yml", "name: Producer\n");
+    const third = gitSync(test.repo, "rev-parse", "HEAD");
     expect(await depart(context)).toBe(0);
-    expect(existsSync(join(context.paths.deployDir, `${first}.completed`))).toBe(true);
-    const second = mergeFastForward(test, "second");
-    expect(await depart(context)).toBe(0);
-    const third = mergeFastForward(test, "third");
-    expect(await depart(context)).toBe(0);
-    expect(existsSync(join(context.paths.deployDir, `${second}.superseded`))).toBe(true);
+    expect(existsSync(join(context.paths.deployDir, `${first}.superseded`))).toBe(true);
     expect(readPending(context.paths)?.sha).toBe(third);
   });
 });

@@ -10,9 +10,11 @@ const BINARY = "delivery-kit";
 const VALUES: Readonly<Record<string, string>> = {
   app: "ID",
   id: "SAFE_ID",
+  output: "FILE",
   reason: "TEXT",
   requester: "ROLE",
   scope: "app:ID",
+  sha: "SHA",
   state: "enabled|paused",
   timeout: "SECONDS",
 };
@@ -34,6 +36,11 @@ export const SPECS = {
       state: { type: "string" },
     },
     summary: "persist the requested delivery state without starting a runner",
+  },
+  "pack-ci-deploy": {
+    forms: [["sha", "output"]],
+    options: { output: { type: "string" }, sha: { type: "string" } },
+    summary: "package the exact clean CI checkout build for deployment",
   },
   request: {
     forms: [["app", "id"]],

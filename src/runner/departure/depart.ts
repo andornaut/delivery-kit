@@ -394,6 +394,7 @@ async function gateAndPush(
       ? undefined
       : "gate discarded: Git status or reported-file fingerprints changed during checks";
   const outcome = await runGate(context, unchanged, {
+    checksOnly: config.deploy.mode === "wrangler",
     departure: short,
     logs,
     onCaptured: (sha) =>
@@ -443,7 +444,6 @@ async function gateAndPush(
   for (const line of outcome.output.split("\n").filter((row) => row !== "")) {
     context.log(`${attempt.when}  ${line}`);
   }
-  writeLines(join(work, ".bus-built.sha"), head);
   // The gate outcome coordination-kit's COMPLETE needs; gate_skipped is the docs-only counterpart.
   context.events.emit("gate_passed", head, `Gate passed for ${head}.`);
   gateAttempt.finish("passed");
@@ -457,7 +457,7 @@ async function gateAndPush(
       context,
       attempt,
       "gate",
-      `deployment payload for ${head} could not be sealed (${errorMessage(error)}); nothing pushed`,
+      `CI deployment for ${head} could not be prepared (${errorMessage(error)}); nothing pushed`,
       REMEDY.operator,
     );
   }
@@ -488,7 +488,7 @@ async function gateAndPush(
       head,
       [
         `Deployment of pushed ${head} could not be staged (${cause}).`,
-        "The next departure can recover a sealed deployment once its staging path is writable.",
+        "The next departure can recover the CI deployment once its staging path is writable.",
       ].join(" "),
     );
   }

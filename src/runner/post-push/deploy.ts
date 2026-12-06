@@ -3,6 +3,7 @@ import {
   constants,
   cpSync,
   existsSync,
+  lstatSync,
   mkdtempSync,
   readdirSync,
   renameSync,
@@ -15,7 +16,7 @@ import { join } from "node:path";
 import { fsyncDirectory, SHA_PATTERN } from "@andornaut/coordination-kit/build/shared";
 
 import { Interrupted, WRANGLER_ENTRY } from "../../lib/exec.ts";
-import { ensureDir, errnoCode, readText, readTrimmed, writeLines } from "../../lib/files.ts";
+import { ensureDir, errnoCode, readTrimmed, writeLines } from "../../lib/files.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
 import {
@@ -28,74 +29,28 @@ import {
 } from "../session.ts";
 import { remoteMain, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
-import { removePayload, sealPayload, verifyPayload } from "./payload.ts";
+import { downloadCiArtifact, findCiArtifact } from "./ci-artifact.ts";
+import { extractCiPayload } from "./ci-payload.ts";
+import {
+  type CiDeploy,
+  deployPendingExists,
+  DIGEST,
+  type GatedWorktree,
+  isCiDeployment,
+  type PendingDeploy,
+  type PreparedDeploy,
+  preparedFile,
+  readPending,
+  readPrepared,
+} from "./pending-deploy.ts";
+import { removePayload, verifyPayload } from "./payload.ts";
 
-interface GatedWorktree {
-  readonly sha: string;
-  readonly work: string;
-}
-
-interface SealedDeploy {
-  readonly schema: 1;
-  readonly sha: string;
-  readonly digest: string;
-  readonly attempt: string;
-}
-
-export type PendingDeploy = GatedWorktree | SealedDeploy;
-
-const DIGEST = /^[0-9a-f]{64}$/u;
-
-function preparedFile(paths: BusPaths): string {
-  return join(paths.deployDir, "prepared.json");
-}
-
-function parseSealed(text: string): SealedDeploy {
-  const value = JSON.parse(text) as Partial<SealedDeploy> | null;
-  if (
-    value?.schema !== 1 ||
-    typeof value.sha !== "string" ||
-    !SHA_PATTERN.test(value.sha) ||
-    typeof value.digest !== "string" ||
-    !DIGEST.test(value.digest) ||
-    typeof value.attempt !== "string" ||
-    value.attempt.length === 0 ||
-    Object.keys(value).length !== 4
-  ) {
-    throw new Error("invalid sealed deployment record");
-  }
-  return { attempt: value.attempt, digest: value.digest, schema: 1, sha: value.sha };
-}
-
-function readPrepared(paths: BusPaths): SealedDeploy | undefined {
-  const file = preparedFile(paths);
-  const text = readText(file);
-  if (text === undefined && existsSync(file)) {
-    throw new Error("unreadable prepared deployment record");
-  }
-  return text === undefined ? undefined : parseSealed(text);
-}
-
-export function readPending(paths: BusPaths): PendingDeploy | undefined {
-  const text = readText(paths.deployPending)?.trimEnd();
-  if (text === undefined || text === "") {
-    return undefined;
-  }
-  if (text.startsWith("{")) {
-    return parseSealed(text);
-  }
-  const [sha = "", work = ""] = text.split("\n");
-  if (!SHA_PATTERN.test(sha) || !work.startsWith("/")) {
-    throw new Error("invalid legacy pending deployment record");
-  }
-  return { sha, work };
-}
-
-export function deployPendingExists(paths: BusPaths): boolean {
-  return (readText(paths.deployPending)?.trim() ?? "") !== "";
-}
+export { deployPendingExists, readPending } from "./pending-deploy.ts";
 
 function binding(pending: PendingDeploy): string {
+  if (isCiDeployment(pending)) {
+    return `ci:${pending.attempt}`;
+  }
   return "digest" in pending ? pending.digest : pending.work;
 }
 
@@ -110,7 +65,7 @@ function retirePayloads(context: BusContext): void {
     const prepared = readPrepared(paths);
     const referenced = new Set([
       pending === undefined ? undefined : binding(pending),
-      prepared?.digest,
+      prepared?.schema === 1 ? prepared.digest : undefined,
     ]);
     for (const digest of readdirSync(join(paths.deployDir, "payloads"))) {
       if (DIGEST.test(digest) && !referenced.has(digest)) {
@@ -252,6 +207,25 @@ async function upload(
         context.log(`deployment assets or ${WRANGLER_ENTRY} missing for legacy pending ${sha}`);
         return undefined;
       }
+    } else if (isCiDeployment(pending)) {
+      ensureDir(paths.deployDir);
+      scratch = mkdtempSync(join(paths.deployDir, "upload-"));
+      try {
+        const artifact = pending.artifact ?? (await findCiArtifact(context, sha));
+        if (pending.artifact === undefined) {
+          writeLines(paths.deployPending, JSON.stringify({ ...pending, artifact }));
+        }
+        const archive = join(scratch, "artifact.zip");
+        await downloadCiArtifact(context, artifact, archive);
+        work = await extractCiPayload(archive, join(scratch, "work"), sha);
+        unlinkSync(archive);
+      } catch (error) {
+        if (error instanceof Interrupted) {
+          throw error;
+        }
+        context.log(`deployment of ${sha} refused: ${String(error)}; CI artifact binding retained`);
+        return undefined;
+      }
     } else {
       try {
         const sealed = verifyPayload(paths.deployDir, pending.digest);
@@ -272,7 +246,7 @@ async function upload(
     context.events.emit(
       "deploy_retry",
       sha,
-      `Deployment pending/retrying exact pushed ${sha} using retained gated assets; CI passed.`,
+      `Deployment pending/retrying exact pushed ${sha} using verified assets; CI passed.`,
     );
     context.log(`deploying gated assets for ${sha}; log ${log}`);
     const result = await context.exec({
@@ -429,7 +403,7 @@ async function supersede(context: BusContext, sha: string): Promise<void> {
   await releaseCompleted(context, previous);
 }
 
-/** Seal and bind the bytes before push. A failure leaves main unpushed. */
+/** Record the CI build intent before push. A failure leaves main unpushed. */
 export async function prepareDeploy(
   context: BusContext,
   gated: GatedWorktree,
@@ -438,6 +412,10 @@ export async function prepareDeploy(
 ): Promise<void> {
   if (!needed || context.config.deploy.mode !== "wrangler") {
     return;
+  }
+  const workflow = join(gated.work, ".github/workflows/delivery-artifact.yml");
+  if (lstatSync(workflow, { throwIfNoEntry: false })?.isFile() !== true) {
+    throw new Error("the gated commit needs .github/workflows/delivery-artifact.yml");
   }
   await withPendingLifecycle(context, async () => {
     const { config, paths } = context;
@@ -453,8 +431,8 @@ export async function prepareDeploy(
         throw new Error(`pushed deployment ${previous.sha} awaits recovery`);
       }
     }
-    const digest = sealPayload(paths.deployDir, gated.work, gated.sha);
-    const prepared: SealedDeploy = { attempt, digest, schema: 1, sha: gated.sha };
+    ensureDir(paths.deployDir);
+    const prepared: CiDeploy = { attempt, schema: 2, sha: gated.sha };
     if (previous !== undefined) {
       recordAbandoned(paths, previous);
     }
@@ -464,16 +442,15 @@ export async function prepareDeploy(
   });
 }
 
-function recordAbandoned(paths: BusPaths, prepared: SealedDeploy): void {
-  writeLines(
-    join(paths.deployDir, `${prepared.sha}.${prepared.digest}.abandoned`),
-    JSON.stringify(prepared),
-  );
+function recordAbandoned(paths: BusPaths, prepared: PreparedDeploy): void {
+  writeLines(join(paths.deployDir, `${prepared.sha}.abandoned`), JSON.stringify(prepared));
 }
 
-async function promotePrepared(context: BusContext, prepared: SealedDeploy): Promise<void> {
+async function promotePrepared(context: BusContext, prepared: PreparedDeploy): Promise<void> {
   const { paths } = context;
-  verifyPayload(paths.deployDir, prepared.digest);
+  if (prepared.schema === 1) {
+    verifyPayload(paths.deployDir, prepared.digest);
+  }
   await supersede(context, prepared.sha);
   renameSync(preparedFile(paths), paths.deployPending);
   fsyncDirectory(paths.dir);
@@ -552,7 +529,7 @@ async function stagePending(
   if (needed && context.config.deploy.mode === "wrangler") {
     const prepared = readPrepared(paths);
     if (prepared?.sha !== sha) {
-      throw new Error(`no sealed deployment prepared for pushed ${sha}`);
+      throw new Error(`no deployment prepared for pushed ${sha}`);
     }
     await promotePrepared(context, prepared);
     return;
