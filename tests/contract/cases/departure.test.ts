@@ -163,7 +163,15 @@ suite("departure", () => {
 
     const marker = admissionRef(sha);
     expect(pushCalls(ws).map((call) => call.args.slice(call.args.indexOf("push")))).toEqual([
-      ["push", "--porcelain", "--atomic", "origin", `${sha}:refs/heads/main`, `${sha}:${marker}`],
+      [
+        "push",
+        "--porcelain",
+        "--atomic",
+        "--no-follow-tags",
+        "origin",
+        `${sha}:refs/heads/main`,
+        `${sha}:${marker}`,
+      ],
     ]);
     expect(ws.git("ls-remote", "origin", "refs/heads/main", marker).split("\n").sort()).toEqual([
       `${sha}\trefs/heads/main`,
