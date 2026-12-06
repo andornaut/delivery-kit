@@ -10,6 +10,7 @@ import {
   type ContextParts,
   fakeExec,
   gateDocker,
+  githubDeployment,
   gitSync,
   makeGame,
   manualClock,
@@ -20,7 +21,7 @@ import {
 } from "../../testing/game.ts";
 import { readSlotState, slotDetail } from "../observation/scheduled-status.ts";
 import { deployAfterCi, readPending } from "../post-push/deploy.ts";
-import { admissionRef, DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "../post-push/remote-deploy.ts";
+import { admissionRef } from "../post-push/remote-deploy.ts";
 import { depart, LOAD_RECHECK_SECONDS, LOAD_WAIT_SECONDS } from "./depart.ts";
 import { captureRequest, claimRequest, finishRequest, requestStore } from "./requests.ts";
 
@@ -47,43 +48,7 @@ function setup(
   const github = { sha: "", conclusion: "success" };
   const exec = fakeExec((spec) => {
     if (spec.command === "gh") {
-      const endpoint = spec.args.at(-1) ?? "";
-      const repo = { full_name: test.config.git.github, id: 871 };
-      const data = endpoint.includes("/attempts/2/jobs")
-        ? {
-            total_count: 1,
-            jobs: [
-              {
-                id: 1234,
-                name: DELIVERY_JOB,
-                run_id: 789,
-                head_sha: github.sha,
-                status: "completed",
-                conclusion: github.conclusion,
-              },
-            ],
-          }
-        : github.sha === ""
-          ? { total_count: 0, workflow_runs: [] }
-          : {
-              total_count: 1,
-              workflow_runs: [
-                {
-                  conclusion: github.conclusion,
-                  event: "push",
-                  head_branch: "main",
-                  head_repository: repo,
-                  head_sha: github.sha,
-                  id: 789,
-                  path: DELIVERY_WORKFLOW_PATH,
-                  repository: repo,
-                  run_attempt: 2,
-                  run_number: 4,
-                  status: "completed",
-                },
-              ],
-            };
-      return { status: 0, stderr: "", stdout: JSON.stringify(data) };
+      return githubDeployment(spec, test.config.git.github, github.sha, github.conclusion);
     }
     if (dockerDown.value && spec.command === "docker" && spec.args[0] === "create") {
       return { status: 1, stderr: "Cannot connect to the Docker daemon\n", stdout: "" };

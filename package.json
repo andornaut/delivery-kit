@@ -29,6 +29,7 @@
     "docs/guides/developing.md",
     "docs/guides/upgrading.md",
     "docs/reference/README.md",
+    "docs/reference/cloudflare-delivery.md",
     "docs/reference/commands.md",
     "docs/reference/configuration.md",
     "docs/reference/libraries.md",

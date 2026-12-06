@@ -26,6 +26,7 @@ import {
 import type { Clock } from "../lib/clock.ts";
 import { type Exec, type ExecResult, type ExecSpec, spawnExec } from "../lib/exec.ts";
 import { type BusContext, busContext, type Events } from "../runner/context.ts";
+import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "../runner/post-push/remote-deploy.ts";
 import type { Coordinator } from "../seam/coordinator.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import type { RunnerEvent, RunnerStarted } from "../state/events.ts";
@@ -138,6 +139,52 @@ interface FakeGateContainer {
 const gateStates = new WeakMap<ExecSpec, Map<string, FakeGateContainer>>();
 
 export const ok = (stdout = ""): ExecResult => ({ status: 0, stderr: "", stdout });
+
+/** The hosted deployment's two exact metadata endpoints. An empty SHA has no run yet. */
+export function githubDeployment(
+  spec: ExecSpec,
+  repository: string,
+  sha: string,
+  conclusion = "success",
+): ExecResult {
+  const endpoint = spec.args.at(-1) ?? "";
+  if (endpoint.includes("/attempts/2/jobs")) {
+    return ok(
+      JSON.stringify({
+        total_count: 1,
+        jobs: [
+          {
+            id: 1234,
+            name: DELIVERY_JOB,
+            run_id: 789,
+            head_sha: sha,
+            status: "completed",
+            conclusion,
+          },
+        ],
+      }),
+    );
+  }
+  const repo = { full_name: repository, id: 871 };
+  const run = {
+    conclusion,
+    event: "push",
+    head_branch: "main",
+    head_repository: repo,
+    head_sha: sha,
+    id: 789,
+    path: DELIVERY_WORKFLOW_PATH,
+    repository: repo,
+    run_attempt: 2,
+    run_number: 4,
+    status: "completed",
+  };
+  return ok(
+    JSON.stringify(
+      sha === "" ? { total_count: 0, workflow_runs: [] } : { total_count: 1, workflow_runs: [run] },
+    ),
+  );
+}
 
 /**
  * The container rules every docker call must follow: create and run use uid 19001 with

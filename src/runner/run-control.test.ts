@@ -9,6 +9,7 @@ import { recordingCoordinator } from "../testing/coordinator.ts";
 import {
   fakeExec,
   gateDocker,
+  githubDeployment,
   gitSync,
   makeGame,
   manualClock,
@@ -287,7 +288,11 @@ describe("paused resident runner", () => {
       delete config.deploy!.skipPattern;
     });
     const head = mergeFastForward(test, "feature");
-    const context = testContext(test, { exec: fakeExec(gateDocker()) });
+    const docker = gateDocker();
+    const exec = fakeExec((spec) =>
+      spec.command === "gh" ? githubDeployment(spec, test.config.git.github, head) : docker(spec),
+    );
+    const context = testContext(test, { exec });
     expect(await depart(context)).toBe(0);
     desired(test.game.busDir, "paused");
     expect(await deployAfterCi(context, head)).toBe(true);
