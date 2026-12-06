@@ -669,7 +669,7 @@ describe("deployment after CI", () => {
     expect(readPending(context.paths)).toBeUndefined();
   });
 
-  it("blocks a deployable commit without the producer and supersedes a pending CI deployment on a newer push", async () => {
+  it("blocks missing producers and supersedes an older hosted deployment", async () => {
     const { context, test } = setup("wrangler");
     const first = mergeFastForward(test, "first");
     expect(await depart(context)).toBe(0);

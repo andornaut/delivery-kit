@@ -29,6 +29,7 @@ import {
 } from "../session.ts";
 import { remoteMain, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
+import { removePayload, verifyPayload } from "./payload.ts";
 import {
   type CiDeploy,
   deployPendingExists,
@@ -41,7 +42,6 @@ import {
   readPending,
   readPrepared,
 } from "./pending-deploy.ts";
-import { removePayload, verifyPayload } from "./payload.ts";
 import { admissionRef, DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
 
 export { deployPendingExists, readPending } from "./pending-deploy.ts";
