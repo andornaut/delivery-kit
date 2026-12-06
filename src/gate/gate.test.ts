@@ -581,7 +581,11 @@ describe("runGate", () => {
         expect(stage).not.toBe(test.repo);
         expect(lstatSync(stage).isDirectory()).toBe(true);
         expect(existsSync(join(stage, ".git"))).toBe(false);
-        expect(readdirSync(stage).sort()).toEqual(["README.md", "delivery-kit.json"]);
+        expect(readdirSync(stage).sort()).toEqual([
+          "README.md",
+          "delivery-kit.json",
+          "wrangler.jsonc",
+        ]);
       }
       return transport(spec);
     });
