@@ -20,6 +20,7 @@ import {
 } from "../../testing/game.ts";
 import { readSlotState, slotDetail } from "../observation/scheduled-status.ts";
 import { deployAfterCi, readPending } from "../post-push/deploy.ts";
+import { admissionRef, DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "../post-push/remote-deploy.ts";
 import { depart, LOAD_RECHECK_SECONDS, LOAD_WAIT_SECONDS } from "./depart.ts";
 import { captureRequest, claimRequest, finishRequest, requestStore } from "./requests.ts";
 
@@ -43,13 +44,46 @@ function setup(
   const started: string[] = [];
   const failGate = { value: false };
   const dockerDown = { value: false };
-  const wrangler = { status: 0 };
+  const github = { sha: "", conclusion: "success" };
   const exec = fakeExec((spec) => {
     if (spec.command === "gh") {
-      return { status: 1, stderr: "fixture GitHub artifact unavailable", stdout: "" };
-    }
-    if (spec.command === process.execPath) {
-      return { status: wrangler.status, stderr: "", stdout: "" };
+      const endpoint = spec.args.at(-1) ?? "";
+      const repo = { full_name: test.config.git.github, id: 871 };
+      const data = endpoint.includes("/attempts/2/jobs")
+        ? {
+            total_count: 1,
+            jobs: [
+              {
+                id: 1234,
+                name: DELIVERY_JOB,
+                run_id: 789,
+                head_sha: github.sha,
+                status: "completed",
+                conclusion: github.conclusion,
+              },
+            ],
+          }
+        : github.sha === ""
+          ? { total_count: 0, workflow_runs: [] }
+          : {
+              total_count: 1,
+              workflow_runs: [
+                {
+                  conclusion: github.conclusion,
+                  event: "push",
+                  head_branch: "main",
+                  head_repository: repo,
+                  head_sha: github.sha,
+                  id: 789,
+                  path: DELIVERY_WORKFLOW_PATH,
+                  repository: repo,
+                  run_attempt: 2,
+                  run_number: 4,
+                  status: "completed",
+                },
+              ],
+            };
+      return { status: 0, stderr: "", stdout: JSON.stringify(data) };
     }
     if (dockerDown.value && spec.command === "docker" && spec.args[0] === "create") {
       return { status: 1, stderr: "Cannot connect to the Docker daemon\n", stdout: "" };
@@ -70,7 +104,7 @@ function setup(
   });
   const kinds = (): string[] => events.list.map(([kind]) => kind);
   const creates = (): number => exec.calls.filter((call) => call.args[0] === "create").length;
-  return { context, creates, dockerDown, events, exec, failGate, kinds, started, test, wrangler };
+  return { context, creates, dockerDown, events, exec, failGate, github, kinds, started, test };
 }
 
 function ciStatus(test: TestGame, sha: string, value: string): void {
@@ -344,7 +378,7 @@ describe("trunk-based departures", () => {
           ...context,
           exec: async (spec) => {
             const result = await exec(spec);
-            if (spec.command === process.execPath) {
+            if (spec.command === "gh") {
               mergeFastForward(test, "later");
             }
             if (spec.command === "git" && spec.args.includes("refs/heads/main^{commit}")) {
@@ -456,6 +490,7 @@ describe("docs-only departures", () => {
     const push = events.list.find(([kind]) => kind === "push")?.[2] ?? "";
     expect(push).toContain("docs-only range, gate skipped; CI pending; no deployment.");
     expect(readFileSync(context.paths.lastDeploySkippedSha, "utf8")).toBe(`${head}\n`);
+    expect(gitSync(test.origin, "tag", "--list", "delivery-kit-admitted/*")).toBe("");
     expect(existsSync(context.paths.deployPending)).toBe(false);
     expect(existsSync(join(test.game.busDir, `gate-${head}`))).toBe(false);
     ciStatus(test, head, "success");
@@ -572,6 +607,8 @@ describe("deployment after CI", () => {
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     expect(originMain(test)).toBe(head);
+    expect(gitSync(test.origin, "rev-parse", admissionRef(head))).toBe(head);
+    expect(exec.calls.some((spec) => spec.args.includes("--atomic"))).toBe(true);
     expect(readPending(context.paths)).toEqual({
       attempt: expect.any(String),
       schema: 2,
@@ -588,7 +625,7 @@ describe("deployment after CI", () => {
     expect(existsSync(join(context.paths.dir, `gate-${head}`))).toBe(false);
   });
 
-  it("retains a pushed deployment when the CI artifact is unavailable", async () => {
+  it("retains a pushed deployment while GitHub has not reported a matching run", async () => {
     const { context, exec, kinds, test } = setup("wrangler");
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
@@ -596,8 +633,40 @@ describe("deployment after CI", () => {
     expect(await deployAfterCi(context, head)).toBe(false);
     expect(readPending(context.paths)).toMatchObject({ schema: 2, sha: head });
     expect(exec.calls.some((call) => call.command === process.execPath)).toBe(false);
-    expect(kinds()).toContain("deploy_failure");
+    expect(kinds()).not.toContain("deploy_failure");
     expect(kinds()).not.toContain("deploy_success");
+  });
+
+  it("binds the terminal outcome to the exact GitHub run attempt and deployment job", async () => {
+    const { context, exec, github, kinds, test } = setup("wrangler");
+    const head = mergeFastForward(test, "feature");
+    expect(await depart(context)).toBe(0);
+    ciStatus(test, head, "success");
+    github.sha = "a".repeat(40);
+    expect(await deployAfterCi(context, head)).toBe(false);
+    expect(readPending(context.paths)?.sha).toBe(head);
+    github.sha = head;
+    expect(await deployAfterCi(context, head)).toBe(true);
+    expect(kinds()).toContain("deploy_success");
+    expect(existsSync(context.paths.deployPending)).toBe(false);
+    expect(readFileSync(context.paths.lastDeploySha, "utf8").trim()).toBe(head);
+    const receipt = readFileSync(join(context.paths.deployDir, `${head}.completed`), "utf8");
+    expect(JSON.parse(receipt)).toMatchObject({
+      remote: { attempt: 2, jobId: 1234, runId: 789, state: "success" },
+      sha: head,
+    });
+    expect(exec.calls.some((call) => call.command === process.execPath)).toBe(false);
+  });
+
+  it("rejects an atomic departure when its exact admission ref already points elsewhere", async () => {
+    const { context, test } = setup("wrangler");
+    const before = originMain(test);
+    const head = mergeFastForward(test, "feature");
+    gitSync(test.origin, "tag", admissionRef(head).slice("refs/tags/".length), before);
+    expect(await depart(context)).toBe(1);
+    expect(originMain(test)).toBe(before);
+    expect(gitSync(test.origin, "rev-parse", admissionRef(head))).toBe(before);
+    expect(readPending(context.paths)).toBeUndefined();
   });
 
   it("blocks a deployable commit without the producer and supersedes a pending CI deployment on a newer push", async () => {

@@ -17,6 +17,7 @@ import { unfinishedCiWatches } from "../../state/ci.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
 import { isCiDeployment, readPending, readPrepared } from "./pending-deploy.ts";
+import { DELIVERY_BUILD_JOB } from "./remote-deploy.ts";
 
 type CiResult = "busy" | "failure" | "success" | "timeout" | "unauthenticated";
 
@@ -233,7 +234,7 @@ async function poll(
       (pending) => isCiDeployment(pending) && pending.sha === sha,
     )
   ) {
-    required.add("Build delivery artifact");
+    required.add(DELIVERY_BUILD_JOB);
   }
   let last: string | undefined;
   let state = requiredState(required, []);

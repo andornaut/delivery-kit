@@ -20,6 +20,7 @@ import {
   skipDeploy,
   stageDeploy,
 } from "../post-push/deploy.ts";
+import { admissionRef } from "../post-push/remote-deploy.ts";
 import {
   beginDeliveryWork,
   endDeliveryWork,
@@ -310,6 +311,7 @@ async function pushHead(
   context: BusContext,
   attempt: Attempt,
   head: string,
+  admit = false,
 ): Promise<number | undefined> {
   const { config, game } = context;
   const push = assertNotInterrupted(
@@ -320,15 +322,17 @@ async function pushHead(
         game.repo,
         "push",
         "--porcelain",
+        ...(admit ? ["--atomic"] : []),
         config.git.remote,
         `${head}:refs/heads/${config.git.main}`,
+        ...(admit ? [`${head}:${admissionRef(head)}`] : []),
       ],
       command: "git",
     }),
   );
   if (push.status !== 0) {
     const output = `${push.stdout}\n${push.stderr}`;
-    if (/\[rejected\]|non-fast-forward|fetch first/.test(output)) {
+    if (/non-fast-forward|fetch first/.test(output)) {
       return nonFastForward(context, attempt, head, undefined);
     }
     return blocked(
@@ -461,7 +465,12 @@ async function gateAndPush(
       REMEDY.operator,
     );
   }
-  const failed = await pushHead(context, attempt, head);
+  const failed = await pushHead(
+    context,
+    attempt,
+    head,
+    needed && config.deploy.mode === "wrangler",
+  );
   if (failed !== undefined) {
     await removeWorktree(context, work);
     return failed;

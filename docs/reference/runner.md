@@ -470,9 +470,10 @@ cherry-pick, rewrite or revert. Each scheduled or requested departure, under `de
    HEAD. Nothing is gated or pushed; Tech merges the remote `main` into local `main`.
 6. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
    appends `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
-7. Pushes with `git push <remote> <sha>:refs/heads/<main>`, never forced. A non-fast-forward
-   rejection is reported as `blocked-push` and nothing is pushed.
-8. Stages the deployment, then watches CI for that exact SHA. A docs-only range never deploys.
+7. Pushes the checked SHA to main by fast-forward. A deployable Wrangler departure also pushes
+   its exact admission ref in the same atomic operation. A rejected push advances neither ref.
+8. Stages observation, then watches CI and any protected GitHub deployment for that exact SHA.
+   An eligible docs-only push writes no admission ref.
 
 The runner leaves the checked-out files and local branch untouched. Git updates worktree
 metadata when adding or removing a gate worktree and can update the remote-tracking ref on push.
@@ -480,7 +481,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
 - **Fix forward:** a red gate (install or a gate step exiting non-zero inside the running
   container) leaves `main` unpushed and records `gate-failed/<sha>`, so that SHA is never gated
   again. Red CI also requires a new commit. A failed deployment with passing CI retains its
-  pending assets for retry.
+  exact attempt identity for retry or supersession.
 - **Docs-only range:** when every path changed from the remote `main` to HEAD starts with `docs/`
   (both sides of a rename count) and no deployment is pending, the departure starts no gate
   container. It pushes the exact SHA as in step 7, records `last-deploy-skipped.sha`, reports
@@ -513,11 +514,15 @@ metadata when adding or removing a gate worktree and can update the remote-track
   (`ci_timeout`), and a refused GitHub
   authentication stops the watch with `ci_auth_failed`. The next departure restarts either watch,
   so a pending deployment still runs once CI passes.
-- **Deployment:** for Wrangler deliveries, the local gate runs the configured checks except
-  `build` and records the exact deployment intent before pushing. The protected GitHub workflow
-  builds, retains and deploys the admitted commit. The runner observes the exact workflow run and
-  deployment job after required checks pass and records their outcome. Existing pending records
-  keep their original worktree or sealed payload until completion or supersession.
+- **Deployment:** a deployable Wrangler departure runs the configured local checks with the
+  `build` step omitted. It records the deployment intent before pushing and atomically
+  advances main and the lightweight `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies
+  both refs before promoting an interrupted push. GitHub Actions builds and uploads the admitted
+  artifact. The runner observes the protected deployment job for the exact repository, main SHA,
+  run and run attempt after the required checks succeed. Missing observations stay pending.
+  A completed receipt binds the exact SHA, run attempt and job ID. A failed GitHub deployment can
+  be retried in its original Actions run while the SHA remains current. Pending deployments from
+  earlier versions keep their original verified inputs until completion or supersession.
 - **`request`:** an operator-authorized one-off departure of the current `main` HEAD with the same
   rules and receipts, including the 15-minute load wait, which starts when the request departs. A
   HEAD that is the last pushed SHA or failed its gate is refused. At departure, the runner compares

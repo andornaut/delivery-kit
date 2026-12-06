@@ -15,7 +15,7 @@ import { join } from "node:path";
 
 import { fsyncDirectory, SHA_PATTERN } from "@andornaut/coordination-kit/build/shared";
 
-import { Interrupted, WRANGLER_ENTRY } from "../../lib/exec.ts";
+import { git, Interrupted, WRANGLER_ENTRY } from "../../lib/exec.ts";
 import { ensureDir, errnoCode, readTrimmed, writeLines } from "../../lib/files.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
@@ -42,7 +42,7 @@ import {
   readPrepared,
 } from "./pending-deploy.ts";
 import { removePayload, verifyPayload } from "./payload.ts";
-import { DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
+import { admissionRef, DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
 
 export { deployPendingExists, readPending } from "./pending-deploy.ts";
 
@@ -151,7 +151,16 @@ async function finishPending(
     return false;
   }
   if (isCiDeployment(pending)) {
-    const remote = await observeRemoteDeployment(context, sha);
+    let remote: Awaited<ReturnType<typeof observeRemoteDeployment>>;
+    try {
+      remote = await observeRemoteDeployment(context, sha);
+    } catch (error) {
+      if (error instanceof Interrupted) {
+        throw error;
+      }
+      context.log(`bus: hosted deployment observation deferred for ${sha}: ${String(error)}`);
+      return undefined;
+    }
     if (remote === undefined || remote.state === "waiting") {
       return undefined;
     }
@@ -159,7 +168,14 @@ async function finishPending(
     writeLines(paths.deployPending, JSON.stringify(observed));
     const detail = `GitHub deployment for ${sha}, run ${remote.runId} attempt ${remote.attempt} job ${remote.jobId}`;
     if (remote.state === "failure") {
-      context.log(`${detail} failed; retained for exact retry or supersession`);
+      if (pending.remote?.state !== "failure" || pending.remote.jobId !== remote.jobId) {
+        context.events.emit(
+          "deploy_failure",
+          sha,
+          `${detail} failed; inspect that Actions attempt. Retry the failed job in GitHub or fix forward.`,
+        );
+        context.log(`${detail} failed; retained for exact retry or supersession`);
+      }
       return false;
     }
     await completePending(context, observed, `${detail} succeeded; CI passed.`);
@@ -293,7 +309,9 @@ async function attempt(context: BusContext, pending: PendingDeploy): Promise<boo
     if (activity !== undefined) {
       updateDeliveryWork(context, activity, "failed", pending.sha);
     }
-    failureEvent(context, pending.sha);
+    if (!isCiDeployment(pending)) {
+      failureEvent(context, pending.sha);
+    }
     return false;
   } catch (error) {
     if (!(error instanceof Interrupted) && activity !== undefined) {
@@ -479,6 +497,21 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
     );
     if (current !== prepared.sha) {
       return undefined;
+    }
+    if (isCiDeployment(prepared)) {
+      const ref = admissionRef(prepared.sha);
+      const actual = await git(context.exec, context.game.repo, [
+        "ls-remote",
+        "--refs",
+        config.git.remote,
+        ref,
+      ]);
+      if (actual !== `${prepared.sha}\t${ref}`) {
+        context.log(
+          `bus: deployment recovery for ${prepared.sha} is missing its exact admission ref`,
+        );
+        return undefined;
+      }
     }
     if (readTrimmed(paths.lastPushSha) !== prepared.sha) {
       writeLines(paths.lastPush, String(context.clock.now()));
