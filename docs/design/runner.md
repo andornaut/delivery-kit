@@ -77,3 +77,5 @@ and the contract suite exercises the installed CLI.
 | dk-0065 | Separate gate responsibilities and event log readers                               | [dk-0065.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0065.md) |
 | dk-0066 | Associate runner scratch with its gate attempt                                     | [dk-0066.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0066.md) |
 | dk-0070 | Seal gated deployment payloads for restart-safe retries                            | [dk-0070.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0070.md) |
+| dk-0071 | Deploy the canonical CI build                                                      | [dk-0071.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0071.md) |
+| dk-0072 | Accept inherited group sharing in gate directories                                 | [dk-0072.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0072.md) |
