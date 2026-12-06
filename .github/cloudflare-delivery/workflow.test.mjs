@@ -19,6 +19,7 @@ import { parse } from "yaml";
 import {
   checksPassed,
   pack,
+  preflightRequiredChecks,
   prepare,
   requiredChecks,
   verifyAdmission,
@@ -108,7 +109,7 @@ test("checks actor, reusable workflow commit, current main and the lightweight m
   await assert.rejects(verifyAdmission(api(facts), identity), /no longer current main/u);
 });
 
-test("the hosted build and production job depend on admission eligibility", () => {
+test("the hosted build preflights after admission and before build setup", () => {
   const workflow = readFileSync(
     new URL("../workflows/cloudflare-delivery.yml", import.meta.url),
     "utf8",
@@ -123,17 +124,56 @@ test("the hosted build and production job depend on admission eligibility", () =
   assert.equal(build.if, "${{ needs.eligibility.outputs.state == 'admitted' }}");
   assert.equal(deploy.needs, "build");
   assert.equal(build.environment, undefined);
-  const docker = build.steps.findIndex(({ uses }) =>
-    uses?.startsWith("docker/setup-docker-action@"),
-  );
-  const buildx = build.steps.findIndex(({ uses }) =>
-    uses?.startsWith("docker/setup-buildx-action@"),
-  );
+  const admit = build.steps.findIndex(({ run }) => run?.endsWith("workflow.mjs admit"));
+  const preflight = build.steps.findIndex(({ run }) => run?.endsWith("workflow.mjs preflight"));
+  const docker = build.steps.findIndex(({ uses }) => uses?.endsWith("/setup-delivery-docker"));
   const compile = build.steps.findIndex(({ name }) => name === "Build the admitted commit");
-  assert.ok(docker >= 0 && docker < buildx && buildx < compile);
-  assert.deepEqual(build.steps[docker].with, { version: "v29.9.3" });
-  assert.deepEqual(build.steps[buildx].with, { version: "v0.38.2", driver: "docker" });
+  assert.ok(admit >= 0 && admit < preflight && preflight < docker && docker < compile);
+  assert.deepEqual(build.steps[preflight].env, {
+    GH_TOKEN: "${{ github.token }}",
+    REQUIRED_CHECKS: "${{ inputs.required_checks }}",
+  });
+  assert.deepEqual(build.permissions, { contents: "read", actions: "read" });
+  assert.ok(deploy.steps.some(({ run }) => run?.endsWith("workflow.mjs checks")));
   assert.equal(deploy.if, undefined);
+});
+
+test("package CI and reusable build resolve one pinned Docker composite from their checkouts", () => {
+  const readYaml = (relativePath) =>
+    parse(readFileSync(new URL(relativePath, import.meta.url), "utf8"));
+  const checkoutAction = /^actions\/checkout@/u;
+  const path = ".github/actions/setup-delivery-docker";
+  const ci = readYaml("../workflows/ci.yml");
+  assert.ok(Object.hasOwn(ci.on, "pull_request"));
+  assert.equal(ci.jobs["hosted-producer"].uses, "./" + callablePath);
+  const pkg = ci.jobs.package.steps;
+  const packageSetup = pkg.findIndex(({ uses }) => uses === "./" + path);
+  assert.ok(packageSetup > 0 && checkoutAction.test(pkg[0].uses));
+  assert.match(pkg[packageSetup + 1].run, /docker build --network none --resource memory=512m/u);
+
+  const build = readYaml("../workflows/cloudflare-delivery.yml").jobs.build.steps;
+  const checkout = build[0];
+  assert.match(checkout.uses, checkoutAction);
+  assert.equal(checkout.with.repository, "${{ job.workflow_repository }}");
+  assert.equal(checkout.with.ref, "${{ job.workflow_sha }}");
+  assert.ok(checkout.with["sparse-checkout"].split("\n").includes(path));
+  assert.ok(build.some(({ uses }) => uses === "./" + checkout.with.path + "/" + path));
+
+  const { runs } = readYaml("../actions/setup-delivery-docker/action.yml");
+  assert.equal(runs.using, "composite");
+  assert.deepEqual(
+    runs.steps.map(({ uses, with: options }) => [uses, options]),
+    [
+      [
+        "docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6",
+        { version: "v29.9.3" },
+      ],
+      [
+        "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069",
+        { version: "v0.38.2", driver: "docker" },
+      ],
+    ],
+  );
 });
 
 test("callers declare the production secret binding and only upload receives it", () => {
@@ -268,17 +308,23 @@ function checkFacts({
   return facts;
 }
 
-test("requires coverage of the admitted commit's exact required CI names", async () => {
-  const config = JSON.stringify({ ci: { requiredNames: ["Lint", "Test"] } });
-  const path = "contents/delivery-kit.json?ref=" + identity.sha;
-  const file = {
+const configQuery = "contents/delivery-kit.json?ref=" + sha;
+const workflowSourceQuery = "contents/" + workflowPath + "?ref=" + sha;
+const firstAttemptQuery = "actions/runs/72/attempts/1/jobs?per_page=100";
+
+function requiredNamesFile(requiredNames) {
+  const config = JSON.stringify({ ci: { requiredNames } });
+  return {
     type: "file",
     path: "delivery-kit.json",
     encoding: "base64",
     content: Buffer.from(config).toString("base64"),
     size: Buffer.byteLength(config),
   };
-  const get = api(new Map([[path, file]]));
+}
+
+test("requires coverage of the admitted commit's exact required CI names", async () => {
+  const get = api(new Map([[configQuery, requiredNamesFile(["Lint", "Test"])]]));
   await verifyRequiredCheckCoverage(get, identity.sha, [
     { workflow: "test.yml", jobs: ["Test", "Lint"] },
   ]);
@@ -286,6 +332,82 @@ test("requires coverage of the admitted commit's exact required CI names", async
     verifyRequiredCheckCoverage(get, identity.sha, [{ workflow: "test.yml", jobs: ["Test"] }]),
     /must exactly match/u,
   );
+});
+
+function preflightFacts(options) {
+  const facts = checkFacts(options);
+  facts.set(configQuery, requiredNamesFile(checks[0].jobs));
+  facts.set(workflowSourceQuery, { type: "file", path: workflowPath });
+  return facts;
+}
+
+test("producer rejects config drift and the wrong exact-commit workflow file", async () => {
+  const get = api(new Map([[configQuery, requiredNamesFile(["Lint", "Test"])]]));
+  await assert.rejects(preflightRequiredChecks(get, identity, checks), /must exactly match/u);
+  const facts = preflightFacts();
+  facts.set(workflowSourceQuery, { type: "dir", path: workflowPath });
+  await assert.rejects(preflightRequiredChecks(api(facts), identity, checks), /workflow file/u);
+});
+
+test("producer validates stable completed job names without checking conclusions or check suites", async () => {
+  const facts = preflightFacts({ conclusion: "skipped" });
+  for (const path of facts.keys()) {
+    if (path.startsWith("check-runs/") || path.startsWith("compare/")) {
+      facts.delete(path);
+    }
+  }
+  assert.deepEqual(await preflightRequiredChecks(api(facts), identity, checks), []);
+  const { jobs } = facts.get(firstAttemptQuery);
+  facts.set(firstAttemptQuery, {
+    jobs: jobs.map((job) => (job.name === "Test" ? { ...job, name: "Typo" } : job)),
+    total_count: jobs.length,
+  });
+  await assert.rejects(
+    preflightRequiredChecks(api(facts), identity, checks),
+    /missing or ambiguous.*"Test"/u,
+  );
+  facts.set(firstAttemptQuery, { jobs: [...jobs, jobs[2]], total_count: jobs.length + 1 });
+  await assert.rejects(
+    preflightRequiredChecks(api(facts), identity, checks),
+    /missing or ambiguous.*"Test"/u,
+  );
+});
+
+test("producer defers runs and jobs still being created", async () => {
+  for (const runs of [[], [run({ status: "in_progress" })], [run({ conclusion: "failure" })]]) {
+    const facts = preflightFacts({ runs });
+    facts.delete(firstAttemptQuery);
+    assert.deepEqual(await preflightRequiredChecks(api(facts), identity, checks), ["test.yml"]);
+  }
+  const facts = preflightFacts();
+  facts.set(firstAttemptQuery, { jobs: [], total_count: 0 });
+  assert.deepEqual(await preflightRequiredChecks(api(facts), identity, checks), ["test.yml"]);
+  const get = async (url) => {
+    if (url === "actions/workflows/test.yml") {
+      throw Object.assign(new Error("Workflow registration is not visible yet"), { status: 404 });
+    }
+    return api(facts)(url);
+  };
+  assert.deepEqual(await preflightRequiredChecks(get, identity, checks), ["test.yml"]);
+});
+
+test("producer folds names within a partial retry and defers if the run changes during probing", async () => {
+  const facts = preflightFacts({ runs: [run({ run_attempt: 2 })] });
+  const { jobs } = facts.get(firstAttemptQuery);
+  const retryQuery = "actions/runs/72/attempts/2/jobs?per_page=100";
+  facts.set(retryQuery, { jobs: [jobs[2]], total_count: 1 });
+  facts.set(firstAttemptQuery, { jobs: jobs.slice(0, 2), total_count: 2 });
+  assert.deepEqual(await preflightRequiredChecks(api(facts), identity, checks), []);
+
+  facts.set(retryQuery, { jobs: [{ ...jobs[2], name: "Typo" }], total_count: 1 });
+  const get = async (url) => {
+    if (url === retryQuery) {
+      const retry = run({ run_attempt: 3, status: "in_progress" });
+      facts.set(workflowRuns, { total_count: 1, workflow_runs: [retry] });
+    }
+    return api(facts)(url);
+  };
+  assert.deepEqual(await preflightRequiredChecks(get, identity, checks), ["test.yml"]);
 });
 
 test("a newer pending or failed run takes precedence over an older success", async () => {
