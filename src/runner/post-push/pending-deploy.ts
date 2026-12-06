@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 
 import { readText } from "../../lib/files.ts";
-import type { BusPaths } from "../../state/paths.ts";
 import {
   type CiDeploy,
   parsePending,
@@ -10,6 +9,7 @@ import {
   type PreparedDeploy,
   preparedFile,
 } from "../../state/deployment-receipts.ts";
+import type { BusPaths } from "../../state/paths.ts";
 
 export {
   type CiDeploy,
