@@ -58,3 +58,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | dk-0062 | Accept Coordination Kit 10                                            | [dk-0062.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0062.md) |
 | dk-0063 | Audit Delivery Kit 8.9 documentation                                  | [dk-0063.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0063.md) |
 | dk-0064 | Prune redundant Delivery Kit test cases                               | [dk-0064.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0064.md) |
+| dk-0067 | Upgrade lint dependencies to a patched minimatch                      | [dk-0067.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0067.md) |
