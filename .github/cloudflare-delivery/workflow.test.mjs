@@ -106,6 +106,19 @@ test("checks actor, reusable workflow commit, current main and the lightweight m
   await assert.rejects(verifyAdmission(api(facts), identity), /no longer current main/u);
 });
 
+test("the hosted build and production job depend on admission eligibility", () => {
+  const workflow = readFileSync(
+    new URL("../workflows/cloudflare-delivery.yml", import.meta.url),
+    "utf8",
+  );
+  const build = workflow.split("\n  build:\n")[1].split("\n  deploy:\n")[0];
+  const deploy = workflow.split("\n  deploy:\n")[1];
+  assert.match(build, /^    needs: eligibility$/mu);
+  assert.match(build, /^    if: \$\{\{ needs\.eligibility\.outputs\.admitted == 'true' \}\}$/mu);
+  assert.match(deploy, /^    needs: build$/mu);
+  assert.doesNotMatch(deploy, /^    if:/mu);
+});
+
 test("the workflow eligibility step skips absent markers, waits for delayed visibility, and rejects wrong refs", (t) => {
   const root = mkdtempSync(join(tmpdir(), "delivery-marker-"));
   t.after(() => rmSync(root, { force: true, recursive: true }));

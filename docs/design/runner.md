@@ -80,3 +80,4 @@ and the contract suite exercises the installed CLI.
 | dk-0070 | Seal gated deployment payloads for restart-safe retries                            | [dk-0070.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0070.md) |
 | dk-0071 | Deploy the canonical CI build                                                      | [dk-0071.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0071.md) |
 | dk-0072 | Accept inherited group sharing in gate directories                                 | [dk-0072.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0072.md) |
+| dk-0073 | Gate the hosted build on eligibility                                               | [dk-0073.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0073.md) |
