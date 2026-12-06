@@ -55,7 +55,9 @@ The corresponding registry role keys are `<id>/<role>`, plus the shared role nam
 Each app uses schema 1. See the [solo example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/examples/solo/delivery-kit.json)
 or the [game example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/examples/delivery-kit.json).
 
-- `git`: `main`, `remote` and `github` (the GitHub `owner/name`).
+- `git`: `main`, `remote` and `github` (the GitHub `owner/name`). Wrangler delivery requires
+  `git.main` to be `main`. `check-config` and departures that need a deployment reject other
+  branches before a gate starts.
 - `schedule`: `departures`, a non-empty list of unique two-digit minute strings such as `"00"`, and
   `timezone`, which defaults to the workspace timezone.
 - `gate`: `image`, `install` and ordered `steps` (`name`, `run`). The image needs `sh`, `git`,

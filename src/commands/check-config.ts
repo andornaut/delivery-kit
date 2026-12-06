@@ -22,6 +22,7 @@ import {
 } from "@andornaut/coordination-kit/build/shared";
 
 import { errorMessage } from "../lib/values.ts";
+import { hostedBranchProblem } from "../runner/post-push/hosted-config.ts";
 import { parseAppOptions } from "./game.ts";
 import { SPECS } from "./spec.ts";
 import { workerParentProblems } from "./worker-parents.ts";
@@ -40,6 +41,10 @@ function checkGame(
     return [errorMessage(error)];
   }
   const problems: string[] = [];
+  const branchProblem = hostedBranchProblem(config);
+  if (branchProblem !== undefined) {
+    problems.push(`${entry.configFile}: /git/main: ${branchProblem}`);
+  }
   if (config.reports.project !== undefined && config.reports.project !== entry.name) {
     problems.push(
       `${entry.configFile}: /reports/project must be ${entry.name}, the name in ${basename(layout.configFile)}`,

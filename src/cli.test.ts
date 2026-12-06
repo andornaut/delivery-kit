@@ -49,6 +49,27 @@ describe("check-config", () => {
     expect(result.out).toContain("archies-dog-walks, chibis-way-home; registry absent");
   });
 
+  it("rejects a non-main Wrangler branch and supports it when deployment is disabled", async () => {
+    const { base, root } = makeFixture();
+    const path = join(base, "chibis-way-home/delivery-kit.json");
+    const config = {
+      ...projectConfig("Chibi"),
+      git: { github: "owner/game", main: "release", remote: "origin" },
+    };
+    writeFixtureJson(path, config);
+    const result = await run(root, "check-config", "--app", "chibis-way-home");
+    expect(result).toMatchObject({ code: EXIT_INVALID, out: "" });
+    expect(result.err).toContain(
+      `${path}: /git/main: hosted Wrangler delivery requires refs/heads/main`,
+    );
+
+    writeFixtureJson(path, { ...config, deploy: { mode: "none" } });
+    expect(await run(root, "check-config", "--app", "chibis-way-home")).toMatchObject({
+      code: EXIT_OK,
+      err: "",
+    });
+  });
+
   it("resolves addressed role names against the registry", async () => {
     const { base, root } = makeFixture();
     withRegistry(root);

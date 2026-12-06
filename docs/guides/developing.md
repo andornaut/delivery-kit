@@ -85,8 +85,10 @@ A release is three files from `pack`:
 - `SOURCE_COMMIT`, the exact commit it was built from, also inside the archive;
 - `SHA256SUMS`, covering the archive and `SOURCE_COMMIT`.
 
-The release owner pushes the release commit to `main`, verifies every required CI workflow
-succeeded for that exact commit, then tags `vVERSION` there and attaches the `pack` output. A
-published tag is never moved.
+CI retains the three files from the exact `main` push as
+`delivery-kit-release-SHA-ATTEMPT`. The release owner verifies every required workflow
+succeeded for that commit, downloads the artifact from its successful package job and
+checks `SOURCE_COMMIT` and `SHA256SUMS`. Tag that commit `vVERSION` and attach the three
+verified CI files to the release. A published tag is never moved.
 
 Work items are available in the [repository work index](https://github.com/andornaut/delivery-kit/tree/main/docs/work).

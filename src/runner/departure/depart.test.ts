@@ -120,6 +120,25 @@ describe("slotDetail", () => {
 });
 
 describe("trunk-based departures", () => {
+  it("blocks a Wrangler deployment on another branch before creating its gate", async () => {
+    const { context, creates, events, test } = setup("wrangler");
+    const previous = originMain(test);
+    const head = mergeFastForward(test, "feature");
+    gitSync(test.game.repo, "branch", "release", head);
+
+    expect(
+      await depart({
+        ...context,
+        config: { ...context.config, git: { ...context.config.git, main: "release" } },
+      }),
+    ).toBe(1);
+    expect(creates()).toBe(0);
+    expect(originMain(test)).toBe(previous);
+    expect(events.list.find(([kind]) => kind === "blocked-gate")?.[2]).toContain(
+      "hosted Wrangler delivery requires refs/heads/main",
+    );
+  });
+
   it("gates and pushes a fast-forward main HEAD, then watches its CI", async () => {
     const { context, events, exec, kinds, started, test } = setup();
     const head = mergeFastForward(test, "feature");
