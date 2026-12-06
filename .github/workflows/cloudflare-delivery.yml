@@ -1,6 +1,10 @@
 name: Cloudflare delivery
 on:
   workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: Named binding to the caller repository production environment secret
+        required: true
     inputs:
       admission_actor_id:
         description: Numeric GitHub account ID of the authorized runner push actor
@@ -194,6 +198,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          test -n "$CLOUDFLARE_API_TOKEN"
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo '::error::CLOUDFLARE_API_TOKEN is empty. Map it by name in the caller and set it in the caller repository production environment.'
+            exit 1
+          fi
           exec node "$GITHUB_WORKSPACE/kit/.github/cloudflare-delivery/node_modules/wrangler/bin/wrangler.js" \
             deploy --config wrangler.json --no-bundle --tag "$GITHUB_SHA"

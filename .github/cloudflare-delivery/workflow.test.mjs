@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -133,6 +134,44 @@ test("the hosted build and production job depend on admission eligibility", () =
   assert.deepEqual(build.steps[docker].with, { version: "v29.9.3" });
   assert.deepEqual(build.steps[buildx].with, { version: "v0.38.2", driver: "docker" });
   assert.equal(deploy.if, undefined);
+});
+
+test("callers declare the production secret binding and only upload receives it", () => {
+  const workflow = parse(
+    readFileSync(new URL("../workflows/cloudflare-delivery.yml", import.meta.url), "utf8"),
+  );
+  const caller = parse(
+    readFileSync(
+      new URL(
+        "../../examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const selfTest = parse(readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8"))
+    .jobs["hosted-producer"];
+  assert.deepEqual(Object.keys(workflow.on.workflow_call.secrets), ["CLOUDFLARE_API_TOKEN"]);
+  assert.equal(workflow.on.workflow_call.secrets.CLOUDFLARE_API_TOKEN.required, true);
+  assert.deepEqual(caller.jobs["protected-delivery"].secrets, {
+    CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}",
+  });
+  assert.deepEqual(selfTest.secrets, { CLOUDFLARE_API_TOKEN: "${{ '' }}" });
+  assert.equal(workflow.jobs.deploy.environment, "production");
+  assert.equal(workflow.env?.CLOUDFLARE_API_TOKEN, undefined);
+
+  const upload = workflow.jobs.deploy.steps.at(-1);
+  assert.deepEqual(upload.env, { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}" });
+  for (const [id, job] of Object.entries(workflow.jobs)) {
+    assert.equal(job.env?.CLOUDFLARE_API_TOKEN, undefined);
+    const steps = id === "deploy" ? job.steps.slice(0, -1) : job.steps;
+    for (const step of steps) {
+      assert.equal(step.env?.CLOUDFLARE_API_TOKEN, undefined);
+    }
+  }
+  const missing = spawnSync("bash", ["-e", "-c", upload.run], { encoding: "utf8", env: {} });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, /::error::CLOUDFLARE_API_TOKEN is empty.*production environment/u);
 });
 
 test("a deploy retry consumes the successful prior attempt in its own run", async () => {

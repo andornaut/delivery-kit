@@ -114,6 +114,9 @@ jobs:
       actions: read
       checks: read
     uses: ./.github/workflows/cloudflare-delivery.yml
+    secrets:
+      # This deliberately unadmitted self-test exercises the declaration without a credential.
+      CLOUDFLARE_API_TOKEN: ${{ '' }}
     with:
       admission_actor_id: ${{ github.actor_id == '1' && 2 || 1 }}
       build_command: exit 1

@@ -1,6 +1,6 @@
 # Protected Cloudflare delivery
 
-A game includes the [caller fixture](https://github.com/andornaut/delivery-kit/blob/v9.1.0/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
+A game includes the [caller fixture](https://github.com/andornaut/delivery-kit/blob/main/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
 at .github/workflows/delivery-artifact.yml and replaces its placeholder pin
 with an approved full Delivery Kit commit. It calls .github/workflows/cloudflare-delivery.yml
 on main pushes. Keep the outer job name Protected delivery and the inner names
@@ -21,8 +21,19 @@ The callable requires the listed job names to match `ci.requiredNames` in the ad
 commit's `delivery-kit.json`. Update both definitions together when required checks change.
 
 The caller grants contents, actions and checks read access. Supply
-DELIVERY_ADMISSION_ACTOR_ID as a repository variable and CLOUDFLARE_API_TOKEN
-only as a secret of the caller repository's production environment.
+DELIVERY_ADMISSION_ACTOR_ID as a repository variable. Store
+CLOUDFLARE_API_TOKEN only in the caller repository's production environment
+and add this named mapping to the job that calls the workflow.
+
+```yaml
+secrets:
+  CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+```
+
+The mapping is required even for a secret defined only in an environment.
+The reusable workflow's Deploy to Cloudflare job selects production and
+passes the resolved value to its upload step. An empty value fails before
+Wrangler starts. [GitHub reusable workflow secret bindings](https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
 
 ## Admission and retry
 
