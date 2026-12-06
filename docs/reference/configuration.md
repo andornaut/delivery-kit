@@ -63,13 +63,13 @@ or the [game example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/exam
   the supported npm lock lists optional packages. The install must leave every optional package
   expected for the container's platform and npm's effective omit, including flags in `install`
   ([gate container](runner.md#gate-container)). An empty `install` skips
-  the install step, and an empty `steps` list
-  gates with no checks. A command that assigns a secret-like variable inline (for example `TOKEN=x npm ci`) is
-  rejected. Every step is treated alike: each needs a unique name (a letter or digit, then up
-  to 63 letters, digits, `_`, `.` or `-`), steps run in list order, and the first failure stops
-  the gate. No step name has special meaning. The
-  canonical order is `check`, `lint`, `test`, `build`, then any app-specific steps (such as
-  `art`), so every app lists the shared steps the same way and opts into extras by adding them.
+  the install step. A command that assigns a secret-like variable inline (for example `TOKEN=x npm ci`)
+  is rejected. Each step needs a unique name (a letter or digit, then up to 63 letters, digits,
+  `_`, `.` or `-`). Steps run in list order and the first failure stops the gate. Wrangler
+  departures omit the exact step name `build` because GitHub builds the deployment artifact.
+  They require at least one remaining local check. With deployment disabled, an empty list
+  gates with no steps. The canonical order is `check`, `lint`, `test`, `build`, then app-specific
+  steps such as `art`.
 - `resources`: `cpus` (integer 1 to 4), `memoryMiB` (integer 6 to 8192) and `loadLimit` (a
   number 0 to 30), all required. Gate containers receive `--memory <memoryMiB>m`, in MiB. CPU and
   memory limits cap execution; only the one-minute load controls admission. A departure starts only below
@@ -81,8 +81,9 @@ or the [game example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/exam
   the exact pushed commit), `pollSeconds` (1 to 3600) and `timeoutSeconds` (1 to 86400). With a
   path-filtered workflow, include its classification job (for example `changes`), since a
   skipped required run counts as passing.
-- `deploy`: `mode` is `wrangler` or `none`; the optional `skipPattern` is a regular expression
-  over the paths changed in the pushed range (the previous remote `main` to the pushed SHA, both
+- `deploy`: `mode` is `wrangler` or `none`. Wrangler uses the
+  [protected GitHub delivery workflow](cloudflare-delivery.md) on `main`. The optional
+  `skipPattern` is a regular expression over the paths changed in the pushed range (the previous remote `main` to the pushed SHA, both
   sides of a rename). A push whose every changed path matches it skips deployment. A range that
   changes only `docs/` paths skips the gate and deployment when there is no pending deployment.
   This shortcut applies independently of `skipPattern` ([Departures](runner.md#departures)).
