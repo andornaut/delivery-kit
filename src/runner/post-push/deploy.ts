@@ -64,7 +64,7 @@ function parseSealed(text: string): SealedDeploy {
   ) {
     throw new Error("invalid sealed deployment record");
   }
-  return { schema: 1, sha: value.sha, digest: value.digest, attempt: value.attempt };
+  return { attempt: value.attempt, digest: value.digest, schema: 1, sha: value.sha };
 }
 
 function readPrepared(paths: BusPaths): SealedDeploy | undefined {
@@ -295,7 +295,7 @@ async function upload(
   } finally {
     if (scratch !== undefined) {
       try {
-        rmSync(scratch, { recursive: true, force: true });
+        rmSync(scratch, { force: true, recursive: true });
       } catch (error) {
         context.log(`bus: deployment scratch cleanup deferred: ${String(error)}`);
       }
@@ -451,7 +451,7 @@ export async function prepareDeploy(
       }
     }
     const digest = sealPayload(paths.deployDir, gated.work, gated.sha);
-    const prepared: SealedDeploy = { schema: 1, sha: gated.sha, digest, attempt };
+    const prepared: SealedDeploy = { attempt, digest, schema: 1, sha: gated.sha };
     if (previous !== undefined) {
       recordAbandoned(paths, previous);
     }
