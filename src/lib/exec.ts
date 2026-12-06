@@ -2,13 +2,6 @@
 // Node binary from the game's node_modules) may be spawned; locks spawn flock in lock.ts.
 import { spawn } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
-import type { FileHandle } from "node:fs/promises";
-
-interface BinaryStdout {
-  /** The caller owns the exclusively opened file and its lifetime. */
-  readonly file: FileHandle;
-  readonly maxBytes: number;
-}
 
 export interface ExecSpec {
   readonly command: string;
@@ -17,8 +10,6 @@ export interface ExecSpec {
   /** Append stdout and stderr to this file instead of capturing them. */
   readonly logFile?: string;
   readonly timeoutMs?: number;
-  /** Stream raw gh stdout to the open file. Requires a deadline and no logFile. */
-  readonly binaryStdout?: BinaryStdout;
 }
 
 export interface ExecResult {
@@ -49,63 +40,9 @@ function allowed(spec: ExecSpec): boolean {
   return spec.command === process.execPath && spec.args[0] === WRANGLER_ENTRY;
 }
 
-/** Stream at most one pipe chunk at a time and bound stderr independently. */
-async function spawnBinary(spec: ExecSpec, output: BinaryStdout): Promise<ExecResult> {
-  const { timeoutMs } = spec;
-  if (
-    spec.command !== "gh" ||
-    spec.logFile !== undefined ||
-    timeoutMs === undefined ||
-    !Number.isSafeInteger(timeoutMs) ||
-    timeoutMs <= 0 ||
-    !Number.isSafeInteger(output.maxBytes) ||
-    output.maxBytes <= 0
-  ) {
-    throw new Error("binary stdout requires gh, an explicit timeout and a positive byte limit");
-  }
-
-  const child = spawn(spec.command, [...spec.args], {
-    cwd: spec.cwd,
-    killSignal: "SIGKILL",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: timeoutMs,
-  });
-  const stderr = Buffer.alloc(8192);
-  let captured = 0;
-  child.stderr.on("data", (chunk: Buffer) => {
-    captured += chunk.copy(stderr, captured);
-  });
-  // Spawn failures also emit close. Wait for that boundary before handing the file back.
-  child.on("error", () => undefined);
-  const closed = new Promise<ExecResult>((resolve) => {
-    child.once("close", (status, signal) =>
-      resolve({ signal, status, stderr: stderr.toString("utf8", 0, captured), stdout: "" }),
-    );
-  });
-  try {
-    let bytes = 0;
-    // The pipe pauses while a chunk is written. writeFile handles partial writes.
-    for await (const chunk of child.stdout as AsyncIterable<Buffer>) {
-      bytes += chunk.length;
-      if (bytes > output.maxBytes) {
-        throw new Error("GitHub artifact download exceeded its byte limit");
-      }
-      await output.file.writeFile(chunk);
-    }
-  } catch (error) {
-    child.kill("SIGKILL");
-    await closed;
-    throw error;
-  }
-  return closed;
-}
-
 export const spawnExec: Exec = (spec) => {
   if (!allowed(spec)) {
     return Promise.reject(new ExecRefused(spec.command));
-  }
-  if (spec.binaryStdout !== undefined) {
-    return spawnBinary(spec, spec.binaryStdout);
   }
   const logFd =
     spec.logFile === undefined
