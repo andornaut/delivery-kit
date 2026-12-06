@@ -60,6 +60,7 @@
     "pack": "node scripts/pack.ts",
     "prepare": "husky",
     "test": "vitest run --maxWorkers=4",
+    "test:cloudflare-workflow": "npm --prefix .github/cloudflare-delivery ci --ignore-scripts --no-audit --no-fund && node --test --test-concurrency=4 .github/cloudflare-delivery/workflow.test.mjs",
     "verify": "node scripts/check.ts",
     "package:check": "node scripts/package-check.ts"
   },

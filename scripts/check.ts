@@ -72,6 +72,7 @@ function test(root: string, args: readonly string[]): void {
 function verify(root: string, args: readonly string[]): void {
   lint(root);
   test(root, args);
+  if (args.length === 0) run(root, "npm", ["run", "test:cloudflare-workflow"]);
   run(root, "npm", ["run", "package:check"]);
 }
 

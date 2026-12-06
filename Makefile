@@ -20,7 +20,7 @@ NODE_RUN = $(DOCKER_RUN) --workdir /work $(NODE_IMAGE) sh -ec '\
 	$(1)'
 
 LINT := npm run check && npm run lint:node && npm run lint:markdown
-TEST := npm run contract && npm test
+TEST := npm run contract && npm test && npm run test:cloudflare-workflow
 BUILD := npm run build && npm run package:check
 
 .PHONY: check lint test build
