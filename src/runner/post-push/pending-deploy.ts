@@ -9,7 +9,7 @@ import {
   type PendingDeploy,
   type PreparedDeploy,
   preparedFile,
-} from "../../status/deployment-receipts.ts";
+} from "../../state/deployment-receipts.ts";
 
 export {
   type CiDeploy,
@@ -19,7 +19,7 @@ export {
   type PreparedDeploy,
   preparedFile,
   type SealedDeploy,
-} from "../../status/deployment-receipts.ts";
+} from "../../state/deployment-receipts.ts";
 
 export function readPrepared(paths: BusPaths): PreparedDeploy | undefined {
   const file = preparedFile(paths);

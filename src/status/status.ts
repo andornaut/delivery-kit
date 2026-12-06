@@ -7,12 +7,12 @@ import { coordinationKitReport } from "../compatibility.ts";
 import { errnoCode, fileSha256, readText, readTrimmed } from "../lib/files.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
 import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/control.ts";
+import { deploymentReceipts } from "../state/deployment-receipts.ts";
 import { eventLogReport } from "../state/eventlog-read.ts";
 import { readIdentity } from "../state/identity.ts";
 import { type BusPaths, ciStatusFile, legacyOutboxIssue } from "../state/paths.ts";
 import { coordinatorCliReport } from "../state/seam.ts";
 import { observerAdoption } from "./adoption.ts";
-import { deploymentReceipts } from "./deployment-receipts.ts";
 import { lockHeld } from "./locks.ts";
 import { type ProvenanceReport, provenanceReport } from "./provenance.ts";
 

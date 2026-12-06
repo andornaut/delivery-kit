@@ -326,6 +326,8 @@ The legacy `--game` selector preserves the `game` field in these replies.
 
 Neither command changes desired delivery control or any coordination-kit state. Both use the status
 report and `runner.json` to attest the runner. Startup also checks the legacy outbox path.
+Both refuse replacement when `status` cannot verify a present pending or prepared deployment
+receipt. Use the reported path and reason to repair the receipt before attempting replacement.
 When starts race, the singleton locks admit only one runner.
 
 Upgrade or replace a supervised runner in a quiet window:

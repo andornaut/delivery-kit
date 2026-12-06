@@ -5,7 +5,7 @@ import { SHA_PATTERN } from "@andornaut/coordination-kit/build/shared";
 
 import { errnoCode } from "../lib/files.ts";
 import { isRecord } from "../lib/values.ts";
-import type { BusPaths } from "../state/paths.ts";
+import type { BusPaths } from "./paths.ts";
 
 export interface GatedWorktree {
   readonly sha: string;

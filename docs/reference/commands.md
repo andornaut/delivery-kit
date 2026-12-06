@@ -92,6 +92,9 @@ See [Configuration](configuration.md#app-mode) to declare the grants and
   indicates a 6.0 `bus/events` outbox that needs the [6.1.2 migration](../guides/upgrading.md#upgrading-to-80).
   `events_legacy_outbox_unreadable` means the path could not be checked. Top-level `drained`
   requires no reporter or idle blockers. See [Event log](runner.md#event-log).
+  An unreadable or invalid `deploy-pending` or `deploy/prepared.json` is listed with its
+  path and reason in `deployment_receipt_blockers` and `idle_blockers`. Missing receipts
+  are allowed. A valid pending deployment remains an ordinary drain blocker.
 - `runner stop --app ID [--timeout SECONDS]`: waits up to `SECONDS` (default 900) until the
   runner is idle and drained, then stops it through its active systemd user unit or with
   `SIGTERM` to the `runner.json` PID while that PID holds the runner identity token. After the
@@ -100,12 +103,15 @@ See [Configuration](configuration.md#app-mode) to declare the grants and
   `systemd`, `signal` or `none`.
   Exit 0 when stopped with the locks free or when no runner runs; 1 on a timeout, a PID that does
   not hold the identity or a runner that does not exit, leaving the runner untouched in the first
-  two cases. `--timeout` accepts 1 to 9999999 seconds in decimal without leading zeros. See
+  two cases. An unreadable or invalid deployment receipt also exits 1 before signalling, with
+  `deployment_receipt_blockers` in the result even if both locks are free.
+  `--timeout` accepts 1 to 9999999 seconds in decimal without leading zeros. See
   [Supervision](runner.md#supervision).
 - `run --app ID`: exits 3 before writing runner state if the legacy outbox check fails. A
   refused singleton start also exits 3.
-- `runner start --app ID`: exits 1 and starts nothing while either lock is held or the legacy
-  outbox check fails. Starts the systemd user unit when its file is installed, otherwise spawns
+- `runner start --app ID`: exits 1 and starts nothing while either lock is held, a deployment
+  receipt is unreadable or invalid, or the legacy outbox check fails. Starts the systemd user
+  unit when its file is installed, otherwise spawns
   the app's installed Delivery Kit CLI detached with output appended to
   `bus/runner.out`. Stdout is one JSON line `{schema, appId, pid, method, status}` with
   `method` `systemd` or `spawn` and `status`
