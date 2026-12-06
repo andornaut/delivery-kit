@@ -673,9 +673,11 @@ describe("deployment after CI", () => {
     const first = mergeFastForward(test, "first");
     expect(await depart(context)).toBe(0);
     gitSync(test.repo, "rm", ".github/workflows/delivery-artifact.yml");
-    commitFile(test.repo, "second.txt", "second");
+    const second = commitFile(test.repo, "second.txt", "second");
     expect(await depart(context)).toBe(1);
     expect(originMain(test)).toBe(first);
+    expect(existsSync(join(context.paths.dir, `gate-${second}`))).toBe(false);
+    expect(existsSync(join(context.paths.gateLogsDir, `gate-${second.slice(0, 12)}`))).toBe(true);
     expect(readPending(context.paths)?.sha).toBe(first);
     mkdirSync(join(test.repo, ".github/workflows"), { recursive: true });
     commitFile(test.repo, ".github/workflows/delivery-artifact.yml", "name: Producer\n");
