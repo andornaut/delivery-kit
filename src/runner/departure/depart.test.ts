@@ -20,7 +20,7 @@ import {
   type TestGame,
 } from "../../testing/game.ts";
 import { readSlotState, slotDetail } from "../observation/scheduled-status.ts";
-import { deployAfterCi } from "../post-push/deploy.ts";
+import { deployAfterCi, readPending } from "../post-push/deploy.ts";
 import { depart, LOAD_RECHECK_SECONDS, LOAD_WAIT_SECONDS } from "./depart.ts";
 import { captureRequest, claimRequest, finishRequest, requestStore } from "./requests.ts";
 
@@ -476,7 +476,7 @@ describe("docs-only departures", () => {
     expect(await depart(context)).toBe(0);
     expect(creates()).toBe(2);
     expect(kinds()).not.toContain("gate_skipped");
-    expect(readFileSync(context.paths.deployPending, "utf8").split("\n")[0]).toBe(head);
+    expect(readPending(context.paths)?.sha).toBe(head);
   });
 });
 
@@ -567,10 +567,14 @@ describe("deployment after CI", () => {
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     expect(exec.calls.some((call) => call.command === process.execPath)).toBe(false);
-    const [pending, work = ""] = readFileSync(context.paths.deployPending, "utf8").split("\n");
-    expect(pending).toBe(head);
-    // The deployment runs the Wrangler the gate installed, copied out of its container.
-    expect(existsSync(join(work, "node_modules", FAKE_WRANGLER))).toBe(true);
+    const pending = readPending(context.paths);
+    expect(pending?.sha).toBe(head);
+    if (pending === undefined || !("digest" in pending)) {
+      throw new Error("expected a sealed deployment");
+    }
+    const payload = join(context.paths.deployDir, "payloads", pending.digest);
+    expect(existsSync(join(payload, "node_modules", FAKE_WRANGLER))).toBe(true);
+    expect(existsSync(join(context.paths.dir, `gate-${head}`))).toBe(false);
     ciStatus(test, head, "success");
     expect(await deployAfterCi(context, head)).toBe(true);
     expect(exec.calls.find((call) => call.command === process.execPath)?.args).toEqual([
@@ -584,31 +588,25 @@ describe("deployment after CI", () => {
       "--message",
       `Scheduled bus ${head}`,
     ]);
-    expect(exec.calls.find((call) => call.command === process.execPath)?.cwd).toBe(work);
+    expect(exec.calls.find((call) => call.command === process.execPath)?.cwd).toContain("upload-");
     expect(existsSync(join(context.paths.deployDir, `${head}.completed`))).toBe(true);
-    // The worktree is removed with the node_modules/ the gate copied into it.
-    expect(existsSync(work)).toBe(false);
+    expect(existsSync(payload)).toBe(false);
     expect(kinds()).toEqual(expect.arrayContaining(["deploy_retry", "deploy_success"]));
   });
 
-  it("refuses to deploy when the gated worktree has no Wrangler and retains the pending deployment", async () => {
+  it("refuses to push a deployable commit whose gate has no Wrangler", async () => {
     const { context, exec, kinds, test } = setup("wrangler", { noNodeModules: true });
     const head = mergeFastForward(test, "feature");
-    expect(await depart(context)).toBe(0);
-    const work = readFileSync(context.paths.deployPending, "utf8").split("\n")[1] ?? "";
-    expect(existsSync(join(work, "dist"))).toBe(true);
-    ciStatus(test, head, "success");
-    expect(await deployAfterCi(context, head)).toBe(false);
+    expect(await depart(context)).toBe(1);
+    expect(originMain(test)).not.toBe(head);
+    expect(readPending(context.paths)).toBeUndefined();
     expect(exec.calls.some((call) => call.command === process.execPath)).toBe(false);
     expect(context.lines).toContainEqual(
-      expect.stringContaining(
-        `deployment of ${head} refused: node_modules/wrangler/bin/wrangler.js is missing`,
-      ),
+      expect.stringContaining(`deployment payload for ${head} could not be sealed`),
     );
-    expect(kinds()).toContain("deploy_failure");
+    expect(kinds()).toContain("blocked-gate");
     expect(kinds()).not.toContain("deploy_retry");
-    expect(readFileSync(context.paths.deployPending, "utf8").split("\n")[0]).toBe(head);
-    expect(existsSync(work)).toBe(true);
+    expect(existsSync(join(context.paths.dir, `gate-${head}`, "dist"))).toBe(true);
   });
 
   it("retries a failed deployment at the next departure and lets a newer push supersede it", async () => {
@@ -626,7 +624,7 @@ describe("deployment after CI", () => {
     const third = mergeFastForward(test, "third");
     expect(await depart(context)).toBe(0);
     expect(existsSync(join(context.paths.deployDir, `${second}.superseded`))).toBe(true);
-    expect(readFileSync(context.paths.deployPending, "utf8").split("\n")[0]).toBe(third);
+    expect(readPending(context.paths)?.sha).toBe(third);
   });
 });
 

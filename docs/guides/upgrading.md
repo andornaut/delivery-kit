@@ -5,21 +5,32 @@ Installation, version-specific upgrade steps and removed command forms.
 ## Install and pin
 
 Each runner uses its app's installed Delivery Kit. Pin the release as a devDependency in the
-app checkout and commit the manifest and lockfile. For [Delivery Kit 8.9.0](https://github.com/andornaut/delivery-kit/releases/tag/v8.9.0),
+app checkout and commit the manifest and lockfile. For [Delivery Kit 8.10.0](https://github.com/andornaut/delivery-kit/releases/tag/v8.10.0),
 use Node.js 24.21.0 or later and install the release asset.
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v8.9.0/delivery-kit-8.9.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v8.10.0/delivery-kit-8.10.0.tgz
 ```
 
 Delivery Kit bundles the Coordination Kit utilities it needs. Pin Coordination Kit separately
 at the workspace root for coordination commands and for the review and ingest CLI the runner
-spawns. Delivery Kit 8.9.0 bundles 10.1.0 and supports installed CLIs in `>=7.8.0 <11.0.0`
+spawns. Delivery Kit 8.10.0 bundles 10.1.0 and supports installed CLIs in `>=7.8.0 <11.0.0`
 for app mode and `>=3.0.0 <11.0.0` for legacy mode. See the [Coordination Kit 10 upgrade](#move-the-workspace-reader-to-coordination-kit-10)
 for replacement order and the [app-mode upgrade procedure](#opt-in-to-app-mode) for adoption and rollback.
 
 Change a pin via the devDependency and lockfile, run `npm ci`, then replace the runner while idle
 and drained.
+
+## Adopt digest-addressed deployment payloads
+
+Replace the runner at its existing idle, drained boundary. Leave any legacy
+pending record and its gate worktree in place. The new runner can complete
+that retry without restaging the inputs. A newly gated deployment uses a
+prepared digest record before push and a pending record after push.
+
+Finish or supersede any new-format prepared or pending deployment through
+the qualified runner before installing an older reader. Do not edit the
+binding or recreate the payload from a later build.
 
 ## Opt in to app mode
 

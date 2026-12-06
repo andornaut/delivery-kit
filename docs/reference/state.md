@@ -20,7 +20,7 @@ See [workspace configuration](configuration.md#workspace-configuration).
 
 The bus holds `runner.lock`, `loop.lock`, `departure.lock`,
 `active-departure` (the running departure's start epoch, empty when none), `gate-failed/`,
-the detached `gate-<sha>` worktree kept for a pending deployment, `gate-logs/`, `ci/`, `deploy/`,
+disposable detached `gate-<sha>` worktrees, `gate-logs/`, `ci/`, `deploy/`,
 `deploy-pending`, `last-push*`, `last-deploy*`,
 `events.jsonl` (the runner's event log), `events.cursor` (the ingest cursor, written only by
 `coordination-kit events ingest`, naming its file by first line ID, inode and device), `events.quarantine.jsonl` (malformed lines ingest set aside),
@@ -33,6 +33,12 @@ runner saw complete), `requests/` (receipts and `requests.lock`), `unblock/` (Co
 
 An unmigrated `bus/events` outbox blocks startup and remains in place. Use the
 [6.1.2 migration bridge](../guides/upgrading.md#upgrading-to-80) to import and drain it.
+
+For deployment, `deploy/prepared.json` and `deploy-pending` bind the source SHA and
+attempt to `deploy/payloads/<sha256>/`. The runner protects payloads referenced by
+either record. Terminal `deploy/<sha>.completed` and `deploy/<sha>.superseded` records
+keep the binding and outcome. An existing two-line pending record refers to its original
+gate worktree and remains readable during adoption.
 
 The gate's npm cache is the Docker volume `delivery-kit-npm-<id>`.
 

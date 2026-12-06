@@ -21,6 +21,7 @@ import { withDeliveryRunner } from "../session.ts";
 import {
   deployAfterCi,
   deployNeeded,
+  prepareDeploy,
   readPending,
   retryDeploy,
   sharesAttempt,
@@ -55,6 +56,12 @@ function setup(deploy: () => ExecResult | Promise<ExecResult> = () => ok()) {
     mkdirSync(dirname(entry), { recursive: true });
     mkdirSync(join(work, "dist"));
     writeFileSync(entry, "// fixture Wrangler\n");
+    writeLines(
+      join(work, "node_modules/wrangler/package.json"),
+      '{"name":"wrangler","version":"1.0.0"}',
+    );
+    writeLines(join(work, "wrangler.jsonc"), '{"name":"example","assets":{"directory":"./dist"}}');
+    writeLines(join(work, "dist/index.html"), "gated");
     writeLines(join(work, ".bus-built.sha"), head);
     return { sha: head, work };
   };
@@ -62,6 +69,13 @@ function setup(deploy: () => ExecResult | Promise<ExecResult> = () => ok()) {
   mkdirSync(context.paths.ciDir, { recursive: true });
   writeLines(ciStatusFile(context.paths, sha), "success");
   return { context, events, gated, pending, remote, test, wranglerCalls };
+}
+
+function writeLegacyPending(
+  context: ReturnType<typeof setup>["context"],
+  pending: ReturnType<typeof setup>["pending"],
+): void {
+  writeLines(context.paths.deployPending, pending.sha, pending.work);
 }
 
 describe("pending deployment lifecycle", () => {
@@ -74,7 +88,7 @@ describe("pending deployment lifecycle", () => {
         entered.resolve();
         return deploy.promise;
       });
-      await stageDeploy(context, pending, true);
+      writeLegacyPending(context, pending);
 
       const ci = () => deployAfterCi(context, pending.sha);
       const scheduled = () => withDeliveryRunner(context, () => retryDeploy(context));
@@ -94,15 +108,21 @@ describe("pending deployment lifecycle", () => {
     },
   );
 
-  it("preserves the completed record and newer pending worktree when staging overlaps CI deploy", async () => {
+  it("retains a shared digest when another push is prepared during deployment", async () => {
     const entered = Promise.withResolvers<void>();
     const deploy = Promise.withResolvers<ExecResult>();
     const { context, gated, pending, remote, test, wranglerCalls } = setup(() => {
       entered.resolve();
       return deploy.promise;
     });
+    await prepareDeploy(context, pending, true, "first");
     await stageDeploy(context, pending, true);
+    const { digest } = JSON.parse(readFileSync(context.paths.deployPending, "utf8")) as {
+      digest: string;
+    };
+    const payload = join(context.paths.deployDir, "payloads", digest);
     const next = gated(commitFile(test.repo, "next.txt", "next\n"));
+    await prepareDeploy(context, next, true, "second");
 
     const first = deployAfterCi(context, pending.sha);
     await entered.promise;
@@ -112,17 +132,18 @@ describe("pending deployment lifecycle", () => {
     deploy.resolve(ok());
 
     await expect(Promise.all([first, stage, stale])).resolves.toEqual([true, undefined, false]);
-    expect(wranglerCalls).toEqual([pending.work]);
+    expect(wranglerCalls).toEqual([expect.stringContaining("upload-")]);
     const completed = join(context.paths.deployDir, `${pending.sha}.completed`);
-    expect(readFileSync(completed, "utf8")).toBe(`${pending.sha}\n${pending.work}\n`);
-    expect(readPending(context.paths)).toEqual(next);
+    expect(JSON.parse(readFileSync(completed, "utf8"))).toMatchObject({ sha: pending.sha, digest });
+    expect(readPending(context.paths)).toMatchObject({ sha: next.sha, digest });
+    expect(existsSync(payload)).toBe(true);
     expect(existsSync(pending.work)).toBe(false);
-    expect(existsSync(next.work)).toBe(true);
+    expect(existsSync(next.work)).toBe(false);
   });
 
   it("deploys after CI while a departure holds its lock", async () => {
     const { context, pending, wranglerCalls } = setup();
-    await stageDeploy(context, pending, true);
+    writeLegacyPending(context, pending);
     const departure = holdLock(context.paths.departureLock, { nonBlocking: true });
     try {
       await expect(deployAfterCi(context, pending.sha)).resolves.toBe(true);
@@ -139,7 +160,7 @@ describe("pending deployment lifecycle", () => {
       entered.resolve();
       return deploy.promise;
     });
-    await stageDeploy(context, pending, true);
+    writeLegacyPending(context, pending);
     const directExit = Promise.withResolvers<void>();
     const direct = withDeliveryRunner(context, () => directExit.promise);
 
@@ -160,7 +181,7 @@ describe("pending deployment lifecycle", () => {
 
   it("records a remote lookup failure and retries the retained deployment later", async () => {
     const { context, events, pending, remote, wranglerCalls } = setup();
-    await stageDeploy(context, pending, true);
+    writeLegacyPending(context, pending);
     const healthy = remote.result;
     remote.result = failed;
 
@@ -182,7 +203,7 @@ describe("pending deployment lifecycle", () => {
 
   it("propagates an interrupted remote lookup and releases the lifecycle lock", async () => {
     const { context, events, pending, remote, wranglerCalls } = setup();
-    await stageDeploy(context, pending, true);
+    writeLegacyPending(context, pending);
     const healthy = remote.result;
     remote.result = { signal: "SIGTERM", status: null, stderr: "", stdout: "" };
 

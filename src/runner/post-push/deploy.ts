@@ -1,13 +1,20 @@
-// Deployment of already-gated assets after the exact pushed SHA passes CI. The gated worktree
-// is kept with its pending pointer until the deployment succeeds; a failed deployment is
-// retried at a later departure, and a newer push supersedes it.
-import { existsSync, renameSync, statSync } from "node:fs";
+// Deployment of already-gated assets after the exact pushed SHA passes CI.
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { fsyncDirectory, SHA_PATTERN } from "@andornaut/coordination-kit/build/shared";
 
 import { Interrupted, WRANGLER_ENTRY } from "../../lib/exec.ts";
-import { ensureDir, readText, readTrimmed, writeLines } from "../../lib/files.ts";
+import { ensureDir, errnoCode, readText, readTrimmed, writeLines } from "../../lib/files.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
 import {
@@ -20,24 +27,116 @@ import {
 } from "../session.ts";
 import { remoteMain, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
+import { removePayload, sealPayload, verifyPayload } from "./payload.ts";
 
-interface PendingDeploy {
+interface GatedWorktree {
   readonly sha: string;
-  /** The detached gate worktree holding the gated dist/ and node_modules/. */
   readonly work: string;
 }
 
+interface SealedDeploy {
+  readonly schema: 1;
+  readonly sha: string;
+  readonly digest: string;
+  readonly attempt: string;
+}
+
+export type PendingDeploy = GatedWorktree | SealedDeploy;
+
+const DIGEST = /^[0-9a-f]{64}$/u;
+
+function preparedFile(paths: BusPaths): string {
+  return join(paths.deployDir, "prepared.json");
+}
+
+function parseSealed(text: string): SealedDeploy {
+  const value = JSON.parse(text) as Partial<SealedDeploy> | null;
+  if (
+    value?.schema !== 1 ||
+    typeof value.sha !== "string" ||
+    !SHA_PATTERN.test(value.sha) ||
+    typeof value.digest !== "string" ||
+    !DIGEST.test(value.digest) ||
+    typeof value.attempt !== "string" ||
+    value.attempt.length === 0 ||
+    Object.keys(value).length !== 4
+  ) {
+    throw new Error("invalid sealed deployment record");
+  }
+  return { schema: 1, sha: value.sha, digest: value.digest, attempt: value.attempt };
+}
+
+function readPrepared(paths: BusPaths): SealedDeploy | undefined {
+  const file = preparedFile(paths);
+  const text = readText(file);
+  if (text === undefined && existsSync(file)) {
+    throw new Error("unreadable prepared deployment record");
+  }
+  return text === undefined ? undefined : parseSealed(text);
+}
+
 export function readPending(paths: BusPaths): PendingDeploy | undefined {
-  const text = readText(paths.deployPending);
+  const text = readText(paths.deployPending)?.trimEnd();
   if (text === undefined || text === "") {
     return undefined;
   }
+  if (text.startsWith("{")) {
+    return parseSealed(text);
+  }
   const [sha = "", work = ""] = text.split("\n");
+  if (!SHA_PATTERN.test(sha) || !work.startsWith("/")) {
+    throw new Error("invalid legacy pending deployment record");
+  }
   return { sha, work };
 }
 
 export function deployPendingExists(paths: BusPaths): boolean {
-  return existsSync(paths.deployPending) && readPending(paths) !== undefined;
+  return (readText(paths.deployPending)?.trim() ?? "") !== "";
+}
+
+function binding(pending: PendingDeploy): string {
+  return "digest" in pending ? pending.digest : pending.work;
+}
+
+function retirePayloads(context: BusContext): void {
+  const { paths } = context;
+  try {
+    // The pending lifecycle lock covers every writer. Unreadable pointers block retirement.
+    const pending = readPending(paths);
+    if (pending === undefined && existsSync(paths.deployPending)) {
+      return;
+    }
+    const prepared = readPrepared(paths);
+    const referenced = new Set([
+      pending === undefined ? undefined : binding(pending),
+      prepared?.digest,
+    ]);
+    for (const digest of readdirSync(join(paths.deployDir, "payloads"))) {
+      if (DIGEST.test(digest) && !referenced.has(digest)) {
+        removePayload(paths.deployDir, digest);
+      }
+    }
+  } catch (error) {
+    if (errnoCode(error) !== "ENOENT") {
+      context.log(`bus: deployment payload cleanup deferred: ${String(error)}`);
+    }
+  }
+}
+
+function movePending(context: BusContext, pending: PendingDeploy, outcome: string): void {
+  const { paths } = context;
+  ensureDir(paths.deployDir);
+  renameSync(paths.deployPending, join(paths.deployDir, `${pending.sha}.${outcome}`));
+  fsyncDirectory(paths.dir);
+  fsyncDirectory(paths.deployDir);
+}
+
+async function releaseCompleted(context: BusContext, pending: PendingDeploy): Promise<void> {
+  if ("work" in pending) {
+    await removeWorktree(context, pending.work);
+  } else {
+    retirePayloads(context);
+  }
 }
 
 /**
@@ -70,7 +169,7 @@ function failureEvent(context: BusContext, sha: string): void {
 
 async function finishPending(context: BusContext, pending: PendingDeploy): Promise<boolean> {
   const { config, paths } = context;
-  const { sha, work } = pending;
+  const { sha } = pending;
   if (config.deploy.mode !== "wrangler") {
     context.log(`deployment pending for ${sha}; deploy.mode must be wrangler before retrying`);
     return false;
@@ -93,56 +192,11 @@ async function finishPending(context: BusContext, pending: PendingDeploy): Promi
     );
     return false;
   }
-  let assets: boolean;
-  try {
-    assets =
-      readTrimmed(join(work, ".bus-built.sha")) === sha &&
-      statSync(join(work, "dist")).isDirectory();
-  } catch {
-    assets = false;
-  }
-  if (!assets) {
-    context.log(`deployment assets missing or built for another commit: ${sha}`);
+  const status = await upload(context, pending);
+  if (status === undefined) {
     return false;
   }
-  let wrangler: boolean;
-  try {
-    wrangler = statSync(join(work, WRANGLER_ENTRY)).isFile();
-  } catch {
-    wrangler = false;
-  }
-  if (!wrangler) {
-    context.log(
-      `deployment of ${sha} refused: ${WRANGLER_ENTRY} is missing from the gated worktree ` +
-        `${work}; the gate's install must provide Wrangler`,
-    );
-    return false;
-  }
-  ensureDir(paths.deployDir);
-  const log = join(paths.deployDir, `${sha}.log`);
-  context.events.emit(
-    "deploy_retry",
-    sha,
-    `Deployment pending/retrying exact pushed ${sha} using retained gated assets; CI passed.`,
-  );
-  context.log(`deploying gated assets for ${sha}; log ${log}`);
-  const result = await context.exec({
-    args: [
-      WRANGLER_ENTRY,
-      "deploy",
-      "--config",
-      "wrangler.jsonc",
-      "--no-bundle",
-      "--tag",
-      sha.slice(0, 8),
-      "--message",
-      `Scheduled bus ${sha}`,
-    ],
-    command: process.execPath,
-    cwd: work,
-    logFile: log,
-  });
-  if (result.status !== 0) {
+  if (status !== 0) {
     context.events.emit(
       "deploy_failure",
       sha,
@@ -156,17 +210,94 @@ async function finishPending(context: BusContext, pending: PendingDeploy): Promi
   }
   writeLines(paths.lastDeploySha, sha);
   writeLines(paths.lastDeploy, String(context.clock.now()));
-  renameSync(paths.deployPending, join(paths.deployDir, `${sha}.completed`));
-  fsyncDirectory(paths.dir);
-  fsyncDirectory(paths.deployDir);
+  movePending(context, pending, "completed");
   context.events.emit(
     "deploy_success",
     sha,
     `Deployment success for exact pushed ${sha}; CI passed.`,
   );
   context.log(`deployed ${sha}`);
-  await removeWorktree(context, work);
+  await releaseCompleted(context, pending);
   return true;
+}
+
+function legacyAssets(work: string, sha: string): boolean {
+  try {
+    return (
+      readTrimmed(join(work, ".bus-built.sha")) === sha &&
+      statSync(join(work, "dist")).isDirectory() &&
+      statSync(join(work, WRANGLER_ENTRY)).isFile()
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Wrangler may create local scratch. It never receives the immutable payload as its cwd. */
+async function upload(
+  context: BusContext,
+  pending: PendingDeploy,
+): Promise<number | null | undefined> {
+  const { paths } = context;
+  const { sha } = pending;
+  let scratch: string | undefined;
+  try {
+    let work: string;
+    if ("work" in pending) {
+      work = pending.work;
+      if (!legacyAssets(work, sha)) {
+        context.log(`deployment assets or ${WRANGLER_ENTRY} missing for legacy pending ${sha}`);
+        return undefined;
+      }
+    } else {
+      try {
+        const sealed = verifyPayload(paths.deployDir, pending.digest);
+        scratch = mkdtempSync(join(paths.deployDir, "upload-"));
+        cpSync(sealed, scratch, {
+          recursive: true,
+          verbatimSymlinks: true,
+          preserveTimestamps: true,
+        });
+        work = scratch;
+      } catch (error) {
+        context.log(`deployment of ${sha} refused: ${String(error)}; sealed payload retained`);
+        return undefined;
+      }
+    }
+    ensureDir(paths.deployDir);
+    const log = join(paths.deployDir, `${sha}.log`);
+    context.events.emit(
+      "deploy_retry",
+      sha,
+      `Deployment pending/retrying exact pushed ${sha} using retained gated assets; CI passed.`,
+    );
+    context.log(`deploying gated assets for ${sha}; log ${log}`);
+    const result = await context.exec({
+      args: [
+        WRANGLER_ENTRY,
+        "deploy",
+        "--config",
+        "wrangler.jsonc",
+        "--no-bundle",
+        "--tag",
+        sha.slice(0, 8),
+        "--message",
+        `Scheduled bus ${sha}`,
+      ],
+      command: process.execPath,
+      cwd: work,
+      logFile: log,
+    });
+    return result.status;
+  } finally {
+    if (scratch !== undefined) {
+      try {
+        rmSync(scratch, { recursive: true, force: true });
+      } catch (error) {
+        context.log(`bus: deployment scratch cleanup deferred: ${String(error)}`);
+      }
+    }
+  }
 }
 
 /** Deploy `pending`, reporting a failure; true once deployed. */
@@ -207,7 +338,7 @@ export function sharesAttempt(
     last !== undefined &&
     last !== prior &&
     last.pending.sha === pending.sha &&
-    last.pending.work === pending.work
+    binding(last.pending) === binding(pending)
   );
 }
 
@@ -262,13 +393,20 @@ export async function retryDeploy(context: BusContext): Promise<boolean> {
   });
 }
 
-/** Supersede an older pending deployment by a newer push: keep its record, drop its worktree. */
+/** Resume any deployment that was prepared before a push and interrupted before promotion. */
 export async function retryPendingDelivery(context: BusContext): Promise<void> {
+  const recovered = await withPendingLifecycle(context, () => recoverPrepared(context));
   // A watch that timed out or lost authentication resumes, so a pending deployment can follow.
   resumeStoppedCi(context, [
     readPending(context.paths)?.sha,
     readTrimmed(context.paths.lastPushSha),
   ]);
+  if (
+    recovered !== undefined &&
+    readTrimmed(ciStatusFile(context.paths, recovered)) === undefined
+  ) {
+    context.startCi(recovered);
+  }
   if (deployPendingExists(context.paths)) {
     // A failed retry is reported and kept; it does not hold back a newer main.
     await retryDeploy(context);
@@ -280,14 +418,89 @@ async function supersede(context: BusContext, sha: string): Promise<void> {
   if (previous === undefined || previous.sha === sha) {
     return;
   }
-  ensureDir(context.paths.deployDir);
-  renameSync(
-    context.paths.deployPending,
-    join(context.paths.deployDir, `${previous.sha}.superseded`),
-  );
-  fsyncDirectory(context.paths.dir);
+  movePending(context, previous, "superseded");
   context.log(`deployment pending ${previous.sha} superseded by pushed ${sha}`);
-  await removeWorktree(context, previous.work);
+  await releaseCompleted(context, previous);
+}
+
+/** Seal and bind the bytes before push. A failure leaves main unpushed. */
+export async function prepareDeploy(
+  context: BusContext,
+  gated: GatedWorktree,
+  needed: boolean,
+  attempt: string,
+): Promise<void> {
+  if (!needed || context.config.deploy.mode !== "wrangler") {
+    return;
+  }
+  await withPendingLifecycle(context, async () => {
+    const { config, paths } = context;
+    const previous = readPrepared(paths);
+    if (previous !== undefined) {
+      const current = await remoteMain(
+        context.exec,
+        context.game.repo,
+        config.git.remote,
+        config.git.main,
+      );
+      if (current === previous.sha) {
+        throw new Error(`pushed deployment ${previous.sha} awaits recovery`);
+      }
+    }
+    const digest = sealPayload(paths.deployDir, gated.work, gated.sha);
+    const prepared: SealedDeploy = { schema: 1, sha: gated.sha, digest, attempt };
+    writeLines(preparedFile(paths), JSON.stringify(prepared));
+    retirePayloads(context);
+    await removeWorktree(context, gated.work);
+  });
+}
+
+async function promotePrepared(context: BusContext, prepared: SealedDeploy): Promise<void> {
+  const { paths } = context;
+  verifyPayload(paths.deployDir, prepared.digest);
+  await supersede(context, prepared.sha);
+  renameSync(preparedFile(paths), paths.deployPending);
+  fsyncDirectory(paths.dir);
+  fsyncDirectory(paths.deployDir);
+  context.log(`deployment of ${prepared.sha} staged; it runs when CI passes`);
+}
+
+async function recoverPrepared(context: BusContext): Promise<string | undefined> {
+  const { config, paths } = context;
+  retirePayloads(context);
+  const prepared = readPrepared(paths);
+  if (prepared === undefined) {
+    return undefined;
+  }
+  try {
+    const current = await remoteMain(
+      context.exec,
+      context.game.repo,
+      config.git.remote,
+      config.git.main,
+    );
+    if (current !== prepared.sha) {
+      return undefined;
+    }
+    if (readTrimmed(paths.lastPushSha) !== prepared.sha) {
+      writeLines(paths.lastPush, String(context.clock.now()));
+      writeLines(paths.lastPushSha, prepared.sha);
+    }
+    context.events.emit(
+      "push",
+      prepared.sha,
+      `Recovered exact pushed SHA ${prepared.sha}; CI pending.`,
+    );
+    await promotePrepared(context, prepared);
+    await removeWorktree(context, join(paths.dir, `gate-${prepared.sha}`));
+    return prepared.sha;
+  } catch (error) {
+    if (error instanceof Interrupted) {
+      throw error;
+    }
+    context.log(`deployment recovery for ${prepared.sha} deferred: ${String(error)}`);
+    return undefined;
+  }
 }
 
 /** Record that the pushed `sha` is never deployed, with the reason. */
@@ -307,34 +520,42 @@ export function skipDeploy(context: BusContext, sha: string, reason: string): vo
  */
 export async function stageDeploy(
   context: BusContext,
-  pending: PendingDeploy,
+  gated: GatedWorktree,
   needed: boolean,
 ): Promise<void> {
-  return withPendingLifecycle(context, () => stagePending(context, pending, needed));
+  return withPendingLifecycle(context, () => stagePending(context, gated, needed));
 }
 
 async function stagePending(
   context: BusContext,
-  pending: PendingDeploy,
+  gated: GatedWorktree,
   needed: boolean,
 ): Promise<void> {
-  const { sha } = pending;
-  if (!needed) {
-    skipDeploy(context, sha, "every changed path matches deploy.skipPattern");
-    await removeWorktree(context, pending.work);
+  const { paths } = context;
+  const { sha } = gated;
+  if (needed && context.config.deploy.mode === "wrangler") {
+    const prepared = readPrepared(paths);
+    if (prepared?.sha !== sha) {
+      throw new Error(`no sealed deployment prepared for pushed ${sha}`);
+    }
+    await promotePrepared(context, prepared);
     return;
   }
-  if (context.config.deploy.mode === "none") {
+  await supersede(context, sha);
+  if (readPrepared(paths) !== undefined) {
+    unlinkSync(preparedFile(paths));
+    fsyncDirectory(paths.deployDir);
+    retirePayloads(context);
+  }
+  if (!needed) {
+    skipDeploy(context, sha, "every changed path matches deploy.skipPattern");
+  } else {
     context.events.emit(
       "deploy_disabled",
       sha,
       `Deployment disabled for pushed ${sha}: deploy.mode is none; CI pending until verified.`,
     );
     context.log(`deployment disabled for ${sha}`);
-    await removeWorktree(context, pending.work);
-    return;
   }
-  await supersede(context, sha);
-  writeLines(context.paths.deployPending, pending.sha, pending.work);
-  context.log(`deployment of ${sha} staged; it runs when CI passes`);
+  await removeWorktree(context, gated.work);
 }

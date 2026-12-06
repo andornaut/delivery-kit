@@ -15,6 +15,7 @@ import { reportScheduledTick } from "../observation/scheduled-status.ts";
 import {
   deployNeeded,
   deployPendingExists,
+  prepareDeploy,
   retryPendingDelivery,
   skipDeploy,
   stageDeploy,
@@ -446,6 +447,20 @@ async function gateAndPush(
   // The gate outcome coordination-kit's COMPLETE needs; gate_skipped is the docs-only counterpart.
   context.events.emit("gate_passed", head, `Gate passed for ${head}.`);
   gateAttempt.finish("passed");
+  const gated = { sha: head, work };
+  const needed = deployNeeded(config.deploy.skipPattern, changed);
+  try {
+    await prepareDeploy(context, gated, needed, attempt.key);
+  } catch (error) {
+    rethrowInterrupted(error);
+    return blocked(
+      context,
+      attempt,
+      "gate",
+      `deployment payload for ${head} could not be sealed (${errorMessage(error)}); nothing pushed`,
+      REMEDY.operator,
+    );
+  }
   const failed = await pushHead(context, attempt, head);
   if (failed !== undefined) {
     await removeWorktree(context, work);
@@ -461,11 +476,7 @@ async function gateAndPush(
   );
   context.log(`${attempt.when} bus: pushed ${head}`);
   try {
-    await stageDeploy(
-      context,
-      { sha: head, work },
-      deployNeeded(context.config.deploy.skipPattern, changed),
-    );
+    await stageDeploy(context, gated, needed);
   } catch (error) {
     rethrowInterrupted(error);
     // Never leave a pushed SHA undeployed without a report.
@@ -476,8 +487,8 @@ async function gateAndPush(
       "deploy_failure",
       head,
       [
-        `Deployment of pushed ${head} could not be staged (${cause}); nothing will deploy it.`,
-        "An operator fix is required; then fix forward with a new merge on main.",
+        `Deployment of pushed ${head} could not be staged (${cause}).`,
+        "The next departure can recover a sealed deployment once its staging path is writable.",
       ].join(" "),
     );
   }

@@ -513,16 +513,17 @@ metadata when adding or removing a gate worktree and can update the remote-track
   (`ci_timeout`), and a refused GitHub
   authentication stops the watch with `ci_auth_failed`. The next departure restarts either watch,
   so a pending deployment still runs once CI passes.
-- **Deployment:** with `mode` `wrangler` and a range that needs it, the push records
-  `deploy-pending` with its worktree, superseding an older pending deployment. When CI passes and
-  the remote `main` is still that SHA, it runs `node_modules/wrangler/bin/wrangler.js deploy
---config wrangler.jsonc --no-bundle` in the gate worktree with the gated `dist/`, so the
-  deployment uses the runner's Node binary to invoke the Wrangler locked in the gated commit.
-  A worktree without that entry is not deployed: the runner logs the missing path and keeps the
-  deployment pending. The CI completion and scheduled retry paths serialize access to the pending
-  deployment. A failure, including an unavailable remote ref lookup, keeps the assets for a later
-  retry. A deployment that cannot be staged after its push is reported as `deploy_failure` with the
-  cause, so a pushed SHA never goes undeployed silently.
+- **Deployment:** with `mode` `wrangler` and a range that needs it, the runner seals the gated
+  `dist/`, `wrangler.jsonc` and installed Wrangler inputs before pushing. The prepared record
+  binds the exact SHA and attempt to the payload digest. A sealing failure leaves main unpushed.
+  After push, the record becomes `deploy-pending` and supersedes an older deployment. The next
+  departure can finish that promotion after an interruption if remote main still matches.
+  When CI passes and remote main still matches, the runner verifies the digest and runs the pinned
+  `node_modules/wrangler/bin/wrangler.js deploy --config wrangler.jsonc --no-bundle` in disposable
+  upload scratch. A failed attempt keeps the sealed bytes for retry. The CI and departure paths
+  serialize the pending lifecycle. A completed or superseded record keeps its exact SHA, attempt
+  and digest, and unreferenced payloads are retired. Legacy pending records keep using their
+  original worktree until completion or supersession.
 - **`request`:** an operator-authorized one-off departure of the current `main` HEAD with the same
   rules and receipts, including the 15-minute load wait, which starts when the request departs. A
   HEAD that is the last pushed SHA or failed its gate is refused. At departure, the runner compares

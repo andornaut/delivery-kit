@@ -15,6 +15,7 @@ import {
   updateDeliveryActivity,
 } from "../state/control.ts";
 import type { BusContext } from "./context.ts";
+import type { PendingDeploy } from "./post-push/deploy.ts";
 
 interface DeliverySession {
   readonly pending: PendingLifecycle;
@@ -164,7 +165,7 @@ export function settleDeliveryRunner(
 
 /** A deployment attempt of one pending deployment, and its outcome. */
 export interface DeploymentAttempt {
-  readonly pending: { readonly sha: string; readonly work: string };
+  readonly pending: PendingDeploy;
   readonly result: Promise<boolean>;
 }
 
