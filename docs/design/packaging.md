@@ -60,3 +60,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | dk-0064 | Prune redundant Delivery Kit test cases                               | [dk-0064.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0064.md) |
 | dk-0067 | Upgrade lint dependencies to a patched minimatch                      | [dk-0067.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0067.md) |
 | dk-0068 | Refresh the Node verification pin                                     | [dk-0068.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0068.md) |
+| dk-0069 | Upgrade the pinned Markdown lint CLI to 0.24.2                        | [dk-0069.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0069.md) |
