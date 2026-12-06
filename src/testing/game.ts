@@ -331,11 +331,14 @@ export function makeGame(
   const origin = join(base, "origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
   gitSync(game.repo, "init", "-q", "-b", "main");
-  writeFileSync(
-    join(game.repo, "wrangler.jsonc"),
-    '{"name":"fixture","compatibility_date":"2025-01-01","assets":{"directory":"./dist"}}\n',
-  );
-  gitSync(game.repo, "add", "--", "delivery-kit.json", "wrangler.jsonc");
+  gitSync(game.repo, "add", "--", "delivery-kit.json");
+  if (config.deploy?.mode === "wrangler") {
+    writeFileSync(
+      join(game.repo, "wrangler.jsonc"),
+      '{"name":"fixture","compatibility_date":"2025-01-01","assets":{"directory":"./dist"}}\n',
+    );
+    gitSync(game.repo, "add", "--", "wrangler.jsonc");
+  }
   commitFile(game.repo, "README.md", "game\n", "initial");
   gitSync(game.repo, "remote", "add", "origin", origin);
   gitSync(game.repo, "push", "-q", "origin", "main");

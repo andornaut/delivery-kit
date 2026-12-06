@@ -365,6 +365,9 @@ function attemptOnce(
 /** After CI passes for `sha`: deploy it when it is the pending deployment. */
 export async function deployAfterCi(context: BusContext, sha: string): Promise<boolean> {
   return withPendingLifecycle(context, async (lifecycle, prior) => {
+    if (readPrepared(context.paths)?.sha === sha) {
+      await recoverPrepared(context);
+    }
     const pending = readPending(context.paths);
     if (pending?.sha !== sha) {
       return false;
