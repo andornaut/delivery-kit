@@ -151,17 +151,17 @@ export function githubDeployment(
   if (endpoint.includes("/attempts/2/jobs")) {
     return ok(
       JSON.stringify({
-        total_count: 1,
         jobs: [
           {
+            conclusion,
+            head_sha: sha,
             id: 1234,
             name: DELIVERY_JOB,
             run_id: 789,
-            head_sha: sha,
             status: "completed",
-            conclusion,
           },
         ],
+        total_count: 1,
       }),
     );
   }
