@@ -520,10 +520,10 @@ metadata when adding or removing a gate worktree and can update the remote-track
   `build` step omitted. It records the deployment intent before pushing and atomically
   advances main and the lightweight `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies
   both refs before promoting an interrupted push. GitHub Actions builds and uploads the admitted
-  artifact. The runner observes the protected deployment job for the exact repository, main SHA,
-  run and run attempt after the required checks succeed. Missing observations stay pending.
-  A completed receipt binds the exact SHA, run attempt and job ID. A failed GitHub deployment can
-  be retried in its original Actions run while the SHA remains current. Pending deployments from
+  artifact. The minute observer reports confirmed admission, build or deployment failures for
+  the exact repository, main SHA, run, attempt and job. It keeps watching the pending receipt.
+  A successful GitHub retry can complete the receipt on the next observation once local CI
+  records success. Missing or ambiguous observations stay pending. Pending deployments from
   earlier versions keep their original verified inputs until completion or supersession.
 - **`request`:** an operator-authorized one-off departure of the current `main` HEAD with the same
   rules and receipts, including the 15-minute load wait, which starts when the request departs. A

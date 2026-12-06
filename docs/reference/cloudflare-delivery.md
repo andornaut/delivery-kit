@@ -17,8 +17,12 @@ qualified job names.
 | wrangler_config    | Game-relative JSON or JSONC config, default wrangler.jsonc.                                                                                                                             |
 | required_checks    | JSON array with workflow and jobs fields. Each workflow is a filename in .github/workflows. Defaults to AI attributions in ai-attributions.yml and Changes, Lint, and Test in test.yml. |
 
-The callable requires the listed job names to match `ci.requiredNames` in the admitted
-commit's `delivery-kit.json`. Update both definitions together when required checks change.
+Before building, the callable verifies that the required workflow files exist and that
+the listed job names match `ci.requiredNames` in the admitted commit's `delivery-kit.json`.
+It checks names against completed exact-commit runs when those runs are available and
+stable. The protected deploy validates the actual jobs and checks even if those runs
+were still pending before the build. Update both definitions together when required
+checks change.
 
 The caller grants contents, actions and checks read access. Supply
 DELIVERY_ADMISSION_ACTOR_ID as a repository variable. Store

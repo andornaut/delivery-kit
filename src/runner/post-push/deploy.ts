@@ -29,6 +29,7 @@ import {
 } from "../session.ts";
 import { remoteMain, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
+import { hostedBranchProblem } from "./hosted-config.ts";
 import { removePayload, verifyPayload } from "./payload.ts";
 import {
   type CiDeploy,
@@ -459,8 +460,9 @@ export async function prepareDeploy(
   if (!needed || context.config.deploy.mode !== "wrangler") {
     return;
   }
-  if (context.config.git.main !== "main") {
-    throw new Error("hosted Wrangler delivery requires refs/heads/main");
+  const branchProblem = hostedBranchProblem(context.config);
+  if (branchProblem !== undefined) {
+    throw new Error(branchProblem);
   }
   const workflow = join(gated.work, DELIVERY_WORKFLOW_PATH);
   if (lstatSync(workflow, { throwIfNoEntry: false })?.isFile() !== true) {

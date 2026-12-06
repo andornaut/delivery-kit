@@ -19,7 +19,7 @@ export interface SealedDeploy {
   readonly attempt: string;
 }
 
-interface RemoteDeploymentReceipt {
+export interface RemoteDeploymentReceipt {
   readonly attempt: number;
   readonly jobId: number | null;
   readonly runId: number;

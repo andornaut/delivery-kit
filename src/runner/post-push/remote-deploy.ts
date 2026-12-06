@@ -3,6 +3,7 @@ import { SHA_PATTERN } from "@andornaut/coordination-kit/build/shared";
 
 import { assertNotInterrupted } from "../../lib/exec.ts";
 import { isRecord } from "../../lib/values.ts";
+import type { RemoteDeploymentReceipt } from "../../state/deployment-receipts.ts";
 import type { BusContext } from "../context.ts";
 
 export const DELIVERY_WORKFLOW = "delivery-artifact.yml";
@@ -36,14 +37,7 @@ interface Run {
   readonly conclusion: unknown;
 }
 
-export interface RemoteDeployment {
-  readonly attempt: number;
-  readonly jobId: number | null;
-  readonly runId: number;
-  readonly state: "waiting" | "failure" | "success";
-}
-
-interface RemoteObservation extends RemoteDeployment {
+interface RemoteObservation extends RemoteDeploymentReceipt {
   readonly failure?: string;
 }
 
@@ -232,7 +226,7 @@ function completedDeployment(
 export async function observeRemoteDeployment(
   context: BusContext,
   sha: string,
-  previous?: RemoteDeployment,
+  previous?: RemoteDeploymentReceipt,
 ): Promise<RemoteObservation | undefined> {
   const { github, main } = context.config.git;
   if (!SHA_PATTERN.test(sha) || !/^[a-z0-9-]+\/(?!\.{1,2}$)[a-z0-9_.-]+$/iu.test(github)) {
