@@ -34,17 +34,32 @@ binding or recreate the payload from a later build.
 
 ## Upgrade to CI-built deployments
 
-GitHub Actions builds and deploys the exact admitted push for every Wrangler
-delivery. Qualify the shared build and protected production workflow before
-replacing a runner. Keep Cloudflare credentials in the GitHub production
-environment. The runner uses its existing GitHub read access to observe
-the exact workflow run and protected deployment job.
+GitHub Actions builds and deploys the exact admitted main commit for every
+Wrangler delivery. Upgrade producer-first:
 
-Local gates run their configured pre-push checks. The Wrangler runner skips
-the gate step named `build` and keeps no deploy outputs from the gate. An
-older pending record can still require its original worktree or sealed
-payload. Leave those inputs in place until the pending operation reaches
-terminal disposition.
+1. Add the shared workflow caller to each app at
+   `.github/workflows/delivery-artifact.yml`. Pin the reusable workflow to
+   the same verified Delivery Kit release source. Keep the app's build
+   command, output directory and deploy configuration in app source.
+2. Protect `refs/tags/delivery-kit-admitted/*` so that only the delivery
+   identity can create admission refs. Protect the production environment
+   for main and keep Cloudflare credentials in its environment secrets.
+   The existing runner authentication needs permission to fast-forward main,
+   create the admission ref in the same push and read the workflow jobs.
+3. Qualify the workflow and exact required check identities before upgrading
+   a runner. A push from an older runner has no admission ref and the new
+   workflow leaves it alone. A Wrangler departure from the new runner needs
+   the admitted workflow, expected checks and production settings.
+4. Install the verified package at the coordinator and at each app's
+   normal idle singleton cutover. Preserve controls, locks, pending records
+   and schedules. Check the first ordinary departure for the exact main SHA,
+   admission ref, GitHub build, production job and receipt.
+
+Local gates run their configured pre-push checks. Keep production compilation
+in the gate step named `build` so that the Wrangler runner can omit it. The
+host retains gate logs and deployment receipts. Keep any previously pending
+worktree or sealed payload until its original operation reaches terminal
+disposition. A schema-2 pending record requires a hosted-capable runner.
 
 ## Opt in to app mode
 
