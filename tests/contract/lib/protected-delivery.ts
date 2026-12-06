@@ -84,7 +84,7 @@ export function serveDeployment(
   ws.updateControl((control) => {
     control.gh = {
       checks: {
-        [sha]: [{ conclusion: "success", id: 1, name: "Test", status: "completed" }, build],
+        [sha]: [{ conclusion: "success", id: 1, name: "Test", status: "completed" }],
       },
     };
   });
