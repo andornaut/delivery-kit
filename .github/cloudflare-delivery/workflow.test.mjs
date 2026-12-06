@@ -20,6 +20,7 @@ import {
   prepare,
   requiredChecks,
   verifyAdmission,
+  verifyRequiredCheckCoverage,
   verifyArtifact,
 } from "./workflow.mjs";
 
@@ -243,6 +244,27 @@ function checkFacts({
   facts.set("actions/runs/72/attempts/1/jobs?per_page=100", { jobs, total_count: jobs.length });
   return facts;
 }
+
+test("requires coverage of the admitted commit's exact required CI names", async () => {
+  const config = JSON.stringify({ ci: { requiredNames: ["Lint", "Test"] } });
+  const path = "contents/delivery-kit.json?ref=" + identity.sha;
+  const get = api({
+    [path]: {
+      type: "file",
+      path: "delivery-kit.json",
+      encoding: "base64",
+      content: Buffer.from(config).toString("base64"),
+      size: Buffer.byteLength(config),
+    },
+  });
+  await verifyRequiredCheckCoverage(get, identity.sha, [
+    { workflow: "test.yml", jobs: ["Test", "Lint"] },
+  ]);
+  await assert.rejects(
+    verifyRequiredCheckCoverage(get, identity.sha, [{ workflow: "test.yml", jobs: ["Test"] }]),
+    /must exactly match/u,
+  );
+});
 
 test("a newer pending or failed run takes precedence over an older success", async () => {
   await assert.equal(await checksPassed(api(checkFacts()), identity, checks), true);

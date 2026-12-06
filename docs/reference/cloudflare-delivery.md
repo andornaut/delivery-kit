@@ -1,6 +1,6 @@
 # Protected Cloudflare delivery
 
-A game includes the [caller fixture](../../examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
+A game includes the [caller fixture](https://github.com/andornaut/delivery-kit/blob/v9.0.0/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
 at .github/workflows/delivery-artifact.yml and replaces its placeholder pin
 with an approved full Delivery Kit commit. It calls .github/workflows/cloudflare-delivery.yml
 on main pushes. Keep the outer job name Protected delivery and the inner names
@@ -16,6 +16,9 @@ qualified job names.
 | output_directory   | Game-relative deploy output directory, default dist.                                                                                                                                    |
 | wrangler_config    | Game-relative JSON or JSONC config, default wrangler.jsonc.                                                                                                                             |
 | required_checks    | JSON array with workflow and jobs fields. Each workflow is a filename in .github/workflows. Defaults to AI attributions in ai-attributions.yml and Changes, Lint, and Test in test.yml. |
+
+The callable requires the listed job names to match `ci.requiredNames` in the admitted
+commit's `delivery-kit.json`. Update both definitions together when required checks change.
 
 The caller grants contents, actions and checks read access. Supply
 DELIVERY_ADMISSION_ACTOR_ID as a repository variable and CLOUDFLARE_API_TOKEN

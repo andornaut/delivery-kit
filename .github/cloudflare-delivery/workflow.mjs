@@ -184,6 +184,34 @@ export function requiredChecks(text) {
   return checks;
 }
 
+export async function verifyRequiredCheckCoverage(get, sha, checks) {
+  const file = await get("contents/delivery-kit.json?ref=" + sha);
+  invariant(
+    file.type === "file" &&
+      file.path === "delivery-kit.json" &&
+      file.encoding === "base64" &&
+      typeof file.content === "string" &&
+      positive(file.size) &&
+      file.size <= 64 * 1024,
+    "The admitted commit must carry a readable delivery-kit.json",
+  );
+  const bytes = Buffer.from(file.content, "base64");
+  invariant(bytes.length === file.size, "Incomplete delivery-kit.json");
+  const config = JSON.parse(bytes.toString("utf8"));
+  const required = config?.ci?.requiredNames;
+  const jobs = checks.flatMap(({ jobs }) => jobs);
+  invariant(
+    Array.isArray(required) &&
+      required.length > 0 &&
+      required.every((name) => typeof name === "string" && name.length > 0) &&
+      required.length === jobs.length &&
+      new Set(required).size === required.length &&
+      new Set(jobs).size === jobs.length &&
+      required.every((name) => jobs.includes(name)),
+    "The callable's required jobs must exactly match ci.requiredNames in delivery-kit.json",
+  );
+}
+
 async function newestRun(get, identity, workflow) {
   const query = new URLSearchParams({
     branch: "main",
@@ -573,6 +601,7 @@ async function main(command, env) {
     case "checks": {
       const admitted = { ...identity, actorId: number(env.ADMISSION_ACTOR_ID) };
       const checks = requiredChecks(env.REQUIRED_CHECKS);
+      await verifyRequiredCheckCoverage(get, identity.sha, checks);
       const deadline = Date.now() + 30 * 60_000;
       do {
         await verifyAdmission(get, admitted);
