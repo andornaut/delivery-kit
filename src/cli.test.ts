@@ -205,6 +205,21 @@ describe("app selection", () => {
 });
 
 describe("dispatcher", () => {
+  it("shows syntax help for invalid runner arguments and only the cause for a startup failure", async () => {
+    const { root } = makeFixture();
+    const args = ["run", "--app", "archies-dog-walks"];
+    const syntax = await run(root, ...args, "--unknown");
+    expect(syntax.code).toBe(EXIT_USAGE);
+    expect(syntax.err).toContain("Hint: Run delivery-kit run --help");
+
+    const { busDir } = gameLayout(loadLayout(root), "archies-dog-walks");
+    mkdirSync(join(busDir, "runner.lock"), { recursive: true });
+    const failure = await run(root, ...args);
+    expect(failure).toMatchObject({ code: EXIT_USAGE, out: "" });
+    expect(failure.err).toContain("runner.lock");
+    expect(failure.err).not.toContain("--help");
+  });
+
   it("prints help for the named command without loading configuration", async () => {
     expect(await invoke("check-config", "--help")).toMatchObject({
       code: EXIT_OK,

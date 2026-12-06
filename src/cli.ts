@@ -133,6 +133,10 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     code = await HANDLERS[command](io, root, rest);
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
+    if (command === "run") {
+      // The resident command handles argument errors before starting the runner.
+      return EXIT_USAGE;
+    }
     code = EXIT_USAGE;
   }
   if (code === EXIT_USAGE) {
