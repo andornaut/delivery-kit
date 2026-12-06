@@ -5,6 +5,7 @@ import { lockIsFree } from "@andornaut/coordination-kit/build/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readDeliveryControl, setDesiredDelivery } from "../state/control.ts";
+import { ciStatusFile } from "../state/paths.ts";
 import { recordingCoordinator } from "../testing/coordinator.ts";
 import {
   fakeExec,
@@ -295,6 +296,8 @@ describe("paused resident runner", () => {
     const context = testContext(test, { exec });
     expect(await depart(context)).toBe(0);
     desired(test.game.busDir, "paused");
+    mkdirSync(context.paths.ciDir, { recursive: true });
+    writeFileSync(ciStatusFile(context.paths, head), "success\n");
     expect(await deployAfterCi(context, head)).toBe(true);
     expect(readFileSync(context.paths.lastDeploySha, "utf8")).toBe(`${head}\n`);
     expect(readDeliveryControl({ dir: test.game.busDir }).observed?.state).toBe("idle");
