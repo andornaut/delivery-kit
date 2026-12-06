@@ -36,8 +36,8 @@ function setup(
   const test = makeGame((config) => {
     (config.deploy as Record<string, unknown>).mode = mode;
     delete (config.deploy as Record<string, unknown>).skipPattern;
-    if (mode === "wrangler") {
-      (config.gate.steps as unknown[]).push({ name: "build", run: "npm run build" });
+    if (mode === "wrangler" && Array.isArray(config.gate?.steps)) {
+      config.gate.steps.push({ name: "build", run: "npm run build" });
     }
   });
   const events = recordingEvents();
