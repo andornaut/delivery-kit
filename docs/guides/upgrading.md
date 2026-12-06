@@ -5,16 +5,16 @@ Installation, version-specific upgrade steps and removed command forms.
 ## Install and pin
 
 Each runner uses its app's installed Delivery Kit. Pin the release as a devDependency in the
-app checkout and commit the manifest and lockfile. For [Delivery Kit 9.0.1](https://github.com/andornaut/delivery-kit/releases/tag/v9.0.1),
+app checkout and commit the manifest and lockfile. For [Delivery Kit 9.1.0](https://github.com/andornaut/delivery-kit/releases/tag/v9.1.0),
 use Node.js 24.21.0 or later and install the release asset.
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v9.0.1/delivery-kit-9.0.1.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v9.1.0/delivery-kit-9.1.0.tgz
 ```
 
 Delivery Kit bundles the Coordination Kit utilities it needs. Pin Coordination Kit separately
 at the workspace root for coordination commands and for the review and ingest CLI the runner
-spawns. Delivery Kit 9.0.1 bundles 10.1.0 and supports installed CLIs in `>=7.8.0 <11.0.0`
+spawns. Delivery Kit 9.1.0 bundles 10.1.0 and supports installed CLIs in `>=7.8.0 <11.0.0`
 for app mode and `>=3.0.0 <11.0.0` for legacy mode. See the [Coordination Kit 10 upgrade](#move-the-workspace-reader-to-coordination-kit-10)
 for replacement order and the [app-mode upgrade procedure](#opt-in-to-app-mode) for adoption and rollback.
 
