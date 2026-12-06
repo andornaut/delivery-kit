@@ -77,6 +77,47 @@ describe("sealed deployment payload", () => {
     expect(statSync(join(cwd, "dist/index.js")).mode & 0o777).toBe(0o755);
   });
 
+  it.each([false, true])("seals below an SGID deploy root with SGID source: %s", (sgidSource) => {
+    const root = fixture();
+    const work = join(root, "work");
+    const deploy = join(root, "deploy");
+    const mode = (path: string): number => statSync(path).mode & 0o7777;
+    mkdirSync(deploy);
+    chmodSync(deploy, 0o2770);
+    const dist = join(work, "dist");
+    const worker = join(dist, ".worker");
+    const sourceMode = sgidSource ? 0o2770 : 0o770;
+    chmodSync(dist, sourceMode);
+    mkdirSync(worker);
+    chmodSync(worker, 0o755);
+    expect(mode(dist)).toBe(sourceMode);
+    expect(mode(deploy)).toBe(0o2770);
+
+    const digest = sealPayload(deploy, work, SHA);
+    const cwd = verifyPayload(deploy, digest);
+    expect(mode(cwd)).toBe(0o700);
+    expect(mode(join(cwd, "dist"))).toBe(0o770);
+    expect(mode(join(cwd, "dist/.worker"))).toBe(0o755);
+    expect(mode(join(cwd, "node_modules"))).toBe(0o700);
+    expect(mode(dist)).toBe(sourceMode);
+    expect(mode(worker)).toBe(0o755);
+    expect(mode(deploy)).toBe(0o2770);
+
+    chmodSync(join(cwd, "dist"), 0o2770);
+    expect(() => verifyPayload(deploy, digest)).toThrow(/Unsafe mode on payload directory/u);
+  });
+
+  it.each([0o4770, 0o1770])("rejects unsafe source directory mode %i", (mode) => {
+    const root = fixture();
+    const work = join(root, "work");
+    const dist = join(work, "dist");
+    chmodSync(dist, mode);
+    expect(statSync(dist).mode & 0o7777).toBe(mode);
+    expect(() => sealPayload(join(root, "deploy"), work, SHA)).toThrow(
+      /Unsafe mode on payload directory/u,
+    );
+  });
+
   it("changes the digest with input bytes and detects changed bytes, modes and added entries", () => {
     const root = fixture();
     const deploy = join(root, "deploy");
