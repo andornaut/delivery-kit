@@ -26,11 +26,11 @@ only as a secret of the caller repository's production environment.
 
 ## Admission and retry
 
-A read-only eligibility job checks the lightweight tag
-refs/tags/delivery-kit-admitted/<sha>. A confirmed missing tag skips both
+The read-only eligibility job checks the exact main push, actor and lightweight
+`refs/tags/delivery-kit-admitted/<sha>` tag. A confirmed missing tag skips both
 jobs. For the runner's actor, eligibility retries 404s for 30 seconds to
-allow for ref visibility after the atomic push. A present tag with a wrong
-target or an unreadable ref fails. If visibility takes longer than the
+allow for ref visibility after the atomic push. An unreadable ref or one
+with a wrong target fails eligibility. If visibility takes longer than the
 bounded wait, the runner must treat the skipped deploy as a failed
 admitted departure. A subsequent full rerun can pick up the visible tag.
 
@@ -68,9 +68,27 @@ step. GitHub and Cloudflare cannot make those reads and the upload one atomic
 transaction. The production queue covers this workflow's jobs in one repository.
 Each caller owns its Cloudflare Worker target.
 
+## Preserve the build check for other events
+
+The required Test workflow can use the read-only `.github/actions/delivery-admission`
+composite action pinned to the same Delivery Kit release commit. Give the step an ID,
+grant contents read access, and pass the repository's `DELIVERY_ADMISSION_ACTOR_ID`
+as `admission_actor_id`. Call it on main pushes before the existing build step.
+Keep the required Test job and its tests for every existing trigger.
+
+Run the previous build check when the action's `state` output is anything
+other than `admitted`. This includes a skipped action on a pull request,
+`absent` and `indeterminate`. Use a step-level `continue-on-error: true`
+for this read-only probe so that an unexpected probe failure also leaves the
+build check in place. The production workflow applies its own stricter admission
+and check verification before upload.
+
 ## Deployable data and tools
 
-The output is static assets with an optional already-built JavaScript Worker.
+The uncredentialed build job provides pinned Docker 29.9.3 and Buildx 0.38.2
+with the Docker driver for capped app builds. The app owns its build command
+and output layout. The output is static assets with an optional already-built
+JavaScript Worker.
 Wrangler's assets.directory must resolve to output_directory. An optional
 main must be a JavaScript file inside that output. The workflow rewrites
 these two paths into a disposable upload directory. It retains the other

@@ -105,10 +105,22 @@ jobs:
           npm --prefix tests/contract ci --ignore-scripts --no-audit --no-fund
       - name: Contracts
         run: npm run contract
+  hosted-producer:
+    name: Verify unadmitted hosted delivery
+    needs: changes
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true' }}
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    uses: ./.github/workflows/cloudflare-delivery.yml
+    with:
+      admission_actor_id: ${{ github.actor_id == '1' && 2 || 1 }}
+      build_command: exit 1
   package:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
@@ -116,9 +128,19 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Set up Docker
-        uses: docker/setup-docker-action@v5.7.0
+        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
         with:
           version: v29.9.3
+      - name: Set up pinned Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.38.2
+          driver: docker
+      - name: Verify the producer's Docker build limits
+        run: |
+          printf 'FROM node:%s\nRUN test "$(ulimit -n)" = 1024\n' "$(sed 's/^v//' .nvmrc)" |
+            docker build --network none --resource memory=512m --resource cpu-period=100000 \
+              --resource cpu-quota=100000 --ulimit nofile=1024:1024 -
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Inspect the package

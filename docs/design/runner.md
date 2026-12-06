@@ -81,3 +81,4 @@ and the contract suite exercises the installed CLI.
 | dk-0071 | Deploy the canonical CI build                                                      | [dk-0071.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0071.md) |
 | dk-0072 | Accept inherited group sharing in gate directories                                 | [dk-0072.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0072.md) |
 | dk-0073 | Gate the hosted build on eligibility                                               | [dk-0073.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0073.md) |
+| dk-0074 | Share hosted admission and provision capped builds                                 | [dk-0074.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0074.md) |

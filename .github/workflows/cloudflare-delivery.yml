@@ -35,65 +35,29 @@ jobs:
     permissions:
       contents: read
     outputs:
-      admitted: ${{ steps.marker.outputs.admitted }}
+      state: ${{ steps.marker.outputs.state }}
     steps:
-      - name: Look for the exact lightweight admission tag
+      - name: Check out the pinned admission action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: kit
+          sparse-checkout: .github/actions/delivery-admission
+          persist-credentials: false
+      - name: Verify the exact push and admission tag
         id: marker
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ADMISSION_ACTOR_ID: ${{ inputs.admission_actor_id }}
-        run: |
-          node --input-type=module <<'JS'
-          import { appendFileSync } from "node:fs";
-          import { setTimeout } from "node:timers/promises";
-          const { env } = process;
-          if (env.GITHUB_EVENT_NAME !== "push" || env.GITHUB_REF !== "refs/heads/main" ||
-              !/^[a-f0-9]{40}$/u.test(env.GITHUB_SHA) ||
-              !/^[1-9][0-9]*$/u.test(env.ADMISSION_ACTOR_ID)) {
-            throw new Error("Expected a main push and the authorized admission actor ID");
-          }
-          const tag = "tags/delivery-kit-admitted/" + env.GITHUB_SHA;
-          const base = env.GITHUB_API_URL + "/repos/" + env.GITHUB_REPOSITORY + "/git/ref/";
-          const options = {
-            headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + env.GH_TOKEN },
-            redirect: "error",
-          };
-          // An atomic push may become visible to the branch event before the REST ref read.
-          const attempts = env.GITHUB_ACTOR_ID === env.ADMISSION_ACTOR_ID ? 7 : 1;
-          async function get(ref) {
-            return fetch(base + ref, { ...options, signal: AbortSignal.timeout(10_000) });
-          }
-          for (let attempt = 1; attempt <= attempts; attempt++) {
-            const response = await get(tag);
-            if (response.ok) {
-              const marker = await response.json();
-              if (marker.ref !== "refs/" + tag || marker.object?.type !== "commit" ||
-                  marker.object?.sha !== env.GITHUB_SHA) {
-                throw new Error("Admission tag does not name the exact commit");
-              }
-              appendFileSync(env.GITHUB_OUTPUT, "admitted=true\n");
-              break;
-            }
-            if (response.status !== 404) {
-              throw new Error("Admission tag API returned " + response.status);
-            }
-            if (attempt < attempts) {
-              await setTimeout(5_000);
-              continue;
-            }
-            // A working main read distinguishes a missing tag from a token that sees no refs.
-            const main = await get("heads/main");
-            if (!main.ok || (await main.json()).ref !== "refs/heads/main") {
-              throw new Error("Cannot establish whether the admission tag is absent");
-            }
-            appendFileSync(env.GITHUB_OUTPUT, "admitted=false\n");
-          }
-          JS
+        uses: ./kit/.github/actions/delivery-admission
+        with:
+          admission_actor_id: ${{ inputs.admission_actor_id }}
+      - name: Refuse an indeterminate admission
+        if: ${{ steps.marker.outputs.state != 'admitted' && steps.marker.outputs.state != 'absent' }}
+        run: exit 1
 
   build:
     name: Build delivery artifact
     needs: eligibility
-    if: ${{ needs.eligibility.outputs.admitted == 'true' }}
+    if: ${{ needs.eligibility.outputs.state == 'admitted' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -128,6 +92,15 @@ jobs:
           CALLABLE_REPOSITORY: ${{ job.workflow_repository }}
           CALLABLE_PATH: ${{ job.workflow_file_path }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs admit
+      - name: Set up pinned Docker
+        uses: docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6 # v5.7.0
+        with:
+          version: v29.9.3
+      - name: Set up pinned Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.38.2
+          driver: docker
       - name: Check out the admitted game commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

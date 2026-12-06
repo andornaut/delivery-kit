@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -114,56 +113,22 @@ test("the hosted build and production job depend on admission eligibility", () =
     "utf8",
   );
   const { build, deploy, eligibility } = parse(workflow).jobs;
-  assert.equal(eligibility.outputs.admitted, "${{ steps.marker.outputs.admitted }}");
-  assert.equal(build.needs, "eligibility");
-  assert.equal(build.if, "${{ needs.eligibility.outputs.admitted == 'true' }}");
-  assert.equal(deploy.needs, "build");
-  assert.equal(deploy.if, undefined);
-});
-
-test("the workflow eligibility step skips absent markers, waits for delayed visibility, and rejects wrong refs", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "delivery-marker-"));
-  t.after(() => rmSync(root, { force: true, recursive: true }));
-  const workflow = readFileSync(
-    new URL("../workflows/cloudflare-delivery.yml", import.meta.url),
-    "utf8",
+  assert.equal(eligibility.outputs.state, "${{ steps.marker.outputs.state }}");
+  assert.equal(
+    eligibility.steps.find(({ id }) => id === "marker").uses,
+    "./kit/.github/actions/delivery-admission",
   );
-  const script = workflow.split("node --input-type=module <<'JS'\n")[1].split("\n          JS")[0];
-  const marker = "tags/delivery-kit-admitted/" + sha;
-  const runStep = (label, outputs) => {
-    const output = join(root, label);
-    const stub =
-      "const facts = " +
-      JSON.stringify(outputs) +
-      "; globalThis.fetch = async () => { const fact = facts.shift(); return { ...fact, json: async () => fact.body }; };\n";
-    const evalScript = stub + script.replace("await setTimeout(5_000);", "await setTimeout(1);");
-    const result = spawnSync(process.execPath, ["--input-type=module", "-e", evalScript], {
-      encoding: "utf8",
-      env: {
-        ADMISSION_ACTOR_ID: "9",
-        GITHUB_ACTOR_ID: "9",
-        GITHUB_API_URL: "https://api.example.invalid",
-        GITHUB_EVENT_NAME: "push",
-        GITHUB_OUTPUT: output,
-        GITHUB_REF: "refs/heads/main",
-        GITHUB_REPOSITORY: repo,
-        GITHUB_SHA: sha,
-      },
-    });
-    return [
-      result.status,
-      existsSync(output) ? readFileSync(output, "utf8").trim() : result.stderr,
-    ];
-  };
-  const success = (body) => ({ body, ok: true, status: 200 });
-  const missing = { ok: false, status: 404 };
-  assert.deepEqual(runStep("delayed", [missing, success(ref(marker))]), [0, "admitted=true"]);
-  assert.deepEqual(runStep("missing", [...Array(7).fill(missing), success(ref("heads/main"))]), [
-    0,
-    "admitted=false",
-  ]);
-  assert.match(runStep("wrong", [success(ref(marker, before))])[1], /exact commit/u);
-  assert.match(runStep("unauthorized", [{ ok: false, status: 403 }])[1], /403/u);
+  assert.equal(build.needs, "eligibility");
+  assert.equal(build.if, "${{ needs.eligibility.outputs.state == 'admitted' }}");
+  assert.equal(deploy.needs, "build");
+  assert.equal(build.environment, undefined);
+  const docker = build.steps.findIndex(({ uses }) => uses?.startsWith("docker/setup-docker-action@"));
+  const buildx = build.steps.findIndex(({ uses }) => uses?.startsWith("docker/setup-buildx-action@"));
+  const compile = build.steps.findIndex(({ name }) => name === "Build the admitted commit");
+  assert.ok(docker >= 0 && docker < buildx && buildx < compile);
+  assert.deepEqual(build.steps[docker].with, { version: "v29.9.3" });
+  assert.deepEqual(build.steps[buildx].with, { version: "v0.38.2", driver: "docker" });
+  assert.equal(deploy.if, undefined);
 });
 
 test("a deploy retry consumes the successful prior attempt in its own run", async () => {
