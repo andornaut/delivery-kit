@@ -1,17 +1,25 @@
 // Scheduled departures use real Git identity with controlled remote, Docker, GitHub and Wrangler
 // behaviour. Every case drives `run` under the virtual clock.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmdirSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { expect } from "vitest";
 
-import { execute, impl, type Resident, startRunner } from "../lib/adapter.ts";
+import { execute, impl, type Resident, startRunner, startRunnerAt } from "../lib/adapter.ts";
 import { CASE_TIMEOUT_MS, contract, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
 import { hold } from "../lib/locks.ts";
 import { at, LOAD_WAIT_SECONDS, sleep } from "../lib/time.ts";
-import { SHA, type Workspace } from "../lib/workspace.ts";
+import { type Call, SHA, type Workspace } from "../lib/workspace.ts";
 
 const RECIPIENT = "00000000-0000-4000-8000-000000000001";
 const EVERY_MINUTE = Array.from({ length: 60 }, (_, m) => String(m).padStart(2, "0"));
-const WRANGLER = "node_modules/wrangler/bin/wrangler.js";
+const WRANGLER_CONFIG =
+  '{"name":"fixture","compatibility_date":"2025-01-01","assets":{"directory":"./dist"}}\n';
+const WRANGLER_PACKAGE = {
+  bin: { wrangler: "bin/wrangler.js" },
+  name: "wrangler",
+  type: "module",
+  version: "4.0.0",
+};
 const GATE_ATTEMPTS = `gate-logs/gate-${SHA.slice(0, 12)}`;
 
 /** The gate outputs 1.0 copies out of its container with docker cp. */
@@ -23,9 +31,15 @@ function copiedOut(ws: Workspace): string[] {
     .map((source) => source.slice(source.indexOf(":") + 1));
 }
 
-/** verify-scripts configuration: wrangler deploys, a departure every virtual minute, events kept local. */
-function bus(ws: Workspace, options: { github?: string; reports?: boolean } = {}): void {
-  ws.config.schedule = { departures: EVERY_MINUTE, timezone: "America/Toronto" };
+/** Keep reports local and default to a departure every virtual minute. */
+function bus(
+  ws: Workspace,
+  options: { departures?: string[]; github?: string; reports?: boolean } = {},
+): void {
+  ws.config.schedule = {
+    departures: options.departures ?? EVERY_MINUTE,
+    timezone: "America/Toronto",
+  };
   ws.config.git = { main: "main", remote: "origin", github: options.github ?? "" };
   if (options.reports ?? true) {
     ws.writeRegistry({
@@ -38,8 +52,39 @@ function bus(ws: Workspace, options: { github?: string; reports?: boolean } = {}
   }
 }
 
+function pushCalls(ws: Workspace) {
+  return ws.calls("git").filter((call) => call.args.includes("push"));
+}
+
 function pushes(ws: Workspace): number {
-  return ws.calls("git").filter((call) => call.args.includes("push")).length;
+  return pushCalls(ws).length;
+}
+
+function deployRecord(ws: Workspace, ...path: string[]) {
+  const record = ws.readJson<{ attempt: unknown; digest: string; schema: number; sha: string }>(
+    ...path,
+  );
+  expect(record).toEqual({
+    attempt: expect.anything(),
+    digest: expect.stringMatching(/^[0-9a-f]{64}$/u),
+    schema: 1,
+    sha: SHA,
+  });
+  return record;
+}
+
+function expectUpload(ws: Workspace, call: Call): void {
+  expect(dirname(call.cwd)).toBe(ws.path("deploy"));
+  expect(basename(call.cwd)).toMatch(/^upload-/u);
+  expect(call).toMatchObject({
+    config: WRANGLER_CONFIG,
+    dist: { "index.html": SHA.slice(0, 8) },
+    gitMetadata: false,
+    manifest: WRANGLER_PACKAGE,
+  });
+  expect(call.args).toEqual(
+    expect.arrayContaining(["--config", "wrangler.jsonc", "--tag", "--message", "--no-bundle"]),
+  );
 }
 
 /**
@@ -69,10 +114,14 @@ function kinds(ws: Workspace): string[] {
 }
 
 async function departOnce(ws: Workspace, done: () => boolean, speed = 30): Promise<Resident> {
-  ws.setClock(at(59, 58), speed);
-  const runner = startRunner(ws);
-  await runner.until(done, 30_000);
-  return runner;
+  const runner = await startRunnerAt(ws, at(59, 58), speed);
+  try {
+    await runner.until(done, 30_000);
+    return runner;
+  } catch (error) {
+    await runner.stop();
+    throw error;
+  }
 }
 
 suite("departure", () => {
@@ -130,57 +179,74 @@ suite("departure", () => {
     },
   );
 
-  contract(
-    "a failed deployment retains the gated build and retries without another gate or push",
-    async () => {
-      const ws = workspace();
-      bus(ws);
-      ws.updateControl((c) => {
-        c.git = { files: "README.md\npublic/art/images/example.png" };
-        c.wrangler = { fail: true };
-      });
-      impl.offer(ws, ["bus/feature"]);
-      const runner = await departOnce(
-        ws,
-        () => ws.exists("deploy-pending") && kinds(ws).includes("deploy_failure"),
-      );
-      const [pendingSha, work] = ws.read("deploy-pending").split("\n");
-      expect(pendingSha).toBe(SHA);
-      expect(readFileSync(`${work}/.bus-built.sha`, "utf8").trim()).toBe(SHA);
-      // The gated install's Wrangler is in the retained worktree, beside dist/.
-      expect(existsSync(`${work}/${WRANGLER}`)).toBe(true);
-      expect(containers(ws).length).toBe(2);
-      expect(pushes(ws)).toBe(1);
-      const deploy = deploys(ws)[0]!.args;
-      expect(deploy).toEqual(expect.arrayContaining(["--tag", "--message", "--no-bundle"]));
-      ws.updateControl((c) => (c.wrangler = {}));
-      // The pointer moves before the success event is written; wait for both.
-      await runner.until(
-        () => !ws.exists("deploy-pending") && kinds(ws).includes("deploy_success"),
-        30_000,
-      );
-      await runner.stop();
-      expect(ws.read("last-deploy.sha").trim()).toBe(SHA);
-      expect(ws.exists("deploy", `${SHA}.completed`)).toBe(true);
-      expect(containers(ws).length).toBe(2);
-      expect(pushes(ws)).toBe(1);
-      expect(kinds(ws)).toEqual(expect.arrayContaining(["deploy_failure", "deploy_success"]));
-    },
-  );
+  contract("a failed upload retains the sealed payload and retries after restart", async () => {
+    const ws = workspace();
+    bus(ws, { departures: ["00"] });
+    ws.updateControl((c) => {
+      c.git = { files: "README.md\npublic/art/images/example.png" };
+      c.wrangler = { fail: true };
+    });
+    impl.offer(ws, ["bus/feature"]);
+    const runner = await departOnce(
+      ws,
+      () => ws.exists("deploy-pending") && kinds(ws).includes("deploy_failure"),
+    );
+    await runner.stop();
+    const pending = deployRecord(ws, "deploy-pending");
+    const payload = ["deploy", "payloads", pending.digest];
+    expect(ws.read(...payload, "dist", "index.html")).toBe(SHA.slice(0, 8));
+    expect(ws.read(...payload, "wrangler.jsonc")).toBe(WRANGLER_CONFIG);
+    expect(ws.readJson(...payload, "node_modules", "wrangler", "package.json")).toEqual(
+      WRANGLER_PACKAGE,
+    );
+    expect(deploys(ws)).toHaveLength(1);
+    expectUpload(ws, deploys(ws)[0]!);
+    expect(containers(ws)).toHaveLength(2);
+    expect(pushes(ws)).toBe(1);
 
-  contract("a passing gate provides the deployed Wrangler from its own install", async () => {
+    ws.updateControl((c) => (c.wrangler = {}));
+    const restarted = await startRunnerAt(ws, at(59, 58, 1), 30);
+    try {
+      await restarted.until(
+        () => !ws.exists("deploy-pending") && kinds(ws).includes("deploy_success"),
+      );
+    } finally {
+      await restarted.stop();
+    }
+    expect(ws.read("last-deploy.sha").trim()).toBe(SHA);
+    expect(ws.exists("deploy", `${SHA}.completed`)).toBe(true);
+    expect(deploys(ws)).toHaveLength(2);
+    expectUpload(ws, deploys(ws)[1]!);
+    expect(containers(ws)).toHaveLength(2);
+    expect(pushes(ws)).toBe(1);
+  });
+
+  contract("a passing gate seals its deploy payload before the exact push", async () => {
     const ws = workspace();
     bus(ws);
+    ws.env.DK_FAKE_DEPLOY_BUS = ws.state;
     impl.offer(ws, ["bus/feature"]);
     const runner = await departOnce(ws, () => kinds(ws).includes("deploy_success"));
     await runner.stop();
-    expect(deploys(ws).length).toBe(1);
+    expect(deploys(ws)).toHaveLength(1);
+    expectUpload(ws, deploys(ws)[0]!);
+    expect(pushCalls(ws)).toEqual([
+      expect.objectContaining({
+        args: expect.arrayContaining([`${SHA}:refs/heads/main`]),
+        payloadReady: true,
+        prepared: {
+          attempt: expect.anything(),
+          digest: expect.stringMatching(/^[0-9a-f]{64}$/u),
+          schema: 1,
+          sha: SHA,
+        },
+      }),
+    ]);
     expect(copiedOut(ws)).toEqual([
       "/tmp/gate-logs/.",
       "/tmp/work/dist/.",
       "/tmp/work/node_modules/.",
     ]);
-    // Copied after the gate script and before the deployment.
     const calls = ws.calls();
     const identity = calls.findIndex(
       (call) =>
@@ -202,50 +268,80 @@ suite("departure", () => {
       (call) =>
         call.tool === "docker" && (call.args.at(-2) ?? "").endsWith(":/tmp/work/node_modules/."),
     );
+    const push = calls.findIndex((call) => call.tool === "git" && call.args.includes("push"));
     const deploy = calls.findIndex((call) => call.tool === "wrangler");
     expect(gate).toBeGreaterThan(identity);
     expect(copy).toBeGreaterThan(gate);
-    expect(deploy).toBeGreaterThan(copy);
+    expect(push).toBeGreaterThan(copy);
+    expect(deploy).toBeGreaterThan(push);
+  });
+
+  contract("missing gated Wrangler blocks the push with an infrastructure diagnostic", async () => {
+    const ws = workspace();
+    bus(ws);
+    const remote = ws.remoteHead;
+    ws.updateControl((c) => (c.docker = { noWrangler: true }));
+    impl.offer(ws, ["bus/feature"]);
+    const runner = await departOnce(ws, () =>
+      ws.events().some((event) => event.status === "blocked"),
+    );
+    const result = await runner.stop();
+    expect(pushes(ws)).toBe(0);
+    expect(ws.remoteHead).toBe(remote);
+    expect(ws.exists("deploy-pending")).toBe(false);
+    expect(ws.exists("deploy", "prepared.json")).toBe(false);
+    expect(deploys(ws)).toEqual([]);
+    expect(result.stdout).toMatch(/wrangler/iu);
+    expect(result.stdout).toMatch(/missing|not found|enoent|must provide/iu);
   });
 
   contract(
-    "a gated worktree without Wrangler is not deployed and keeps its pending deployment",
+    "a staging fault after push retains the prepared payload for the next departure",
     async () => {
       const ws = workspace();
-      bus(ws);
-      ws.updateControl((c) => (c.docker = { noWrangler: true }));
+      bus(ws, { departures: ["00"] });
+      ws.env.DK_FAKE_DEPLOY_BUS = ws.state;
+      // A directory at the pending record path makes promotion fail after the push.
+      mkdirSync(ws.path("deploy-pending"));
       impl.offer(ws, ["bus/feature"]);
       const runner = await departOnce(
         ws,
-        () => ws.exists("deploy-pending") && kinds(ws).includes("deploy_failure"),
+        () => kinds(ws).includes("deploy_failure") && ws.read("active-departure") === "",
       );
-      const result = await runner.stop();
-      const [pendingSha, work] = ws.read("deploy-pending").split("\n");
-      expect(pendingSha).toBe(SHA);
-      expect(existsSync(`${work}/dist`)).toBe(true);
-      expect(existsSync(`${work}/${WRANGLER}`)).toBe(false);
-      expect(deploys(ws)).toEqual([]);
-      expect(kinds(ws)).not.toContain("deploy_success");
-      expect(result.stdout).toContain(
-        `deployment of ${SHA} refused: ${WRANGLER} is missing from the gated worktree`,
-      );
-    },
-  );
-
-  contract(
-    "a deployment that cannot be staged after a push is reported as deploy_failure",
-    async () => {
-      const ws = workspace();
-      bus(ws);
-      // A directory where the deploy-pending record belongs makes staging fail after the push.
-      mkdirSync(ws.path("deploy-pending"));
-      impl.offer(ws, ["bus/feature"]);
-      const runner = await departOnce(ws, () => kinds(ws).includes("deploy_failure"));
       await runner.stop();
       expect(pushes(ws)).toBe(1);
+      expect(ws.remoteHead).toBe(SHA);
       const failure = ws.events().find((event) => event.type === "deploy_failure");
       expect(String(failure?.detail)).toContain(`Deployment of pushed ${SHA} could not be staged`);
+      const prepared = deployRecord(ws, "deploy", "prepared.json");
+      expect(pushCalls(ws)[0]).toMatchObject({ payloadReady: true, prepared });
+      expect(ws.read("deploy", "payloads", prepared.digest, "dist", "index.html")).toBe(
+        SHA.slice(0, 8),
+      );
       expect(deploys(ws)).toEqual([]);
+      expect(containers(ws)).toHaveLength(2);
+
+      rmdirSync(ws.path("deploy-pending"));
+      const callsBeforeRestart = ws.calls().length;
+      const restarted = await startRunnerAt(ws, at(59, 58, 1), 30);
+      try {
+        await restarted.until(() => kinds(ws).includes("deploy_success"));
+      } finally {
+        await restarted.stop();
+      }
+      expect(ws.exists("deploy", "prepared.json")).toBe(false);
+      expect(ws.exists("deploy-pending")).toBe(false);
+      expect(ws.read("last-deploy.sha").trim()).toBe(SHA);
+      expect(deploys(ws)).toHaveLength(1);
+      expectUpload(ws, deploys(ws)[0]!);
+      const calls = ws.calls().slice(callsBeforeRestart);
+      const remoteRead = calls.findIndex(
+        (call) => call.tool === "git" && call.args.includes("ls-remote"),
+      );
+      expect(remoteRead).toBeGreaterThanOrEqual(0);
+      expect(calls.findIndex((call) => call.tool === "wrangler")).toBeGreaterThan(remoteRead);
+      expect(containers(ws)).toHaveLength(2);
+      expect(pushes(ws)).toBe(1);
     },
   );
 

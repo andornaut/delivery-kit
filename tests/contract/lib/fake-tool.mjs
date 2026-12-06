@@ -8,10 +8,11 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 const [, , tool, ...args] = process.argv;
 // Public identity helpers deliberately discard harness environment variables.
@@ -63,11 +64,23 @@ function passthrough(binary, argv) {
 
 function git() {
   const behaviour = control.git ?? {};
-  log();
-  if (behaviour.real) passthrough(realBinary("git"), args);
   let rest = args;
   while (rest[0] === "-C" || rest[0] === "-c") rest = rest.slice(2);
   const [command] = rest;
+  const bus = process.env.DK_FAKE_DEPLOY_BUS;
+  if (command === "push" && bus) {
+    // Snapshot the artifacts at the push boundary, before moving the fake remote.
+    const prepared = readJson(join(bus, "deploy", "prepared.json"), null);
+    const payloadReady =
+      /^[0-9a-f]{64}$/u.test(prepared?.digest ?? "") &&
+      ["dist/index.html", "wrangler.jsonc", "node_modules/wrangler/package.json"].every((file) =>
+        existsSync(join(bus, "deploy", "payloads", prepared.digest, file)),
+      );
+    log({ payloadReady, prepared });
+  } else {
+    log();
+  }
+  if (behaviour.real) passthrough(realBinary("git"), args);
   const last = rest.at(-1) ?? "";
   const out = (text) => process.stdout.write(text);
   switch (command) {
@@ -142,13 +155,21 @@ function writableBinds(argv) {
 }
 
 /**
- * Write the Wrangler entry an install leaves in `nodeModules`. The runner deploys with
- * `node_modules/wrangler/bin/wrangler.js` from the gated worktree; the entry forwards to the fake
- * `wrangler`. Only a passing gate container provides it, through the node_modules/ copy-out.
+ * Install the fake Wrangler package through the passing gate's node_modules/ copy-out.
+ * Its entry forwards to the fake Wrangler process.
  */
 function plantWrangler(nodeModules) {
   const entry = join(nodeModules, "wrangler", "bin");
   mkdirSync(entry, { recursive: true });
+  writeFileSync(
+    join(nodeModules, "wrangler", "package.json"),
+    JSON.stringify({
+      bin: { wrangler: "bin/wrangler.js" },
+      name: "wrangler",
+      type: "module",
+      version: "4.0.0",
+    }),
+  );
   writeFileSync(
     join(entry, "wrangler.js"),
     `import { spawnSync } from "node:child_process";\n` +
@@ -239,6 +260,14 @@ function gateProtocol(behaviour) {
     if (from.endsWith("/tmp/work/dist/.")) {
       if (!state.built) return fail("dist/ does not exist");
       writeFileSync(join(to, "index.html"), sha.slice(0, 8));
+      // Supply a build-generated config for the fixed-identity fixture with no tracked config.
+      const config = join(dirname(to), "wrangler.jsonc");
+      if (!existsSync(config)) {
+        writeFileSync(
+          config,
+          '{"name":"fixture","compatibility_date":"2025-01-01","assets":{"directory":"./dist"}}\n',
+        );
+      }
     } else if (from.endsWith("/tmp/work/node_modules/.")) {
       if (!state.built) return fail("node_modules/ is copied only from a passing gate");
       if (behaviour.noWrangler) return 0;
@@ -307,7 +336,19 @@ function gh() {
 
 function wrangler(argv) {
   const behaviour = control.wrangler ?? {};
-  log({ args: argv });
+  log({
+    args: argv,
+    config: existsSync("wrangler.jsonc") ? readFileSync("wrangler.jsonc", "utf8") : null,
+    dist: existsSync("dist")
+      ? Object.fromEntries(
+          readdirSync("dist", { withFileTypes: true })
+            .filter((entry) => entry.isFile())
+            .map((entry) => [entry.name, readFileSync(join("dist", entry.name), "utf8")]),
+        )
+      : null,
+    gitMetadata: existsSync(".git"),
+    manifest: readJson("node_modules/wrangler/package.json", null),
+  });
   return behaviour.fail ? 1 : 0;
 }
 

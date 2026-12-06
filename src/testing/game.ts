@@ -289,6 +289,14 @@ export function gateDocker(fake: GateFake = {}): FakeChild {
         const entry = join(destination, FAKE_WRANGLER);
         mkdirSync(dirname(entry), { recursive: true });
         writeFileSync(entry, "// wrangler\n");
+        writeFileSync(
+          join(dirname(dirname(entry)), "package.json"),
+          JSON.stringify({
+            bin: { wrangler: "bin/wrangler.js" },
+            name: "wrangler",
+            version: "4.0.0",
+          }),
+        );
       } else if (source.endsWith(":/tmp/gate-logs/.")) {
         writeFileSync(join(destination, "01-lint.log"), "linted\n");
       }
@@ -323,7 +331,11 @@ export function makeGame(
   const origin = join(base, "origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
   gitSync(game.repo, "init", "-q", "-b", "main");
-  gitSync(game.repo, "add", "--", "delivery-kit.json");
+  writeFileSync(
+    join(game.repo, "wrangler.jsonc"),
+    '{"name":"fixture","compatibility_date":"2025-01-01","assets":{"directory":"./dist"}}\n',
+  );
+  gitSync(game.repo, "add", "--", "delivery-kit.json", "wrangler.jsonc");
   commitFile(game.repo, "README.md", "game\n", "initial");
   gitSync(game.repo, "remote", "add", "origin", origin);
   gitSync(game.repo, "push", "-q", "origin", "main");
