@@ -104,7 +104,8 @@ function newestRun(context: BusContext, runs: Record<string, unknown>[], sha: st
       row.event !== "push" ||
       row.head_branch !== main ||
       row.head_sha !== sha ||
-      (row.path !== `${WORKFLOW_PATH}@${main}` &&
+      (row.path !== WORKFLOW_PATH &&
+        row.path !== `${WORKFLOW_PATH}@${main}` &&
         row.path !== `${WORKFLOW_PATH}@refs/heads/${main}`)
     ) {
       continue;
