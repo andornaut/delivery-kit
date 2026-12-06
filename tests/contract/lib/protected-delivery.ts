@@ -37,7 +37,7 @@ export function commitWorkflow(ws: Workspace): string {
 export function serveDeployment(
   ws: Workspace,
   sha: string,
-  state: "waiting" | "failure" | "success" = "success",
+  state: "absent" | "waiting" | "failure" | "success" = "success",
   attempt = 2,
 ) {
   const slug = ws.config.git?.github;
@@ -73,8 +73,12 @@ export function serveDeployment(
   };
   const actions = `repos/${slug}/actions`;
   const jobsPath = `${actions}/runs/${RUN_ID}/attempts/${attempt}/jobs`;
+  const runs = state === "absent" ? [] : [run];
   writeJson(join(ws.fakeDir, "github-actions.json"), {
-    [`${actions}/workflows/delivery-artifact.yml/runs`]: { total_count: 1, workflow_runs: [run] },
+    [`${actions}/workflows/delivery-artifact.yml/runs`]: {
+      total_count: runs.length,
+      workflow_runs: runs,
+    },
     [jobsPath]: { jobs: [build, deployment], total_count: 2 },
   });
   ws.updateControl((control) => {

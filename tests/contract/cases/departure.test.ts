@@ -202,28 +202,43 @@ suite("departure", () => {
     expect(kinds(ws).indexOf("deploy_success")).toBeGreaterThan(kinds(ws).indexOf("ci_success"));
   });
 
-  contract("a rejected admission marker leaves the remote main unchanged", async () => {
-    const ws = workspace();
-    bus(ws);
-    attachRemote(ws);
-    const sha = commitWorkflow(ws);
-    const marker = admissionRef(sha);
-    // A pre-existing tag binds the proposed marker name to a different commit.
-    ws.git("push", "origin", `${SHA}:${marker}`);
-    const runner = await departOnce(ws, () =>
-      ws.events().some((event) => event.status === "blocked"),
-    );
-    await runner.stop();
+  contract(
+    "restart leaves prepared deployment pending without its exact admission ref",
+    async () => {
+      const ws = workspace();
+      bus(ws, { departures: ["00"] });
+      attachRemote(ws);
+      const sha = commitWorkflow(ws);
+      const marker = admissionRef(sha);
+      // Main reached the SHA independently, while the admission marker identifies different bytes.
+      ws.git("push", "origin", `${sha}:refs/heads/main`);
+      ws.git("push", "origin", `${SHA}:${marker}`);
+      const prepared = { attempt: "fixture-prepared", schema: 2, sha };
+      ws.write("deploy/prepared.json", JSON.stringify(prepared));
+      ws.write(`ci/${sha}.status`, "success\n");
+      serveDeployment(ws, sha);
+      const runner = await startRunnerAt(ws, at(59, 58), 30);
+      try {
+        await runner.until(() =>
+          runner.output().stdout.includes("missing its exact admission ref"),
+        );
+      } finally {
+        await runner.stop();
+      }
 
-    expect(pushes(ws)).toBe(1);
-    expect(ws.git("ls-remote", "origin", "refs/heads/main", marker).split("\n").sort()).toEqual([
-      `${SHA}\trefs/heads/main`,
-      `${SHA}\t${marker}`,
-    ]);
-    expect(ws.exists("deploy-pending")).toBe(false);
-    expect(ws.calls("gh")).toEqual([]);
-    expect(ws.calls("wrangler")).toEqual([]);
-  });
+      expect(ws.calls("git")).toContainEqual(
+        expect.objectContaining({
+          args: expect.arrayContaining(["ls-remote", "--refs", "origin", marker]),
+        }),
+      );
+      expect(ws.readJson("deploy", "prepared.json")).toEqual(prepared);
+      expect(ws.exists("deploy-pending")).toBe(false);
+      expect(ws.exists("last-deploy.sha")).toBe(false);
+      expect(kinds(ws)).not.toContain("deploy_success");
+      expect(ws.calls("gh")).toEqual([]);
+      expect(ws.calls("wrangler")).toEqual([]);
+    },
+  );
 
   contract.each(["success", "failure"] as const)(
     "a restart observes a protected GitHub deployment ending in %s",
@@ -231,7 +246,7 @@ suite("departure", () => {
       const ws = workspace();
       bus(ws, { departures: ["00"] });
       const sha = commitWorkflow(ws);
-      serveDeployment(ws, sha, "waiting", 1);
+      serveDeployment(ws, sha, outcome === "success" ? "absent" : "waiting", 1);
       impl.offer(ws, ["bus/feature"]);
       const runner = await departOnce(
         ws,
