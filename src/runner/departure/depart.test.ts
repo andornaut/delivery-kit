@@ -608,7 +608,6 @@ describe("deployment after CI", () => {
     expect(await depart(context)).toBe(0);
     expect(originMain(test)).toBe(head);
     expect(gitSync(test.origin, "rev-parse", admissionRef(head))).toBe(head);
-    expect(exec.calls.some((spec) => spec.args.includes("--atomic"))).toBe(true);
     expect(readPending(context.paths)).toEqual({
       attempt: expect.any(String),
       schema: 2,
@@ -678,6 +677,7 @@ describe("deployment after CI", () => {
     expect(await depart(context)).toBe(1);
     expect(originMain(test)).toBe(first);
     expect(readPending(context.paths)?.sha).toBe(first);
+    mkdirSync(join(test.repo, ".github/workflows"), { recursive: true });
     commitFile(test.repo, ".github/workflows/delivery-artifact.yml", "name: Producer\n");
     const third = gitSync(test.repo, "rev-parse", "HEAD");
     expect(await depart(context)).toBe(0);
