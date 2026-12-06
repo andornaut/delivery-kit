@@ -12,6 +12,7 @@ import { readIdentity } from "../state/identity.ts";
 import { type BusPaths, ciStatusFile, legacyOutboxIssue } from "../state/paths.ts";
 import { coordinatorCliReport } from "../state/seam.ts";
 import { observerAdoption } from "./adoption.ts";
+import { deploymentReceipts } from "./deployment-receipts.ts";
 import { lockHeld } from "./locks.ts";
 import { type ProvenanceReport, provenanceReport } from "./provenance.ts";
 
@@ -211,9 +212,11 @@ export function statusReport(paths: BusPaths, repo?: string, cliRange?: string):
   if (readTrimmed(paths.activeDeparture)) {
     blockers.push("active_departure");
   }
-  if (readTrimmed(paths.deployPending)) {
+  const deployment = deploymentReceipts(paths);
+  if (deployment.pending) {
     blockers.push("deploy_retry_pending");
   }
+  blockers.push(...deployment.blockers);
   const ci = jsonFiles(paths.ciDir, ".status");
   if (ci === null) {
     blockers.push("ci_dir_unreadable");
@@ -263,6 +266,7 @@ export function statusReport(paths: BusPaths, repo?: string, cliRange?: string):
     ),
     coordination_kit: coordinationKitReport(),
     coordinator_cli: coordinatorCli,
+    deployment_receipt_blockers: deployment.blockers,
     drained: blockers.length === 0 && reporters.length === 0,
     events: events.report,
     gate_failed: gateFailed ?? [],

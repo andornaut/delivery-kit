@@ -314,7 +314,7 @@ describe("status report", () => {
   it("lists idle and reporter blockers", () => {
     const bus = paths();
     writeFileSync(bus.activeDeparture, "1\n");
-    writeFileSync(bus.deployPending, "x\n");
+    writeFileSync(bus.deployPending, `${"a".repeat(40)}\n/gated/worktree\n`);
     writeFileSync(bus.lastPushSha, `${"a".repeat(40)}\n`);
     mkdirSync(bus.ciDir);
     writeFileSync(join(bus.ciDir, `${"b".repeat(40)}.status`), "running\n");

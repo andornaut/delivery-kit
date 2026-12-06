@@ -1,10 +1,12 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { busPaths } from "../state/paths.ts";
+import { deploymentReceipts, preparedFile } from "../status/deployment-receipts.ts";
+import { statusReport } from "../status/status.ts";
 import {
   EXIT_WAIT_SECONDS,
   type Lifecycle,
@@ -28,6 +30,7 @@ const CLI = {
 
 const STOPPED: RunnerStatus = {
   coordinator_cli: CLI,
+  deployment_receipt_blockers: [],
   drained: true,
   identity: null,
   identity_status: "stale",
@@ -39,6 +42,7 @@ const STOPPED: RunnerStatus = {
 function runningStatus(fields: Partial<RunnerStatus> = {}): RunnerStatus {
   return {
     coordinator_cli: CLI,
+    deployment_receipt_blockers: [],
     drained: true,
     identity: { pid: PID, token: "t" },
     identity_status: "current",
@@ -263,6 +267,95 @@ function startTarget(t = target()) {
     },
   };
 }
+
+describe("deployment receipt drain", () => {
+  const sha = "a".repeat(40);
+  const sealed = JSON.stringify({ attempt: "gate", digest: "b".repeat(64), schema: 1, sha });
+  const ci = JSON.stringify({ attempt: "gate", schema: 2, sha });
+
+  it("recognises missing receipts and the supported pending and prepared formats", () => {
+    const { paths } = target();
+    expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: false });
+    mkdirSync(paths.deployDir);
+    writeFileSync(preparedFile(paths), sealed);
+    expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: false });
+    for (const pending of [sealed, ci, `${sha}\n/gated/worktree\n`]) {
+      writeFileSync(preparedFile(paths), ci);
+      writeFileSync(paths.deployPending, pending);
+      expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: true });
+    }
+  });
+
+  it.each([
+    ["pending", "invalid", ""],
+    ["pending", "invalid", `${sha}\n/gated/worktree\nunexpected\n`],
+    ["pending", "unreadable", null],
+    ["prepared", "invalid", `${sha}\n/gated/worktree\n`],
+    ["prepared", "invalid", '{"schema":2'],
+    ["prepared", "unreadable", null],
+  ] as const)(
+    "refuses stop and replacement for a %s receipt that is %s (%j)",
+    async (kind, state, text) => {
+      const t = startTarget();
+      mkdirSync(t.paths.deployDir);
+      const file = kind === "prepared" ? preparedFile(t.paths) : t.paths.deployPending;
+      if (text === null) {
+        mkdirSync(file);
+      } else {
+        writeFileSync(file, text);
+      }
+      const blocker = expect.stringContaining(`deploy_${kind}_${state}: ${file}`);
+      const report = statusReport(t.paths);
+      expect(report).toMatchObject({
+        deployment_receipt_blockers: [blocker],
+        drained: false,
+        idle: false,
+        idle_blockers: [blocker],
+      });
+      const lifecycle = fake({
+        files: [t.unitFile],
+        status: (self) => ({
+          ...self.current,
+          deployment_receipt_blockers: deploymentReceipts(t.paths).blockers,
+        }),
+        unitActive: true,
+      });
+      lifecycle.current = runningStatus();
+      expect(await stopRunner(lifecycle, t)).toMatchObject({
+        deployment_receipt_blockers: [blocker],
+        locksFree: false,
+        method: "none",
+        stopped: false,
+      });
+      lifecycle.current = STOPPED;
+      expect(await stopRunner(lifecycle, t)).toMatchObject({
+        deployment_receipt_blockers: [blocker],
+        locksFree: true,
+        stopped: false,
+      });
+      await expect(startRunner(lifecycle, t)).rejects.toThrow(`deploy_${kind}_${state}: ${file}`);
+      expect(lifecycle.calls).toEqual([]);
+      expect(lifecycle.elapsed()).toBe(0);
+      if (text !== null) {
+        expect(readFileSync(file, "utf8")).toBe(text);
+      }
+    },
+  );
+
+  it("reports both receipt problems, including a dangling link", () => {
+    const { paths } = target();
+    mkdirSync(paths.deployDir);
+    symlinkSync("missing", paths.deployPending);
+    writeFileSync(preparedFile(paths), '{"schema":3}');
+    expect(deploymentReceipts(paths)).toEqual({
+      blockers: [
+        expect.stringContaining(`deploy_prepared_invalid: ${preparedFile(paths)}`),
+        expect.stringContaining(`deploy_pending_unreadable: ${paths.deployPending}`),
+      ],
+      pending: false,
+    });
+  });
+});
 
 describe("runner start", () => {
   it("refuses while either lock is held and starts nothing", async () => {

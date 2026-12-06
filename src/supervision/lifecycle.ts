@@ -32,6 +32,7 @@ export interface RunnerStatus {
   readonly idle: boolean;
   readonly drained: boolean;
   readonly coordinator_cli: unknown;
+  readonly deployment_receipt_blockers: readonly string[];
 }
 
 export interface Lifecycle {
@@ -115,6 +116,7 @@ interface StopResult {
   readonly method: StopMethod;
   readonly stopped: boolean;
   readonly locksFree: boolean;
+  readonly deployment_receipt_blockers?: readonly string[];
 }
 
 /** Poll until both locks are free or the deadline passes; whether they are free. */
@@ -134,7 +136,8 @@ async function locksFreed(lifecycle: Lifecycle, deadline: number): Promise<boole
 /**
  * Wait until the runner is idle and drained, then stop it through its active unit or by SIGTERM
  * to the PID in runner.json, and wait for both locks to be free. On a timeout, or when the PID no
- * longer holds the runner identity, the runner is left untouched.
+ * longer holds the runner identity, the runner is left untouched. An unreadable or invalid
+ * deployment receipt refuses the stop immediately, including when both locks are already free.
  */
 export async function stopRunner(
   lifecycle: Lifecycle,
@@ -149,7 +152,20 @@ export async function stopRunner(
   });
   const deadline = lifecycle.now() + timeoutSeconds * 1000;
   let report = lifecycle.status();
-  while (running(report) && !report.drained) {
+  for (;;) {
+    const blockers = report.deployment_receipt_blockers;
+    if (blockers.length > 0) {
+      return result({
+        deployment_receipt_blockers: blockers,
+        locksFree: !running(report),
+        method: "none",
+        pid: running(report) ? recordedPid(paths) : null,
+        stopped: false,
+      });
+    }
+    if (!running(report) || report.drained) {
+      break;
+    }
     if (lifecycle.now() >= deadline) {
       return result({ locksFree: false, method: "none", pid: recordedPid(paths), stopped: false });
     }
@@ -195,17 +211,22 @@ interface StartResult {
 export class StartRefused extends Error {}
 
 /**
- * Refuse startup while either lock is held or the legacy outbox check fails. Start the installed
- * unit or spawn the game's CLI detached. Resolve once both locks and a current runner.json
- * identity attest startup, within START_WAIT_SECONDS.
+ * Refuse startup while either lock is held, when a deployment receipt is unreadable or invalid,
+ * or when the legacy outbox check fails. Start the installed unit or spawn the game's CLI detached.
+ * Resolve once both locks and a current runner.json identity attest startup, within START_WAIT_SECONDS.
  */
 export async function startRunner(
   lifecycle: Lifecycle,
   target: Target & { readonly spawn: Omit<SpawnSpec, "output" | "game"> },
 ): Promise<StartResult> {
   const { game, paths } = target;
-  if (running(lifecycle.status())) {
+  const report = lifecycle.status();
+  if (running(report)) {
     throw new StartRefused(`a runner for ${game} is already running; nothing started`);
+  }
+  const blockers = report.deployment_receipt_blockers;
+  if (blockers.length > 0) {
+    throw new StartRefused(`cannot verify deployment receipts for ${game}; ${blockers.join("; ")}`);
   }
   const legacy = legacyOutboxIssue(paths);
   if (legacy !== undefined) {
