@@ -122,8 +122,12 @@ test("the hosted build and production job depend on admission eligibility", () =
   assert.equal(build.if, "${{ needs.eligibility.outputs.state == 'admitted' }}");
   assert.equal(deploy.needs, "build");
   assert.equal(build.environment, undefined);
-  const docker = build.steps.findIndex(({ uses }) => uses?.startsWith("docker/setup-docker-action@"));
-  const buildx = build.steps.findIndex(({ uses }) => uses?.startsWith("docker/setup-buildx-action@"));
+  const docker = build.steps.findIndex(({ uses }) =>
+    uses?.startsWith("docker/setup-docker-action@"),
+  );
+  const buildx = build.steps.findIndex(({ uses }) =>
+    uses?.startsWith("docker/setup-buildx-action@"),
+  );
   const compile = build.steps.findIndex(({ name }) => name === "Build the admitted commit");
   assert.ok(docker >= 0 && docker < buildx && buildx < compile);
   assert.deepEqual(build.steps[docker].with, { version: "v29.9.3" });
