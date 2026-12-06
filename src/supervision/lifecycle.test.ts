@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { deploymentReceipts, preparedFile } from "../state/deployment-receipts.ts";
 import { busPaths } from "../state/paths.ts";
-import { deploymentReceipts, preparedFile } from "../status/deployment-receipts.ts";
 import { statusReport } from "../status/status.ts";
 import {
   EXIT_WAIT_SECONDS,
