@@ -436,6 +436,9 @@ export async function prepareDeploy(
   if (!needed || context.config.deploy.mode !== "wrangler") {
     return;
   }
+  if (context.config.git.main !== "main") {
+    throw new Error("hosted Wrangler delivery requires refs/heads/main");
+  }
   const workflow = join(gated.work, DELIVERY_WORKFLOW_PATH);
   if (lstatSync(workflow, { throwIfNoEntry: false })?.isFile() !== true) {
     throw new Error(`the gated commit needs ${DELIVERY_WORKFLOW_PATH}`);
