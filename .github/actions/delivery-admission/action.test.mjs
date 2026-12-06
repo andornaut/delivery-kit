@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { parse } from "yaml";
+
+import { admissionState } from "./action.mjs";
+
+const sha = "a".repeat(40);
+const otherSha = "b".repeat(40);
+const marker = "tags/delivery-kit-admitted/" + sha;
+const main = "heads/main";
+const apiRoot = "https://api.example.invalid/repos/test-owner/test-repo/git/ref/";
+const env = {
+  ADMISSION_ACTOR_ID: "17",
+  GH_TOKEN: "fixture-token",
+  GITHUB_ACTOR_ID: "17",
+  GITHUB_API_URL: "https://api.example.invalid",
+  GITHUB_EVENT_NAME: "push",
+  GITHUB_REF: "refs/heads/main",
+  GITHUB_REPOSITORY: "test-owner/test-repo",
+  GITHUB_SHA: sha,
+};
+
+function ref(name, target, type = "commit") {
+  return { json: async () => ({ object: { sha: target, type }, ref: "refs/" + name }), ok: true };
+}
+
+async function classify(overrides, responses) {
+  const reads = [];
+  const delays = [];
+  let requests = 0;
+  const state = await admissionState(
+    { ...env, ...overrides },
+    {
+      request: async (url, options) => {
+        reads.push([url, options]);
+        const response = responses[requests++];
+        if (response instanceof Error) {
+          throw response;
+        }
+        return response;
+      },
+      wait: async (duration) => delays.push(duration),
+    },
+  );
+  return { delays, reads, state };
+}
+
+test("composite metadata exposes the caller interface and CLI writes the output", (t) => {
+  const action = parse(readFileSync(new URL("./action.yml", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(action.inputs), ["admission_actor_id"]);
+  assert.deepEqual(Object.keys(action.outputs), ["state"]);
+  assert.equal(action.outputs.state.value, "${{ steps.admission.outputs.state }}");
+  assert.equal(action.runs.using, "composite");
+  assert.equal(action.runs.steps[0].env.GH_TOKEN, "${{ github.token }}");
+
+  const directory = mkdtempSync(join(tmpdir(), "delivery-admission-"));
+  t.after(() => rmSync(directory, { force: true, recursive: true }));
+  const output = join(directory, "outputs");
+  const child = spawnSync(
+    process.execPath,
+    [fileURLToPath(new URL("./action.mjs", import.meta.url))],
+    {
+      encoding: "utf8",
+      env: {
+        GITHUB_EVENT_NAME: "pull_request",
+        GITHUB_OUTPUT: output,
+        GITHUB_REF: "refs/pull/2/merge",
+      },
+    },
+  );
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(readFileSync(output, "utf8"), "state=absent\n");
+});
+
+test("admits the exact push actor and lightweight marker without requiring main to stay at that SHA", async () => {
+  const { delays, reads, state } = await classify({}, [ref(marker, sha)]);
+  assert.equal(state, "admitted");
+  assert.deepEqual(delays, []);
+  assert.equal(reads.length, 1);
+  assert.equal(reads[0][0], apiRoot + marker);
+  assert.equal(reads[0][1].method, "GET");
+  assert.equal(reads[0][1].redirect, "error");
+  assert.equal(reads[0][1].headers.Authorization, "Bearer fixture-token");
+  assert.ok(reads[0][1].signal instanceof AbortSignal);
+});
+
+test("treats other events and refs as absent without accessing the API", async () => {
+  for (const input of [
+    { GITHUB_EVENT_NAME: "pull_request" },
+    { GITHUB_EVENT_NAME: "workflow_dispatch" },
+    { GITHUB_REF: "refs/heads/other" },
+    { GITHUB_REF: "refs/tags/delivery-kit-admitted/" + sha },
+  ]) {
+    assert.deepEqual(await classify(input, []), { delays: [], reads: [], state: "absent" });
+  }
+});
+
+test("retries visibility only for the authorized actor and requires positive evidence of absence", async () => {
+  const missing = { ok: false, status: 404 };
+  const eventually = await classify({}, [missing, missing, ref(marker, sha)]);
+  assert.equal(eventually.state, "admitted");
+  assert.deepEqual(eventually.delays, [5_000, 5_000]);
+
+  const absent = await classify({}, [...Array(7).fill(missing), ref(main, otherSha)]);
+  assert.equal(absent.state, "absent");
+  assert.equal(absent.delays.length, 6);
+  assert.deepEqual(
+    absent.reads.map(([url]) => url),
+    [...Array(7).fill(apiRoot + marker), apiRoot + main],
+  );
+
+  const otherActor = await classify({ GITHUB_ACTOR_ID: "19" }, [missing, ref(main, sha)]);
+  assert.equal(otherActor.state, "absent");
+  assert.deepEqual(otherActor.delays, []);
+  assert.equal(otherActor.reads.length, 2);
+});
+
+test("a wrong actor, wrong present ref, annotated tag or different SHA cannot suppress the local build", async () => {
+  for (const [input, response] of [
+    [{ GITHUB_ACTOR_ID: "19" }, ref(marker, sha)],
+    [{}, ref(marker + "-suffix", sha)],
+    [{}, ref(marker, sha, "tag")],
+    [{}, ref(marker, otherSha)],
+  ]) {
+    const { delays, reads, state } = await classify(input, [response]);
+    assert.equal(state, "indeterminate");
+    assert.deepEqual(delays, []);
+    assert.equal(reads.length, 1);
+  }
+});
+
+test("API and visibility errors produce indeterminate without leaking error text", async () => {
+  for (const response of [
+    { ok: false, status: 403 },
+    { ok: false, status: 429 },
+    { ok: false, status: 500 },
+    new Error("fixture transport failure"),
+    {
+      json: async () => {
+        throw new Error("fixture invalid JSON");
+      },
+      ok: true,
+    },
+  ]) {
+    const { delays, reads, state } = await classify({}, [response]);
+    assert.equal(state, "indeterminate");
+    assert.deepEqual(delays, []);
+    assert.equal(reads.length, 1);
+  }
+
+  const missing = { ok: false, status: 404 };
+  for (const mainResponse of [missing, ref("heads/unexpected", sha), ref(main, sha, "tag")]) {
+    const { state } = await classify({ GITHUB_ACTOR_ID: "19" }, [missing, mainResponse]);
+    assert.equal(state, "indeterminate");
+  }
+});
+
+test("missing or malformed identity and API configuration fail before any request", async () => {
+  for (const input of [
+    { ADMISSION_ACTOR_ID: "" },
+    { GH_TOKEN: "" },
+    { GITHUB_ACTOR_ID: "" },
+    { GITHUB_API_URL: "http://api.example.invalid" },
+    { GITHUB_API_URL: "https://user:password@api.example.invalid" },
+    { GITHUB_REF: "" },
+    { GITHUB_REPOSITORY: "owner/.." },
+    { GITHUB_SHA: "0".repeat(40) },
+  ]) {
+    assert.deepEqual(await classify(input, []), { delays: [], reads: [], state: "indeterminate" });
+  }
+});
