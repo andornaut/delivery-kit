@@ -27,7 +27,7 @@ const RUN = {
   head_repository: GAME,
   head_sha: SHA,
   id: POINTER.runId,
-  path: ".github/workflows/delivery-artifact.yml",
+  path: ".github/workflows/delivery-artifact.yml@main",
   repository: GAME,
   run_attempt: POINTER.attempt,
   run_number: 7,
