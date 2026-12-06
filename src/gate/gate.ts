@@ -339,7 +339,7 @@ async function gate(
     input.checksOnly === true
       ? settings.steps.filter(({ name }) => name !== "build")
       : settings.steps;
-  if (steps.length === 0) {
+  if (input.checksOnly === true && steps.length === 0) {
     return blockedGate("configure at least one local check before the CI build");
   }
   const timeoutMs = GATE_TIMEOUT_SECONDS * 1000;
