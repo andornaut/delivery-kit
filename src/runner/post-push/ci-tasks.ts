@@ -1,13 +1,17 @@
+import { readTrimmed } from "../../lib/files.ts";
+import { ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endDeliveryWork, updateDeliveryWork } from "../session.ts";
 import { unfinishedCi, watchCi } from "./ci.ts";
 import { deployAfterCi } from "./deploy.ts";
+import { isCiDeployment, readPending } from "./pending-deploy.ts";
 
 /** In-runner CI watches, at most one per SHA. Aborted watches resume in the next runner. */
 export class CiTasks {
   readonly #running = new Map<string, Promise<unknown>>();
   readonly #activities = new Map<string, string | undefined>();
   readonly #signal: AbortSignal;
+  #observation: Promise<void> | undefined;
 
   constructor(signal: AbortSignal) {
     this.#signal = signal;
@@ -63,7 +67,35 @@ export class CiTasks {
     }
   }
 
+  /** Poll an already-green hosted deployment on the existing observer cadence. */
+  observeDeployment(context: BusContext): void {
+    if (this.#observation !== undefined || this.#signal.aborted) {
+      return;
+    }
+    try {
+      const pending = readPending(context.paths);
+      if (
+        !isCiDeployment(pending) ||
+        pending.remote?.state === "failure" ||
+        this.#running.has(pending.sha) ||
+        readTrimmed(ciStatusFile(context.paths, pending.sha)) !== "success"
+      ) {
+        return;
+      }
+      this.#observation = deployAfterCi(context, pending.sha)
+        .then(() => undefined)
+        .catch((error: unknown) =>
+          context.log(`bus: hosted deployment observation deferred: ${String(error)}`),
+        )
+        .finally(() => {
+          this.#observation = undefined;
+        });
+    } catch (error) {
+      context.log(`bus: hosted deployment state unreadable: ${String(error)}`);
+    }
+  }
+
   async drain(): Promise<void> {
-    await Promise.all(this.#running.values());
+    await Promise.all([...this.#running.values(), this.#observation]);
   }
 }

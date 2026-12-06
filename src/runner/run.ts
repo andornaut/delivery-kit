@@ -139,7 +139,10 @@ export async function runRunner(
         }),
       ),
       sampleResources(context, signal),
-      observer(context, signal, () => tasks.refresh(context)),
+      observer(context, signal, () => {
+        tasks.refresh(context);
+        tasks.observeDeployment(context);
+      }),
     ];
     let backgroundFailure: PromiseRejectedResult | undefined;
     try {

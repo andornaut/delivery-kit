@@ -6,7 +6,7 @@ import { SHA_PATTERN } from "@andornaut/coordination-kit/build/shared";
 import { readText } from "../../lib/files.ts";
 import { isRecord } from "../../lib/values.ts";
 import type { BusPaths } from "../../state/paths.ts";
-import type { CiArtifactPointer } from "./ci-artifact.ts";
+import type { RemoteDeployment } from "./remote-deploy.ts";
 
 export interface GatedWorktree {
   readonly sha: string;
@@ -24,7 +24,7 @@ export interface CiDeploy {
   readonly schema: 2;
   readonly sha: string;
   readonly attempt: string;
-  readonly artifact?: CiArtifactPointer;
+  readonly remote?: RemoteDeployment;
 }
 
 export type PreparedDeploy = SealedDeploy | CiDeploy;
@@ -40,24 +40,22 @@ function positiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
-function parsePointer(value: unknown): CiArtifactPointer {
+function parseRemote(value: unknown): RemoteDeployment {
   if (!isRecord(value)) {
-    throw new Error("invalid CI deployment artifact binding");
+    throw new Error("invalid remote deployment receipt");
   }
-  const { attempt, digest, id, runId, size } = value;
+  const { attempt, jobId, runId, state } = value;
   if (
     !positiveInteger(attempt) ||
-    typeof digest !== "string" ||
-    !DIGEST.test(digest) ||
-    !positiveInteger(id) ||
     !positiveInteger(runId) ||
-    !positiveInteger(size) ||
-    size > 1024 ** 3 ||
-    Object.keys(value).length !== 5
+    (jobId !== null && !positiveInteger(jobId)) ||
+    (state !== "waiting" && state !== "failure" && state !== "success") ||
+    (state === "success" && jobId === null) ||
+    Object.keys(value).length !== 4
   ) {
-    throw new Error("invalid CI deployment artifact binding");
+    throw new Error("invalid remote deployment receipt");
   }
-  return { attempt, digest, id, runId, size };
+  return { attempt, jobId, runId, state };
 }
 
 function parseRecord(text: string): PreparedDeploy {
@@ -65,7 +63,7 @@ function parseRecord(text: string): PreparedDeploy {
   if (!isRecord(value)) {
     throw new Error("invalid deployment record");
   }
-  const { artifact, attempt, digest, schema, sha } = value;
+  const { attempt, digest, remote, schema, sha } = value;
   if (
     typeof sha !== "string" ||
     !SHA_PATTERN.test(sha) ||
@@ -82,10 +80,10 @@ function parseRecord(text: string): PreparedDeploy {
   ) {
     return { attempt, digest, schema, sha };
   }
-  if (schema === 2 && Object.keys(value).length === (artifact === undefined ? 3 : 4)) {
+  if (schema === 2 && Object.keys(value).length === (remote === undefined ? 3 : 4)) {
     return {
-      ...(artifact === undefined ? {} : { artifact: parsePointer(artifact) }),
       attempt,
+      ...(remote === undefined ? {} : { remote: parseRemote(remote) }),
       schema,
       sha,
     };

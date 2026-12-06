@@ -29,8 +29,6 @@ import {
 } from "../session.ts";
 import { remoteMain, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
-import { downloadCiArtifact, findCiArtifact } from "./ci-artifact.ts";
-import { extractCiPayload } from "./ci-payload.ts";
 import {
   type CiDeploy,
   deployPendingExists,
@@ -44,6 +42,7 @@ import {
   readPrepared,
 } from "./pending-deploy.ts";
 import { removePayload, verifyPayload } from "./payload.ts";
+import { DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
 
 export { deployPendingExists, readPending } from "./pending-deploy.ts";
 
@@ -123,7 +122,10 @@ function failureEvent(context: BusContext, sha: string): void {
   }
 }
 
-async function finishPending(context: BusContext, pending: PendingDeploy): Promise<boolean> {
+async function finishPending(
+  context: BusContext,
+  pending: PendingDeploy,
+): Promise<boolean | undefined> {
   const { config, paths } = context;
   const { sha } = pending;
   if (config.deploy.mode !== "wrangler") {
@@ -148,6 +150,21 @@ async function finishPending(context: BusContext, pending: PendingDeploy): Promi
     );
     return false;
   }
+  if (isCiDeployment(pending)) {
+    const remote = await observeRemoteDeployment(context, sha);
+    if (remote === undefined || remote.state === "waiting") {
+      return undefined;
+    }
+    const observed = { ...pending, remote };
+    writeLines(paths.deployPending, JSON.stringify(observed));
+    const detail = `GitHub deployment for ${sha}, run ${remote.runId} attempt ${remote.attempt} job ${remote.jobId}`;
+    if (remote.state === "failure") {
+      context.log(`${detail} failed; retained for exact retry or supersession`);
+      return false;
+    }
+    await completePending(context, observed, `${detail} succeeded; CI passed.`);
+    return true;
+  }
   const log = join(paths.deployDir, `${sha}.log`);
   const status = await upload(context, pending, log);
   if (status === undefined) {
@@ -165,17 +182,23 @@ async function finishPending(context: BusContext, pending: PendingDeploy): Promi
     context.log(`DEPLOY FAILED ${sha}; retained assets for the next departure; see ${log}`);
     return false;
   }
+  await completePending(context, pending, `Deployment success for exact pushed ${sha}; CI passed.`);
+  return true;
+}
+
+async function completePending(
+  context: BusContext,
+  pending: PendingDeploy,
+  detail: string,
+): Promise<void> {
+  const { paths } = context;
+  const { sha } = pending;
   writeLines(paths.lastDeploySha, sha);
   writeLines(paths.lastDeploy, String(context.clock.now()));
   movePending(context, pending, "completed");
-  context.events.emit(
-    "deploy_success",
-    sha,
-    `Deployment success for exact pushed ${sha}; CI passed.`,
-  );
+  context.events.emit("deploy_success", sha, detail);
   context.log(`deployed ${sha}`);
   await releaseCompleted(context, pending);
-  return true;
 }
 
 function legacyAssets(work: string, sha: string): boolean {
@@ -193,7 +216,7 @@ function legacyAssets(work: string, sha: string): boolean {
 /** Wrangler may create local scratch. It never receives the immutable payload as its cwd. */
 async function upload(
   context: BusContext,
-  pending: PendingDeploy,
+  pending: Exclude<PendingDeploy, CiDeploy>,
   log: string,
 ): Promise<number | null | undefined> {
   const { paths } = context;
@@ -205,25 +228,6 @@ async function upload(
       work = pending.work;
       if (!legacyAssets(work, sha)) {
         context.log(`deployment assets or ${WRANGLER_ENTRY} missing for legacy pending ${sha}`);
-        return undefined;
-      }
-    } else if (isCiDeployment(pending)) {
-      ensureDir(paths.deployDir);
-      scratch = mkdtempSync(join(paths.deployDir, "upload-"));
-      try {
-        const artifact = pending.artifact ?? (await findCiArtifact(context, sha));
-        if (pending.artifact === undefined) {
-          writeLines(paths.deployPending, JSON.stringify({ ...pending, artifact }));
-        }
-        const archive = join(scratch, "artifact.zip");
-        await downloadCiArtifact(context, artifact, archive);
-        work = await extractCiPayload(archive, join(scratch, "work"), sha);
-        unlinkSync(archive);
-      } catch (error) {
-        if (error instanceof Interrupted) {
-          throw error;
-        }
-        context.log(`deployment of ${sha} refused: ${String(error)}; CI artifact binding retained`);
         return undefined;
       }
     } else {
@@ -282,8 +286,9 @@ async function attempt(context: BusContext, pending: PendingDeploy): Promise<boo
   // A matching durable pending pointer proves this batch was already pushed.
   const activity = beginDeliveryWork(context, "deploying", pending.sha, true);
   try {
-    if (await finishPending(context, pending)) {
-      return true;
+    const outcome = await finishPending(context, pending);
+    if (outcome !== false) {
+      return outcome === true;
     }
     if (activity !== undefined) {
       updateDeliveryWork(context, activity, "failed", pending.sha);
@@ -413,9 +418,9 @@ export async function prepareDeploy(
   if (!needed || context.config.deploy.mode !== "wrangler") {
     return;
   }
-  const workflow = join(gated.work, ".github/workflows/delivery-artifact.yml");
+  const workflow = join(gated.work, DELIVERY_WORKFLOW_PATH);
   if (lstatSync(workflow, { throwIfNoEntry: false })?.isFile() !== true) {
-    throw new Error("the gated commit needs .github/workflows/delivery-artifact.yml");
+    throw new Error(`the gated commit needs ${DELIVERY_WORKFLOW_PATH}`);
   }
   await withPendingLifecycle(context, async () => {
     const { config, paths } = context;
