@@ -84,3 +84,4 @@ and the contract suite exercises the installed CLI.
 | dk-0074 | Share hosted admission and provision capped builds                                 | [dk-0074.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0074.md) |
 | dk-0075 | Bind the production credential in hosted delivery                                  | [dk-0075.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0075.md) |
 | dk-0076 | Maintain hosted delivery workflow dependencies                                     | [dk-0076.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0076.md) |
+| dk-0077 | Patch the protected Wrangler dependency                                            | [dk-0077.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0077.md) |
