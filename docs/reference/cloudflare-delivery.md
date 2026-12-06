@@ -79,6 +79,16 @@ step. GitHub and Cloudflare cannot make those reads and the upload one atomic
 transaction. The production queue covers this workflow's jobs in one repository.
 Each caller owns its Cloudflare Worker target.
 
+## Job time limits
+
+- Admission has 3 minutes for the pinned action checkout and read-only ref check.
+  The check allows up to 30 seconds for the admission tag to become visible.
+- Build has 30 minutes for tool setup, the caller's locked install and build,
+  and artifact preparation and upload.
+- Deploy has 40 minutes for tool setup, artifact validation and staging, the
+  required-check wait and the Wrangler upload. Required-check polling has its
+  own 30-minute limit inside that job budget.
+
 ## Preserve the build check for other events
 
 The required Test workflow can use the read-only `.github/actions/delivery-admission`
