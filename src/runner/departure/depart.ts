@@ -322,7 +322,7 @@ async function pushHead(
         game.repo,
         "push",
         "--porcelain",
-        ...(admit ? ["--atomic"] : []),
+        ...(admit ? ["--atomic", "--no-follow-tags"] : []),
         config.git.remote,
         `${head}:refs/heads/${config.git.main}`,
         ...(admit ? [`${head}:${admissionRef(head)}`] : []),
