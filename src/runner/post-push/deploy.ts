@@ -151,35 +151,7 @@ async function finishPending(
     return false;
   }
   if (isCiDeployment(pending)) {
-    let remote: Awaited<ReturnType<typeof observeRemoteDeployment>>;
-    try {
-      remote = await observeRemoteDeployment(context, sha);
-    } catch (error) {
-      if (error instanceof Interrupted) {
-        throw error;
-      }
-      context.log(`bus: hosted deployment observation deferred for ${sha}: ${String(error)}`);
-      return undefined;
-    }
-    if (remote === undefined || remote.state === "waiting") {
-      return undefined;
-    }
-    const observed = { ...pending, remote };
-    writeLines(paths.deployPending, JSON.stringify(observed));
-    const detail = `GitHub deployment for ${sha}, run ${remote.runId} attempt ${remote.attempt} job ${remote.jobId}`;
-    if (remote.state === "failure") {
-      if (pending.remote?.state !== "failure" || pending.remote.jobId !== remote.jobId) {
-        context.events.emit(
-          "deploy_failure",
-          sha,
-          `${detail} failed; inspect that Actions attempt. Retry the failed job in GitHub or fix forward.`,
-        );
-        context.log(`${detail} failed; retained for exact retry or supersession`);
-      }
-      return false;
-    }
-    await completePending(context, observed, `${detail} succeeded; CI passed.`);
-    return true;
+    return observeHosted(context, pending);
   }
   const log = join(paths.deployDir, `${sha}.log`);
   const status = await upload(context, pending, log);
@@ -199,6 +171,45 @@ async function finishPending(
     return false;
   }
   await completePending(context, pending, `Deployment success for exact pushed ${sha}; CI passed.`);
+  return true;
+}
+
+async function observeHosted(context: BusContext, pending: CiDeploy): Promise<boolean | undefined> {
+  const { paths } = context;
+  const { sha } = pending;
+  let result: Awaited<ReturnType<typeof observeRemoteDeployment>>;
+  try {
+    result = await observeRemoteDeployment(context, sha, pending.remote);
+  } catch (error) {
+    if (error instanceof Interrupted) {
+      throw error;
+    }
+    context.log(`bus: hosted deployment observation deferred for ${sha}: ${String(error)}`);
+    return undefined;
+  }
+  if (result === undefined || result.state === "waiting") {
+    return undefined;
+  }
+  const { failure, ...remote } = result;
+  const observed = { ...pending, remote };
+  const detail = `GitHub delivery for ${sha}, run ${remote.runId} attempt ${remote.attempt} job ${remote.jobId}`;
+  if (remote.state === "failure") {
+    const key = `${sha}:${remote.runId}:${remote.attempt}:${remote.jobId}`;
+    context.events.emit(
+      "deploy_failure",
+      key,
+      `${detail}: ${failure ?? "failed"}. Inspect that Actions attempt, retry in GitHub or fix forward.`,
+      sha,
+    );
+    writeLines(paths.deployPending, JSON.stringify(observed));
+    context.log(`${detail}: ${failure ?? "failed"}; retained for exact retry or supersession`);
+    return false;
+  }
+  if (readTrimmed(ciStatusFile(paths, sha)) !== "success") {
+    return undefined;
+  }
+  writeLines(paths.deployPending, JSON.stringify(observed));
+  await completePending(context, observed, `${detail} succeeded; CI passed.`);
   return true;
 }
 
@@ -299,6 +310,10 @@ async function upload(
 
 /** Deploy `pending`, reporting a failure; true once deployed. */
 async function attempt(context: BusContext, pending: PendingDeploy): Promise<boolean> {
+  // Hosted work runs upstream. Serialize local reconciliation without claiming a local deploy.
+  if (isCiDeployment(pending)) {
+    return (await finishPending(context, pending)) === true;
+  }
   // A matching durable pending pointer proves this batch was already pushed.
   const activity = beginDeliveryWork(context, "deploying", pending.sha, true);
   try {
@@ -309,9 +324,7 @@ async function attempt(context: BusContext, pending: PendingDeploy): Promise<boo
     if (activity !== undefined) {
       updateDeliveryWork(context, activity, "failed", pending.sha);
     }
-    if (!isCiDeployment(pending)) {
-      failureEvent(context, pending.sha);
-    }
+    failureEvent(context, pending.sha);
     return false;
   } catch (error) {
     if (!(error instanceof Interrupted) && activity !== undefined) {
@@ -370,6 +383,16 @@ export async function deployAfterCi(context: BusContext, sha: string): Promise<b
       return false;
     }
     return attemptOnce(context, lifecycle, prior, pending);
+  });
+}
+
+/** Observe only the current hosted intent, with the same exclusion as CI and departure. */
+export async function observeHostedDeployment(context: BusContext, sha: string): Promise<void> {
+  await withPendingLifecycle(context, async (lifecycle, prior) => {
+    const pending = readPending(context.paths);
+    if (isCiDeployment(pending) && pending.sha === sha) {
+      await attemptOnce(context, lifecycle, prior, pending);
+    }
   });
 }
 

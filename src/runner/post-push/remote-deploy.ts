@@ -8,6 +8,17 @@ import type { BusContext } from "../context.ts";
 export const DELIVERY_WORKFLOW = "delivery-artifact.yml";
 export const DELIVERY_WORKFLOW_PATH = `.github/workflows/${DELIVERY_WORKFLOW}`;
 export const DELIVERY_JOB = "Protected delivery / Deploy to Cloudflare";
+const ADMISSION_JOB = "Protected delivery / Check delivery admission";
+const BUILD_JOB = "Protected delivery / Build delivery artifact";
+
+const FAILED = new Set<unknown>([
+  "action_required",
+  "cancelled",
+  "failure",
+  "stale",
+  "startup_failure",
+  "timed_out",
+]);
 
 /** The protected, lightweight ref pushed atomically with a gated main update. */
 export function admissionRef(sha: string): string {
@@ -30,6 +41,10 @@ export interface RemoteDeployment {
   readonly jobId: number | null;
   readonly runId: number;
   readonly state: "waiting" | "failure" | "success";
+}
+
+interface RemoteObservation extends RemoteDeployment {
+  readonly failure?: string;
 }
 
 function positiveInteger(value: unknown): value is number {
@@ -79,7 +94,8 @@ function newestExactRun(
     `${DELIVERY_WORKFLOW_PATH}@refs/heads/${main}`,
   ]);
   let newest: Run | undefined;
-  const seen = new Set<number>();
+  const seenIds = new Set<number>();
+  const seenNumbers = new Set<number>();
   for (const row of rows) {
     const {
       conclusion,
@@ -115,11 +131,13 @@ function newestExactRun(
       !positiveInteger(id) ||
       !positiveInteger(run_attempt) ||
       !positiveInteger(run_number) ||
-      seen.has(run_number)
+      seenIds.has(id) ||
+      seenNumbers.has(run_number)
     ) {
       throw new Error("ambiguous GitHub deployment run identity");
     }
-    seen.add(run_number);
+    seenIds.add(id);
+    seenNumbers.add(run_number);
     if (newest === undefined || run_number > newest.number) {
       newest = { attempt: run_attempt, conclusion, id, number: run_number, status };
     }
@@ -127,10 +145,95 @@ function newestExactRun(
   return newest;
 }
 
+interface Job {
+  readonly id: number;
+  readonly conclusion: unknown;
+}
+
+function exactJob(
+  jobs: readonly Record<string, unknown>[],
+  run: Run,
+  sha: string,
+  name: string,
+): Job | undefined {
+  const matching = jobs.filter((job) => job.name === name);
+  const job = matching[0];
+  if (job === undefined) {
+    return undefined;
+  }
+  if (
+    matching.length !== 1 ||
+    !positiveInteger(job.id) ||
+    jobs.filter(({ id }) => id === job.id).length !== 1 ||
+    job.run_id !== run.id ||
+    job.head_sha !== sha ||
+    (job.run_attempt !== undefined && job.run_attempt !== run.attempt) ||
+    job.status !== "completed"
+  ) {
+    throw new Error(`incomplete or ambiguous GitHub deployment job: ${name}`);
+  }
+  return { conclusion: job.conclusion, id: job.id };
+}
+
+function completedDeployment(
+  jobs: readonly Record<string, unknown>[],
+  run: Run,
+  sha: string,
+): RemoteObservation | undefined {
+  const admission = exactJob(jobs, run, sha, ADMISSION_JOB);
+  const build = exactJob(jobs, run, sha, BUILD_JOB);
+  const deploy = exactJob(jobs, run, sha, DELIVERY_JOB);
+  const binding = { attempt: run.attempt, runId: run.id };
+  // On a failed-jobs-only retry the successful producing build can be in an earlier attempt.
+  // The protected deployment job verifies that producing job and the immutable artifact.
+  if (
+    deploy?.conclusion === "success" &&
+    run.conclusion === "success" &&
+    (admission === undefined || admission.conclusion === "success") &&
+    (build === undefined || build.conclusion === "success")
+  ) {
+    return { ...binding, jobId: deploy.id, state: "success" };
+  }
+  if (FAILED.has(run.conclusion)) {
+    const phases = [
+      ["admission", admission],
+      ["build", build],
+      ["deployment", deploy],
+    ] as const;
+    const failed = phases.find(([, job]) => job !== undefined && FAILED.has(job.conclusion));
+    if (failed?.[1] !== undefined) {
+      const [phase, job] = failed;
+      return {
+        ...binding,
+        failure: `${phase} ended with ${String(job.conclusion)}`,
+        jobId: job.id,
+        state: "failure",
+      };
+    }
+  }
+  // A pending admitted push can miss the eligibility job's bounded marker visibility wait.
+  // This is the callable's successful probe followed by two explicit skips.
+  if (
+    run.conclusion === "success" &&
+    admission?.conclusion === "success" &&
+    build?.conclusion === "skipped" &&
+    deploy?.conclusion === "skipped"
+  ) {
+    return {
+      ...binding,
+      failure: "admission skipped the build and deployment of an admitted push",
+      jobId: admission.id,
+      state: "failure",
+    };
+  }
+  return undefined;
+}
+
 export async function observeRemoteDeployment(
   context: BusContext,
   sha: string,
-): Promise<RemoteDeployment | undefined> {
+  previous?: RemoteDeployment,
+): Promise<RemoteObservation | undefined> {
   const { github, main } = context.config.git;
   if (!SHA_PATTERN.test(sha) || !/^[a-z0-9-]+\/(?!\.{1,2}$)[a-z0-9_.-]+$/iu.test(github)) {
     throw new Error("invalid GitHub deployment repository or source SHA");
@@ -151,7 +254,10 @@ export async function observeRemoteDeployment(
       "workflow_runs",
     ),
   );
-  if (run === undefined) {
+  if (
+    run === undefined ||
+    (previous?.state === "failure" && run.id === previous.runId && run.attempt <= previous.attempt)
+  ) {
     return undefined;
   }
   const binding = { attempt: run.attempt, runId: run.id };
@@ -163,19 +269,5 @@ export async function observeRemoteDeployment(
     `${actions}/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`,
     "jobs",
   );
-  const matching = jobs.filter(({ name }) => name === DELIVERY_JOB);
-  const job = matching[0];
-  if (
-    matching.length !== 1 ||
-    job === undefined ||
-    !positiveInteger(job.id) ||
-    job.run_id !== run.id ||
-    job.head_sha !== sha ||
-    job.status !== "completed"
-  ) {
-    throw new Error("missing or ambiguous protected GitHub deployment job");
-  }
-  const state =
-    run.conclusion === "success" && job.conclusion === "success" ? "success" : "failure";
-  return { ...binding, jobId: job.id, state };
+  return completedDeployment(jobs, run, sha);
 }

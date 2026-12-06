@@ -1,9 +1,7 @@
-import { readTrimmed } from "../../lib/files.ts";
-import { ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endDeliveryWork, updateDeliveryWork } from "../session.ts";
 import { unfinishedCi, watchCi } from "./ci.ts";
-import { deployAfterCi } from "./deploy.ts";
+import { deployAfterCi, observeHostedDeployment } from "./deploy.ts";
 import { isCiDeployment, readPending } from "./pending-deploy.ts";
 
 /** In-runner CI watches, at most one per SHA. Aborted watches resume in the next runner. */
@@ -67,23 +65,17 @@ export class CiTasks {
     }
   }
 
-  /** Poll an already-green hosted deployment on the existing observer cadence. */
+  /** Reconcile a hosted deployment on the existing observer cadence. */
   observeDeployment(context: BusContext): void {
     if (this.#observation !== undefined || this.#signal.aborted) {
       return;
     }
     try {
       const pending = readPending(context.paths);
-      if (
-        !isCiDeployment(pending) ||
-        pending.remote?.state === "failure" ||
-        this.#running.has(pending.sha) ||
-        readTrimmed(ciStatusFile(context.paths, pending.sha)) !== "success"
-      ) {
+      if (!isCiDeployment(pending)) {
         return;
       }
-      this.#observation = deployAfterCi(context, pending.sha)
-        .then(() => undefined)
+      this.#observation = observeHostedDeployment(context, pending.sha)
         .catch((error: unknown) =>
           context.log(`bus: hosted deployment observation deferred: ${String(error)}`),
         )
