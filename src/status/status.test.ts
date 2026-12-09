@@ -54,7 +54,7 @@ describe("status report", () => {
     try {
       expect(statusReport(bus).coordination_kit).toEqual({
         bundled: "0.0.0-test",
-        supported: ">=7.8.0 <11.0.0",
+        supported: ">=7.8.0 <12.0.0",
       });
     } finally {
       lock.release();
@@ -83,7 +83,8 @@ describe("status report", () => {
         ["8.0.0", true],
         ["9.0.0", true],
         ["10.0.0", true],
-        ["11.0.0", false],
+        ["11.0.0", true],
+        ["12.0.0", false],
       ] as const) {
         writeFileSync(
           bus.seam,

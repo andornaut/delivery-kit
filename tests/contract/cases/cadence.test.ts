@@ -16,7 +16,7 @@ import { COORDINATOR_CLI, KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
 const RECIPIENT = "00000000-0000-4000-8000-000000000002";
 const RECIPIENT_ROLE = "game-coordinator";
-const RANGE = ">=3.0.0 <11.0.0";
+const RANGE = ">=3.0.0 <12.0.0";
 /** The released coordinator CLI installed from this checkout's locked bundle pin. */
 const RELEASED_MAJOR = (() => {
   try {
@@ -530,7 +530,7 @@ suite("review cadence", () => {
     CASE_TIMEOUT_MS,
   );
 
-  contract.each(["2.0.1", "11.0.0"])(
+  contract.each(["2.0.1", "12.0.0"])(
     "out-of-range coordinator CLI %s defers with cli-version, and the runner still departs",
     async (version) => {
       const ws = workspace();

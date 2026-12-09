@@ -155,7 +155,7 @@ describe("observerAdoption", () => {
       reason: "cli_out_of_range",
       status: "unknown",
     });
-    seen(paths, "11.0.0");
+    seen(paths, "12.0.0");
     expect(observerAdoption(paths, TOKEN).reason).toBe("cli_out_of_range");
     seen(paths, "10.0.0");
     expect(observerAdoption(paths, TOKEN).reason).toBe("not_ingested");
