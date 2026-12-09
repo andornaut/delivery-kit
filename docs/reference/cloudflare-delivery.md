@@ -13,7 +13,7 @@ qualified job names.
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes main and the admission marker.                                                                                            |
 | build_command      | Locked install and release build, run in the exact game checkout without production credentials.                                                                                        |
-| build_output       | Game-relative Build Output version directory that build_command writes, default .cloudflare/output/v1. Games with a Vite root of pages/ set pages/.cloudflare/output/v1.                |
+| build_output       | Game-relative Build Output version directory that build_command writes, default .cloudflare/output/v1. Set it when the build writes elsewhere, such as under a non-root Vite root.      |
 | worker_name        | Required Worker name. The Build Output must declare exactly this name.                                                                                                                  |
 | required_checks    | JSON array with workflow and jobs fields. Each workflow is a filename in .github/workflows. Defaults to AI attributions in ai-attributions.yml and Changes, Lint, and Test in test.yml. |
 

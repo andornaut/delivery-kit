@@ -48,7 +48,8 @@ Each game Tech adopts in this order:
    - Pin `cf` 1.0.0 and the plugin to exact versions. Add `.cloudflare/` to `.gitignore`. Use
      `cf dev` for local preview.
    - Pin `.github/workflows/delivery-artifact.yml` to the 10.0.0 workflow commit. Set
-     `build_output` and `worker_name`, and remove `output_directory` and `wrangler_config`.
+     `worker_name`, set `build_output` when the build writes the Build Output somewhere other
+     than `.cloudflare/output/v1`, and remove `output_directory` and `wrangler_config`.
 4. Verify the first hosted delivery for the exact main SHA, including Build Output validation,
    the dry run, the production job and the receipt. Then delete `wrangler.jsonc` and the
    `wrangler` devDependency in a follow-up commit.
