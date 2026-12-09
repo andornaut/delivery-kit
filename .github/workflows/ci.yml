@@ -120,6 +120,7 @@ jobs:
     with:
       admission_actor_id: ${{ github.actor_id == '1' && 2 || 1 }}
       build_command: exit 1
+      worker_name: delivery-kit-self-test
   package:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}

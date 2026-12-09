@@ -19,3 +19,7 @@ jobs:
     with:
       admission_actor_id: ${{ fromJSON(vars.DELIVERY_ADMISSION_ACTOR_ID) }}
       build_command: npm ci --ignore-scripts --no-audit --no-fund && npm run build
+      # The Build Output directory that the build writes, relative to the repository root.
+      build_output: .cloudflare/output/v1
+      # Replace with the Worker name that the game's Cloudflare config declares.
+      worker_name: example-game

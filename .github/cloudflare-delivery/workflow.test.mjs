@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -17,11 +18,14 @@ import { test } from "node:test";
 import { parse } from "yaml";
 
 import {
+  buildOutput,
+  cfDeploy,
   checksPassed,
   pack,
   preflightRequiredChecks,
   prepare,
   requiredChecks,
+  runCf,
   verifyAdmission,
   verifyRequiredCheckCoverage,
   verifyArtifact,
@@ -34,6 +38,7 @@ const repo = "org/game";
 const callerPath = ".github/workflows/delivery-artifact.yml";
 const callablePath = ".github/workflows/cloudflare-delivery.yml";
 const workflowPath = ".github/workflows/test.yml";
+const manifestName = "delivery-kit-manifest.json";
 const identity = {
   actor: "9",
   actorId: 9,
@@ -464,96 +469,331 @@ test("only Test can skip, and only on the same bounded docs-only push diff", asy
   );
 });
 
-function buildFixture(t, config = {}) {
-  const root = mkdtempSync(join(tmpdir(), "delivery-output-"));
-  t.after(() => rmSync(root, { force: true, recursive: true }));
-  mkdirSync(join(root, "dist/.worker"), { recursive: true });
-  writeFileSync(join(root, "dist/.assetsignore"), ".worker/\n");
-  writeFileSync(join(root, "dist/.game-kit"), "hidden asset");
-  writeFileSync(join(root, "dist/.worker/index.mjs"), "export default { fetch() {} };\n");
-  writeFileSync(
-    join(root, "wrangler.jsonc"),
-    "// source configuration\n" +
-      JSON.stringify({
-        account_id: "a".repeat(32),
-        assets: { directory: "./dist" },
-        name: "game",
-        ...config,
-      }),
-  );
-  return root;
-}
-
-const inputs = { config: "wrangler.jsonc", output: "dist" };
+const accountId = "0123456789abcdef0123456789abcdef";
+const outputPath = "pages/.cloudflare/output/v1";
+const inputs = { output: outputPath, worker: "game" };
 const producing = { ...identity, buildAttempt: 2 };
 
-test("the three source paths preserve hidden assets and prepare moves validated bytes", async (t) => {
-  const root = buildFixture(t, { main: "./dist/.worker/index.mjs" });
-  const input = join(root, "dist");
-  const inode = statSync(input).ino;
-  assert.deepEqual(pack(root, identity, inputs), [
-    input,
-    join(root, "wrangler.jsonc"),
-    join(root, "delivery-kit-manifest.json"),
-  ]);
-  const cwd = join(root, "protected");
-  await prepare(root, cwd, producing, inputs);
-  assert.equal(statSync(join(cwd, "assets")).ino, inode);
-  for (const file of [".assetsignore", ".game-kit", ".worker/index.mjs"]) {
-    assert.equal(existsSync(join(cwd, "assets", file)), true);
+function writeJson(path, value) {
+  writeFileSync(path, JSON.stringify(value));
+}
+
+function editJson(path, edit) {
+  writeJson(path, edit(JSON.parse(readFileSync(path, "utf8"))));
+}
+
+// Mirrors the Build Output layouts that @cloudflare/vite-plugin writes for the games.
+function buildFixture(t, { worker = false } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "delivery-output-"));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const output = join(root, outputPath);
+  const defaultWorker = join(output, "workers/default");
+  mkdirSync(join(defaultWorker, "assets/images"), { recursive: true });
+  writeFileSync(join(defaultWorker, "assets/index.html"), "<!doctype html>\n");
+  writeFileSync(join(defaultWorker, "assets/.game-kit"), "hidden asset");
+  writeFileSync(join(defaultWorker, "assets/images/tile.png"), "png");
+  writeJson(join(output, "config.json"), {
+    producer: { name: "@cloudflare/vite-plugin", version: "2.0.1" },
+    settings: { accountId },
+    buildContext: { isPreview: false, mode: "production" },
+  });
+  const config = {
+    name: "game",
+    compatibilityDate: "2026-11-10",
+    domains: ["game.example.com"],
+    observability: { enabled: true, logs: { enabled: true }, traces: { enabled: true } },
+    workersDev: false,
+    previewUrls: false,
+  };
+  if (worker) {
+    mkdirSync(join(defaultWorker, "bundle"));
+    writeFileSync(join(defaultWorker, "bundle/index.js"), "export default { fetch() {} };\n");
+    config.env = { ASSETS: { type: "assets" } };
+    config.manifest = { type: "partial", mainModule: "index.js", modules: {} };
   }
-  const config = JSON.parse(readFileSync(join(cwd, "wrangler.json"), "utf8"));
-  assert.equal(config.main, "assets/.worker/index.mjs");
-  assert.equal(config.assets.directory, "./assets");
-  assert.equal(existsSync(input), false);
-});
+  writeJson(join(defaultWorker, "worker.config.json"), config);
+  return { output, root, rootConfig: join(output, "config.json"), worker: defaultWorker };
+}
 
-test("accepts an assets-only config without inventing a Worker entry", async (t) => {
-  const root = buildFixture(t);
+test("an assets-only Build Output packs and stages alone with its hidden assets", (t) => {
+  const { output, root } = buildFixture(t);
+  const inode = statSync(output).ino;
+  assert.deepEqual(pack(root, identity, inputs), [output, join(root, manifestName)]);
   const cwd = join(root, "protected");
-  rmSync(join(root, "dist/.worker"), { recursive: true });
-  pack(root, identity, inputs);
-  await prepare(root, cwd, producing, inputs);
-  const config = JSON.parse(readFileSync(join(cwd, "wrangler.json"), "utf8"));
-  assert.equal(config.main, undefined);
-  assert.equal(config.assets.directory, "./assets");
+  prepare(root, cwd, producing, inputs);
+  const staged = join(cwd, ".cloudflare/output/v1");
+  assert.equal(statSync(staged).ino, inode);
+  assert.deepEqual(readdirSync(cwd), [".cloudflare"]);
+  assert.deepEqual(readdirSync(join(cwd, ".cloudflare")), ["output"]);
+  assert.deepEqual(readdirSync(join(cwd, ".cloudflare/output")), ["v1"]);
+  assert.equal(existsSync(join(staged, "workers/default/assets/.game-kit")), true);
+  assert.equal(existsSync(output), false);
 });
 
-test("protected preparation rejects executable config and paths outside the build", async (t) => {
-  for (const config of [
-    { build: { command: "throw" } },
-    { containers: [] },
-    { assets: { directory: "../outside" } },
-    { main: "./outside.js" },
-  ]) {
-    const root = buildFixture(t, config);
-    const cwd = join(root, "protected");
-    pack(root, identity, inputs);
-    await assert.rejects(prepare(root, cwd, producing, inputs), /config|path|entry/u);
+test("a Worker with an ASSETS binding and a partial manifest is accepted", (t) => {
+  const { root, worker } = buildFixture(t, { worker: true });
+  writeFileSync(join(worker, "bundle/index.js.map"), "{}");
+  pack(root, identity, inputs);
+  prepare(root, join(root, "protected"), producing, inputs);
+  const complete = buildFixture(t, { worker: true });
+  editJson(join(complete.worker, "worker.config.json"), (config) => ({
+    ...config,
+    manifest: {
+      type: "complete",
+      mainModule: "index.js",
+      modules: { "index.js": { type: "esm" } },
+    },
+  }));
+  buildOutput(complete.output, "game");
+});
+
+const rejections = [
+  [
+    "an unknown config.json key",
+    (f) => editJson(f.rootConfig, (c) => ({ ...c, extra: 1 })),
+    /config\.json keys/u,
+  ],
+  [
+    "a preview build",
+    (f) => editJson(f.rootConfig, (c) => ({ ...c, buildContext: { isPreview: true } })),
+    /production build/u,
+  ],
+  [
+    "a non-production mode",
+    (f) =>
+      editJson(f.rootConfig, (c) => ({
+        ...c,
+        buildContext: { isPreview: false, mode: "staging" },
+      })),
+    /production build/u,
+  ],
+  [
+    "a missing accountId",
+    (f) => editJson(f.rootConfig, (c) => ({ ...c, settings: {} })),
+    /accountId/u,
+  ],
+  [
+    "an invalid accountId",
+    (f) =>
+      editJson(f.rootConfig, (c) => ({ ...c, settings: { accountId: accountId.toUpperCase() } })),
+    /accountId/u,
+  ],
+  [
+    "another compliance region",
+    (f) =>
+      editJson(f.rootConfig, (c) => ({
+        ...c,
+        settings: { accountId, complianceRegion: "fedramp-high" },
+      })),
+    /accountId/u,
+  ],
+  [
+    "an unknown Worker config key",
+    (f) => editJson(join(f.worker, "worker.config.json"), (c) => ({ ...c, exports: {} })),
+    /Worker config keys/u,
+  ],
+  [
+    "a Worker named after the Vite root",
+    (f) => editJson(join(f.worker, "worker.config.json"), (c) => ({ ...c, name: "pages" })),
+    /Worker name must be game/u,
+  ],
+  [
+    "another binding type",
+    (f) =>
+      editJson(join(f.worker, "worker.config.json"), (c) => ({
+        ...c,
+        env: { ASSETS: { type: "assets" }, KV: { type: "kv" } },
+      })),
+    /Only assets bindings/u,
+  ],
+  [
+    "a mainModule outside bundle/",
+    (f) =>
+      editJson(join(f.worker, "worker.config.json"), (c) => ({
+        ...c,
+        manifest: { ...c.manifest, mainModule: "../assets/index.js" },
+      })),
+    /mainModule/u,
+  ],
+  [
+    "a manifest module that is not in bundle/",
+    (f) =>
+      editJson(join(f.worker, "worker.config.json"), (c) => ({
+        ...c,
+        manifest: { ...c.manifest, modules: { "extra.wasm": { type: "wasm" } } },
+      })),
+    /manifest modules/u,
+  ],
+  [
+    "a non-module bundle file",
+    (f) => writeFileSync(join(f.worker, "bundle/data.wasm"), "x"),
+    /only ES modules/u,
+  ],
+  [
+    "a bundle without a manifest",
+    (f) =>
+      editJson(join(f.worker, "worker.config.json"), (c) => {
+        delete c.manifest;
+        return c;
+      }),
+    /appear together/u,
+  ],
+  [
+    "a symlink",
+    (f) => symlinkSync("../worker.config.json", join(f.worker, "assets/link")),
+    /regular/u,
+  ],
+  [
+    "a .env file in the assets",
+    (f) => writeFileSync(join(f.worker, "assets/.env"), "X=1"),
+    /unsupported files/u,
+  ],
+  [
+    "a .env file beside the configs",
+    (f) => writeFileSync(join(f.output, ".env.production"), "X=1"),
+    /Unexpected Build Output entries/u,
+  ],
+  [
+    "an unexpected top-level entry",
+    (f) => mkdirSync(join(f.output, "containers")),
+    /Unexpected Build Output entries/u,
+  ],
+  [
+    "a second Worker",
+    (f) => mkdirSync(join(f.output, "workers/other")),
+    /Unexpected Build Output entries/u,
+  ],
+];
+
+for (const [name, mutate, message] of rejections) {
+  test("the build rejects " + name, (t) => {
+    const fixture = buildFixture(t, { worker: true });
+    mutate(fixture);
+    assert.throws(() => pack(fixture.root, identity, inputs), message);
+    assert.equal(existsSync(join(fixture.root, manifestName)), false);
+  });
+}
+
+test("the protected job re-validates the artifact before staging it", (t) => {
+  for (const [, mutate, message] of rejections.filter(([name]) =>
+    /\.env|named after/u.test(name),
+  )) {
+    const fixture = buildFixture(t, { worker: true });
+    pack(fixture.root, identity, inputs);
+    mutate(fixture);
+    const cwd = join(fixture.root, "protected");
+    assert.throws(() => prepare(fixture.root, cwd, producing, inputs), message);
     assert.equal(existsSync(cwd), false);
   }
+  assert.throws(() => buildOutput(buildFixture(t).output, "Game"), /worker_name/u);
 });
 
-test("rejects reserved and duplicate keys during JSONC decoding", async (t) => {
-  for (const key of ['"__proto__":{},', '"name":"first",']) {
-    const root = buildFixture(t);
-    const config = join(root, "wrangler.jsonc");
-    writeFileSync(config, readFileSync(config, "utf8").replace("{", "{" + key));
-    pack(root, identity, inputs);
-    await assert.rejects(prepare(root, join(root, "protected"), producing, inputs), /reserved/u);
-  }
-});
-
-test("links, alternate config metadata and unmatched attempts fail before prepare", async (t) => {
-  const root = buildFixture(t);
+test("unexpected artifact files and unmatched attempts fail before staging", (t) => {
+  const { root } = buildFixture(t);
   const cwd = join(root, "protected");
-  const link = join(root, "dist/link");
-  symlinkSync("../wrangler.jsonc", link);
-  assert.throws(() => pack(root, identity, inputs), /regular/u);
-  rmSync(link);
   pack(root, identity, inputs);
-  await assert.rejects(prepare(root, cwd, { ...producing, buildAttempt: 1 }, inputs), /attempt/u);
-  mkdirSync(join(root, ".wrangler"));
-  await assert.rejects(prepare(root, cwd, producing, inputs), /Unexpected files/u);
+  assert.throws(() => prepare(root, cwd, { ...producing, buildAttempt: 1 }, inputs), /attempt/u);
+  writeFileSync(join(root, "pages/.env"), "X=1");
+  assert.throws(() => prepare(root, cwd, producing, inputs), /Unexpected files/u);
   assert.equal(existsSync(cwd), false);
+});
+
+const forbiddenFlags =
+  /^--(?:force|temporary-account|worker|secrets-file|dispatch-namespace)\b|^-f$/u;
+
+test("cf deploys the prebuilt output with an allowlisted environment and no override flags", () => {
+  const env = {
+    CLOUDFLARE_ACCESS_CLIENT_ID: "access",
+    CLOUDFLARE_ACCOUNT_ID: "0".repeat(32),
+    CLOUDFLARE_API_TOKEN: "token",
+    CLOUDFLARE_CI_MATCH_WORKER_TAG: "tag",
+    CLOUDFLARE_CI_OVERRIDE_WORKER_NAME: "other",
+    CLOUDFLARE_ZONE_ID: "zone",
+    GITHUB_SHA: sha,
+    PATH: "/usr/bin",
+    WRANGLER_API_ENVIRONMENT: "staging",
+  };
+  const deploy = cfDeploy(env, { dryRun: false, home: "/tmp/home" });
+  assert.match(deploy.args[0], /\/node_modules\/cf\/bin\/cf$/u);
+  assert.deepEqual(deploy.args.slice(1), [
+    "deploy",
+    "--prebuilt",
+    "--provision=false",
+    "--tag",
+    sha,
+    "--message",
+    "Delivery Kit " + sha.slice(0, 12),
+  ]);
+  assert.deepEqual(deploy.env, {
+    CF_SEND_TELEMETRY: "false",
+    CLOUDFLARE_API_TOKEN: "token",
+    HOME: "/tmp/home",
+    PATH: "/usr/bin",
+  });
+  const dryRun = cfDeploy(env, { dryRun: true, home: "/tmp/home" });
+  assert.deepEqual(dryRun.args, [...deploy.args, "--dry-run"]);
+  assert.deepEqual(Object.keys(dryRun.env).sort(), ["CF_SEND_TELEMETRY", "HOME", "PATH"]);
+  for (const arg of dryRun.args) {
+    assert.doesNotMatch(arg, forbiddenFlags);
+  }
+  assert.throws(
+    () => cfDeploy({ ...env, CLOUDFLARE_API_TOKEN: "" }, { dryRun: false, home: "/tmp/home" }),
+    /empty/u,
+  );
+});
+
+test("callers name the Build Output and Worker, and only the deploy step holds the token", () => {
+  const read = (path) => parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+  const workflow = read("../workflows/cloudflare-delivery.yml");
+  const { inputs: declared } = workflow.on.workflow_call;
+  assert.deepEqual(Object.keys(declared).sort(), [
+    "admission_actor_id",
+    "build_command",
+    "build_output",
+    "required_checks",
+    "worker_name",
+  ]);
+  assert.equal(declared.build_output.default, ".cloudflare/output/v1");
+  assert.equal(declared.worker_name.required, true);
+  const caller = read("../../examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml");
+  const selfTest = read("../workflows/ci.yml").jobs["hosted-producer"];
+  for (const job of [caller.jobs["protected-delivery"], selfTest]) {
+    assert.match(job.with.worker_name, /^[a-z0-9-]+$/u);
+  }
+  const { build, deploy } = workflow.jobs;
+  const pack = build.steps.find(({ id }) => id === "pack");
+  assert.deepEqual(pack.env, {
+    BUILD_OUTPUT: "${{ inputs.build_output }}",
+    WORKER_NAME: "${{ inputs.worker_name }}",
+  });
+  const runs = deploy.steps.map(({ run }) => run ?? "");
+  const stage = runs.findIndex((run) => run.endsWith("workflow.mjs prepare"));
+  const dryRun = runs.findIndex((run) => run.endsWith("workflow.mjs dry-run"));
+  const checks = runs.findIndex((run) => run.endsWith("workflow.mjs checks"));
+  assert.ok(stage >= 0 && stage < dryRun && dryRun < checks && checks < runs.length - 1);
+  assert.equal(deploy.steps[dryRun].env, undefined);
+  assert.match(runs.at(-1), /workflow\.mjs" deploy\n$/u);
+  assert.doesNotMatch(JSON.stringify(workflow), /wrangler/iu);
+});
+
+test("the pinned cf accepts the staged output and ignores inherited overrides", (t) => {
+  for (const worker of [false, true]) {
+    const { root } = buildFixture(t, { worker });
+    const cwd = join(root, "protected");
+    pack(root, identity, inputs);
+    prepare(root, cwd, producing, inputs);
+    const env = {
+      CLOUDFLARE_ACCOUNT_ID: "0".repeat(32),
+      CLOUDFLARE_CI_OVERRIDE_WORKER_NAME: "other",
+      GITHUB_SHA: sha,
+      PATH: process.env.PATH,
+      RUNNER_TEMP: root,
+    };
+    const result = runCf(env, cwd, { dryRun: true, output: "pipe" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /--dry-run: exiting now/u);
+    assert.doesNotMatch(result.stderr, /other|0{32}/u);
+    writeFileSync(join(cwd, ".env"), "X=1");
+    assert.throws(() => runCf(env, cwd, { dryRun: true, output: "pipe" }), /only the staged/u);
+  }
 });

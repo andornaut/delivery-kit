@@ -1,7 +1,9 @@
+import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -9,6 +11,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join, posix } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 const callerPath = ".github/workflows/delivery-artifact.yml";
 const callablePath = ".github/workflows/cloudflare-delivery.yml";
@@ -455,57 +458,301 @@ function plainFile(path, limit) {
   return stat;
 }
 
-function inspectAssets(directory) {
-  let entries = 0;
-  let bytes = 0;
-  function visit(path) {
-    invariant(lstatSync(path).isDirectory(), "Deploy output must be a real directory");
+// The Build Output v1 tree written by @cloudflare/vite-plugin: config.json and one default
+// Worker with optional static assets and an optional prebuilt module bundle.
+const stagedOutput = ".cloudflare/output/v1";
+const deniedName =
+  /^(?:\.git|\.github|\.cloudflare|\.wrangler|\.npmrc|\.env.*|\.dev\.vars.*|node_modules|tsconfig\.json|jsconfig\.json)$/iu;
+const moduleTypes = { ".js": "esm", ".map": "sourcemap", ".mjs": "esm" };
+const workerNamePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+const hostnamePattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u;
+
+function shape(value, allowed, required = []) {
+  return (
+    object(value) &&
+    Object.keys(value).every((key) => allowed.includes(key)) &&
+    required.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+function optional(value, test) {
+  return value === undefined || test(value);
+}
+
+function boolean(value) {
+  return typeof value === "boolean";
+}
+
+function strings(value) {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function moduleType(path) {
+  return moduleTypes[posix.extname(path)];
+}
+
+function inspectTree(directory, budget, kind) {
+  const files = [];
+  function visit(path, prefix) {
+    invariant(lstatSync(path).isDirectory(), "Build Output " + kind + " must be a real directory");
     for (const name of readdirSync(path)) {
-      entries++;
+      budget.entries++;
       relativePath(name);
       invariant(
-        entries <= directoryLimit &&
-          !/^(?:\.git|\.github|\.wrangler|\.npmrc|\.env(?:\..*)?|\.dev\.vars(?:\..*)?|node_modules|tsconfig\.json|jsconfig\.json)$/iu.test(
-            name,
-          ),
-        "Deploy output contains unsupported files",
+        budget.entries <= directoryLimit && !deniedName.test(name),
+        "Build Output " + kind + " contains unsupported files",
       );
       const child = join(path, name);
-      const stat = lstatSync(child);
-      if (stat.isDirectory()) {
-        visit(child);
+      if (lstatSync(child).isDirectory()) {
+        visit(child, prefix + name + "/");
       } else {
-        bytes += plainFile(child, bytesLimit).size;
-        invariant(bytes <= bytesLimit, "Deploy output exceeds the size limit");
+        budget.bytes += plainFile(child, bytesLimit).size;
+        invariant(budget.bytes <= bytesLimit, "Build Output exceeds the size limit");
+        files.push(prefix + name);
       }
     }
   }
-  visit(directory);
-  invariant(entries > 0, "Deploy output is empty");
+  visit(directory, "");
+  invariant(files.length > 0, "Build Output " + kind + " is empty");
+  return files;
 }
 
-function inputPaths({ config, output }) {
-  const names = [relativePath(output), relativePath(config), manifestName];
+function entries(directory, allowed, required) {
+  invariant(lstatSync(directory).isDirectory(), "Build Output directories must be real");
+  const names = readdirSync(directory);
+  invariant(
+    names.every((name) => allowed.includes(name)) && required.every((name) => names.includes(name)),
+    "Unexpected Build Output entries in " + posix.basename(directory),
+  );
+  return names;
+}
+
+function readJson(path) {
+  plainFile(path, 64 * 1024);
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Error("Invalid Build Output JSON in " + posix.basename(path), { cause: error });
+  }
+}
+
+export function rootConfig(value) {
+  invariant(
+    shape(value, ["buildContext", "producer", "settings"], ["buildContext", "settings"]),
+    "Unsupported Build Output config.json keys",
+  );
+  invariant(
+    optional(
+      value.producer,
+      (producer) =>
+        shape(producer, ["name", "version"], ["name", "version"]) &&
+        typeof producer.name === "string" &&
+        typeof producer.version === "string",
+    ),
+    "Unsupported Build Output producer",
+  );
+  const { buildContext, settings } = value;
+  invariant(
+    shape(settings, ["accountId", "complianceRegion"], ["accountId"]) &&
+      typeof settings.accountId === "string" &&
+      /^[a-f0-9]{32}$/u.test(settings.accountId) &&
+      [undefined, "public"].includes(settings.complianceRegion),
+    "The Build Output must set one Cloudflare accountId in the public region",
+  );
+  invariant(
+    shape(buildContext, ["isPreview", "mode"], ["isPreview"]) &&
+      buildContext.isPreview === false &&
+      [undefined, "production"].includes(buildContext.mode),
+    "The Build Output must be a production build, not a preview",
+  );
+}
+
+function assetsSettings(value) {
+  return (
+    shape(value, ["basePath", "htmlHandling", "notFoundHandling", "runWorkerFirst"]) &&
+    optional(value.basePath, (path) => typeof path === "string" && path.startsWith("/")) &&
+    optional(value.htmlHandling, (handling) =>
+      ["auto-trailing-slash", "drop-trailing-slash", "force-trailing-slash", "none"].includes(
+        handling,
+      ),
+    ) &&
+    optional(value.notFoundHandling, (handling) =>
+      ["single-page-application", "404-page", "none"].includes(handling),
+    ) &&
+    optional(value.runWorkerFirst, (first) => boolean(first) || strings(first))
+  );
+}
+
+function domain(value) {
+  return typeof value === "string"
+    ? hostnamePattern.test(value)
+    : shape(
+        value,
+        ["hostname", "previews", "production"],
+        ["hostname", "previews", "production"],
+      ) &&
+        hostnamePattern.test(value.hostname) &&
+        boolean(value.production) &&
+        boolean(value.previews) &&
+        (value.production || value.previews);
+}
+
+function sampling(value) {
+  return typeof value === "number" && value >= 0 && value <= 1;
+}
+
+function observability(value) {
+  const sink = (keys) => (item) =>
+    shape(item, keys) &&
+    optional(item.enabled, boolean) &&
+    optional(item.headSamplingRate, sampling) &&
+    optional(item.invocationLogs, boolean) &&
+    optional(item.persist, boolean) &&
+    optional(item.destinations, strings);
+  return (
+    shape(value, [
+      "enabled",
+      "headSamplingRate",
+      "issues",
+      "logs",
+      "redactQueryString",
+      "traces",
+    ]) &&
+    optional(value.enabled, boolean) &&
+    optional(value.headSamplingRate, sampling) &&
+    optional(value.redactQueryString, boolean) &&
+    optional(
+      value.issues,
+      (issues) => shape(issues, ["enabled"]) && optional(issues.enabled, boolean),
+    ) &&
+    optional(
+      value.logs,
+      sink(["destinations", "enabled", "headSamplingRate", "invocationLogs", "persist"]),
+    ) &&
+    optional(value.traces, sink(["destinations", "enabled", "headSamplingRate", "persist"]))
+  );
+}
+
+const workerKeys = [
+  "assets",
+  "compatibilityDate",
+  "domains",
+  "env",
+  "manifest",
+  "name",
+  "observability",
+  "previewUrls",
+  "workersDev",
+];
+
+export function workerConfig(value, workerName, bundle) {
+  invariant(
+    shape(value, workerKeys, ["compatibilityDate", "name"]),
+    "Unsupported Worker config keys",
+  );
+  invariant(value.name === workerName, "The Build Output Worker name must be " + workerName);
+  invariant(
+    typeof value.compatibilityDate === "string" &&
+      /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(value.compatibilityDate),
+    "The Worker compatibilityDate must be YYYY-MM-DD",
+  );
+  invariant(
+    optional(value.assets, assetsSettings) &&
+      optional(value.domains, (domains) => Array.isArray(domains) && domains.every(domain)) &&
+      optional(value.observability, observability) &&
+      optional(value.workersDev, boolean) &&
+      optional(value.previewUrls, boolean),
+    "Unsupported Worker assets, domains, observability or URL settings",
+  );
+  invariant(
+    optional(
+      value.env,
+      (env) =>
+        object(env) &&
+        Object.entries(env).every(
+          ([name, binding]) =>
+            /^[A-Za-z_][A-Za-z0-9_]*$/u.test(name) &&
+            shape(binding, ["type"], ["type"]) &&
+            binding.type === "assets",
+        ),
+    ),
+    "Only assets bindings are supported",
+  );
+  const { manifest } = value;
+  invariant(
+    (manifest === undefined) === (bundle === undefined),
+    "A Worker bundle and its manifest must appear together",
+  );
+  if (manifest === undefined) {
+    return;
+  }
+  invariant(
+    shape(manifest, ["mainModule", "modules", "type"], ["mainModule", "modules", "type"]) &&
+      ["complete", "partial"].includes(manifest.type) &&
+      object(manifest.modules),
+    "Unsupported Worker manifest",
+  );
+  invariant(
+    typeof manifest.mainModule === "string" &&
+      bundle.includes(manifest.mainModule) &&
+      moduleType(manifest.mainModule) === "esm" &&
+      Object.hasOwn(manifest.modules, manifest.mainModule) === (manifest.type === "complete"),
+    "The Worker mainModule must be an ES module inside bundle/",
+  );
+  invariant(
+    Object.entries(manifest.modules).every(
+      ([path, module]) =>
+        bundle.includes(path) &&
+        shape(module, ["type"], ["type"]) &&
+        module.type === moduleType(path),
+    ),
+    "Worker manifest modules must be ES modules or source maps inside bundle/",
+  );
+}
+
+/** Validates a Build Output version directory before it is packed or deployed. */
+export function buildOutput(directory, workerName) {
+  invariant(workerNamePattern.test(workerName ?? ""), "Invalid worker_name input");
+  entries(directory, ["config.json", "workers"], ["config.json", "workers"]);
+  rootConfig(readJson(join(directory, "config.json")));
+  entries(join(directory, "workers"), ["default"], ["default"]);
+  const worker = join(directory, "workers/default");
+  const names = entries(worker, ["assets", "bundle", "worker.config.json"], ["worker.config.json"]);
+  invariant(
+    names.includes("assets") || names.includes("bundle"),
+    "The Build Output Worker has neither assets nor a bundle",
+  );
+  const budget = { bytes: 0, entries: 0 };
+  if (names.includes("assets")) {
+    inspectTree(join(worker, "assets"), budget, "assets");
+  }
+  let bundle;
+  if (names.includes("bundle")) {
+    bundle = inspectTree(join(worker, "bundle"), budget, "bundle");
+    invariant(
+      bundle.every((path) => moduleType(path) !== undefined),
+      "The Worker bundle may contain only ES modules and source maps",
+    );
+  }
+  workerConfig(readJson(join(worker, "worker.config.json")), workerName, bundle);
+}
+
+function inputPaths({ output }) {
+  const names = [relativePath(output), manifestName];
   invariant(
     names.every((name) => /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/u.test(name)) &&
-      names.every((name, index) =>
-        names.every(
-          (other, otherIndex) =>
-            index === otherIndex || (name !== other && !other.startsWith(name + "/")),
-        ),
-      ),
+      names[0] !== manifestName &&
+      !names[0].startsWith(manifestName + "/"),
     "Artifact inputs must be distinct paths without glob characters",
   );
   return names;
 }
 
 export function pack(source, identity, inputs) {
-  const [outputName, configName] = inputPaths(inputs);
+  const [outputName] = inputPaths(inputs);
   const output = beneath(source, outputName);
-  const config = beneath(source, configName);
+  buildOutput(output, inputs.worker);
   const manifest = join(source, manifestName);
-  plainFile(config, 64 * 1024);
-  inspectAssets(output);
   writeFileSync(
     manifest,
     JSON.stringify({
@@ -517,7 +764,7 @@ export function pack(source, identity, inputs) {
     { flag: "wx" },
   );
   // The manifest at checkout root gives upload-artifact an unambiguous common ancestor.
-  return [output, config, manifest];
+  return [output, manifest];
 }
 
 function inspectArtifact(artifact, inputs) {
@@ -538,83 +785,11 @@ function inspectArtifact(artifact, inputs) {
   visit(artifact, "");
 }
 
-// Only options used by the supported asset and prebuilt JS Worker deployments are accepted.
-const configKeys = new Set([
-  "$schema",
-  "account_id",
-  "assets",
-  "compatibility_date",
-  "compatibility_flags",
-  "main",
-  "name",
-  "observability",
-  "preview_urls",
-  "routes",
-  "workers_dev",
-]);
-const assetKeys = new Set([
-  "binding",
-  "directory",
-  "html_handling",
-  "not_found_handling",
-  "run_worker_first",
-]);
-
-export function deployConfig(value, artifact, inputs) {
-  invariant(
-    object(value) &&
-      Object.keys(value).every((key) => configKeys.has(key)) &&
-      typeof value.name === "string" &&
-      /^[a-z0-9][a-z0-9-]*$/u.test(value.name) &&
-      typeof value.account_id === "string" &&
-      /^[a-f0-9]{32}$/u.test(value.account_id) &&
-      object(value.assets) &&
-      Object.keys(value.assets).every((key) => assetKeys.has(key)),
-    "Unsupported Wrangler deployment config",
-  );
-  const configDir = posix.dirname(relativePath(inputs.config));
-  const output = relativePath(inputs.output);
-  const assets = posix.join(configDir, relativePath(value.assets.directory));
-  invariant(
-    assets === output,
-    "Wrangler assets.directory must identify the declared deploy output",
-  );
-  const config = { ...value };
-  delete config.$schema;
-  if (config.main !== undefined) {
-    const entry = posix.join(configDir, relativePath(config.main));
-    invariant(
-      entry.startsWith(output + "/") && /\.(?:mjs|js)$/u.test(entry),
-      "Worker entry must be prebuilt JS inside the deploy output",
-    );
-    const suffix = entry.slice(output.length + 1);
-    plainFile(beneath(beneath(artifact, output), suffix), bytesLimit);
-    config.main = "assets/" + suffix;
-  }
-  return { ...config, assets: { ...config.assets, directory: "./assets" } };
-}
-
-function validateConfigKeys(node) {
-  if (node.type === "object") {
-    const keys = node.children.map((property) => property.children[0].value);
-    invariant(
-      new Set(keys).size === keys.length &&
-        keys.every((key) => !["__proto__", "constructor", "prototype"].includes(key)),
-      "Unexpected duplicate or reserved Wrangler config key",
-    );
-  }
-  for (const child of node.children ?? []) {
-    validateConfigKeys(child);
-  }
-}
-
-export async function prepare(artifact, cwd, identity, inputs) {
+/** Re-validates the downloaded Build Output and moves it into an otherwise empty directory. */
+export function prepare(artifact, cwd, identity, inputs) {
   inspectArtifact(artifact, inputs);
   const manifestPath = join(artifact, manifestName);
-  const configPath = beneath(artifact, inputs.config);
-  const output = beneath(artifact, inputs.output);
   plainFile(manifestPath, 4096);
-  plainFile(configPath, 64 * 1024);
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   invariant(
     object(manifest) &&
@@ -625,16 +800,73 @@ export async function prepare(artifact, cwd, identity, inputs) {
       manifest.attempt === identity.buildAttempt,
     "Delivery payload does not match the expected commit, run and build attempt",
   );
-  inspectAssets(output);
-  const { getNodeValue, parseTree } = await import("jsonc-parser");
-  const errors = [];
-  const tree = parseTree(readFileSync(configPath, "utf8"), errors, { allowTrailingComma: true });
-  invariant(tree !== undefined && errors.length === 0, "Invalid Wrangler JSONC config");
-  validateConfigKeys(tree);
-  const config = deployConfig(getNodeValue(tree), artifact, inputs);
+  const output = beneath(artifact, inputs.output);
+  buildOutput(output, inputs.worker);
   mkdirSync(cwd, { mode: 0o700 });
-  renameSync(output, join(cwd, "assets"));
-  writeFileSync(join(cwd, "wrangler.json"), JSON.stringify(config), { mode: 0o600 });
+  mkdirSync(join(cwd, posix.dirname(stagedOutput)), { recursive: true });
+  renameSync(output, join(cwd, stagedOutput));
+}
+
+function staged(cwd) {
+  let path = cwd;
+  for (const name of stagedOutput.split("/")) {
+    invariant(
+      lstatSync(path).isDirectory() && readdirSync(path).join("\0") === name,
+      "The deploy directory must hold only the staged Build Output",
+    );
+    path = join(path, name);
+  }
+}
+
+const cfEntry = fileURLToPath(new URL("node_modules/cf/bin/cf", import.meta.url));
+
+/**
+ * The exact cf command and environment. The child receives no inherited variables, so
+ * account, Worker name, tag-match, API environment and Access overrides cannot apply.
+ */
+export function cfDeploy(env, { dryRun, home }) {
+  invariant(
+    shaPattern.test(env.GITHUB_SHA ?? "") && typeof env.PATH === "string" && env.PATH !== "",
+    "Deploy needs the admitted commit and PATH",
+  );
+  const args = [
+    cfEntry,
+    "deploy",
+    "--prebuilt",
+    "--provision=false",
+    "--tag",
+    env.GITHUB_SHA,
+    "--message",
+    "Delivery Kit " + env.GITHUB_SHA.slice(0, 12),
+  ];
+  const childEnv = { CF_SEND_TELEMETRY: "false", HOME: home, PATH: env.PATH };
+  if (dryRun) {
+    args.push("--dry-run");
+  } else {
+    invariant(
+      typeof env.CLOUDFLARE_API_TOKEN === "string" && env.CLOUDFLARE_API_TOKEN !== "",
+      "CLOUDFLARE_API_TOKEN is empty",
+    );
+    childEnv.CLOUDFLARE_API_TOKEN = env.CLOUDFLARE_API_TOKEN;
+  }
+  return { args, env: childEnv };
+}
+
+/** Runs cf from the staged directory with stdin closed and returns its exit status. */
+export function runCf(env, cwd, { dryRun, output = "inherit" }) {
+  staged(cwd);
+  const home = mkdtempSync(join(env.RUNNER_TEMP, "delivery-home-"));
+  const command = cfDeploy(env, { dryRun, home });
+  const result = spawnSync(process.execPath, command.args, {
+    cwd,
+    encoding: "utf8",
+    env: command.env,
+    stdio: ["ignore", output, output],
+  });
+  if (result.error !== undefined) {
+    throw result.error;
+  }
+  return result;
 }
 
 function githubGet(env) {
@@ -679,7 +911,8 @@ async function main(command, env) {
   };
   const get = githubGet(env);
   const artifact = join(env.RUNNER_TEMP, "delivery-artifact");
-  const inputs = { config: env.WRANGLER_CONFIG, output: env.OUTPUT_DIRECTORY };
+  const inputs = { output: env.BUILD_OUTPUT, worker: env.WORKER_NAME };
+  const cwd = join(env.RUNNER_TEMP, "delivery-cwd");
   switch (command) {
     case "admit":
       await verifyAdmission(get, { ...identity, actorId: number(env.ADMISSION_ACTOR_ID) });
@@ -733,15 +966,13 @@ async function main(command, env) {
       break;
     }
     case "prepare":
-      await prepare(
-        artifact,
-        join(env.RUNNER_TEMP, "delivery-cwd"),
-        {
-          ...identity,
-          buildAttempt: number(env.BUILD_ATTEMPT),
-        },
-        inputs,
-      );
+      prepare(artifact, cwd, { ...identity, buildAttempt: number(env.BUILD_ATTEMPT) }, inputs);
+      break;
+    case "dry-run":
+      process.exitCode = runCf(env, cwd, { dryRun: true }).status ?? 1;
+      break;
+    case "deploy":
+      process.exitCode = runCf(env, cwd, { dryRun: false }).status ?? 1;
       break;
     default:
       throw new Error("Unknown Cloudflare delivery workflow action");

@@ -13,8 +13,8 @@ qualified job names.
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes main and the admission marker.                                                                                            |
 | build_command      | Locked install and release build, run in the exact game checkout without production credentials.                                                                                        |
-| output_directory   | Game-relative deploy output directory, default dist.                                                                                                                                    |
-| wrangler_config    | Game-relative JSON or JSONC config, default wrangler.jsonc.                                                                                                                             |
+| build_output       | Game-relative Build Output version directory that build_command writes, default .cloudflare/output/v1. Games with a Vite root of pages/ set pages/.cloudflare/output/v1.                |
+| worker_name        | Required Worker name. The Build Output must declare exactly this name.                                                                                                                  |
 | required_checks    | JSON array with workflow and jobs fields. Each workflow is a filename in .github/workflows. Defaults to AI attributions in ai-attributions.yml and Changes, Lint, and Test in test.yml. |
 
 Before building, the callable verifies that the required workflow files exist and that
@@ -36,8 +36,8 @@ secrets:
 
 The mapping is required even for a secret defined only in an environment.
 The reusable workflow's Deploy to Cloudflare job selects production and
-passes the resolved value to its upload step. An empty value fails before
-Wrangler starts. [GitHub reusable workflow secret bindings](https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
+passes the resolved value to its deploy step. An empty value fails before
+cf starts. [GitHub reusable workflow secret bindings](https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow)
 
 ## Admission and retry
 
@@ -56,11 +56,11 @@ namespace, with the authorized runner allowed to create markers. Configure
 production for the main branch only and protect review of workflow changes
 on main. Marker retention stays with the operator and runner.
 
-The build uploads the exact output directory, config and a root manifest
+The build uploads the validated Build Output directory and a root manifest
 as one immutable artifact identified by the run and producing attempt.
-Hidden build data, including .assetsignore and .worker, is retained.
-The upload reads the output from the build checkout. The deploy job moves
-the downloaded assets into its upload directory on the same filesystem.
+Hidden assets are retained. The upload reads the output from the build
+checkout. The deploy job moves the downloaded Build Output into its deploy
+directory on the same filesystem.
 The deploy job validates the precise artifact ID and recorded SHA-256 against
 GitHub, verifies the successful producing job, and downloads with digest
 verification enabled. A rerun of Deploy to Cloudflare alone uses the retained
@@ -90,7 +90,7 @@ Each caller owns its Cloudflare Worker target.
 - Build has 30 minutes for tool setup, the caller's locked install and build,
   and artifact preparation and upload.
 - Deploy has 40 minutes for tool setup, artifact validation and staging, the
-  required-check wait and the Wrangler upload. Required-check polling has its
+  required-check wait and the cf upload. Required-check polling has its
   own 30-minute limit inside that job budget.
 
 ## Preserve the build check for other events
@@ -111,23 +111,58 @@ and check verification before upload.
 ## Deployable data and tools
 
 The uncredentialed build job provides pinned Docker 29.9.3 and Buildx 0.38.2
-with the Docker driver for capped app builds. The app owns its build command
-and output layout. The output is static assets with an optional already-built
-JavaScript Worker.
-Wrangler's assets.directory must resolve to output_directory. An optional
-main must be a JavaScript file inside that output. The workflow rewrites
-these two paths into a disposable upload directory. It retains the other
-allowed config options and rejects unknown top-level options, local builds,
-alternate config, containers, escaping paths, links, special files and
-dependency directories. The current games' assets-only and Worker layouts
-use the same interface.
+with the Docker driver for capped app builds. The game's build_command runs
+its locked install and its Vite build with `@cloudflare/vite-plugin`, which
+writes a Build Output v1 tree. The build job validates that tree and packs it.
+It does not run `cf build`, which reads only `.cloudflare/output` at the
+repository root.
+
+The validator accepts only this layout:
+
+- `config.json`, with `producer` (`name`, `version`), `settings` and
+  `buildContext`. `settings.accountId` is required and is 32 lowercase hex
+  characters. `settings.complianceRegion` is absent or `public`.
+  `buildContext.isPreview` is false and `buildContext.mode` is absent or
+  `production`.
+- `workers/default/worker.config.json`, with `name` equal to worker_name and
+  a `compatibilityDate` of the form YYYY-MM-DD. It may also set `assets`,
+  `domains`, `observability`, `workersDev`, `previewUrls`, `env` and
+  `manifest`, each in the shape that `@cloudflare/config` 1.0.0 accepts. `env`
+  holds only `{"type":"assets"}` bindings. Every other key, including other
+  binding types, is rejected.
+- An optional `workers/default/assets/` directory of static files.
+- An optional `workers/default/bundle/` directory of `.js`, `.mjs` and `.map`
+  files. A bundle and a `manifest` appear together. The manifest's
+  `mainModule` is an ES module inside the bundle, and each listed module is
+  a bundle file of the matching type.
+
+The Worker has assets, a bundle or both. Nothing else may appear in the tree:
+no other top-level entries or Workers, no links, special or hard-linked files,
+and no `.env*`, `.dev.vars*`, `.cloudflare`, `.wrangler`, `.git`, `.github`,
+`.npmrc`, `node_modules` or TypeScript project files at any depth. Size and
+entry-count limits apply to the whole tree. The worker_name check refuses a
+Worker that the plugin named after the Vite root instead of the game.
 
 The protected job checks out the reusable workflow's repository at
-job.workflow_sha using GitHub's job context. It installs the checked-in
-Wrangler lock with lifecycle scripts disabled. It validates the config
-before the Cloudflare token is available and uses that exact Wrangler
-installation with --no-bundle. The protected job consumes only game data
-from the build artifact.
+job.workflow_sha using GitHub's job context. It installs the checked-in lock
+for `cf` 1.0.0 with lifecycle scripts disabled. It validates the downloaded
+artifact again and moves the Build Output into a new directory that contains
+only `.cloudflare/output/v1/`. No game files, `.env` files or package files
+reach that directory, and no game code runs in the protected job.
+
+cf runs from that directory with only PATH, a new empty HOME,
+`CF_SEND_TELEMETRY=false` and, for the upload, `CLOUDFLARE_API_TOKEN`. No other
+variable is inherited, so `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`,
+`CLOUDFLARE_ACCESS_*`, the `CLOUDFLARE_CI_*` Worker name and tag overrides
+and `WRANGLER_API_ENVIRONMENT` never apply. stdin is closed, so cf runs
+non-interactively. Before the required-check wait, an uncredentialed
+`cf deploy --prebuilt --provision=false --dry-run` checks the staged output.
+The deploy step then runs the same command without `--dry-run`, with
+`--tag` set to the full commit SHA and `--message` naming the delivery. It
+never passes `--force`, `--temporary-account`, `--worker`, `--secrets-file`
+or `--dispatch-namespace`, and `--provision=false` keeps a deploy from
+creating resources. Without `--force`, cf refuses to replace an active
+traffic split or overwrite conflicting remote Worker changes.
 
 The checked-in fixture and local tests cover the caller shape and exercise
 admission, run attempts, check identity and deployed file layout with local

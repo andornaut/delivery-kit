@@ -1,9 +1,8 @@
 {
-  "name": "delivery-kit-protected-wrangler",
+  "name": "delivery-kit-protected-cloudflare",
   "private": true,
   "type": "module",
   "dependencies": {
-    "jsonc-parser": "3.3.1",
-    "wrangler": "4.171.0"
+    "cf": "1.0.0"
   }
 }

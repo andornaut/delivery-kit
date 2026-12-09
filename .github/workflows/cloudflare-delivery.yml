@@ -14,13 +14,13 @@ on:
         description: Locked install and release build command in the caller checkout
         required: true
         type: string
-      output_directory:
-        description: Caller-relative directory containing the entire deployable output
-        default: dist
+      build_output:
+        description: Caller-relative Build Output version directory that build_command produces
+        default: .cloudflare/output/v1
         type: string
-      wrangler_config:
-        description: Caller-relative JSON or JSONC configuration
-        default: wrangler.jsonc
+      worker_name:
+        description: Worker name that the Build Output must declare
+        required: true
         type: string
       required_checks:
         description: JSON array of independent push workflow files and their exact job names
@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     # Keep the short ref lookup within 3 minutes, including checkout and tag visibility.
     # Build gets 30 minutes for setup, compilation and artifact upload. Deploy gets 40
-    # minutes for staging, the 30-minute required-check wait and Wrangler upload.
+    # minutes for staging, the 30-minute required-check wait and cf upload.
     # These caps bound runner time on a stall. Drift recognizes "has hung rather than".
     timeout-minutes: 3
     permissions:
@@ -126,11 +126,11 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           bash --noprofile --norc -e -u -o pipefail -c "$BUILD_COMMAND"
-      - name: Prepare the artifact
+      - name: Validate and pack the Build Output
         id: pack
         env:
-          OUTPUT_DIRECTORY: ${{ inputs.output_directory }}
-          WRANGLER_CONFIG: ${{ inputs.wrangler_config }}
+          BUILD_OUTPUT: ${{ inputs.build_output }}
+          WORKER_NAME: ${{ inputs.worker_name }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs pack
       - name: Retain the immutable build
         id: upload
@@ -179,12 +179,14 @@ jobs:
       - name: Install the callable workflow's frozen deployment tools
         working-directory: kit/.github/cloudflare-delivery
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Validate and stage deployment data
+      - name: Validate and stage the Build Output
         env:
           BUILD_ATTEMPT: ${{ needs.build.outputs.build_attempt }}
-          OUTPUT_DIRECTORY: ${{ inputs.output_directory }}
-          WRANGLER_CONFIG: ${{ inputs.wrangler_config }}
+          BUILD_OUTPUT: ${{ inputs.build_output }}
+          WORKER_NAME: ${{ inputs.worker_name }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs prepare
+      - name: Check the staged Build Output without credentials
+        run: node kit/.github/cloudflare-delivery/workflow.mjs dry-run
       - name: Verify the required check identities and recheck admission
         env:
           GH_TOKEN: ${{ github.token }}
@@ -196,8 +198,7 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_FORCED: ${{ github.event.forced }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs checks
-      - name: Upload the validated build without bundling
-        working-directory: ${{ runner.temp }}/delivery-cwd
+      - name: Deploy the validated Build Output
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
@@ -205,5 +206,4 @@ jobs:
             echo '::error::CLOUDFLARE_API_TOKEN is empty. Map it by name in the caller and set it in the caller repository production environment.'
             exit 1
           fi
-          exec node "$GITHUB_WORKSPACE/kit/.github/cloudflare-delivery/node_modules/wrangler/bin/wrangler.js" \
-            deploy --config wrangler.json --no-bundle --tag "$GITHUB_SHA"
+          exec node "$GITHUB_WORKSPACE/kit/.github/cloudflare-delivery/workflow.mjs" deploy
