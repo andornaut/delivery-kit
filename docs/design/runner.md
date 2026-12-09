@@ -87,3 +87,4 @@ and the contract suite exercises the installed CLI.
 | dk-0077 | Patch the protected Wrangler dependency                                            | [dk-0077.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0077.md) |
 | dk-0078 | Keep syntax hints out of runner failures                                           | [dk-0078.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0078.md) |
 | dk-0079 | Qualify hosted delivery before building                                            | [dk-0079.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0079.md) |
+| dk-0080 | Deploy with the Cloudflare CLI                                                     | [dk-0080.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0080.md) |
