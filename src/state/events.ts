@@ -54,7 +54,6 @@ export const EVENT_TYPES = {
   ci_timeout: { kind: "ci", status: "timeout" },
   deploy_disabled: { kind: "deploy", status: "skipped" },
   deploy_failure: { kind: "deploy", status: "failed" },
-  deploy_retry: { kind: "deploy", status: null },
   deploy_skipped: { kind: "deploy", status: "skipped" },
   deploy_success: { kind: "deploy", status: "ok" },
   gate_passed: { kind: "gate", status: "ok" },

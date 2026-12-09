@@ -62,7 +62,6 @@ function expectDelivery(ws: Workspace, head: string, deployed: boolean): void {
     ? ["gate_passed", "push", "ci_success", deployEvent]
     : ["gate_passed", "push", deployEvent, "ci_success"];
   expect(outcomes).toEqual(types.map((type) => [ws.game, head, type]));
-  expect(ws.calls("wrangler")).toEqual([]);
 }
 
 suite("standalone delivery with configured roles", () => {

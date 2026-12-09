@@ -1,47 +1,46 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { holdLock } from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
-import { type ExecResult, Interrupted, spawnExec, WRANGLER_ENTRY } from "../../lib/exec.ts";
+import { type ExecResult, Interrupted, spawnExec } from "../../lib/exec.ts";
 import { writeLines } from "../../lib/files.ts";
 import { readDeliveryControl } from "../../state/control.ts";
 import { ciStatusFile } from "../../state/paths.ts";
 import { lockHeld } from "../../status/locks.ts";
-import {
-  commitFile,
-  gitSync,
-  makeGame,
-  ok,
-  recordingEvents,
-  testContext,
-} from "../../testing/game.ts";
+import { gitSync, makeGame, ok, recordingEvents, testContext } from "../../testing/game.ts";
 import { withDeliveryRunner } from "../session.ts";
 import {
   deployAfterCi,
   deployNeeded,
   readPending,
   retryDeploy,
+  retryPendingDelivery,
   sharesAttempt,
-  stageDeploy,
 } from "./deploy.ts";
-import { sealPayload } from "./payload.ts";
 
 const failed: ExecResult = { status: 1, stderr: "temporarily unavailable", stdout: "" };
+/** GitHub has not reported a delivery run for the SHA yet. */
+const NO_RUN = ok(JSON.stringify({ total_count: 0, workflow_runs: [] }));
 
-function setup(deploy: () => ExecResult | Promise<ExecResult> = () => ok()) {
+function setup(observe: () => ExecResult | Promise<ExecResult> = () => NO_RUN) {
   const test = makeGame();
   const sha = gitSync(test.repo, "rev-parse", "main");
   const events = recordingEvents();
-  const wranglerCalls: (string | undefined)[] = [];
+  const observations: string[] = [];
+  const spawned: string[] = [];
   const remote = { result: ok(`${sha}\trefs/heads/main\n`) };
   const context = testContext(test, {
     events,
     exec: async (spec) => {
-      if (spec.command === process.execPath) {
-        wranglerCalls.push(spec.cwd);
-        return deploy();
+      if (spec.command === "gh") {
+        observations.push(spec.args.at(-1)!);
+        return observe();
+      }
+      if (spec.command !== "git") {
+        spawned.push(spec.command);
+        return failed;
       }
       if (spec.args[2] === "ls-remote") {
         return remote.result;
@@ -49,124 +48,68 @@ function setup(deploy: () => ExecResult | Promise<ExecResult> = () => ok()) {
       return spawnExec(spec);
     },
   });
-  const gated = (head: string) => {
-    const work = join(context.paths.dir, `gate-${head}`);
-    gitSync(test.repo, "worktree", "add", "-q", "--detach", work, head);
-    const entry = join(work, WRANGLER_ENTRY);
-    mkdirSync(dirname(entry), { recursive: true });
-    mkdirSync(join(work, "dist"));
-    writeFileSync(entry, "// fixture Wrangler\n");
-    writeLines(
-      join(work, "node_modules/wrangler/package.json"),
-      '{"name":"wrangler","version":"1.0.0"}',
-    );
-    writeLines(join(work, "wrangler.jsonc"), '{"name":"example","assets":{"directory":"./dist"}}');
-    writeLines(join(work, "dist/index.html"), "gated");
-    writeLines(join(work, ".bus-built.sha"), head);
-    return { sha: head, work };
-  };
-  const pending = gated(sha);
   mkdirSync(context.paths.ciDir, { recursive: true });
   writeLines(ciStatusFile(context.paths, sha), "success");
-  return { context, events, gated, pending, remote, test, wranglerCalls };
+  const pending = { attempt: "first", schema: 2, sha } as const;
+  return { context, events, observations, pending, remote, spawned, test };
 }
 
-function writeLegacyPending(
+function writePending(
   context: ReturnType<typeof setup>["context"],
   pending: ReturnType<typeof setup>["pending"],
 ): void {
-  writeLines(context.paths.deployPending, pending.sha, pending.work);
+  writeLines(context.paths.deployPending, JSON.stringify(pending));
 }
 
 describe("pending deployment lifecycle", () => {
   it.each([false, true])(
-    "shares a failed attempt with an overlapping trigger (retry first: %s)",
+    "shares an observation with an overlapping trigger (retry first: %s)",
     async (retryFirst) => {
       const entered = Promise.withResolvers<void>();
-      const deploy = Promise.withResolvers<ExecResult>();
-      const { context, events, pending, wranglerCalls } = setup(() => {
+      const observed = Promise.withResolvers<ExecResult>();
+      const { context, observations, pending } = setup(() => {
         entered.resolve();
-        return deploy.promise;
+        return observed.promise;
       });
-      writeLegacyPending(context, pending);
+      writePending(context, pending);
 
       const ci = () => deployAfterCi(context, pending.sha);
       const scheduled = () => withDeliveryRunner(context, () => retryDeploy(context));
       const first = retryFirst ? scheduled() : ci();
       await entered.promise;
       const second = retryFirst ? ci() : scheduled();
-      deploy.resolve(failed);
+      observed.resolve(NO_RUN);
 
       await expect(Promise.all([first, second])).resolves.toEqual([false, false]);
-      expect(wranglerCalls).toEqual([pending.work]);
-      expect(events.list.filter(([kind]) => kind === "deploy_retry")).toHaveLength(1);
+      expect(observations).toHaveLength(1);
       expect(readPending(context.paths)).toEqual(pending);
-      expect(existsSync(pending.work)).toBe(true);
 
       await expect(scheduled()).resolves.toBe(false);
-      expect(wranglerCalls).toEqual([pending.work, pending.work]);
+      expect(observations).toHaveLength(2);
     },
   );
 
-  it("retains a shared digest when another push is prepared during deployment", async () => {
-    const entered = Promise.withResolvers<void>();
-    const deploy = Promise.withResolvers<ExecResult>();
-    const { context, gated, pending, remote, test, wranglerCalls } = setup(() => {
-      entered.resolve();
-      return deploy.promise;
-    });
-    const digest = sealPayload(context.paths.deployDir, pending.work, pending.sha);
-    writeLines(
-      context.paths.deployPending,
-      JSON.stringify({ attempt: "first", digest, schema: 1, sha: pending.sha }),
-    );
-    gitSync(test.repo, "worktree", "remove", "--force", pending.work);
-    const payload = join(context.paths.deployDir, "payloads", digest);
-    const next = gated(commitFile(test.repo, "next.txt", "next\n"));
-    expect(sealPayload(context.paths.deployDir, next.work, next.sha)).toBe(digest);
-    writeLines(
-      join(context.paths.deployDir, "prepared.json"),
-      JSON.stringify({ attempt: "second", digest, schema: 1, sha: next.sha }),
-    );
-    gitSync(test.repo, "worktree", "remove", "--force", next.work);
-
-    const first = deployAfterCi(context, pending.sha);
-    await entered.promise;
-    remote.result = ok(`${next.sha}\trefs/heads/main\n`);
-    const stage = stageDeploy(context, next, true);
-    const stale = deployAfterCi(context, pending.sha);
-    deploy.resolve(ok());
-
-    await expect(Promise.all([first, stage, stale])).resolves.toEqual([true, undefined, false]);
-    expect(wranglerCalls).toEqual([expect.stringContaining("upload-")]);
-    const completed = join(context.paths.deployDir, `${pending.sha}.completed`);
-    expect(JSON.parse(readFileSync(completed, "utf8"))).toMatchObject({ sha: pending.sha, digest });
-    expect(readPending(context.paths)).toMatchObject({ sha: next.sha, digest });
-    expect(existsSync(payload)).toBe(true);
-    expect(existsSync(pending.work)).toBe(false);
-    expect(existsSync(next.work)).toBe(false);
-  });
-
-  it("deploys after CI while a departure holds its lock", async () => {
-    const { context, pending, wranglerCalls } = setup();
-    writeLegacyPending(context, pending);
+  it("observes after CI while a departure holds its lock", async () => {
+    const { context, observations, pending } = setup();
+    writePending(context, pending);
     const departure = holdLock(context.paths.departureLock, { nonBlocking: true });
     try {
-      await expect(deployAfterCi(context, pending.sha)).resolves.toBe(true);
-      expect(wranglerCalls).toEqual([pending.work]);
+      await expect(deployAfterCi(context, pending.sha)).resolves.toBe(false);
+      expect(observations).toHaveLength(1);
+      expect(readPending(context.paths)).toEqual(pending);
     } finally {
       departure.release();
     }
   });
 
-  it("holds a direct caller's singleton while an overlapping deployment remains active", async () => {
+  it("holds a direct caller's singleton while an overlapping observation remains active", async () => {
     const entered = Promise.withResolvers<void>();
-    const deploy = Promise.withResolvers<ExecResult>();
+    const observed = Promise.withResolvers<ExecResult>();
     const { context, pending } = setup(() => {
       entered.resolve();
-      return deploy.promise;
+      return observed.promise;
     });
-    writeLegacyPending(context, pending);
+    writePending(context, pending);
     const directExit = Promise.withResolvers<void>();
     const direct = withDeliveryRunner(context, () => directExit.promise);
 
@@ -178,49 +121,110 @@ describe("pending deployment lifecycle", () => {
       expect(lockHeld(context.paths.runnerLock)).toBe(true);
       expect(lockHeld(context.paths.loopLock)).toBe(true);
     } finally {
-      deploy.resolve(ok());
+      observed.resolve(NO_RUN);
       await ci;
     }
     expect(lockHeld(context.paths.runnerLock)).toBe(false);
     expect(lockHeld(context.paths.loopLock)).toBe(false);
   });
 
-  it("records a remote lookup failure and retries the retained deployment later", async () => {
-    const { context, events, pending, remote, wranglerCalls } = setup();
-    writeLegacyPending(context, pending);
+  it("logs a remote lookup failure and observes the retained deployment later", async () => {
+    const { context, events, observations, pending, remote } = setup();
+    writePending(context, pending);
     const healthy = remote.result;
     remote.result = failed;
 
     await expect(retryDeploy(context)).resolves.toBe(false);
     expect(readPending(context.paths)).toEqual(pending);
-    expect(existsSync(pending.work)).toBe(true);
-    expect(wranglerCalls).toEqual([]);
+    expect(observations).toEqual([]);
     expect(context.lines).toContainEqual(expect.stringContaining("remote main lookup failed"));
-    expect(events.list).toEqual([
-      ["deploy_failure", pending.sha, expect.stringContaining("retained pending assets")],
-    ]);
-    expect(readDeliveryControl({ dir: context.paths.dir }).lastFailure?.sha).toBe(pending.sha);
+    expect(events.list).toEqual([]);
 
     remote.result = healthy;
-    await expect(retryDeploy(context)).resolves.toBe(true);
-    expect(wranglerCalls).toEqual([pending.work]);
-    expect(readPending(context.paths)).toBeUndefined();
+    await expect(retryDeploy(context)).resolves.toBe(false);
+    expect(observations).toHaveLength(1);
   });
 
   it("propagates an interrupted remote lookup and releases the lifecycle lock", async () => {
-    const { context, events, pending, remote, wranglerCalls } = setup();
-    writeLegacyPending(context, pending);
+    const { context, events, observations, pending, remote } = setup();
+    writePending(context, pending);
     const healthy = remote.result;
     remote.result = { signal: "SIGTERM", status: null, stderr: "", stdout: "" };
 
     await expect(deployAfterCi(context, pending.sha)).rejects.toBeInstanceOf(Interrupted);
     expect(readPending(context.paths)).toEqual(pending);
-    expect(wranglerCalls).toEqual([]);
+    expect(observations).toEqual([]);
     expect(events.list).toEqual([]);
     expect(readDeliveryControl({ dir: context.paths.dir }).lastFailure).toBeNull();
 
     remote.result = healthy;
-    await expect(retryDeploy(context)).resolves.toBe(true);
+    await expect(retryDeploy(context)).resolves.toBe(false);
+    expect(observations).toHaveLength(1);
+  });
+});
+
+describe("legacy local upload records", () => {
+  const legacy = (sha: string, work: string) => ({
+    sealed: JSON.stringify({ attempt: "first", digest: "a".repeat(64), schema: 1, sha }),
+    worktree: `${sha}\n${work}`,
+  });
+
+  it.each(["sealed", "worktree"] as const)(
+    "refuses a %s pending record, retains it and its inputs, and spawns no upload",
+    async (form) => {
+      const { context, events, observations, pending, spawned } = setup();
+      const work = join(context.paths.dir, `gate-${pending.sha}`);
+      gitSync(context.game.repo, "worktree", "add", "-q", "--detach", work, pending.sha);
+      const payload = join(context.paths.deployDir, "payloads", "a".repeat(64));
+      mkdirSync(payload, { recursive: true });
+      writeLines(context.paths.deployPending, legacy(pending.sha, work)[form]);
+      // The refusal does not wait for CI.
+      writeLines(ciStatusFile(context.paths, pending.sha), "failure");
+      const before = readPending(context.paths);
+
+      await expect(retryDeploy(context)).resolves.toBe(false);
+      await expect(deployAfterCi(context, pending.sha)).resolves.toBe(false);
+      expect(readPending(context.paths)).toEqual(before);
+      expect(existsSync(work)).toBe(true);
+      expect(existsSync(payload)).toBe(true);
+      expect(observations).toEqual([]);
+      expect(spawned).toEqual([]);
+      const refusal = [
+        "deploy_failure",
+        `${pending.sha}:legacy`,
+        expect.stringMatching(
+          new RegExp(
+            `^Deployment of ${pending.sha} refused: .*deploy-pending is a legacy local upload ` +
+              "record, .* Clear it before upgrading the runner",
+            "u",
+          ),
+        ),
+        pending.sha,
+      ];
+      expect(events.list).toEqual([refusal, refusal]);
+      expect(context.lines).toContainEqual(expect.stringContaining("Clear it before upgrading"));
+    },
+  );
+
+  it("refuses to recover a sealed prepared record and leaves it in place", async () => {
+    const { context, events, observations, pending, spawned } = setup();
+    mkdirSync(context.paths.deployDir, { recursive: true });
+    const prepared = join(context.paths.deployDir, "prepared.json");
+    writeLines(prepared, legacy(pending.sha, "/unused").sealed);
+
+    await retryPendingDelivery(context);
+    expect(readFileSync(prepared, "utf8")).toBe(`${legacy(pending.sha, "/unused").sealed}\n`);
+    expect(readPending(context.paths)).toBeUndefined();
+    expect(observations).toEqual([]);
+    expect(spawned).toEqual([]);
+    expect(events.list).toEqual([
+      [
+        "deploy_failure",
+        `${pending.sha}:legacy`,
+        expect.stringContaining(`${prepared} is a legacy local upload record`),
+        pending.sha,
+      ],
+    ]);
   });
 });
 

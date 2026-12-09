@@ -1,36 +1,18 @@
-// Deployment of already-gated assets after the exact pushed SHA passes CI.
-import {
-  constants,
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdtempSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-  unlinkSync,
-} from "node:fs";
+// Hosted deployment of the exact pushed SHA, observed after it passes CI.
+import { existsSync, lstatSync, readdirSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
-import { fsyncDirectory, SHA_PATTERN } from "@andornaut/coordination-kit/build/shared";
+import { fsyncDirectory } from "@andornaut/coordination-kit/build/shared";
 
-import { git, Interrupted, WRANGLER_ENTRY } from "../../lib/exec.ts";
+import { git, Interrupted } from "../../lib/exec.ts";
 import { ensureDir, errnoCode, readTrimmed, writeLines } from "../../lib/files.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
-import {
-  beginDeliveryWork,
-  type DeploymentAttempt,
-  endDeliveryWork,
-  type PendingLifecycle,
-  updateDeliveryWork,
-  withPendingLifecycle,
-} from "../session.ts";
+import { type DeploymentAttempt, type PendingLifecycle, withPendingLifecycle } from "../session.ts";
 import { remoteMain, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
 import { hostedBranchProblem } from "./hosted-config.ts";
-import { removePayload, verifyPayload } from "./payload.ts";
+import { removePayload } from "./payload.ts";
 import {
   type CiDeploy,
   deployPendingExists,
@@ -110,24 +92,8 @@ export function deployNeeded(
   return changed.some((name) => !skip.test(name));
 }
 
-function failureEvent(context: BusContext, sha: string): void {
-  if (SHA_PATTERN.test(sha)) {
-    context.events.emit(
-      "deploy_failure",
-      sha,
-      [
-        `Deployment blocked/failed for pushed ${sha}; retained pending assets; inspect configuration,`,
-        "the remote main and artifacts before the next retry. Fix forward with a new merge on main.",
-      ].join(" "),
-    );
-  }
-}
-
-async function finishPending(
-  context: BusContext,
-  pending: PendingDeploy,
-): Promise<boolean | undefined> {
-  const { config, paths } = context;
+async function finishPending(context: BusContext, pending: CiDeploy): Promise<boolean | undefined> {
+  const { config } = context;
   const { sha } = pending;
   if (config.deploy.mode !== "cloudflare") {
     context.log(`deployment pending for ${sha}; deploy.mode must be cloudflare before retrying`);
@@ -151,28 +117,21 @@ async function finishPending(
     );
     return false;
   }
-  if (isCiDeployment(pending)) {
-    return observeHosted(context, pending);
-  }
-  const log = join(paths.deployDir, `${sha}.log`);
-  const status = await upload(context, pending, log);
-  if (status === undefined) {
-    return false;
-  }
-  if (status !== 0) {
-    context.events.emit(
-      "deploy_failure",
-      sha,
-      [
-        `Deployment FAILED for pushed ${sha}; gated assets retained;`,
-        "retry at the next departure, or fix forward with a new merge on main.",
-      ].join(" "),
-    );
-    context.log(`DEPLOY FAILED ${sha}; retained assets for the next departure; see ${log}`);
-    return false;
-  }
-  await completePending(context, pending, `Deployment success for exact pushed ${sha}; CI passed.`);
-  return true;
+  return observeHosted(context, pending);
+}
+
+/**
+ * A local upload record from an earlier release. This release never deploys it; the record and
+ * any payload it references stay in place until the operator clears it.
+ */
+function refuseLegacy(context: BusContext, sha: string, file: string): void {
+  const detail = [
+    `Deployment of ${sha} refused: ${file} is a legacy local upload record, which this release`,
+    "cannot deploy. Clear it before upgrading the runner, or clear it now and fix forward with a",
+    "new merge on main.",
+  ].join(" ");
+  context.events.emit("deploy_failure", `${sha}:legacy`, detail, sha);
+  context.log(detail);
 }
 
 async function observeHosted(context: BusContext, pending: CiDeploy): Promise<boolean | undefined> {
@@ -229,114 +188,14 @@ async function completePending(
   await releaseCompleted(context, pending);
 }
 
-function legacyAssets(work: string, sha: string): boolean {
-  try {
-    return (
-      readTrimmed(join(work, ".bus-built.sha")) === sha &&
-      statSync(join(work, "dist")).isDirectory() &&
-      statSync(join(work, WRANGLER_ENTRY)).isFile()
-    );
-  } catch {
-    return false;
-  }
-}
-
-/** Wrangler may create local scratch. It never receives the immutable payload as its cwd. */
-async function upload(
-  context: BusContext,
-  pending: Exclude<PendingDeploy, CiDeploy>,
-  log: string,
-): Promise<number | null | undefined> {
-  const { paths } = context;
-  const { sha } = pending;
-  let scratch: string | undefined;
-  try {
-    let work: string;
-    if ("work" in pending) {
-      work = pending.work;
-      if (!legacyAssets(work, sha)) {
-        context.log(`deployment assets or ${WRANGLER_ENTRY} missing for legacy pending ${sha}`);
-        return undefined;
-      }
-    } else {
-      try {
-        const sealed = verifyPayload(paths.deployDir, pending.digest);
-        scratch = mkdtempSync(join(paths.deployDir, "upload-"));
-        cpSync(sealed, scratch, {
-          mode: constants.COPYFILE_FICLONE,
-          preserveTimestamps: true,
-          recursive: true,
-          verbatimSymlinks: true,
-        });
-        work = scratch;
-      } catch (error) {
-        context.log(`deployment of ${sha} refused: ${String(error)}; sealed payload retained`);
-        return undefined;
-      }
-    }
-    ensureDir(paths.deployDir);
-    context.events.emit(
-      "deploy_retry",
-      sha,
-      `Deployment pending/retrying exact pushed ${sha} using verified assets; CI passed.`,
-    );
-    context.log(`deploying gated assets for ${sha}; log ${log}`);
-    const result = await context.exec({
-      args: [
-        WRANGLER_ENTRY,
-        "deploy",
-        "--config",
-        "wrangler.jsonc",
-        "--no-bundle",
-        "--tag",
-        sha.slice(0, 8),
-        "--message",
-        `Scheduled bus ${sha}`,
-      ],
-      command: process.execPath,
-      cwd: work,
-      logFile: log,
-    });
-    return result.status;
-  } finally {
-    if (scratch !== undefined) {
-      try {
-        rmSync(scratch, { force: true, recursive: true });
-      } catch (error) {
-        context.log(`bus: deployment scratch cleanup deferred: ${String(error)}`);
-      }
-    }
-  }
-}
-
 /** Deploy `pending`, reporting a failure; true once deployed. */
 async function attempt(context: BusContext, pending: PendingDeploy): Promise<boolean> {
   // Hosted work runs upstream. Serialize local reconciliation without claiming a local deploy.
   if (isCiDeployment(pending)) {
     return (await finishPending(context, pending)) === true;
   }
-  // A matching durable pending pointer proves this batch was already pushed.
-  const activity = beginDeliveryWork(context, "deploying", pending.sha, true);
-  try {
-    const outcome = await finishPending(context, pending);
-    if (outcome !== false) {
-      return outcome === true;
-    }
-    if (activity !== undefined) {
-      updateDeliveryWork(context, activity, "failed", pending.sha);
-    }
-    failureEvent(context, pending.sha);
-    return false;
-  } catch (error) {
-    if (!(error instanceof Interrupted) && activity !== undefined) {
-      updateDeliveryWork(context, activity, "failed", pending.sha);
-    }
-    throw error;
-  } finally {
-    if (activity !== undefined) {
-      endDeliveryWork(context, activity);
-    }
-  }
+  refuseLegacy(context, pending.sha, context.paths.deployPending);
+  return false;
 }
 
 /**
@@ -399,7 +258,8 @@ export async function observeHostedDeployment(context: BusContext, sha: string):
 
 /**
  * At a departure: retry a pending deployment whose CI has passed. True when nothing is pending,
- * CI has not passed yet, or the retry deployed. A red CI waits for a fix merged on main.
+ * CI has not passed yet, or the retry deployed. A red CI waits for a fix merged on main. A legacy
+ * local upload record is refused whatever its CI status.
  */
 export async function retryDeploy(context: BusContext): Promise<boolean> {
   return withPendingLifecycle(context, async (lifecycle, prior) => {
@@ -408,7 +268,7 @@ export async function retryDeploy(context: BusContext): Promise<boolean> {
       return true;
     }
     const ci = readTrimmed(ciStatusFile(context.paths, pending.sha));
-    if (ci !== "success") {
+    if (ci !== "success" && isCiDeployment(pending)) {
       if (ci === "failure") {
         context.log(
           `deployment pending ${pending.sha} has failing CI; it waits for a fix merged on main`,
@@ -497,11 +357,8 @@ function recordAbandoned(paths: BusPaths, prepared: PreparedDeploy): void {
   writeLines(join(paths.deployDir, `${prepared.sha}.abandoned`), JSON.stringify(prepared));
 }
 
-async function promotePrepared(context: BusContext, prepared: PreparedDeploy): Promise<void> {
+async function promotePrepared(context: BusContext, prepared: CiDeploy): Promise<void> {
   const { paths } = context;
-  if (prepared.schema === 1) {
-    verifyPayload(paths.deployDir, prepared.digest);
-  }
   await supersede(context, prepared.sha);
   renameSync(preparedFile(paths), paths.deployPending);
   fsyncDirectory(paths.dir);
@@ -516,6 +373,10 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
   if (prepared === undefined) {
     return undefined;
   }
+  if (!isCiDeployment(prepared)) {
+    refuseLegacy(context, prepared.sha, preparedFile(paths));
+    return undefined;
+  }
   try {
     const current = await remoteMain(
       context.exec,
@@ -526,20 +387,18 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
     if (current !== prepared.sha) {
       return undefined;
     }
-    if (isCiDeployment(prepared)) {
-      const ref = admissionRef(prepared.sha);
-      const actual = await git(context.exec, context.game.repo, [
-        "ls-remote",
-        "--refs",
-        config.git.remote,
-        ref,
-      ]);
-      if (actual !== `${prepared.sha}\t${ref}`) {
-        context.log(
-          `bus: deployment recovery for ${prepared.sha} is missing its exact admission ref`,
-        );
-        return undefined;
-      }
+    const ref = admissionRef(prepared.sha);
+    const actual = await git(context.exec, context.game.repo, [
+      "ls-remote",
+      "--refs",
+      config.git.remote,
+      ref,
+    ]);
+    if (actual !== `${prepared.sha}\t${ref}`) {
+      context.log(
+        `bus: deployment recovery for ${prepared.sha} is missing its exact admission ref`,
+      );
+      return undefined;
     }
     if (readTrimmed(paths.lastPushSha) !== prepared.sha) {
       writeLines(paths.lastPush, String(context.clock.now()));
@@ -594,8 +453,8 @@ async function stagePending(
   const { sha } = gated;
   if (needed && context.config.deploy.mode === "cloudflare") {
     const prepared = readPrepared(paths);
-    if (prepared?.sha !== sha) {
-      throw new Error(`no deployment prepared for pushed ${sha}`);
+    if (prepared?.sha !== sha || !isCiDeployment(prepared)) {
+      throw new Error(`no hosted deployment prepared for pushed ${sha}`);
     }
     await promotePrepared(context, prepared);
     return;

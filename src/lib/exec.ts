@@ -1,5 +1,5 @@
-// Child processes for the bus. Only git, docker, gh and the game's own Wrangler (run by this
-// Node binary from the game's node_modules) may be spawned; locks spawn flock in lock.ts.
+// Child processes for the bus. Only git, docker and gh may be spawned; locks spawn flock in
+// lock.ts.
 import { spawn } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
 
@@ -23,7 +23,6 @@ export interface ExecResult {
 
 export type Exec = (spec: ExecSpec) => Promise<ExecResult>;
 
-export const WRANGLER_ENTRY = "node_modules/wrangler/bin/wrangler.js";
 const ALLOWED = new Set(["docker", "gh", "git"]);
 
 class ExecRefused extends Error {
@@ -34,10 +33,7 @@ class ExecRefused extends Error {
 }
 
 function allowed(spec: ExecSpec): boolean {
-  if (ALLOWED.has(spec.command)) {
-    return true;
-  }
-  return spec.command === process.execPath && spec.args[0] === WRANGLER_ENTRY;
+  return ALLOWED.has(spec.command);
 }
 
 export const spawnExec: Exec = (spec) => {

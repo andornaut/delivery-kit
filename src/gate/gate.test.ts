@@ -18,7 +18,6 @@ import type { ExecResult } from "../lib/exec.ts";
 import {
   assertContainerRules,
   commitFile,
-  FAKE_WRANGLER,
   fakeExec,
   gateDocker,
   gitSync,
@@ -117,21 +116,17 @@ describe("runGate", () => {
   const verbs = (exec: { calls: { args: readonly string[] }[] }) =>
     exec.calls.map((call) => call.args[0]);
 
-  it("copies the exact commit in, logs, dist/ and node_modules/ out, and removes the container", async () => {
+  it("copies the exact commit in and only the logs out, and removes the container", async () => {
     const { context, exec, input, logs, test } = setup({}, "", 2305);
     expect(await runGate(context, noVerification, input)).toEqual({
       ok: true,
       output: "lint ok\ntest ok\n",
     });
     expect(readFileSync(join(logs, "01-lint.log"), "utf8")).toBe("linted\n");
-    expect(readFileSync(join(test.repo, "dist", "index.js"), "utf8")).toBe("built\n");
-    expect(existsSync(join(test.repo, "node_modules", FAKE_WRANGLER))).toBe(true);
     const copies = exec.calls.filter((call) => call.args[0] === "cp").map((call) => call.args[2]);
     expect(copies).toEqual([
       expect.stringMatching(/delivery-gate-identity-.*\/identity\.tar$/u),
       `${NAME}:/tmp/gate-logs/.`,
-      `${NAME}:/tmp/work/dist/.`,
-      `${NAME}:/tmp/work/node_modules/.`,
     ]);
     const create = exec.calls.find((call) => call.args[0] === "create")?.args ?? [];
     expect(create).toEqual(
@@ -256,7 +251,6 @@ describe("runGate", () => {
     });
     expect(verbs(test.exec)).not.toContain("create");
     expect(verbs(test.exec)).not.toContain("exec");
-    expect(existsSync(join(test.test.repo, "dist"))).toBe(false);
     expect(readFileSync(join(test.test.repo, "README.md"), "utf8")).toBe("new source\n");
   });
 
@@ -353,7 +347,6 @@ describe("runGate", () => {
     });
     expect(verbs(test.exec)).not.toContain("create");
     expect(verbs(test.exec)).not.toContain("exec");
-    expect(existsSync(join(test.test.repo, "dist"))).toBe(false);
     expect(gitSync(test.test.repo, "status", "--porcelain")).toContain("M README.md");
     expect(gitSync(test.test.repo, "diff", "--cached", "--name-only")).toBe("");
     expect(readFileSync(join(test.test.repo, "README.md"), "utf8")).toBe("uncommitted change\n");
@@ -501,34 +494,17 @@ describe("runGate", () => {
     }
   });
 
-  it("reports a Docker error around the gate steps and a failed output copy as infrastructure", async () => {
+  it("reports a Docker error around the gate steps as infrastructure", async () => {
     const gone = setup({ gate: () => ({ status: 125, stderr: "daemon gone\n", stdout: "" }) });
     expect(await runGate(gone.context, noVerification, gone.input)).toEqual({
       failure: "infrastructure",
       ok: false,
       reason: "docker exec of the gate steps failed: daemon gone",
     });
-    const test = makeGame();
-    const exec = fakeExec((spec) =>
-      spec.args[0] === "cp" && spec.args.some((arg) => arg.endsWith(":/tmp/work/dist/."))
-        ? { status: 1, stderr: "no space left on device\n", stdout: "" }
-        : gateDocker()(spec),
-    );
-    const outcome = await runGate(testContext(test, { exec }), noVerification, {
-      departure: "departure-1",
-      logs: mkdtempSync(join(tmpdir(), "logs-")),
-      sha: gitSync(test.repo, "rev-parse", "HEAD"),
-      work: test.repo,
-    });
-    expect(outcome).toEqual({
-      failure: "infrastructure",
-      ok: false,
-      reason: "docker cp of dist/ failed: no space left on device",
-    });
   });
 
-  it("removes the container after a failed install and copies no dist/ or node_modules/", async () => {
-    const { context, exec, input, test } = setup({
+  it("removes the container after a failed install", async () => {
+    const { context, exec, input } = setup({
       install: () => ({ status: 1, stderr: "", stdout: "" }),
     });
     expect(await runGate(context, noVerification, input)).toMatchObject({
@@ -537,8 +513,6 @@ describe("runGate", () => {
       stage: "install",
     });
     expect(verbs(exec)).not.toContain("network");
-    expect(existsSync(join(test.repo, "dist"))).toBe(false);
-    expect(existsSync(join(test.repo, "node_modules"))).toBe(false);
     expect(exec.calls.at(-1)?.args).toEqual(["rm", "--force", NAME]);
   });
 
@@ -551,8 +525,8 @@ describe("runGate", () => {
     expect(await runGate(context, noVerification, input)).toMatchObject({ failure, ok: false });
   });
 
-  it("copies no dist/ or node_modules/ out of a failed gate", async () => {
-    const { context, exec, input, test } = setup({
+  it("copies only the logs out of a failed gate", async () => {
+    const { context, exec, input } = setup({
       gate: () => ({ status: 1, stderr: "", stdout: "test FAIL\n" }),
     });
     expect(await runGate(context, noVerification, input)).toMatchObject({
@@ -560,8 +534,6 @@ describe("runGate", () => {
       ok: false,
       stage: "full-gate",
     });
-    expect(existsSync(join(test.repo, "dist"))).toBe(false);
-    expect(existsSync(join(test.repo, "node_modules"))).toBe(false);
     expect(exec.calls.filter((call) => call.args[0] === "cp").map((call) => call.args[2])).toEqual([
       expect.stringMatching(/delivery-gate-identity-.*\/identity\.tar$/u),
       `${NAME}:/tmp/gate-logs/.`,
@@ -569,7 +541,7 @@ describe("runGate", () => {
     expect(exec.calls.at(-1)?.args).toEqual(["rm", "--force", NAME]);
   });
 
-  it("mounts source-only staging and verifies the tree before copying outputs", async () => {
+  it("mounts source-only staging and verifies the tree while the staging exists", async () => {
     const test = makeGame();
     let stage = "";
     const transport = gateDocker();
@@ -581,19 +553,14 @@ describe("runGate", () => {
         expect(stage).not.toBe(test.repo);
         expect(lstatSync(stage).isDirectory()).toBe(true);
         expect(existsSync(join(stage, ".git"))).toBe(false);
-        expect(readdirSync(stage).sort()).toEqual([
-          ".github",
-          "README.md",
-          "delivery-kit.json",
-          "wrangler.jsonc",
-        ]);
+        expect(readdirSync(stage).sort()).toEqual([".github", "README.md", "delivery-kit.json"]);
       }
       return transport(spec);
     });
-    const seen: boolean[] = [];
+    let verified = false;
     const verify = () => {
       expect(existsSync(stage)).toBe(true);
-      seen.push(existsSync(join(test.repo, "dist")), existsSync(join(test.repo, "node_modules")));
+      verified = true;
       return Promise.resolve(undefined);
     };
     expect(
@@ -604,8 +571,7 @@ describe("runGate", () => {
         work: test.repo,
       }),
     ).toMatchObject({ ok: true });
-    expect(seen).toEqual([false, false]);
-    expect(existsSync(join(test.repo, "node_modules", FAKE_WRANGLER))).toBe(true);
+    expect(verified).toBe(true);
     expect(existsSync(stage)).toBe(false);
   });
 
@@ -654,12 +620,10 @@ describe("runGate", () => {
     expect(exec.calls.at(-1)?.args).toEqual(["rm", "--force", NAME]);
   });
 
-  it("discards a gate that fails verification, copies no outputs and removes the container", async () => {
-    const { context, exec, input, test } = setup({});
+  it("discards a gate that fails verification and removes the container", async () => {
+    const { context, exec, input } = setup({});
     const outcome = await runGate(context, () => Promise.resolve("tree changed"), input);
     expect(outcome).toEqual({ failure: "infrastructure", ok: false, reason: "tree changed" });
-    expect(existsSync(join(test.repo, "dist"))).toBe(false);
-    expect(existsSync(join(test.repo, "node_modules"))).toBe(false);
     expect(exec.calls.at(-1)?.args).toEqual(["rm", "--force", NAME]);
   });
 
@@ -755,7 +719,7 @@ describe("runGate optional package check", () => {
     exec.calls.some((call) => call.args.includes(PLATFORM_SCRIPT));
 
   it("blocks a gate whose install skipped an optional package the lock lists for the platform", async () => {
-    const { exec, logs, outcome, test } = await gateWithLock(LOCK, ok(PLATFORM), "");
+    const { exec, logs, outcome } = await gateWithLock(LOCK, ok(PLATFORM), "");
     expect(outcome).toEqual({
       failure: "infrastructure",
       ok: false,
@@ -767,7 +731,6 @@ describe("runGate optional package check", () => {
     expect(listing.slice(-2)).toEqual(["sh", NATIVE]);
     expect(ranSteps(exec)).toBe(false);
     expect(exec.calls.map((call) => call.args[0])).not.toContain("network");
-    expect(existsSync(join(test.repo, "node_modules"))).toBe(false);
     expect(exec.calls.at(-1)?.args).toEqual(["rm", "--force", NAME]);
   });
 

@@ -191,7 +191,6 @@ function fixture() {
   writeFileSync(
     join(game.repo, "check.mjs"),
     `import {execFileSync,spawnSync} from 'node:child_process';
-import {mkdirSync,writeFileSync} from 'node:fs';
 const git = args => execFileSync('git',args,{encoding:'utf8'}).trim();
 const commit = git(['rev-parse','HEAD']);
 const tree = git(['rev-parse','HEAD^{tree}']);
@@ -204,8 +203,7 @@ const qualified = workingTreeMatches && detached && commits === 1 &&
 if (!qualified) {
   throw new Error('unqualified source identity');
 }
-mkdirSync('dist');
-writeFileSync('dist/proof.json',JSON.stringify({commit,tree,detached,commits,workingTreeMatches}));
+process.stdout.write(JSON.stringify({commit,tree,detached,commits,workingTreeMatches}));
 `,
   );
   git(game.repo, ["add", "."]);
@@ -245,7 +243,8 @@ describe("stock gate genuine source identity", () => {
     const before = readFileSync(join(test.game.repo, "source.txt"));
     const result = await runGate(test.context, noVerification, test.input);
     expect(result, result.ok ? undefined : result.reason).toMatchObject({ ok: true });
-    expect(JSON.parse(readFileSync(join(test.game.repo, "dist/proof.json"), "utf8"))).toEqual({
+    const proof = join(test.input.logs, "01-identity.log");
+    expect(JSON.parse(readFileSync(proof, "utf8"))).toEqual({
       commit: test.commit,
       tree: test.tree,
       detached: true,
@@ -273,7 +272,7 @@ describe("stock gate genuine source identity", () => {
       const before = readFileSync(join(test.game.repo, "source.txt"));
       const result = await runGate(test.context, noVerification, test.input);
       expect(result).toMatchObject({ ok: false, failure: "infrastructure" });
-      expect(existsSync(join(test.game.repo, "dist/proof.json"))).toBe(false);
+      expect(existsSync(join(test.input.logs, "01-identity.log"))).toBe(false);
       expect(readFileSync(join(test.game.repo, "source.txt"))).toEqual(before);
       expect(test.docker.calls.some((args) => args[0] === "create")).toBe(false);
       expect(test.docker.calls.some((args) => args[0] === "exec")).toBe(false);

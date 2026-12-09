@@ -1,7 +1,4 @@
-// Copy verified source into the container and gate results back into the worktree.
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
-
+// Copy verified source into the container and the step logs back to the host.
 import type { Exec } from "../lib/exec.ts";
 import { diagnostic, docker } from "./container.ts";
 import {
@@ -133,36 +130,7 @@ export async function verifyGateSource(
     : `gate source identity validation failed: ${diagnostic(verified)}`;
 }
 
-/** The build outputs a passing, verified gate copies back into the scratch worktree. */
-const GATE_OUTPUTS = ["dist", "node_modules"] as const;
-
-/** Copy step logs and, after a verified pass, the build outputs. */
-export async function copyGateResults(
-  exec: Exec,
-  name: string,
-  built: boolean,
-  destination: { readonly logs: string; readonly work: string },
-): Promise<void> {
-  await docker(exec, ["cp", "--quiet", `${name}:${GATE_LOGS}/.`, destination.logs]);
-  if (!built) {
-    return;
-  }
-  for (const output of GATE_OUTPUTS) {
-    const path = `${GATE_WORK}/${output}`;
-    // eslint-disable-next-line no-await-in-loop
-    if ((await docker(exec, ["exec", name, "test", "-d", path])).status !== 0) {
-      continue;
-    }
-    mkdirSync(join(destination.work, output), { recursive: true });
-    // eslint-disable-next-line no-await-in-loop
-    const copied = await docker(exec, [
-      "cp",
-      "--quiet",
-      `${name}:${path}/.`,
-      join(destination.work, output),
-    ]);
-    if (copied.status !== 0) {
-      throw new Error(`docker cp of ${output}/ failed: ${copied.stderr.trim()}`);
-    }
-  }
+/** Copy the step logs out of the gate container. */
+export async function copyGateLogs(exec: Exec, name: string, logs: string): Promise<void> {
+  await docker(exec, ["cp", "--quiet", `${name}:${GATE_LOGS}/.`, logs]);
 }

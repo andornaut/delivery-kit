@@ -8,10 +8,9 @@
 // The install step runs with network access. When it passes and the commit's package-lock.json
 // lists optional packages, the container must hold each one npm installs on its platform
 // (optional-packages.ts). The container is then disconnected from every network, and the gate
-// steps run. The host copies the gate logs out with docker cp, and, from a
-// passing and verified gate only, dist/ and node_modules/, so the deployment runs the Wrangler
-// locked in the gated commit. The container is removed, also after a failure or timeout. The npm
-// cache lives in the game's named volume.
+// steps run. The host copies the gate logs out with docker cp; build outputs stay in the
+// container, since production deploys are built in CI. The container is removed, also after a
+// failure or timeout. The npm cache lives in the game's named volume.
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -45,7 +44,7 @@ import {
   skippedOptionalReason,
 } from "./optional-packages.ts";
 import {
-  copyGateResults,
+  copyGateLogs,
   GATE_LOGS,
   GATE_SOURCE,
   GATE_WORK,
@@ -189,14 +188,14 @@ async function removeLeftoverGates(context: GateContext): Promise<string[]> {
 }
 
 interface GateInput {
-  /** The scratch worktree; dist/ and node_modules/ are copied back into it after a pass. */
+  /** The scratch worktree the gate copies the commit from. */
   readonly work: string;
   readonly sha: string;
   /** This attempt's gate-logs directory on the host. */
   readonly logs: string;
   /** The short departure SHA that names the gate container. */
   readonly departure: string;
-  /** Production deploys are built in CI. Run checks and retain no build outputs here. */
+  /** Production deploys are built in CI. Skip the gate's build step and run only checks. */
   readonly checksOnly?: boolean;
   /** Called with the verified snapshot commit before gate execution. */
   readonly onCaptured?: (sha: string) => void;
@@ -435,14 +434,13 @@ export async function runGate(
     input.onCaptured?.(identity.manifest.commit);
     outcome = await gate(context, name, input, identity);
     if (outcome.ok) {
-      // Checked before the outputs are copied into the worktree, so the copy is not a change.
       const problem = await verify();
       if (problem !== undefined) {
         outcome = blockedGate(problem);
       }
     }
-    // Logs are copied out whatever the outcome; the outputs only from a passing, verified gate.
-    await copyGateResults(context.exec, name, outcome.ok && input.checksOnly !== true, input);
+    // Logs are copied out whatever the outcome.
+    await copyGateLogs(context.exec, name, input.logs);
   } catch (error) {
     if (error instanceof Interrupted) {
       throw error;

@@ -9,7 +9,7 @@
 // - The coordinator root holds the fake coordination-kit CLI (lib/fake-coordination-kit.mjs) at
 //   node_modules/@andornaut/coordination-kit/dist/cli.js; the runner spawns it for reviews and
 //   event delivery.
-// - PATH supplies fake git, docker, gh, wrangler, claude and codex.
+// - PATH supplies fake git, docker, gh, claude and codex.
 // - DELIVERY_KIT_TEST_LOADAVG: a decimal load reading. ws.hostLoad "ignore" sets it to 0;
 //   "real" leaves it unset, so the host's load applies.
 // - The built package is installed into the game's node_modules with a package-lock entry, so

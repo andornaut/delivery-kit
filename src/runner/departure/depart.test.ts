@@ -31,7 +31,6 @@ function originMain(test: TestGame): string {
 
 function setup(
   mode: "none" | "cloudflare" = "none",
-  gate: { noNodeModules?: boolean } = {},
   parts: Pick<ContextParts, "clock" | "load"> = {},
 ) {
   const test = makeGame((config) => {
@@ -54,7 +53,6 @@ function setup(
       return { status: 1, stderr: "Cannot connect to the Docker daemon\n", stdout: "" };
     }
     return gateDocker({
-      ...gate,
       gate: () =>
         failGate.value
           ? { status: 1, stderr: "", stdout: "lint FAIL\n" }
@@ -515,7 +513,7 @@ describe("departures at high load", () => {
       checks.push(clock.time - SLOT);
       return clock.time < SLOT + 5 * 60 ? 30 : 1;
     };
-    const { context, creates, kinds, started, test } = setup("none", {}, { clock, load });
+    const { context, creates, kinds, started, test } = setup("none", { clock, load });
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     expect(checks).toEqual([0, 60, 120, 180, 240, 300]);
@@ -543,7 +541,7 @@ describe("departures at high load", () => {
       checks += 1;
       return 30;
     };
-    const { context, creates, events, kinds, test } = setup("none", {}, { clock, load });
+    const { context, creates, events, kinds, test } = setup("none", { clock, load });
     const before = originMain(test);
     mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(1);
@@ -570,7 +568,7 @@ describe("departures at high load", () => {
       }
       return 30;
     };
-    const { context, creates, kinds, test } = setup("none", {}, { clock, load });
+    const { context, creates, kinds, test } = setup("none", { clock, load });
     const before = originMain(test);
     mergeFastForward(test, "feature");
     expect(await depart(context, { signal: shutdown.signal })).toBe(1);
@@ -586,8 +584,8 @@ describe("departures at high load", () => {
 });
 
 describe("deployment after CI", () => {
-  it("stages the CI build without running the local build or retaining a payload", async () => {
-    const { context, exec, test } = setup("cloudflare", { noNodeModules: true });
+  it("stages the CI build without running the local build", async () => {
+    const { context, exec, test } = setup("cloudflare");
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     expect(originMain(test)).toBe(head);
@@ -597,31 +595,24 @@ describe("deployment after CI", () => {
       schema: 2,
       sha: head,
     });
-    expect(
-      exec.calls.some((call) => call.command === process.execPath || call.command === "gh"),
-    ).toBe(false);
+    expect(exec.calls.some((call) => call.command === "gh")).toBe(false);
     expect(exec.calls.some((call) => call.args.at(-1)?.includes("npm run build"))).toBe(false);
-    expect(
-      exec.calls.some((call) => call.args.some((arg) => arg.endsWith(":/tmp/work/dist/."))),
-    ).toBe(false);
-    expect(existsSync(join(context.paths.deployDir, "payloads"))).toBe(false);
     expect(existsSync(join(context.paths.dir, `gate-${head}`))).toBe(false);
   });
 
   it("retains a pushed deployment while GitHub has not reported a matching run", async () => {
-    const { context, exec, kinds, test } = setup("cloudflare");
+    const { context, kinds, test } = setup("cloudflare");
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     ciStatus(test, head, "success");
     expect(await deployAfterCi(context, head)).toBe(false);
     expect(readPending(context.paths)).toMatchObject({ schema: 2, sha: head });
-    expect(exec.calls.some((call) => call.command === process.execPath)).toBe(false);
     expect(kinds()).not.toContain("deploy_failure");
     expect(kinds()).not.toContain("deploy_success");
   });
 
   it("binds the terminal outcome to the exact GitHub run attempt and deployment job", async () => {
-    const { context, exec, github, kinds, test } = setup("cloudflare");
+    const { context, github, kinds, test } = setup("cloudflare");
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     ciStatus(test, head, "success");
@@ -638,7 +629,6 @@ describe("deployment after CI", () => {
       remote: { attempt: 2, jobId: 1234, runId: 789, state: "success" },
       sha: head,
     });
-    expect(exec.calls.some((call) => call.command === process.execPath)).toBe(false);
   });
 
   it("rejects an atomic departure when its exact admission ref already points elsewhere", async () => {

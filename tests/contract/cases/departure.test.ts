@@ -1,4 +1,4 @@
-// Scheduled departures use real Git identity with controlled remote, Docker, GitHub and Wrangler
+// Scheduled departures use real Git identity with controlled remote, Docker and GitHub
 // behaviour. Every case drives `run` under the virtual clock.
 import { mkdirSync, readFileSync, rmdirSync } from "node:fs";
 import { expect } from "vitest";
@@ -72,10 +72,6 @@ function containers(ws: Workspace) {
   });
 }
 
-function deploys(ws: Workspace) {
-  return ws.calls("wrangler");
-}
-
 /** The event types a departure appended; runner.started belongs to every start. */
 function kinds(ws: Workspace): string[] {
   return ws
@@ -107,7 +103,6 @@ suite("departure", () => {
     await runner.stop();
     expect(kinds(ws)).toEqual(expect.arrayContaining(["gate_passed", "push", "deploy_skipped"]));
     expect(pushCalls(ws)[0]?.args).not.toContain(`${SHA}:${admissionRef(SHA)}`);
-    expect(deploys(ws)).toEqual([]);
     expect(ws.read("last-deploy-skipped.sha").trim()).toBe(SHA);
     const attempts = ws.list(GATE_ATTEMPTS);
     expect(attempts).toEqual([expect.stringMatching(/^attempt\..+\.json$/u)]);
@@ -135,7 +130,6 @@ suite("departure", () => {
         `${sha}\trefs/heads/main`,
       );
       expect(containers(ws)).toEqual([]);
-      expect(deploys(ws)).toEqual([]);
       expect(ws.exists("deploy-pending")).toBe(false);
       expect(ws.read("last-deploy-skipped.sha").trim()).toBe(sha);
       // The inputs of coordination-kit's COMPLETE projection: gate skipped, push, CI, deployment.
@@ -201,7 +195,6 @@ suite("departure", () => {
     expect(calls[gate]?.args.at(-1)).toContain("test");
     expect(calls[gate]?.args.at(-1)).not.toMatch(/(?:^|[\s;&])build(?:[\s;&]|$)/mu);
     expect(copiedOut(ws)).toEqual(["/tmp/gate-logs/."]);
-    expect(ws.calls("wrangler")).toEqual([]);
     expect(
       calls.findIndex(
         (call) => call.tool === "gh" && call.args.includes(jobsPath + "?per_page=100"),
@@ -244,7 +237,6 @@ suite("departure", () => {
       expect(ws.exists("last-deploy.sha")).toBe(false);
       expect(kinds(ws)).not.toContain("deploy_success");
       expect(ws.calls("gh")).toEqual([]);
-      expect(ws.calls("wrangler")).toEqual([]);
     },
   );
 
@@ -296,7 +288,6 @@ suite("departure", () => {
         expect(ws.readJson("deploy-pending")).toMatchObject({ remote: receipt, schema: 2, sha });
       }
       expect(pushes(ws)).toBe(1);
-      expect(ws.calls("wrangler")).toEqual([]);
       expect(copiedOut(ws)).toEqual(["/tmp/gate-logs/."]);
     },
   );
@@ -331,23 +322,26 @@ suite("departure", () => {
       expect(ws.exists("deploy-pending")).toBe(false);
       expect(ws.readJson("deploy", `${sha}.completed`)).toEqual({ ...prepared, remote: receipt });
       expect(pushes(ws)).toBe(1);
-      expect(ws.calls("wrangler")).toEqual([]);
     },
   );
 
   contract.each(["sealed", "worktree"] as const)(
-    "a retained %s deployment still uploads its bounded legacy assets",
+    "a retained %s local upload record fails closed and stays for the operator to clear",
     async (format) => {
       const ws = workspace();
       bus(ws, { departures: ["00"] });
-      seedLegacyPending(ws, format);
-      const runner = await departOnce(ws, () => kinds(ws).includes("deploy_success"));
+      const inputs = seedLegacyPending(ws, format);
+      const record = ws.read("deploy-pending");
+      const runner = await departOnce(ws, () => kinds(ws).includes("deploy_failure"));
       await runner.stop();
-      expect(ws.exists("deploy-pending")).toBe(false);
-      expect(ws.exists("deploy", `${SHA}.completed`)).toBe(true);
-      expect(ws.calls("wrangler")).toEqual([
-        expect.objectContaining({ dist: { "index.html": "retained legacy assets" } }),
-      ]);
+      const refusal = ws.events().find((event) => event.type === "deploy_failure");
+      expect(refusal).toMatchObject({ kind: "deploy", sha: SHA, status: "failed" });
+      expect(String(refusal?.detail)).toContain("is a legacy local upload record");
+      expect(String(refusal?.detail)).toContain("Clear it before upgrading the runner");
+      expect(ws.read("deploy-pending")).toBe(record);
+      expect(ws.exists("deploy", `${SHA}.completed`)).toBe(false);
+      expect(readFileSync(`${inputs}/dist/index.html`, "utf8")).toBe("retained legacy assets");
+      expect(kinds(ws)).not.toContain("deploy_success");
       expect(ws.calls("gh")).toEqual([]);
       expect(containers(ws)).toEqual([]);
       expect(pushes(ws)).toBe(0);
@@ -370,7 +364,6 @@ suite("departure", () => {
         ]);
         expect(pushes(ws), failure).toBe(0);
         expect(ws.exists("deploy-pending"), failure).toBe(false);
-        expect(deploys(ws), failure).toEqual([]);
         // Only the gate logs are copied out of a failed gate.
         const outputs = copiedOut(ws).filter((source) => source !== "/tmp/gate-logs/.");
         expect(outputs, failure).toEqual([]);

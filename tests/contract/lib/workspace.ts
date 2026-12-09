@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const KIT_ROOT = join(HERE, "..", "..", "..");
-const FAKE_TOOLS = ["claude", "docker", "gh", "git", "wrangler"] as const;
+const FAKE_TOOLS = ["claude", "docker", "gh", "git"] as const;
 export type FakeTool = (typeof FAKE_TOOLS)[number];
 
 function objectId(type: string, body: Buffer | string): string {
@@ -136,11 +136,8 @@ export interface Control {
     cpus?: number;
     gateFail?: boolean;
     installFail?: boolean;
-    /** The install provides no node_modules/wrangler/bin/wrangler.js. */
-    noWrangler?: boolean;
   };
   gh?: { exitCode?: number; default?: unknown[]; checks?: Record<string, unknown[]> };
-  wrangler?: { fail?: boolean };
   claude?: { exitCode?: number; agents?: unknown };
 }
 

@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { SHA, type Workspace, writeJson } from "./workspace.ts";
@@ -94,48 +93,19 @@ export function serveDeployment(
   };
 }
 
-export function seedLegacyPending(ws: Workspace, format: "sealed" | "worktree"): void {
-  const root = format === "sealed" ? ws.path("deploy", "payloads", "seed") : ws.path(`gate-${SHA}`);
-  const wrangler = join(root, "node_modules", "wrangler");
-  mkdirSync(join(wrangler, "bin"), { recursive: true });
+/** A pending local upload record from an earlier release, with the inputs it references. */
+export function seedLegacyPending(ws: Workspace, format: "sealed" | "worktree"): string {
+  const digest = "a".repeat(64);
+  const root = format === "sealed" ? ws.path("deploy", "payloads", digest) : ws.path(`gate-${SHA}`);
   mkdirSync(join(root, "dist"), { recursive: true });
   writeFileSync(join(root, "dist", "index.html"), "retained legacy assets");
-  writeFileSync(
-    join(root, "wrangler.jsonc"),
-    '{"name":"fixture","assets":{"directory":"./dist"}}\n',
+  ws.write(
+    "deploy-pending",
+    format === "worktree"
+      ? `${SHA}\n${root}\n`
+      : JSON.stringify({ attempt: "legacy", digest, schema: 1, sha: SHA }),
   );
-  writeJson(join(wrangler, "package.json"), { name: "wrangler", type: "module", version: "4.0.0" });
-  writeFileSync(
-    join(wrangler, "bin", "wrangler.js"),
-    'import { spawnSync } from "node:child_process";\n' +
-      'process.exit(spawnSync("wrangler", process.argv.slice(2), { stdio: "inherit" }).status ?? 1);\n',
-  );
-  if (format === "worktree") {
-    writeFileSync(join(root, ".bus-built.sha"), SHA + "\n");
-    ws.write("deploy-pending", `${SHA}\n${root}\n`);
-  } else {
-    const digest = sealedDigest(root);
-    renameSync(root, ws.path("deploy", "payloads", digest));
-    ws.write("deploy-pending", JSON.stringify({ attempt: "legacy", digest, schema: 1, sha: SHA }));
-  }
   ws.write(`ci/${SHA}.status`, "success\n");
   ws.remoteHead = SHA;
-}
-
-function sealedDigest(root: string): string {
-  const tree = createHash("sha256").update("delivery-kit payload v1\n");
-  function visit(name: string): void {
-    const path = join(root, name);
-    const stat = statSync(path);
-    const mode = stat.mode & 0o777;
-    if (stat.isDirectory()) {
-      tree.update(JSON.stringify([name, "directory", mode]) + "\n");
-      for (const child of readdirSync(path).sort()) visit(name ? `${name}/${child}` : child);
-    } else {
-      const digest = createHash("sha256").update(readFileSync(path)).digest("hex");
-      tree.update(JSON.stringify([name, "file", mode, digest]) + "\n");
-    }
-  }
-  visit("");
-  return tree.digest("hex");
+  return root;
 }

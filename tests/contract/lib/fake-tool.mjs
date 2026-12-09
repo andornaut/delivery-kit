@@ -8,11 +8,10 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 const [, , tool, ...args] = process.argv;
 // Public identity helpers deliberately discard harness environment variables.
@@ -157,33 +156,8 @@ function writableBinds(argv) {
 }
 
 /**
- * Install the fake Wrangler package through the passing gate's node_modules/ copy-out.
- * Its entry forwards to the fake Wrangler process.
- */
-function plantWrangler(nodeModules) {
-  const entry = join(nodeModules, "wrangler", "bin");
-  mkdirSync(entry, { recursive: true });
-  writeFileSync(
-    join(nodeModules, "wrangler", "package.json"),
-    JSON.stringify({
-      bin: { wrangler: "bin/wrangler.js" },
-      name: "wrangler",
-      type: "module",
-      version: "4.0.0",
-    }),
-  );
-  writeFileSync(
-    join(entry, "wrangler.js"),
-    `import { spawnSync } from "node:child_process";\n` +
-      `const r = spawnSync(process.execPath, [${JSON.stringify(process.argv[1])}, "wrangler", ...process.argv.slice(2)], { stdio: "inherit" });\n` +
-      `process.exit(r.status ?? 1);\n`,
-  );
-}
-
-/**
  * The 1.0 gate protocol (src/gate/gate.ts): create, start, exec copy with EXPECTED_TREE, exec install,
- * network disconnect, exec the loopback check, exec the gate script, cp logs, dist and
- * node_modules out, rm.
+ * network disconnect, exec the loopback check, exec the gate script, cp logs out, rm.
  * Container state lives in DK_FAKE_DIR/containers/<name>.json.
  */
 function gateProtocol(behaviour) {
@@ -231,7 +205,7 @@ function gateProtocol(behaviour) {
     }
     const root = join(containers, name);
     mkdirSync(root, { recursive: true });
-    save(name, { built: false, started: false, source: binds[0], root });
+    save(name, { started: false, source: binds[0], root });
     process.stdout.write(`${name}\n`);
     return 0;
   }
@@ -258,23 +232,8 @@ function gateProtocol(behaviour) {
     const name = from.split(":")[0];
     const state = load(name);
     if (!state) return fail(`no container ${name}`);
+    if (!from.endsWith("/tmp/gate-logs/.")) return fail(`unexpected copy out of ${from}`);
     mkdirSync(to, { recursive: true });
-    if (from.endsWith("/tmp/work/dist/.")) {
-      if (!state.built) return fail("dist/ does not exist");
-      writeFileSync(join(to, "index.html"), sha.slice(0, 8));
-      // Supply a build-generated config for the fixed-identity fixture with no tracked config.
-      const config = join(dirname(to), "wrangler.jsonc");
-      if (!existsSync(config)) {
-        writeFileSync(
-          config,
-          '{"name":"fixture","compatibility_date":"2025-01-01","assets":{"directory":"./dist"}}\n',
-        );
-      }
-    } else if (from.endsWith("/tmp/work/node_modules/.")) {
-      if (!state.built) return fail("node_modules/ is copied only from a passing gate");
-      if (behaviour.noWrangler) return 0;
-      plantWrangler(to);
-    }
     return 0;
   }
   if (verb === "exec") {
@@ -290,7 +249,6 @@ function gateProtocol(behaviour) {
     const state = load(name);
     if (!state?.started) return fail(`container ${name} is not running`);
     const script = command[0] === "sh" ? (command[2] ?? "") : "";
-    if (command[0] === "test") return state.built ? 0 : 1;
     if ("EXPECTED_TREE" in env) {
       // Execute the actual copy/identity scripts with native Git and tar inside this fixture's
       // isolated filesystem. Install, network, CI and deployment remain controlled fakes.
@@ -308,9 +266,7 @@ function gateProtocol(behaviour) {
     }
     if (script.includes("/sys/class/net")) return 0;
     if (script.startsWith("set -e")) {
-      if (behaviour.gateFail) return 1;
-      save(name, { ...state, built: true });
-      return 0;
+      return behaviour.gateFail ? 1 : 0;
     }
     // Anything else is the install step: `cd /tmp/work && <install>`.
     return behaviour.installFail ? 1 : 0;
@@ -346,24 +302,6 @@ function gh() {
   return 0;
 }
 
-function wrangler(argv) {
-  const behaviour = control.wrangler ?? {};
-  log({
-    args: argv,
-    config: existsSync("wrangler.jsonc") ? readFileSync("wrangler.jsonc", "utf8") : null,
-    dist: existsSync("dist")
-      ? Object.fromEntries(
-          readdirSync("dist", { withFileTypes: true })
-            .filter((entry) => entry.isFile())
-            .map((entry) => [entry.name, readFileSync(join("dist", entry.name), "utf8")]),
-        )
-      : null,
-    gitMetadata: existsSync(".git"),
-    manifest: readJson("node_modules/wrangler/package.json", null),
-  });
-  return behaviour.fail ? 1 : 0;
-}
-
 function claude() {
   const behaviour = control.claude ?? {};
   log();
@@ -379,7 +317,6 @@ const handlers = {
   docker,
   gh,
   git,
-  wrangler: () => wrangler(args),
 };
 const handler = handlers[tool];
 if (!handler) {

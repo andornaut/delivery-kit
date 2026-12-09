@@ -434,7 +434,6 @@ suite("review cadence", () => {
       const types = ws.events().map((event) => event.type);
       expect(types.filter((type) => type === "gate_passed")).toHaveLength(1);
       expect(types.indexOf("gate_passed")).toBeLessThan(types.indexOf("push"));
-      expect(ws.calls("wrangler")).toEqual([]);
       expect(ws.exists("deploy-pending")).toBe(false);
       expect(ws.read("last-deploy.sha")).toBe(previousDeployment);
       const sha = String(ws.events().find((event) => event.type === "push")!.key);

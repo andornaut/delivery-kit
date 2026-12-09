@@ -1,5 +1,5 @@
 // Test fixtures for the bus: a scratch game-coordinator tree whose game is a real Git checkout with a
-// bare origin, fake docker, gh and Wrangler children, recorded events and a manual clock.
+// bare origin, fake docker and gh children, recorded events and a manual clock.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import {
   type GameLayout,
@@ -219,7 +219,7 @@ export function assertContainerRules(spec: ExecSpec): void {
   });
 }
 
-/** Real git; docker, gh and Wrangler go to `fake`, which records every call. */
+/** Real git; docker and gh go to `fake`, which records every call. */
 export function fakeExec(fake: FakeChild): Exec & { calls: ExecSpec[] } {
   const calls: ExecSpec[] = [];
   const containers = new Map<string, FakeGateContainer>();
@@ -246,17 +246,11 @@ interface GateFake {
   /** The gate step script's result; defaults to success. */
   readonly gate?: (work: string) => ExecResult;
   readonly install?: (work: string) => ExecResult;
-  /** The gate container has no node_modules/, as after an install that provides none. */
-  readonly noNodeModules?: boolean;
 }
 
-/** The Wrangler entry a gated install leaves in node_modules/, relative to the worktree. */
-export const FAKE_WRANGLER = "wrangler/bin/wrangler.js";
-
 /**
- * A docker that behaves like the gate container: `docker cp` out of it writes a step log, a
- * built dist/ file or an installed node_modules/ Wrangler entry into the host destination, as
- * the host user would receive them.
+ * A docker that behaves like the gate container: `docker cp` out of it writes a step log into
+ * the host destination, as the host user would receive it.
  */
 export function gateDocker(fake: GateFake = {}): FakeChild {
   return (spec) => {
@@ -319,9 +313,6 @@ export function gateDocker(fake: GateFake = {}): FakeChild {
     if (verb === "exec" && rest.includes("sh") && rest.at(-1)?.includes("npm ci") === true) {
       return fake.install?.(container?.work ?? "") ?? ok();
     }
-    if (verb === "exec" && rest[1] === "test" && rest.at(-1) === "/tmp/work/node_modules") {
-      return fake.noNodeModules === true ? { status: 1, stderr: "", stdout: "" } : ok();
-    }
     if (verb === "cp") {
       const [source = "", destination = ""] = rest.filter((arg) => arg !== "--quiet");
       if (destination.endsWith(":/tmp/gate-source-identity.tar")) {
@@ -330,20 +321,6 @@ export function gateDocker(fake: GateFake = {}): FakeChild {
           throw new Error("fake gate identity destination missing");
         }
         cpSync(source, join(copy.root, "identity.tar"));
-      } else if (source.endsWith(":/tmp/work/dist/.")) {
-        writeFileSync(join(destination, "index.js"), "built\n");
-      } else if (source.endsWith(":/tmp/work/node_modules/.")) {
-        const entry = join(destination, FAKE_WRANGLER);
-        mkdirSync(dirname(entry), { recursive: true });
-        writeFileSync(entry, "// wrangler\n");
-        writeFileSync(
-          join(dirname(dirname(entry)), "package.json"),
-          JSON.stringify({
-            bin: { wrangler: "bin/wrangler.js" },
-            name: "wrangler",
-            version: "4.0.0",
-          }),
-        );
       } else if (source.endsWith(":/tmp/gate-logs/.")) {
         writeFileSync(join(destination, "01-lint.log"), "linted\n");
       }
@@ -380,11 +357,6 @@ export function makeGame(
   gitSync(game.repo, "init", "-q", "-b", "main");
   gitSync(game.repo, "add", "--", "delivery-kit.json");
   if (config.deploy?.mode === "cloudflare") {
-    writeFileSync(
-      join(game.repo, "wrangler.jsonc"),
-      '{"name":"fixture","compatibility_date":"2025-01-01","assets":{"directory":"./dist"}}\n',
-    );
-    gitSync(game.repo, "add", "--", "wrangler.jsonc");
     const workflows = join(game.repo, ".github/workflows");
     mkdirSync(workflows, { recursive: true });
     writeFileSync(join(workflows, "delivery-artifact.yml"), "name: Fixture producer\n");
