@@ -117,7 +117,7 @@ with `schema` 1, `version` and `distSha256`.
 - **Missing CLI:** while the file is missing, for example during `npm ci` at the root, reviews
   and ingests defer with reason `cli-unavailable`. The next call after the install finishes
   reaches the CLI again.
-- **Range:** legacy mode accepts the workspace CLI range `>=3.0.0 <11.0.0`. App mode requires
+- **Range:** legacy mode accepts the workspace CLI range `>=3.0.0 <12.0.0`. App mode requires
   the app-compatible CLI starting at 7.8.0 within that range. An unsupported CLI defers
   with reason `cli-version`, and while the last seen CLI is out of range the runner asks only for
   its version until a supported install answers. Departures continue.
@@ -200,7 +200,6 @@ The workspace CLI's `events ingest` reads it. The schema lives in `src/state/eve
 | `ci_failure`                                         | `ci`      | `failed`  |
 | `ci_auth_failed`                                     | `ci`      | `blocked` |
 | `ci_timeout`                                         | `ci`      | `timeout` |
-| `deploy_retry`                                       | `deploy`  | null      |
 | `deploy_success`                                     | `deploy`  | `ok`      |
 | `deploy_failure`                                     | `deploy`  | `failed`  |
 | `deploy_skipped`, `deploy_disabled`                  | `deploy`  | `skipped` |
@@ -386,7 +385,7 @@ durable writes, configuration validation and IDs) from `build/registry`, `build/
 pins only `@andornaut/delivery-kit` and the runner never loads a game copy of coordination-kit. The
 build embeds the bundled coordination-kit version. delivery-kit declares the bundled
 coordination-kit range in `COORDINATION_KIT_RANGE` in `src/compatibility.ts`. The app layout
-and permissions require `>=7.8.0 <11.0.0` for the bundle. The independently
+and permissions require `>=7.8.0 <12.0.0` for the bundle. The independently
 installed CLI has the runtime ranges in [Coordinator CLI seam](#coordinator-cli-seam).
 The range holds plain `MAJOR.MINOR.PATCH` comparators (`<`, `<=`, `>`,
 `>=`, `=`), and a prerelease or build-metadata version never satisfies it. The package check refuses a
@@ -523,8 +522,10 @@ metadata when adding or removing a gate worktree and can update the remote-track
   artifact. The minute observer reports confirmed admission, build or deployment failures for
   the exact repository, main SHA, run, attempt and job. It keeps watching the pending receipt.
   A successful GitHub retry can complete the receipt on the next observation once local CI
-  records success. Missing or ambiguous observations stay pending. Pending deployments from
-  earlier versions keep their original verified inputs until completion or supersession.
+  records success. Missing or ambiguous observations stay pending. The runner never uploads
+  locally. It refuses a legacy local upload record, in gate worktree or sealed payload form, with
+  `deploy_failure` and keeps it and its inputs until the operator clears it or a gated push
+  supersedes it.
 - **`request`:** an operator-authorized one-off departure of the current `main` HEAD with the same
   rules and receipts, including the 15-minute load wait, which starts when the request departs. A
   HEAD that is the last pushed SHA or failed its gate is refused. At departure, the runner compares
@@ -586,8 +587,8 @@ fsmonitor only for its own Git commands, leaving installer and category configur
 
 After a gate the host attempts to copy the logs and remove the container, including after a
 failure or timeout. A passing gate compares Git status and the contents of the files it reports
-with the pre-gate fingerprint. A change discards the result. After that check, the runner copies
-`dist/` and `node_modules/` into the gate worktree when those directories exist. If container
+with the pre-gate fingerprint. A change discards the result. The host copies out only the logs;
+build outputs stay in the container because GitHub Actions builds the deployment. If container
 removal cannot be confirmed, it retains the source stage and blocks an otherwise passing gate.
 The next gate attempts to remove leftover containers for the game.
 

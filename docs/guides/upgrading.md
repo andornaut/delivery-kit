@@ -21,10 +21,51 @@ for replacement order and the [app-mode upgrade procedure](#opt-in-to-app-mode) 
 Change a pin via the devDependency and lockfile, run `npm ci`, then replace the runner while idle
 and drained.
 
+## Upgrading to 10.0
+
+Delivery Kit 10.0 deploys with the Cloudflare CLI `cf` 1.0.0 instead of Wrangler. The
+[protected workflow](../reference/cloudflare-delivery.md) validates and deploys the Cloudflare
+Build Output v1 that the game's `build_command` writes. Delivery Kit 10.0 bundles Coordination
+Kit 11.0.0, which renames `deploy.mode` `wrangler` to `cloudflare` with no alias, and accepts
+installed coordinator CLIs below 12.0.0. The runner no longer uploads locally. It refuses a
+legacy pending deploy record, in gate worktree or sealed payload form, with a `deploy_failure`
+event and leaves the record and its inputs in place. The `deploy_retry` event type is removed,
+and the gate copies out only its logs.
+
+Each game Tech adopts in this order:
+
+1. On the 9.x runner, drain or clear any legacy pending deploy record: let its retry complete
+   or supersede it with a gated departure. Confirm that `status --app APP_ID` lists no
+   `deploy_retry_pending` idle blocker.
+2. In one commit, pin Delivery Kit 10.0.0 and set `deploy.mode` to `cloudflare` in
+   `delivery-kit.json`. The bundled Coordination Kit 11 rejects `wrangler`, so neither change
+   works alone. Run `npm ci` and replace the runner at its idle, drained boundary.
+3. Adopt the Cloudflare build:
+   - Build with `@cloudflare/vite-plugin` so that `build_command` writes a Build Output.
+   - Move the `wrangler.jsonc` settings into a repository-root `cloudflare.config.ts`:
+     `accountId`, the Worker name, `compatibilityDate`, `domains`, `workersDev`, `previewUrls`,
+     `observability` and, for a Worker game, the `ASSETS` binding.
+   - Pin `cf` 1.0.0 and the plugin to exact versions. Add `.cloudflare/` to `.gitignore`. Use
+     `cf dev` for local preview.
+   - Pin `.github/workflows/delivery-artifact.yml` to the 10.0.0 workflow commit. Set
+     `build_output` and `worker_name`, and remove `output_directory` and `wrangler_config`.
+4. Verify the first hosted delivery for the exact main SHA, including Build Output validation,
+   the dry run, the production job and the receipt. Then delete `wrangler.jsonc` and the
+   `wrangler` devDependency in a follow-up commit.
+
+A game can keep its caller pinned to the 9.x workflow commit until its Cloudflare build is
+ready, because the runner matches the hosted workflow only by job names.
+
+game-coordinator moves its Coordination Kit pin to 11.0.0 only after every runner runs Delivery
+Kit 10. A 9.x runner reports an 11.x CLI out of range and defers reviews and event delivery.
+
 ## Pending local deployments from 8.x
 
-Replace the runner at its existing idle, drained boundary. Leave any legacy
-pending record and its gate worktree in place. The new runner can complete
+Delivery Kit 10.0 refuses legacy pending records. Complete or supersede them on a 9.x runner
+before upgrading to 10.0.
+
+On 9.x, replace the runner at its existing idle, drained boundary. Leave any legacy
+pending record and its gate worktree in place. The 9.x runner can complete
 that retry without restaging the inputs. Delivery Kit 8.10 records a
 prepared digest before push and a pending record after push.
 
@@ -35,13 +76,13 @@ binding or recreate the payload from a later build.
 ## Upgrade to CI-built deployments
 
 GitHub Actions builds and deploys the exact admitted main commit for every
-Wrangler delivery. Follow the [protected workflow contract](../reference/cloudflare-delivery.md)
+Cloudflare delivery. Follow the [protected workflow contract](../reference/cloudflare-delivery.md)
 and upgrade producer-first:
 
 1. Add the shared workflow caller to each app at
    `.github/workflows/delivery-artifact.yml`. Pin the reusable workflow to
    the same verified Delivery Kit release source. Keep the app's build
-   command, output directory and deploy configuration in app source. Map only
+   command, Build Output and deploy configuration in app source. Map only
    the named `CLOUDFLARE_API_TOKEN` secret explicitly in the caller.
 2. Protect `refs/tags/delivery-kit-admitted/*` so that only the delivery
    identity can create admission refs. Protect the production environment
@@ -50,7 +91,7 @@ and upgrade producer-first:
    create the admission ref in the same push and read the workflow jobs.
 3. Qualify the workflow and exact required check identities before upgrading
    a runner. A push from an older runner has no admission ref and the new
-   workflow leaves it alone. A Wrangler departure from the new runner needs
+   workflow leaves it alone. A Cloudflare departure from the new runner needs
    the admitted workflow, expected checks and production settings.
 4. Install the verified package at the coordinator and at each app's
    normal idle singleton cutover. Preserve controls, locks, pending records
@@ -58,10 +99,9 @@ and upgrade producer-first:
    admission ref, GitHub build, production job and receipt.
 
 Local gates run their configured pre-push checks. Keep production compilation
-in the gate step named `build` so that the Wrangler runner can omit it. The
-host retains gate logs and deployment receipts. Keep any previously pending
-worktree or sealed payload until its original operation reaches terminal
-disposition. A schema-2 pending record requires a hosted-capable runner.
+in the gate step named `build` so that a Cloudflare departure can omit it. The
+host retains gate logs and deployment receipts. A schema-2 pending record
+requires a hosted-capable runner.
 
 ## Opt in to app mode
 

@@ -37,9 +37,10 @@ An unmigrated `bus/events` outbox blocks startup and remains in place. Use the
 For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and
 attempt. The runner records the observed hosted deployment by workflow run, attempt
 and job. Terminal `deploy/<sha>.completed` and
-`deploy/<sha>.superseded` records keep the binding and outcome. A legacy pending record
-can refer to its original gate worktree or to `deploy/payloads/<sha256>/`; the runner
-preserves those inputs until terminal disposition.
+`deploy/<sha>.superseded` records keep the binding and outcome. A legacy local upload
+record can refer to its original gate worktree or to `deploy/payloads/<sha256>/`. The
+runner refuses to deploy it and preserves those inputs until the operator clears the record
+or a gated push supersedes it.
 
 The gate's npm cache is the Docker volume `delivery-kit-npm-<id>`.
 

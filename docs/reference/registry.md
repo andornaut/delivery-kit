@@ -11,7 +11,7 @@ the [solo example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/example
 `operator`, with its actual native conversation under the selected harness and active
 ownership. Use the workspace root for its worktree path (`"."`) when the session runs there.
 Seed the registry using the workspace owner's actual native project and conversation IDs.
-See the [Coordination Kit app workspace setup](https://github.com/andornaut/coordination-kit/blob/v10.1.0/docs/reference/configuration.md#start-an-app-workspace).
+See the [Coordination Kit app workspace setup](https://github.com/andornaut/coordination-kit/blob/v11.0.0/docs/reference/configuration.md#start-an-app-workspace).
 
 An in-place migration preserves the existing registry keys and bus owner. Legacy
 `control --requester` continues to resolve a registered role. See the

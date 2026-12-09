@@ -13,7 +13,7 @@ appends `runner.started` with its identity token, and `status` derives observer 
 that line, the cursor and the last seen CLI, reading no store or work protocol.
 
 A full departure gates local `main` HEAD in an isolated container, pushes that exact SHA without
-force and watches CI. A deployable Wrangler departure pushes a protected admission ref in the
+force and watches CI. A deployable Cloudflare departure pushes a protected admission ref in the
 same atomic operation. GitHub Actions builds and deploys the admitted SHA in its production
 environment. The runner records the exact run and deployment outcome. An eligible
 [docs-only range](../reference/runner.md#departures) pushes and watches CI without a gate or deployment.
@@ -27,7 +27,7 @@ version; before each departure the runner compares the loaded package with the i
 and finishes on the loaded code until an idle replacement. Desired delivery control is a persistent record that the runner observes.
 
 Gate orchestration lives in `src/gate/gate.ts`. The workspace module stages and verifies
-source and copies outputs. The container module owns Docker invocation and diagnostics.
+source and copies out the logs. The container module owns Docker invocation and diagnostics.
 Status and observer adoption use `src/state/eventlog-read.ts` for cursor and log queries.
 The event log writer owns append, recovery and rotation and reuses those queries.
 

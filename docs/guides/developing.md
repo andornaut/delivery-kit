@@ -39,7 +39,7 @@ Remove them when upstream resolves the patched versions without overrides.
 Full verification also runs the protected workflow fixtures. To run them on their own, use
 `npm run test:cloudflare-workflow` in the same isolated Node environment. The command installs
 the workflow's frozen tool dependencies with lifecycle scripts disabled and exercises the
-admission, provenance and Wrangler input contract with fixtures.
+admission, provenance and Build Output contract with fixtures.
 
 Explicit source or contract paths passed to `npm run verify --` select the corresponding
 suite; unscoped filters apply to both. Standalone `npm run contract -- --lock` regenerates
