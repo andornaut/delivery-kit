@@ -129,8 +129,8 @@ async function finishPending(
 ): Promise<boolean | undefined> {
   const { config, paths } = context;
   const { sha } = pending;
-  if (config.deploy.mode !== "wrangler") {
-    context.log(`deployment pending for ${sha}; deploy.mode must be wrangler before retrying`);
+  if (config.deploy.mode !== "cloudflare") {
+    context.log(`deployment pending for ${sha}; deploy.mode must be cloudflare before retrying`);
     return false;
   }
   let current: string | undefined;
@@ -457,7 +457,7 @@ export async function prepareDeploy(
   needed: boolean,
   attempt: string,
 ): Promise<void> {
-  if (!needed || context.config.deploy.mode !== "wrangler") {
+  if (!needed || context.config.deploy.mode !== "cloudflare") {
     return;
   }
   const branchProblem = hostedBranchProblem(context.config);
@@ -592,7 +592,7 @@ async function stagePending(
 ): Promise<void> {
   const { paths } = context;
   const { sha } = gated;
-  if (needed && context.config.deploy.mode === "wrangler") {
+  if (needed && context.config.deploy.mode === "cloudflare") {
     const prepared = readPrepared(paths);
     if (prepared?.sha !== sha) {
       throw new Error(`no deployment prepared for pushed ${sha}`);

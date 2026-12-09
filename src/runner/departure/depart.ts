@@ -404,7 +404,7 @@ async function gateAndPush(
       ? undefined
       : "gate discarded: Git status or reported-file fingerprints changed during checks";
   const outcome = await runGate(context, unchanged, {
-    checksOnly: config.deploy.mode === "wrangler",
+    checksOnly: config.deploy.mode === "cloudflare",
     departure: short,
     logs,
     onCaptured: (sha) =>
@@ -476,7 +476,7 @@ async function gateAndPush(
     context,
     attempt,
     head,
-    needed && config.deploy.mode === "wrangler",
+    needed && config.deploy.mode === "cloudflare",
   );
   if (failed !== undefined) {
     await removeWorktree(context, work);

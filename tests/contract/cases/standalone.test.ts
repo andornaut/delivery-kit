@@ -83,7 +83,7 @@ suite("standalone delivery with configured roles", () => {
         sharedRoles: [],
       });
       configure(ws, "Catalog", operator, ["17"]);
-      ws.config.deploy = { mode: "wrangler" };
+      ws.config.deploy = { mode: "cloudflare" };
       const head = commitWorkflow(ws);
       serveDeployment(ws, head);
       ws.writeRegistry({

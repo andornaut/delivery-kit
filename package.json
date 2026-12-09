@@ -66,7 +66,7 @@
     "package:check": "node scripts/package-check.ts"
   },
   "devDependencies": {
-    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v10.1.0/coordination-kit-10.1.0.tgz",
+    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v11.0.0/coordination-kit-11.0.0.tgz",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
     "eslint": "^10.15.0",

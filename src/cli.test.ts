@@ -49,7 +49,7 @@ describe("check-config", () => {
     expect(result.out).toContain("archies-dog-walks, chibis-way-home; registry absent");
   });
 
-  it("rejects a non-main Wrangler branch and supports it when deployment is disabled", async () => {
+  it("rejects a non-main Cloudflare branch and supports it when deployment is disabled", async () => {
     const { base, root } = makeFixture();
     const path = join(base, "chibis-way-home/delivery-kit.json");
     const config = {
@@ -60,7 +60,7 @@ describe("check-config", () => {
     const result = await run(root, "check-config", "--app", "chibis-way-home");
     expect(result).toMatchObject({ code: EXIT_INVALID, out: "" });
     expect(result.err).toContain(
-      `${path}: /git/main: hosted Wrangler delivery requires refs/heads/main`,
+      `${path}: /git/main: hosted Cloudflare delivery requires refs/heads/main`,
     );
 
     writeFixtureJson(path, { ...config, deploy: { mode: "none" } });

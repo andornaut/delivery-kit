@@ -12,7 +12,7 @@ const RECIPIENT = "00000000-0000-4000-8000-000000000001";
 
 function setup(
   ws: Workspace,
-  options: { reports?: boolean; mode?: "none" | "wrangler"; remote?: string } = {},
+  options: { reports?: boolean; mode?: "none" | "cloudflare"; remote?: string } = {},
 ): void {
   ws.config = {
     schema: 1,

@@ -116,7 +116,7 @@ function defaultConfig(): GameConfig {
     },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     ci: { requiredNames: ["Test"] },
-    deploy: { mode: "wrangler", skipPattern: "(\\.md$|^art/|^gameplay/)" },
+    deploy: { mode: "cloudflare", skipPattern: "(\\.md$|^art/|^gameplay/)" },
     reports: {},
   };
 }

@@ -30,14 +30,14 @@ function originMain(test: TestGame): string {
 }
 
 function setup(
-  mode: "none" | "wrangler" = "none",
+  mode: "none" | "cloudflare" = "none",
   gate: { noNodeModules?: boolean } = {},
   parts: Pick<ContextParts, "clock" | "load"> = {},
 ) {
   const test = makeGame((config) => {
     (config.deploy as Record<string, unknown>).mode = mode;
     delete (config.deploy as Record<string, unknown>).skipPattern;
-    if (mode === "wrangler" && Array.isArray(config.gate?.steps)) {
+    if (mode === "cloudflare" && Array.isArray(config.gate?.steps)) {
       config.gate.steps.push({ name: "build", run: "npm run build" });
     }
   });
@@ -120,8 +120,8 @@ describe("slotDetail", () => {
 });
 
 describe("trunk-based departures", () => {
-  it("blocks a Wrangler deployment on another branch before creating its gate", async () => {
-    const { context, creates, events, test } = setup("wrangler");
+  it("blocks a Cloudflare deployment on another branch before creating its gate", async () => {
+    const { context, creates, events, test } = setup("cloudflare");
     const previous = originMain(test);
     const head = mergeFastForward(test, "feature");
     gitSync(test.game.repo, "branch", "release", head);
@@ -135,7 +135,7 @@ describe("trunk-based departures", () => {
     expect(creates()).toBe(0);
     expect(originMain(test)).toBe(previous);
     expect(events.list.find(([kind]) => kind === "blocked-gate")?.[2]).toContain(
-      "hosted Wrangler delivery requires refs/heads/main",
+      "hosted Cloudflare delivery requires refs/heads/main",
     );
   });
 
@@ -344,7 +344,7 @@ describe("trunk-based departures", () => {
   it.each(["requested", "scheduled"] as const)(
     "selects the correct SHA for a %s departure when main advances during deployment retry",
     async (kind) => {
-      const { context, events, exec, started, test } = setup("wrangler");
+      const { context, events, exec, started, test } = setup("cloudflare");
       const first = mergeFastForward(test, "first");
       expect(await depart(context)).toBe(0);
       ciStatus(test, first, "success");
@@ -436,7 +436,7 @@ function mergeDocs(test: TestGame, name: string): string {
 
 describe("docs-only departures", () => {
   it("pushes a range under docs/ without a gate, watches CI and never deploys", async () => {
-    const { context, creates, events, exec, kinds, started, test } = setup("wrangler");
+    const { context, creates, events, exec, kinds, started, test } = setup("cloudflare");
     mergeDocs(test, "guide");
     const head = mergeDocs(test, "notes");
     const capturesAtPush: (typeof events.list)[number][] = [];
@@ -492,7 +492,7 @@ describe("docs-only departures", () => {
   });
 
   it("gates a docs-only range while an earlier deployment is pending, superseding it", async () => {
-    const { context, creates, kinds, test } = setup("wrangler");
+    const { context, creates, kinds, test } = setup("cloudflare");
     const feature = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     expect(readFileSync(context.paths.deployPending, "utf8")).toContain(feature);
@@ -587,7 +587,7 @@ describe("departures at high load", () => {
 
 describe("deployment after CI", () => {
   it("stages the CI build without running the local build or retaining a payload", async () => {
-    const { context, exec, test } = setup("wrangler", { noNodeModules: true });
+    const { context, exec, test } = setup("cloudflare", { noNodeModules: true });
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     expect(originMain(test)).toBe(head);
@@ -609,7 +609,7 @@ describe("deployment after CI", () => {
   });
 
   it("retains a pushed deployment while GitHub has not reported a matching run", async () => {
-    const { context, exec, kinds, test } = setup("wrangler");
+    const { context, exec, kinds, test } = setup("cloudflare");
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     ciStatus(test, head, "success");
@@ -621,7 +621,7 @@ describe("deployment after CI", () => {
   });
 
   it("binds the terminal outcome to the exact GitHub run attempt and deployment job", async () => {
-    const { context, exec, github, kinds, test } = setup("wrangler");
+    const { context, exec, github, kinds, test } = setup("cloudflare");
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     ciStatus(test, head, "success");
@@ -642,7 +642,7 @@ describe("deployment after CI", () => {
   });
 
   it("rejects an atomic departure when its exact admission ref already points elsewhere", async () => {
-    const { context, test } = setup("wrangler");
+    const { context, test } = setup("cloudflare");
     const before = originMain(test);
     const head = mergeFastForward(test, "feature");
     gitSync(test.origin, "tag", admissionRef(head).slice("refs/tags/".length), before);
@@ -653,7 +653,7 @@ describe("deployment after CI", () => {
   });
 
   it("blocks missing producers and supersedes an older hosted deployment", async () => {
-    const { context, test } = setup("wrangler");
+    const { context, test } = setup("cloudflare");
     const first = mergeFastForward(test, "first");
     expect(await depart(context)).toBe(0);
     gitSync(test.repo, "rm", ".github/workflows/delivery-artifact.yml");

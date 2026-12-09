@@ -55,7 +55,7 @@ The corresponding registry role keys are `<id>/<role>`, plus the shared role nam
 Each app uses schema 1. See the [solo example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/examples/solo/delivery-kit.json)
 or the [game example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/examples/delivery-kit.json).
 
-- `git`: `main`, `remote` and `github` (the GitHub `owner/name`). Wrangler delivery requires
+- `git`: `main`, `remote` and `github` (the GitHub `owner/name`). Cloudflare delivery requires
   `git.main` to be `main`. `check-config` and departures that need a deployment reject other
   branches before a gate starts.
 - `schedule`: `departures`, a non-empty list of unique two-digit minute strings such as `"00"`, and
@@ -67,7 +67,7 @@ or the [game example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/exam
   ([gate container](runner.md#gate-container)). An empty `install` skips
   the install step. A command that assigns a secret-like variable inline (for example `TOKEN=x npm ci`)
   is rejected. Each step needs a unique name (a letter or digit, then up to 63 letters, digits,
-  `_`, `.` or `-`). Steps run in list order and the first failure stops the gate. Wrangler
+  `_`, `.` or `-`). Steps run in list order and the first failure stops the gate. Cloudflare
   departures omit the exact step name `build` because GitHub builds the deployment artifact.
   They require at least one remaining local check. With deployment disabled, an empty list
   gates with no steps. The canonical order is `check`, `lint`, `test`, `build`, then app-specific
@@ -83,7 +83,7 @@ or the [game example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/exam
   the exact pushed commit), `pollSeconds` (1 to 3600) and `timeoutSeconds` (1 to 86400). With a
   path-filtered workflow, include its classification job (for example `changes`), since a
   skipped required run counts as passing.
-- `deploy`: `mode` is `wrangler` or `none`. Wrangler uses the
+- `deploy`: `mode` is `cloudflare` or `none`. Cloudflare uses the
   [protected GitHub delivery workflow](cloudflare-delivery.md) on `main`. The optional
   `skipPattern` is a regular expression over the paths changed in the pushed range (the previous remote `main` to the pushed SHA, both
   sides of a rename). A push whose every changed path matches it skips deployment. A range that

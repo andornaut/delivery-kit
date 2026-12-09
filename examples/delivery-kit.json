@@ -18,7 +18,7 @@
     "pollSeconds": 60,
     "timeoutSeconds": 1800
   },
-  "deploy": { "mode": "wrangler", "skipPattern": "\\.md$" },
+  "deploy": { "mode": "cloudflare", "skipPattern": "\\.md$" },
   "reports": {
     "project": "Archie",
     "scheduledTicks": true,

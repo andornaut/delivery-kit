@@ -379,7 +379,7 @@ export function makeGame(
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
   gitSync(game.repo, "init", "-q", "-b", "main");
   gitSync(game.repo, "add", "--", "delivery-kit.json");
-  if (config.deploy?.mode === "wrangler") {
+  if (config.deploy?.mode === "cloudflare") {
     writeFileSync(
       join(game.repo, "wrangler.jsonc"),
       '{"name":"fixture","compatibility_date":"2025-01-01","assets":{"directory":"./dist"}}\n',

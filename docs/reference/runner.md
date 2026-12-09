@@ -472,7 +472,7 @@ cherry-pick, rewrite or revert. Each scheduled or requested departure, under `de
    HEAD. Nothing is gated or pushed; Tech merges the remote `main` into local `main`.
 6. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
    appends `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
-7. Pushes the checked SHA to main by fast-forward. A deployable Wrangler departure also pushes
+7. Pushes the checked SHA to main by fast-forward. A deployable Cloudflare departure also pushes
    its exact admission ref in the same atomic operation. A rejected push advances neither ref.
 8. Stages observation, then watches CI and any protected GitHub deployment for that exact SHA.
    An eligible docs-only push writes no admission ref.
@@ -516,7 +516,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   (`ci_timeout`), and a refused GitHub
   authentication stops the watch with `ci_auth_failed`. The next departure restarts either watch,
   so a pending deployment still runs once CI passes.
-- **Deployment:** a deployable Wrangler departure runs the configured local checks with the
+- **Deployment:** a deployable Cloudflare departure runs the configured local checks with the
   `build` step omitted. It records the deployment intent before pushing and atomically
   advances main and the lightweight `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies
   both refs before promoting an interrupted push. GitHub Actions builds and uploads the admitted
