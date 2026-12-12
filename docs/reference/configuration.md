@@ -1,9 +1,9 @@
 # Configuration
 
-Commit `coordination-kit.json` at the workspace root and `delivery-kit.json` at each app's repository
-root. Delivery Kit resolves the workspace, registry and review route through its bundled
-Coordination Kit library. Delivery Kit validates the full app configuration. Coordination Kit
-reads its reporting fields for coordination commands.
+Each app keeps `delivery-kit.json` in its repository. Select a standalone
+workspace or a consumer-owned adapter at the workspace root. Delivery Kit
+validates the full app configuration. Coordination Kit reads the reports
+fields where an adapter integrates it.
 
 Configuration never holds secret values. Use the operator's existing authentication and
 credential references.

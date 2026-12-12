@@ -1,21 +1,13 @@
 // Static checks on the bundles built before the unit suite, and the packed file list.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { COORDINATION_KIT_RANGE } from "../src/compatibility.ts";
-import { bundledCoordinationKit, BUNDLES, nodeImports, packagedDocs } from "./package-check.ts";
+import { BUNDLES, nodeImports, packagedDocs } from "./package-check.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const METADATA = ["LICENSE", "README.md", "SOURCE_COMMIT", "package.json", ...packagedDocs(root)];
@@ -77,38 +69,6 @@ describe("bundles", () => {
     }
   });
 });
-
-describe("bundled coordination-kit", () => {
-  it("is inside the supported range, and the package check refuses one outside it", () => {
-    expect(bundledCoordinationKit(root)).toBe("11.2.0");
-    expect(COORDINATION_KIT_RANGE).toBe(">=7.8.0 <12.0.0");
-    for (const [version, accepted] of [
-      ["7.8.0", true],
-      ["7.99.1", true],
-      ["3.4.4", false],
-      ["7.7.9", false],
-      ["7.8.0-rc.1", false],
-      ["8.0.0", true],
-      ["9.0.0", true],
-      ["10.0.0", true],
-      ["11.0.0", true],
-      ["12.0.0", false],
-    ] as const) {
-      const fixture = mkdtempSync(join(tmpdir(), "bundled-coordination-kit-"));
-      const installed = join(fixture, "node_modules", "@andornaut", "coordination-kit");
-      mkdirSync(installed, { recursive: true });
-      writeFileSync(join(installed, "package.json"), JSON.stringify({ version }));
-      if (accepted) {
-        expect(bundledCoordinationKit(fixture)).toBe(version);
-      } else {
-        expect(() => bundledCoordinationKit(fixture)).toThrow(
-          `bundled @andornaut/coordination-kit ${version} is outside the supported range`,
-        );
-      }
-    }
-  });
-});
-
 describe("packed package", () => {
   it("contains exactly the bundles, their declarations and metadata", () => {
     const [pack] = JSON.parse(

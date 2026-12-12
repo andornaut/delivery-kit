@@ -10,7 +10,7 @@ import type { BusPaths } from "./paths.ts";
 
 interface IdentityInput {
   readonly cliSha256?: string | null;
-  /** The bundled coordination-kit version. */
+  /** The former coordination-kit bundle version, retained for old records. */
   readonly coordinationKitVersion?: string | null;
   readonly pid: number;
   readonly version: string;

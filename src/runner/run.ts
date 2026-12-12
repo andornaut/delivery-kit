@@ -6,7 +6,7 @@
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { COORDINATION_KIT_BUNDLED, VERSION } from "../compatibility.ts";
+import { VERSION } from "../compatibility.ts";
 import { ensureDir } from "../lib/files.ts";
 import { holdLock, LockBusy, type LockHandle } from "../lib/lock.ts";
 import { recordIdentity } from "../state/identity.ts";
@@ -103,7 +103,6 @@ export async function runRunner(
       const identity = recordIdentity(context.paths, {
         cliSha256: loaded.cliSha256,
         config: context.game.configFile,
-        coordinationKitVersion: COORDINATION_KIT_BUNDLED,
         pid: process.pid,
         sourceCommit: loaded.sourceCommit,
         toolRoot,

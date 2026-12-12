@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  COORDINATION_KIT_BUNDLED,
-  COORDINATION_KIT_RANGE,
+  APP_COORDINATOR_CLI_RANGE,
   coordinationKitReport,
   COORDINATOR_CLI_RANGE,
   satisfies,
@@ -24,7 +23,6 @@ describe("satisfies", () => {
 describe("ranges", () => {
   it("accepts 3.x through 11.x coordinator CLIs and a 7.8 through 11.x bundle", () => {
     expect(COORDINATOR_CLI_RANGE).toBe(">=3.0.0 <12.0.0");
-    expect(COORDINATION_KIT_RANGE).toBe(">=7.8.0 <12.0.0");
     for (const [version, cli, bundle] of [
       ["2.0.0", false, false],
       ["2.0.1", false, false],
@@ -56,18 +54,17 @@ describe("ranges", () => {
       ["12.0.0", false, false],
     ] as const) {
       expect(satisfies(COORDINATOR_CLI_RANGE, version), version).toBe(cli);
-      expect(satisfies(COORDINATION_KIT_RANGE, version), version).toBe(bundle);
+      expect(satisfies(APP_COORDINATOR_CLI_RANGE, version), version).toBe(bundle);
     }
   });
 });
 
 describe("coordinationKitReport", () => {
-  it("reports the bundled coordination-kit and the supported range, read-only", () => {
+  it("reports an absent bundle and the supported range, read-only", () => {
     expect(coordinationKitReport()).toEqual({
-      bundled: COORDINATION_KIT_BUNDLED,
-      supported: COORDINATION_KIT_RANGE,
+      bundled: null,
+      supported: APP_COORDINATOR_CLI_RANGE,
     });
     // The unit configuration defines the embedded version as the build does.
-    expect(COORDINATION_KIT_BUNDLED).toBe("0.0.0-test");
   });
 });

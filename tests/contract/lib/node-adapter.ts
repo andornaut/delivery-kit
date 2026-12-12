@@ -23,8 +23,6 @@ import type { Command, Implementation } from "./implementation.ts";
 import { KIT_ROOT, SHA, type Workspace, writeJson } from "./workspace.ts";
 
 const CLI = join(KIT_ROOT, "dist", "cli.js");
-const COORDINATION_KIT = "@andornaut/coordination-kit";
-const COORDINATION_ROOT = join(KIT_ROOT, "node_modules", COORDINATION_KIT);
 
 /**
  * Complete the 1.0 required fields a case leaves out with neutral defaults. Fields a case sets,
@@ -52,15 +50,6 @@ export function nodeConfig(ws: Workspace): Record<string, unknown> {
 }
 
 const PACKAGE = "@andornaut/delivery-kit";
-
-/** The coordination-kit version this checkout builds against, which the bundle inlines. */
-export function bundledCoordinationKit(): string {
-  return (
-    JSON.parse(readFileSync(join(COORDINATION_ROOT, "package.json"), "utf8")) as {
-      version: string;
-    }
-  ).version;
-}
 
 /** Install the built bundle as the game's pinned package, once per workspace. */
 function installPackage(ws: Workspace): void {
@@ -195,10 +184,14 @@ function command(ws: Workspace, words: string[]): Command {
   const width = words[0] === "runner" ? 2 : 1;
   const verb = words.slice(0, width);
   const rest = words.slice(width);
+  const requester = words.indexOf("--requester");
   return {
     argv: [process.execPath, CLI, ...verb, ws.selector, ws.game, ...rest],
     cwd: ws.coordinator,
-    env: env(ws),
+    env: {
+      ...env(ws),
+      ...(requester === -1 ? {} : { DELIVERY_FIXTURE_REQUESTER: words[requester + 1]! }),
+    },
   };
 }
 

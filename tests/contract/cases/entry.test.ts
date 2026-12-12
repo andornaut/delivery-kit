@@ -6,7 +6,6 @@ import { expect } from "vitest";
 
 import { cli, execute, impl } from "../lib/adapter.ts";
 import { contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
-import { bundledCoordinationKit } from "../lib/node-adapter.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
 const FIRST = "00000000-0000-0000-0000-000000000001";
@@ -132,14 +131,14 @@ suite("entry", () => {
   });
 
   contract(
-    "status reports the bundled coordination-kit, which the game does not install",
+    "status reports an absent Coordination Kit bundle and the supported external CLI range",
     async () => {
       const ws = workspace();
       minimal(ws);
       const status = await execute(impl.status(ws));
       expect(status.code, status.stderr).toBe(0);
       expect(JSON.parse(status.stdout).coordination_kit).toEqual({
-        bundled: bundledCoordinationKit(),
+        bundled: null,
         supported: ">=7.8.0 <12.0.0",
       });
       // Every runner case starts with no coordination-kit package in the game.

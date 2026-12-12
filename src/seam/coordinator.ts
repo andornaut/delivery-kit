@@ -262,11 +262,12 @@ export class CoordinatorCli implements Coordinator {
     }
     const file = cliFileKey(this.#cliPath);
     const prior = this.#identity;
-    // App workspaces keep their existing fresh probe. For legacy workspaces, reuse a successful
-    // probe while the executable is unchanged and its last seen version is supported.
+    // An adapter can forward to a CLI that changes independently of its own file. Probe it
+    // fresh, as in app mode. Direct legacy CLI calls can reuse an unchanged identity.
     let identity: CliIdentity;
     if (
       this.#options.appMode === true ||
+      this.#options.cliPath !== undefined ||
       prior?.supported !== true ||
       file === undefined ||
       file !== this.#probedFile

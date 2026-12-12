@@ -1,14 +1,5 @@
 // App selection for commands backed by the coordinator layout and committed delivery-kit.json.
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-
-import {
-  type AppLayout,
-  appLayout as coordinatedAppLayout,
-  type Layout as CoordinatedLayout,
-  loadLayout as loadCoordinatedLayout,
-} from "@andornaut/coordination-kit/build/registry";
 
 import { EXIT_INVALID, EXIT_USAGE, type Io } from "../lib/cli.ts";
 import { type AdapterWorkspace, readAdapterWorkspace } from "../lib/delivery-adapter.ts";
@@ -21,59 +12,36 @@ import {
 } from "../lib/workspace.ts";
 import { APP_OPTIONS } from "./spec.ts";
 
-export type Layout = CoordinatedLayout | StandaloneWorkspace | AdapterWorkspace;
+export type Layout = StandaloneWorkspace | AdapterWorkspace;
 
 export function loadLayout(root: string, env: NodeJS.ProcessEnv): Layout {
   const standalone = readStandaloneWorkspace(root);
-  if (standalone !== undefined) {
-    if (existsSync(join(root, "delivery-adapter.json"))) {
-      throw new Error("cannot select standalone delivery alongside an adapter");
-    }
-    return standalone;
-  }
   const adapter = readAdapterWorkspace(root, env);
-  if (adapter === undefined) {
-    return loadCoordinatedLayout(root);
+  if (standalone !== undefined && adapter !== undefined) {
+    throw new Error("cannot select standalone delivery alongside an adapter");
   }
-  if (["coordination-kit.json", "config.json"].some((name) => existsSync(join(root, name)))) {
-    const before = loadCoordinatedLayout(root);
-    if (
-      before.mode !== "app" ||
-      before.config.timezone !== adapter.config.timezone ||
-      before.config.wakeMinutes.join(",") !== adapter.config.wakeMinutes.join(",")
-    ) {
-      throw new Error("adapter review schedule differs from the existing coordinated workspace");
-    }
-    const ids = Object.keys(before.config.apps);
-    if (ids.length !== Object.keys(adapter.config.apps).length) {
-      throw new Error("adapter app inventory differs from the existing coordinated workspace");
-    }
-    for (const id of ids) {
-      const old = coordinatedAppLayout(before, id);
-      const next = adapter.config.apps[id];
-      if (
-        next === undefined ||
-        next.repo !== old.repo ||
-        next.configFile !== old.configFile ||
-        next.busDir !== old.busDir ||
-        next.name !== old.name
-      ) {
-        throw new Error(`adapter paths or identity differ for ${id}`);
-      }
-    }
+  const layout = standalone ?? adapter;
+  if (layout === undefined) {
+    throw new Error("configure delivery-workspace.json or delivery-adapter.json");
   }
-  return adapter;
+  return layout;
 }
 
-export function appLayout(layout: Layout, appId: string): AppLayout | DeliveryApp {
-  return layout.mode === "delivery" || layout.mode === "adapter"
-    ? layout.config.apps[appId]!
-    : coordinatedAppLayout(layout, appId);
+export function appLayout(layout: Layout, appId: string): DeliveryApp {
+  const app = layout.config.apps[appId];
+  if (app === undefined) {
+    throw new Error(`unknown app: ${appId}`);
+  }
+  return app;
+}
+
+export function usesAppAdapter(layout: Layout): boolean {
+  return layout.mode === "adapter" && !layout.legacyWire;
 }
 
 interface ResolvedGame {
   readonly layout: Layout;
-  readonly game: AppLayout | DeliveryApp;
+  readonly game: DeliveryApp;
   readonly config: ProjectConfig;
   readonly selector: "app" | "game";
   readonly values: Record<string, string | boolean | undefined>;

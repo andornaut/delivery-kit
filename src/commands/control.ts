@@ -2,8 +2,6 @@
 // it is an attribution supplied by that caller, not an authentication mechanism.
 import { mkdirSync } from "node:fs";
 
-import { readRegistry, resolveRole } from "@andornaut/coordination-kit/build/registry";
-
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
@@ -56,15 +54,10 @@ export const control: Handler = (io, root, args) => {
     if (operator !== undefined && requester !== operator) {
       throw new Error("--requester must match the active delivery operator");
     }
-    const role =
-      operator ??
-      (resolved.layout.mode === "delivery" || resolved.layout.mode === "adapter"
-        ? requester
-        : resolveRole(readRegistry(resolved.layout), requester));
     mkdirSync(resolved.game.busDir, { recursive: true });
     const record = setDesiredDelivery(
       { dir: resolved.game.busDir },
-      { reason, requester: role, state },
+      { reason, requester: operator ?? requester, state },
     );
     io.out(`${dumpsJson(record.desired)}\n`);
     return EXIT_OK;

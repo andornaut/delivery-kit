@@ -19,8 +19,7 @@ import {
   gameLayout,
   type Layout,
   loadLayout,
-} from "@andornaut/coordination-kit/build/shared";
-
+} from "../../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
 import type { Clock } from "../lib/clock.ts";
 import { type Exec, type ExecResult, type ExecSpec, spawnExec } from "../lib/exec.ts";
 import { type ProjectConfig, validateProjectConfig } from "../lib/project-config.ts";

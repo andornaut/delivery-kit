@@ -13,9 +13,12 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { gameLayout, loadLayout } from "@andornaut/coordination-kit/build/shared";
 import { afterEach, describe, expect, it } from "vitest";
 
+import {
+  gameLayout,
+  loadLayout,
+} from "../../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
 import type { Exec, ExecResult, ExecSpec } from "../lib/exec.ts";
 import { validateProjectConfig } from "../lib/project-config.ts";
 import { busContext } from "../runner/context.ts";

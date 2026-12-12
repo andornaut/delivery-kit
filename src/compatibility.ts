@@ -1,13 +1,6 @@
-// The package identity and the coordination-kit releases it supports: the one place each range is
-// declared. The bundles inline coordination-kit's utilities; the build embeds both versions, and
-// the package check refuses a build whose bundled coordination-kit is outside
-// COORDINATION_KIT_RANGE. COORDINATOR_CLI_RANGE is the runtime range of the coordinator-installed
-// CLI the seam spawns.
+// Delivery Kit package identity and supported external coordinator CLI ranges.
 
 export const PACKAGE = "@andornaut/delivery-kit";
-export const COORDINATION_KIT = "@andornaut/coordination-kit";
-/** Builds need the app layout and permission exports introduced in Coordination Kit 7.8. */
-export const COORDINATION_KIT_RANGE = ">=7.8.0 <12.0.0";
 /**
  * The coordinator-installed coordination-kit CLI releases whose review and event results this
  * runner accepts. A result from a CLI outside it defers reviews and event delivery.
@@ -16,18 +9,11 @@ export const COORDINATOR_CLI_RANGE = ">=3.0.0 <12.0.0";
 export const APP_COORDINATOR_CLI_RANGE = ">=7.8.0 <12.0.0";
 
 declare const __DK_VERSION__: string;
-declare const __DK_COORDINATION_KIT_VERSION__: string;
 /** The delivery-kit version the build embedded; source runs report "0.0.0-source". */
 export const VERSION = typeof __DK_VERSION__ === "string" ? __DK_VERSION__ : "0.0.0-source";
-/** The coordination-kit version the build inlined; source runs report "0.0.0-source". */
-export const COORDINATION_KIT_BUNDLED =
-  typeof __DK_COORDINATION_KIT_VERSION__ === "string"
-    ? __DK_COORDINATION_KIT_VERSION__
-    : "0.0.0-source";
-
-/** The read-only status report of the bundled coordination-kit and the supported range. */
-export function coordinationKitReport(): { readonly bundled: string; readonly supported: string } {
-  return { bundled: COORDINATION_KIT_BUNDLED, supported: COORDINATION_KIT_RANGE };
+/** Retain the status field for readers of older runner versions. */
+export function coordinationKitReport(): { readonly bundled: null; readonly supported: string } {
+  return { bundled: null, supported: APP_COORDINATOR_CLI_RANGE };
 }
 
 type Release = readonly [number, number, number];

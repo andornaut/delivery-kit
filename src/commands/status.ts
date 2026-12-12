@@ -8,7 +8,7 @@ import { busContext } from "../runner/context.ts";
 import { resourceReport } from "../runner/observation/resources.ts";
 import { busPaths } from "../state/paths.ts";
 import { statusReport } from "../status/status.ts";
-import { resolveGame } from "./game.ts";
+import { resolveGame, usesAppAdapter } from "./game.ts";
 import { commandUsage, SPECS } from "./spec.ts";
 
 const USAGE = commandUsage("status");
@@ -32,7 +32,7 @@ export const status: Handler = async (io, root, args) => {
   const report = statusReport(
     busPaths(game.busDir),
     game.repo,
-    layout.mode === "app" || layout.mode === "adapter" ? APP_COORDINATOR_CLI_RANGE : undefined,
+    usesAppAdapter(layout) ? APP_COORDINATOR_CLI_RANGE : undefined,
     layout.mode !== "delivery",
   );
   io.out(`${dumpsJson(selector === "app" ? { ...report, appId: game.id } : report)}\n`);

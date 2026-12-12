@@ -2,7 +2,7 @@
 
 Coordination Kit owns the schema-1 registry, harness selection, send-time resolution and readiness
 probes. The registry lives at `.coordination-kit/registry.json` on the canonical layout and
-`var/registry.json` on the legacy layout. Delivery Kit reads the selected registry for
+`var/registry.json` on the legacy layout. The consumer adapter reads the selected registry for
 `check-config`, runner startup and [command authorization](commands.md#app-mode-authorization).
 
 In an app workspace, register exact keys from `apps.<id>.roles` or `sharedRoles`. Set
@@ -13,7 +13,6 @@ ownership. Use the workspace root for its worktree path (`"."`) when the session
 Seed the registry using the workspace owner's actual native project and conversation IDs.
 See the [Coordination Kit app workspace setup](https://github.com/andornaut/coordination-kit/blob/v11.0.0/docs/reference/configuration.md#start-an-app-workspace).
 
-An in-place migration preserves the existing registry keys and bus owner. Legacy
-`control --requester` continues to resolve a registered role. See the
+An in-place migration preserves the existing registry keys and bus owner. `control --requester` matches the operator role returned by the adapter. See the
 [Coordination Kit registry reference](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md)
 and [upgrading to 5.0](../guides/upgrading.md#upgrading-to-50).

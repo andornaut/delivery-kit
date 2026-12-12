@@ -231,6 +231,14 @@ export class Workspace {
   }
 
   private writeCoordinator(options: GameOptions): void {
+    writeFileSync(
+      join(this.coordinator, "fixture-delivery-adapter.mjs"),
+      `import ${JSON.stringify(join(HERE, "delivery-fixture.mjs"))};\n`,
+    );
+    writeJson(join(this.coordinator, "delivery-adapter.json"), {
+      path: "fixture-delivery-adapter.mjs",
+      schema: 1,
+    });
     const appMap = this.layout === "legacy" ? "games" : "apps";
     const entry = {
       name: options.name ?? "Fixture",
@@ -277,7 +285,7 @@ export class Workspace {
     });
   }
 
-  /** Install the coordination-kit release this checkout builds against, its real CLI included. */
+  /** Install the pinned contract fixture release, including its CLI. */
   installReleasedCoordinatorCli(): void {
     // File authority requires an actual primary Git checkout with ignored runtime paths.
     if (!existsSync(join(this.coordinator, ".git"))) {
@@ -288,7 +296,7 @@ export class Workspace {
     }
     const target = join(this.coordinator, "node_modules", "@andornaut", "coordination-kit");
     rmSync(target, { force: true, recursive: true });
-    cpSync(join(KIT_ROOT, "node_modules", "@andornaut", "coordination-kit"), target, {
+    cpSync(join(HERE, "..", "node_modules", "@andornaut", "coordination-kit"), target, {
       recursive: true,
     });
   }

@@ -1,16 +1,10 @@
-// Build self-contained CLI and public API bundles with declarations. Each inlines the
-// coordination-kit modules it uses and imports only node: builtins, so a running process never
-// reads its package, or coordination-kit's, again after startup.
+// Build self-contained CLI and public API bundles with declarations.
 import { execFileSync } from "node:child_process";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 
 import { build } from "vite";
 
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
-// The coordination-kit the bundles inline; package-check refuses one outside the supported range.
-const coordinationKit = JSON.parse(
-  readFileSync("node_modules/@andornaut/coordination-kit/package.json", "utf8"),
-).version;
 const ENTRIES = [
   { entry: "src/bin.ts", name: "cli" },
   { entry: "src/source-identity.ts", name: "source-identity" },
@@ -35,7 +29,6 @@ for (const [index, { entry, name }] of ENTRIES.entries()) {
     },
     configFile: false,
     define: {
-      __DK_COORDINATION_KIT_VERSION__: JSON.stringify(coordinationKit),
       __DK_VERSION__: JSON.stringify(version),
     },
     logLevel: "warn",

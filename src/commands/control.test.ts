@@ -1,10 +1,16 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { createRegistry, type Registry } from "@andornaut/coordination-kit/build/registry";
-import { gameLayout, loadLayout } from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
+import {
+  createRegistry,
+  type Registry,
+} from "../../tests/contract/node_modules/@andornaut/coordination-kit/dist/registry.js";
+import {
+  gameLayout,
+  loadLayout,
+} from "../../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
 import { main } from "../cli.ts";
 import { readDeliveryControl } from "../state/control.ts";
 import { CLAUDE_COORDINATOR, makeFixture, registryInput } from "../testing/fixtures.ts";
@@ -16,7 +22,12 @@ async function run(root: string, ...argv: string[]) {
   let out = "";
   let err = "";
   const code = await main(
-    { cwd: "/nonexistent", env: {}, err: (text) => (err += text), out: (text) => (out += text) },
+    {
+      cwd: "/nonexistent",
+      env: { DELIVERY_FIXTURE_REQUESTER: argv[argv.indexOf("--requester") + 1] },
+      err: (text) => (err += text),
+      out: (text) => (out += text),
+    },
     ["--root", root, ...argv],
   );
   return { code, err, out };
@@ -74,7 +85,7 @@ describe("control command", () => {
       // eslint-disable-next-line no-await-in-loop
       const result = await run(test.root, ...args("paused", requester));
       expect(result).toMatchObject({ code: 1, out: "" });
-      expect(result.err).toContain("no registered role named");
+      expect(result.err).toContain("authorize failed");
     }
     expect(existsSync(test.file)).toBe(false);
     const { root } = makeFixture();

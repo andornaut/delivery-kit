@@ -17,11 +17,13 @@ import { COORDINATOR_CLI, KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 const RECIPIENT = "00000000-0000-4000-8000-000000000002";
 const RECIPIENT_ROLE = "game-coordinator";
 const RANGE = ">=3.0.0 <12.0.0";
-/** The released coordinator CLI installed from this checkout's locked bundle pin. */
+/** The released coordinator CLI pinned by the contract fixture. */
 const RELEASED_MAJOR = (() => {
   try {
     const manifest = join(
       KIT_ROOT,
+      "tests",
+      "contract",
       "node_modules",
       "@andornaut",
       "coordination-kit",
@@ -230,7 +232,7 @@ suite("review cadence", () => {
         supported: true,
         version,
       });
-      // runner.json keeps recording the bundled coordination-kit.
+      // The former bundle field stays in the record for compatible readers.
       expect(ws.readJson("runner.json").coordinationKitVersion).toBe(
         report.coordination_kit!.bundled,
       );
@@ -493,7 +495,7 @@ suite("review cadence", () => {
   });
 
   contract(
-    "a missing coordinator CLI defers reviews and event delivery, and the runner still departs",
+    "a missing forwarded CLI claims no review or event delivery, and the runner still departs",
     async () => {
       const ws = workspace();
       cadenceGame(ws);
@@ -501,11 +503,12 @@ suite("review cadence", () => {
       ws.updateCoordinatorConfig({ wakeMinutes: [20, 25] });
       impl.offer(ws, ["bus/feature"]);
       ws.removeCoordinatorCli();
-      const missing = join(ws.coordinator, COORDINATOR_CLI);
-      const deferral = `bus: review deferred: cli-unavailable: ${missing} is missing`;
+      const failure = "unavailable (version probe: exit 1); no delivery claimed";
       const runner = await startRunnerAt(ws, at(19));
       try {
-        await runner.until(() => runner.output().stderr.includes(deferral));
+        await runner.until(() =>
+          runner.output().stderr.includes(`bus: scheduled review ${at(20)} ${failure}`),
+        );
         // npm ci at the root has finished: the next slot reaches the CLI again.
         ws.installCoordinatorCli();
         await runner.until(
@@ -517,11 +520,9 @@ suite("review cadence", () => {
         await runner.stop();
       }
       const { stdout } = runner.output();
+      expect(stdout).toContain("bus: coordinator CLI unavailable (version probe: exit 1)");
       expect(stdout).toContain(
-        `bus: coordinator CLI: ${missing} is missing; reviews and event delivery defer`,
-      );
-      expect(stdout).toContain(
-        `bus: event ingest deferred: cli-unavailable: ${missing} is missing`,
+        "bus: event ingest failed: version probe: exit 1; no delivery claimed",
       );
       expect(reviewCalls(ws)).toEqual([iso(at(25))]);
       expect(pushes(ws)).toBe(1);
@@ -564,7 +565,7 @@ suite("review cadence", () => {
       const ws = workspace();
       cadenceGame(ws);
       // An empty list is valid and schedules no wake; other invalid values are rejected when the
-      // configuration loads, naming /wakeMinutes.
+      // adapter loads the workspace.
       ws.updateCoordinatorConfig({ wakeMinutes: [] });
       const none = await tick(ws, at(20));
       expect(none.review).toEqual([]);
@@ -577,7 +578,7 @@ suite("review cadence", () => {
         expect(result.code, JSON.stringify(value)).not.toBeNull();
         const log = ws.exists("runner.log") ? ws.read("runner.log") : "";
         expect(result.stdout + result.stderr + log, JSON.stringify(value)).toContain(
-          "/wakeMinutes",
+          "workspace failed",
         );
         expect(reviewCalls(ws)).toEqual([]);
       }

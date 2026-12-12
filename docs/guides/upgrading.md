@@ -12,16 +12,19 @@ use Node.js 24.21.0 or later and install the release asset.
 npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v10.0.0/delivery-kit-10.0.0.tgz
 ```
 
-Delivery Kit bundles the Coordination Kit utilities it needs. Pin Coordination Kit separately
-at the workspace root for coordination commands and for the review and ingest CLI the runner
-spawns. Delivery Kit 10.0.0 bundles 11.0.0 and supports installed CLIs in `>=7.8.0 <12.0.0`
-for app mode and `>=3.0.0 <12.0.0` for legacy mode. See the [10.0 upgrade](#upgrading-to-100)
-for replacement order and the [app-mode upgrade procedure](#opt-in-to-app-mode) for adoption and rollback.
+Coordination Kit is installed separately where a consumer adapter uses it.
+For the 10.x bundle and historical ranges, see the [10.0 upgrade](#upgrading-to-100).
 
 Change a pin via the devDependency and lockfile, run `npm ci`, then replace the runner while idle
 and drained.
 
 ## Upgrading to 11.0
+
+Before adopting Delivery Kit 11 in a coordinated workspace, qualify the
+[consumer adapter](../reference/configuration.md#optional-coordinated-adapter)
+with its independent Coordination Kit pin. Preserve the existing bus paths,
+review schedule and receipts. The prior runner can use its original configuration
+and pin for rollback. A standalone workspace uses `delivery-workspace.json`.
 
 Delivery Kit 11 removes systemd user-unit generation and control. If a resident
 is managed by an existing unit, drain and retire that unit before installing the

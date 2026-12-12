@@ -18,14 +18,11 @@ const KIT_FILES = ["src/**/*.ts"];
 const MODULE_FILES = [...KIT_FILES, "scripts/**/*.{ts,mts,mjs}", "tests/**/*.{ts,mts,mjs}"];
 const TEST_FILES = ["src/**/*.test.ts", "scripts/**/*.test.ts"];
 
-// The bundles load nothing from disk after startup: only node: builtins, the kit's own modules and
-// coordination-kit's public build/ subpaths, which the build inlines.
-// coordination-kit 3.0 keeps these subpaths unchanged.
+// Production imports only Node builtins and local Delivery Kit modules.
 const COORDINATION_KIT = "@andornaut/coordination-kit/build/";
-const COORDINATION_KIT_APIS = "registry|review|shared|store";
 const OUTSIDE_NODE = {
-  message: `src/ imports only node: builtins, its own modules by relative path and ${COORDINATION_KIT} subpaths.`,
-  regex: `^(?!node:|\\.{1,2}/|${COORDINATION_KIT}(?:${COORDINATION_KIT_APIS})$)`,
+  message: "Delivery Kit source imports only Node builtins and its own relative modules.",
+  regex: `^(?!node:|\\.{1,2}/)`,
 };
 // coordination-kit 3.0 removes the work protocol; nothing here, tests and tooling included, reads it.
 const NO_PROTOCOL = {
@@ -33,27 +30,6 @@ const NO_PROTOCOL = {
     "delivery-kit reads no work protocol state; coordination-kit 3.0 removes build/protocol.",
   regex: `^${COORDINATION_KIT}protocol(?:/|$)`,
 };
-// Review and event delivery go through the coordinator-installed CLI (src/seam/coordinator.ts).
-const SEAM_MESSAGE =
-  "Deliver reviews and events through the coordinator CLI seam in src/seam/coordinator.ts.";
-const BUNDLED_SEAM = [
-  {
-    importNames: ["deliverScheduledReview", "DEFERRED_PREFIX"],
-    message: SEAM_MESSAGE,
-    name: `${COORDINATION_KIT}review`,
-  },
-  {
-    importNames: ["flushEvents", "flushEventsWith"],
-    message: SEAM_MESSAGE,
-    name: `${COORDINATION_KIT}events`,
-  },
-  {
-    importNames: ["enqueueEvent", "recordEvent"],
-    message: "Append runner events to bus/events.jsonl through src/state/eventlog.ts.",
-    name: `${COORDINATION_KIT}events`,
-  },
-];
-
 // The layers of src/, lowest first. Each entry is a group: a folder of src/ or a module directly in
 // it. A shipped module imports only its own group and the groups of lower layers, type-only imports
 // and re-exports included; never another group in its own layer, a higher layer or support code.
@@ -151,12 +127,9 @@ export default defineConfig(
   },
   {
     files: KIT_FILES,
-    ignores: TEST_FILES,
+    ignores: [...TEST_FILES, `src/${SUPPORT_FOLDER}/**/*.ts`],
     rules: {
-      "no-restricted-imports": [
-        "error",
-        { paths: BUNDLED_SEAM, patterns: [NO_PROTOCOL, OUTSIDE_NODE] },
-      ],
+      "no-restricted-imports": ["error", { patterns: [NO_PROTOCOL, OUTSIDE_NODE] }],
     },
   },
   {

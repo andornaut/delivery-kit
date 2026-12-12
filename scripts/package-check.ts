@@ -14,12 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  COORDINATION_KIT,
-  COORDINATION_KIT_RANGE,
-  COORDINATOR_CLI_RANGE,
-  satisfies,
-} from "../src/compatibility.ts";
+import { COORDINATOR_CLI_RANGE } from "../src/compatibility.ts";
 import { isMain, node, run } from "./check.ts";
 
 interface CheckContext {
@@ -85,18 +80,6 @@ export function nodeImports(path: string): string[] {
   return [...new Set(specifiers)].sort();
 }
 
-/** The coordination-kit version the build inlines; it must be inside the supported range. */
-export function bundledCoordinationKit(root: string): string {
-  const { version } = JSON.parse(
-    readFileSync(join(root, "node_modules", COORDINATION_KIT, "package.json"), "utf8"),
-  ) as { version: string };
-  if (!satisfies(COORDINATION_KIT_RANGE, version))
-    throw new Error(
-      `bundled ${COORDINATION_KIT} ${version} is outside the supported range ${COORDINATION_KIT_RANGE}`,
-    );
-  return version;
-}
-
 function inspectPackage(env: Readonly<Record<string, string | undefined>>, root: string): void {
   const context = inspectionContext(env);
   const proof = mkdtempSync(join(tmpdir(), "delivery-kit-package-check-"));
@@ -145,13 +128,17 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
   ) {
     throw new Error("package source identity export target differs");
   }
+  const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")) as {
+    packages: Record<string, unknown>;
+  };
+  if (Object.keys(lock.packages).some((path) => path.endsWith("/@andornaut/coordination-kit"))) {
+    throw new Error("Coordination Kit belongs only in the contract fixture lockfile");
+  }
   const imports = Object.fromEntries(
     BUNDLES.map((bundle) => [bundle, nodeImports(join(pkg, bundle))]),
   );
-  // The bundles inline coordination-kit, so the package declares no runtime dependency on it.
   if (manifest.dependencies !== undefined)
     throw new Error("package must not declare runtime dependencies");
-  const built = { version: bundledCoordinationKit(root) };
   node(pkg, "--input-type=module", [
     "-e",
     "import { snapshotSourceIdentity, restoreSourceIdentity, SourceIdentityError } " +
@@ -199,7 +186,6 @@ export { commit, dirty, snapshotSourceIdentity, restoreSourceIdentity, SourceIde
     archive: metadata.filename,
     archiveSha256: createHash("sha256").update(readFileSync(archive)).digest("hex"),
     cliVersion: version.stdout.trim(),
-    coordinationKit: { bundled: built.version, supported: COORDINATION_KIT_RANGE },
     coordinatorCli: { supported: COORDINATOR_CLI_RANGE },
     bundleImports: imports,
     nodeNextExports: {

@@ -1,10 +1,16 @@
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 
-import { createRegistry, type Registry } from "@andornaut/coordination-kit/build/registry";
-import { gameLayout, loadLayout } from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
+import {
+  createRegistry,
+  type Registry,
+} from "../tests/contract/node_modules/@andornaut/coordination-kit/dist/registry.js";
+import {
+  gameLayout,
+  loadLayout,
+} from "../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
 import { main, USAGE } from "./cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "./lib/cli.ts";
 import { makeFixture, projectConfig, registryInput, writeFixtureJson } from "./testing/fixtures.ts";
@@ -41,7 +47,9 @@ describe("check-config", () => {
     const { root } = makeFixture();
     const result = await run(root, "check-config");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(result.out).toContain("archies-dog-walks, chibis-way-home; registry absent");
+    expect(result.out).toContain(
+      "archies-dog-walks, chibis-way-home; coordinated delivery adapter",
+    );
   });
 
   it("rejects a non-main Cloudflare branch and supports it when deployment is disabled", async () => {
@@ -68,7 +76,7 @@ describe("check-config", () => {
   it("resolves addressed role names against the registry", async () => {
     const { base, root } = makeFixture();
     withRegistry(root);
-    expect((await run(root, "check-config")).out).toContain("registry revision 1");
+    expect((await run(root, "check-config")).out).toContain("coordinated delivery adapter");
     const config = projectConfig("Chibi");
     (config.reports as Record<string, unknown>).workerParents = [
       "game-coordinator",

@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const CLAUDE_TECH = "00000000-0000-4000-8000-000000000001";
 export const CODEX_TECH = "00000000-0000-4000-8000-000000000002";
@@ -97,6 +98,15 @@ export function makeFixture(): Fixture {
   const root = join(base, "game-coordinator");
   mkdirSync(root);
   writeJson(join(root, "config.json"), coordinatorConfig());
+  const fixture = new URL("../../tests/contract/lib/delivery-fixture.mjs", import.meta.url);
+  writeFileSync(
+    join(root, "fixture-delivery-adapter.mjs"),
+    `import ${JSON.stringify(fileURLToPath(fixture))};\n`,
+  );
+  writeJson(join(root, "delivery-adapter.json"), {
+    path: "fixture-delivery-adapter.mjs",
+    schema: 1,
+  });
   for (const [game, project] of [
     ["archies-dog-walks", "Archie"],
     ["chibis-way-home", "Chibi"],

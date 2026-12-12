@@ -1,7 +1,7 @@
 # Developing
 
 The `@andornaut/delivery-kit` package provides the operator CLI,
-bundled into `dist/cli.js` with the Coordination Kit modules it uses. The bundle imports only
+bundled into `dist/cli.js`. The bundle imports only
 `node:` builtins and has no dynamic `import()`, relative `require`, worker threads or source maps.
 
 | Target               | Does                                                                                                          |
@@ -20,6 +20,9 @@ and runs the native npm checks.
 Native npm commands run directly wherever they are invoked. Local prerequisites are the
 pinned Node version and the root and contract dependencies.
 Install dependencies with `npm ci` and `npm --prefix tests/contract ci`.
+Only the compatibility fixtures install Coordination Kit, in the contract
+test directory. The Delivery Kit build and package checks use the root
+lockfile alone.
 
 WORKAROUND: the root override keeps `markdownlint-cli2` on patched KaTeX for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).

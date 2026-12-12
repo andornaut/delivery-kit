@@ -23,6 +23,7 @@ interface AdapterBinding {
 export interface AdapterWorkspace extends AdapterBinding {
   readonly mode: "adapter";
   readonly configFile: string;
+  readonly legacyWire: boolean;
   readonly config: {
     readonly apps: Readonly<Record<string, DeliveryApp>>;
     readonly timezone: string;
@@ -100,6 +101,63 @@ function readApps(value: unknown): Record<string, DeliveryApp> {
   return Object.fromEntries(apps);
 }
 
+/** Verify a coordinated adapter against the existing app paths and schedule during migration. */
+function checkProjection(
+  root: string,
+  apps: AdapterWorkspace["config"]["apps"],
+  timezone: string,
+  wakeMinutes: readonly number[],
+): { readonly configFile?: string; readonly legacyWire: boolean } {
+  const canonical = join(root, "coordination-kit.json");
+  const canonicalConfig = readJsonIfExists(canonical);
+  const configFile = canonicalConfig === undefined ? join(root, "config.json") : canonical;
+  const value = canonicalConfig ?? readJsonIfExists(configFile);
+  if (value === undefined) {
+    return { legacyWire: false };
+  }
+  if (!isRecord(value)) {
+    throw new Error(`${configFile}: expected a coordinated workspace`);
+  }
+  const legacyWire = !Object.hasOwn(value, "apps");
+  const entries = legacyWire ? value.games : value.apps;
+  if (
+    !isRecord(entries) ||
+    value.timezone !== timezone ||
+    !Array.isArray(value.wakeMinutes) ||
+    JSON.stringify(value.wakeMinutes) !== JSON.stringify(wakeMinutes)
+  ) {
+    throw new Error("adapter review schedule differs from the existing coordinated workspace");
+  }
+  const ids = Object.keys(entries);
+  if (ids.length !== Object.keys(apps).length) {
+    throw new Error("adapter app inventory differs from the existing coordinated workspace");
+  }
+  const stateRoot =
+    value.appStateRoot ?? (canonicalConfig === undefined ? "var" : ".coordination-kit");
+  const stateDir = legacyWire ? "games" : (value.appStateDir ?? "apps");
+  if (
+    (stateRoot !== "var" && stateRoot !== ".coordination-kit") ||
+    (stateDir !== "games" && stateDir !== "apps")
+  ) {
+    throw new Error("invalid coordinated workspace state path");
+  }
+  for (const id of ids) {
+    const app = apps[id];
+    const entry = entries[id];
+    if (
+      !app ||
+      !isRecord(entry) ||
+      typeof entry.path !== "string" ||
+      resolve(root, entry.path) !== app.repo ||
+      app.name !== entry.name ||
+      app.busDir !== join(root, stateRoot, stateDir, id, "bus")
+    ) {
+      throw new Error(`adapter paths or identity differ for ${id}`);
+    }
+  }
+  return { configFile, legacyWire };
+}
+
 export function readAdapterWorkspace(
   root: string,
   env: NodeJS.ProcessEnv,
@@ -125,7 +183,7 @@ export function readAdapterWorkspace(
   if (within === "" || within === ".." || within.startsWith(`..${sep}`) || isAbsolute(within)) {
     throw new Error(`${configFile}: adapter must resolve inside the workspace`);
   }
-  const binding = { adapterPath, root: workspace };
+  const binding = { adapterPath, root: canonicalRoot };
   const { apps, timezone, wakeMinutes } = invoke(binding, ["workspace", "--json"], env);
   const issues = new Issues();
   if (
@@ -139,10 +197,13 @@ export function readAdapterWorkspace(
     checkInteger(issues, `/wakeMinutes/${index}`, { max: 59, min: 0 }, minute),
   );
   issues.throwIfAny("adapter workspace");
+  const entries = readApps(apps);
+  const projection = checkProjection(canonicalRoot, entries, timezone, minutes);
   return {
     ...binding,
-    config: { apps: readApps(apps), timezone, wakeMinutes: minutes },
-    configFile,
+    config: { apps: entries, timezone, wakeMinutes: minutes },
+    configFile: projection.configFile ?? configFile,
+    legacyWire: projection.legacyWire,
     mode: "adapter",
   };
 }

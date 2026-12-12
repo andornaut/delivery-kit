@@ -1,6 +1,4 @@
 // run --game ID: the resident delivery runner for one game.
-import { readRegistry, RegistryMissing } from "@andornaut/coordination-kit/build/registry";
-
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
 import { testOptions } from "../lib/overrides.ts";
 import { errorMessage } from "../lib/values.ts";
@@ -19,15 +17,14 @@ export const run: Handler = async (io, root, args) => {
   }
   const { config, game, layout } = resolved;
   const authorizeDeparture =
-    layout.mode === "app" || layout.mode === "adapter"
+    layout.mode === "adapter"
       ? () => {
           const current = loadLayout(layout.root, io.env);
           const app = appLayout(current, game.appId);
           if (
-            current.mode !== layout.mode ||
-            (current.mode === "adapter" &&
-              layout.mode === "adapter" &&
-              current.adapterPath !== layout.adapterPath) ||
+            current.mode !== "adapter" ||
+            current.adapterPath !== layout.adapterPath ||
+            current.legacyWire !== layout.legacyWire ||
             app.busDir !== game.busDir ||
             app.repo !== game.repo
           ) {
@@ -36,19 +33,13 @@ export const run: Handler = async (io, root, args) => {
           deliveryOperator(current, io.env, game.appId, true);
         }
       : undefined;
-  // A registry with non-canonical conversation IDs stops the runner before any native call;
-  // every send still resolves the registry again at send time.
   try {
-    if (layout.mode === "app" || layout.mode === "adapter") {
+    if (layout.mode === "adapter") {
       deliveryOperator(layout, io.env, game.appId, true);
-    } else if (layout.mode !== "delivery") {
-      readRegistry(layout);
     }
   } catch (error) {
-    if (layout.mode === "app" || layout.mode === "adapter" || !(error instanceof RegistryMissing)) {
-      io.err(`delivery-kit: ${errorMessage(error)}\n`);
-      return EXIT_INVALID;
-    }
+    io.err(`delivery-kit: ${errorMessage(error)}\n`);
+    return EXIT_INVALID;
   }
   const controller = new AbortController();
   let exit = EXIT_OK;

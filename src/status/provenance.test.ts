@@ -2,9 +2,12 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { gameLayout, loadLayout } from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
+import {
+  gameLayout,
+  loadLayout,
+} from "../../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
 import { main } from "../cli.ts";
 import { PACKAGE } from "../compatibility.ts";
 import { holdLock } from "../lib/lock.ts";

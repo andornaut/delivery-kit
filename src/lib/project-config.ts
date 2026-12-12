@@ -256,8 +256,3 @@ export function validateProjectConfig(
 export function loadProjectConfig(path: string): ProjectConfig {
   return validateProjectConfig(readJson(path), path);
 }
-
-/** Every role name the configuration addresses, for resolution against the registry. */
-export function addressedRoles(config: Pick<ProjectConfig, "reports">): string[] {
-  return [...new Set([config.reports.recipient, ...config.reports.workerParents])];
-}

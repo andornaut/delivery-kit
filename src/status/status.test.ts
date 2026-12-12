@@ -49,11 +49,11 @@ function controlledRunner() {
 }
 
 describe("status report", () => {
-  it("reports the bundled coordination-kit and the supported range", () => {
+  it("reports the supported range and an absent bundle", () => {
     const { bus, lock } = controlledRunner();
     try {
       expect(statusReport(bus).coordination_kit).toEqual({
-        bundled: "0.0.0-test",
+        bundled: null,
         supported: ">=7.8.0 <12.0.0",
       });
     } finally {

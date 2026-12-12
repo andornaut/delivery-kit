@@ -126,8 +126,7 @@ with `schema` 1, `version` and `distSha256`.
   carries a different identity, since `npm ci` can replace the CLI under a live runner. It records
   the last identity and the time it saw it in `bus/seam.json`. `status --game ID` reports it,
   read-only, as `coordinator_cli`: `{version, distSha256, seenAt, supported}`, all null before the
-  runner has seen a result. `runner.json` and `runner.identity.json` record the bundled
-  coordination-kit, not this CLI.
+  runner has seen a result. Runner identity records keep the Delivery Kit package identity.
 
 Review lines in `runner.log`:
 
@@ -330,30 +329,14 @@ and authorises no replacement.
 
 ## Pin guard
 
-The bundles inline the coordination-kit utilities they use (layout, registry reads, locks,
-durable writes, configuration validation and IDs) from `build/registry`, `build/review` and
-`build/shared`, and nothing from `build/protocol`, so a game
-pins only `@andornaut/delivery-kit` and the runner never loads a game copy of coordination-kit. The
-build embeds the bundled coordination-kit version. delivery-kit declares the bundled
-coordination-kit range in `COORDINATION_KIT_RANGE` in `src/compatibility.ts`. The app layout
-and permissions require `>=7.8.0 <12.0.0` for the bundle. The independently
-installed CLI has the runtime ranges in [Coordinator CLI seam](#coordinator-cli-seam).
-The range holds plain `MAJOR.MINOR.PATCH` comparators (`<`, `<=`, `>`,
-`>=`, `=`), and a prerelease or build-metadata version never satisfies it. The package check refuses a
-build whose bundled version is outside the range, so a release can only ship a supported one.
-
-`status` reports `coordination_kit` read-only: `bundled` (the inlined version) and `supported`
-(the range). game-coordinator pins coordination-kit directly for the roles' CLI, the channel
-MCP server and the seam the runner spawns, whose own range is `COORDINATOR_CLI_RANGE`
-([Coordinator CLI seam](#coordinator-cli-seam)). Otherwise that install and each game's runner
-exchange data only through on-disk formats: the registry, the event log and its cursor
-([Event log](#event-log)).
+Delivery Kit ships no Coordination Kit code. The consumer adapter can invoke
+a compatible external Coordination Kit CLI using the
+[Coordinator CLI seam](#coordinator-cli-seam).
 
 At startup the runner writes `bus/runner.json` with `schema`, `pid`, `startedAt`,
-`version`, `coordinationKitVersion` (the bundled coordination-kit), `cliPath` (realpath of the
-loaded `dist/cli.js`), `cliSha256` and the lockfile `integrity` of
-`node_modules/@andornaut/delivery-kit`; `runner.identity.json` records the same bundled version as
-`coordination_kit_version`. Before each departure it compares the
+`version`, `cliPath`, `cliSha256` and the lockfile `integrity` of
+`node_modules/@andornaut/delivery-kit`. The older bundled-version fields remain
+null in new runner records. Before each departure it compares the
 loaded version, `cliSha256` and integrity with the game's installed package and `package-lock.json`.
 On a mismatch, or a missing package, it logs, emits one `pin-mismatch` event deduplicated on the
 loaded and installed values, and finishes on the loaded code until a controlled idle replacement.

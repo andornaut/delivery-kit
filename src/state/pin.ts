@@ -1,5 +1,5 @@
 // The package pin: the identity of the loaded and the installed delivery-kit. At startup the
-// runner records the loaded version, the bundled coordination-kit version, the game lockfile's
+// runner records the loaded version, the former coordination-kit bundle field, the game lockfile's
 // integrity for the package and the sha256 of the loaded dist/cli.js in runner.json. At each
 // departure it compares them with the installed copy; on a mismatch it logs, emits one
 // deduplicated pin-mismatch event and finishes on the loaded code.
@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { COORDINATION_KIT_BUNDLED, PACKAGE } from "../compatibility.ts";
+import { PACKAGE } from "../compatibility.ts";
 import { writeJsonDurable } from "../lib/durable.ts";
 import { fileSha256, readTrimmed } from "../lib/files.ts";
 
@@ -63,7 +63,7 @@ export function loadedIdentity(repo: string, version: string, cliPath: string): 
   };
 }
 
-/** Write runner.json: the loaded identity, the bundled coordination-kit and this process. */
+/** Write runner.json: the loaded identity, the compatibility field and this process. */
 export function recordPin(
   file: string,
   run: { readonly cliPath: string; readonly pid: number; readonly startedAt: number },
@@ -74,7 +74,7 @@ export function recordPin(
     {
       cliPath: run.cliPath,
       cliSha256: loaded.cliSha256,
-      coordinationKitVersion: COORDINATION_KIT_BUNDLED,
+      coordinationKitVersion: null,
       integrity: loaded.integrity,
       pid: run.pid,
       schema: 1,

@@ -44,10 +44,10 @@ require an active registry binding for the caller's exact native conversation ID
 `runner start` also require `review:deliver` and `events:ingest` for the same app.
 `control --requester ROLE` must match the resolved caller role.
 
-Both selector spellings apply these checks before mutation. A legacy `games` workspace
-retains its existing operating rules, including the registered requester on `control`.
-See [Configuration](configuration.md#app-mode) to declare the grants and
-[Supervision](runner.md#supervision) to provision the resident's environment.
+Both selector spellings apply the adapter's checks before mutation. In a
+standalone workspace the account running Delivery Kit owns operations.
+See [Configuration](configuration.md#optional-coordinated-adapter) and
+[Supervision](runner.md#supervision).
 
 ## Command semantics
 
@@ -56,8 +56,8 @@ See [Configuration](configuration.md#app-mode) to declare the grants and
   An invalid ID exits 1. Omitting `--id` exits 2.
 - `control` persists the desired state approved for the app. The command changes
   admission for subsequent departures without starting a runner or terminating an active batch.
-  `reason` must be non-blank and at most 4096 characters. In legacy mode, `requester` resolves
-  through the registry to a role. Stdout is the desired record as one JSON line.
+  `reason` must be non-blank and at most 4096 characters. In adapter mode,
+  `requester` must match the role returned by the adapter. Stdout is the desired record as one JSON line.
 - `status --scope app:ID` and `status --scope ID` select one app with the same report as
   `status --app ID`. Use a single selector. Add `--resources` to print the resource report
   in place of the JSON status.
@@ -73,8 +73,7 @@ See [Configuration](configuration.md#app-mode) to declare the grants and
   the last seen coordinator CLI is in range, and `stale` when that token differs.
   `observer_adoption_reason` is null for `current` and otherwise one of `runner_not_current`,
   `log_unreadable`, `no_runner_started`, `token_differs`, `cli_unseen`, `cli_out_of_range` or
-  `not_ingested`; see [Observer adoption](runner.md#observer-adoption). `coordination_kit` reports the bundled
-  coordination-kit version and the supported range; see [Pin guard](runner.md#pin-guard).
+  `not_ingested`; see [Observer adoption](runner.md#observer-adoption). `coordination_kit` retains the compatibility field with `bundled: null` and the supported app protocol range; see [Pin guard](runner.md#pin-guard).
   `coordinator_cli` reports the last coordinator CLI identity a seam result carried, from
   `bus/seam.json`: `{version, distSha256, seenAt, supported}`, where `supported` tests `version`
   against the workspace's supported CLI range, and every field is null before the runner has seen one; see
