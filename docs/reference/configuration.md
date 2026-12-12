@@ -33,6 +33,8 @@ configuration during migration.
 
 ## Optional coordinated adapter
 
+For a one-app checkout, use the [single-app setup guide](../guides/single-app.md).
+
 A consumer can select its Node adapter with `delivery-adapter.json` at the
 workspace root. Set `schema` to 1 and `path` to the adapter module relative to
 that root. The module must resolve inside the workspace. A standalone file
