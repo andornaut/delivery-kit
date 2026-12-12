@@ -139,7 +139,7 @@ suite("entry", () => {
       expect(status.code, status.stderr).toBe(0);
       expect(JSON.parse(status.stdout).coordination_kit).toEqual({
         bundled: null,
-        supported: ">=7.8.0 <12.0.0",
+        supported: ">=7.8.0 <13.0.0",
       });
       // Every runner case starts with no coordination-kit package in the game.
       expect(existsSync(join(ws.repo, "node_modules", "@andornaut", "coordination-kit"))).toBe(

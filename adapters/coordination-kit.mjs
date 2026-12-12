@@ -1,10 +1,9 @@
 // Optional workspace adapter. Install Coordination Kit at the selected workspace root.
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import {
   appLayout,
-  isPermitted,
   loadLayout,
   readRegistry,
   RegistryMissing,
@@ -35,6 +34,35 @@ function workspace(layout) {
   return { schema: 1, timezone, wakeMinutes, apps };
 }
 
+function own(object, key) {
+  return object &&
+    typeof object === "object" &&
+    !Array.isArray(object) &&
+    Object.hasOwn(object, key)
+    ? object[key]
+    : undefined;
+}
+
+function configuredGrants(layout, role, appId) {
+  // Coordination Kit no longer exposes grants in its validated layout.
+  const config = JSON.parse(readFileSync(layout.configFile, "utf8"));
+  const roleGrants = own(own(config, "permissions"), role);
+  const workspace = own(roleGrants, "workspace");
+  const apps = own(roleGrants, "apps");
+  const app = own(apps, appId);
+  if (
+    !apps ||
+    typeof apps !== "object" ||
+    Array.isArray(apps) ||
+    !Array.isArray(workspace) ||
+    workspace.some((grant) => typeof grant !== "string") ||
+    (app !== undefined && (!Array.isArray(app) || app.some((grant) => typeof grant !== "string")))
+  ) {
+    throw new Error(`app ${appId} requires valid grants for its delivery operator`);
+  }
+  return new Set([...workspace, ...(app ?? [])]);
+}
+
 function authorize(layout, appId, supervise, env) {
   appLayout(layout, appId);
   const registry = readRegistry(layout);
@@ -45,22 +73,21 @@ function authorize(layout, appId, supervise, env) {
     const nativeId = env[NATIVE_ENV[resolveHarness(registry, key)]];
     return nativeId && resolveConversation(registry, key) === nativeId;
   });
-  const actor = {
-    role,
-    nativeId: env[NATIVE_ENV[resolveHarness(registry, role)]] ?? null,
-  };
+  const record = own(registry.roles, role);
   if (
     matches.length !== 1 ||
     matches[0] !== role ||
-    !isPermitted(layout, registry, actor, "delivery:operate", appId)
+    record?.ownership !== "active" ||
+    record.phase === "held" ||
+    record.phase === "source-held"
   ) {
     throw new Error(`app ${appId} requires its active operator with delivery:operate`);
   }
-  if (
-    supervise &&
-    (!isPermitted(layout, registry, actor, "review:deliver", appId) ||
-      !isPermitted(layout, registry, actor, "events:ingest", appId))
-  ) {
+  const grants = configuredGrants(layout, role, appId);
+  if (!grants.has("delivery:operate")) {
+    throw new Error(`app ${appId} requires delivery:operate`);
+  }
+  if (supervise && (!grants.has("review:deliver") || !grants.has("events:ingest"))) {
     throw new Error(`app ${appId} runner requires review:deliver and events:ingest permissions`);
   }
   return { schema: 1, appId, role };

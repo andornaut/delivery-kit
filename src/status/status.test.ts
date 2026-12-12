@@ -54,7 +54,7 @@ describe("status report", () => {
     try {
       expect(statusReport(bus).coordination_kit).toEqual({
         bundled: null,
-        supported: ">=7.8.0 <12.0.0",
+        supported: ">=7.8.0 <13.0.0",
       });
     } finally {
       lock.release();

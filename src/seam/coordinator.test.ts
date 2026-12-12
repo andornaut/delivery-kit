@@ -314,10 +314,10 @@ describe("review deliver", () => {
 });
 
 describe("app-mode calls", () => {
-  it.each(["7.7.9", "12.0.0"])("only probes an installed CLI at %s", async (version) => {
+  it.each(["7.7.9", "13.0.0"])("only probes an installed CLI at %s", async (version) => {
     const { cli, lines, root } = fixture({ version }, undefined, true);
     expect(await cli.review(SLOT)).toMatchObject({
-      detail: `coordinator CLI ${version} is outside >=7.8.0 <12.0.0`,
+      detail: `coordinator CLI ${version} is outside >=7.8.0 <13.0.0`,
       reason: "cli-version",
       status: "deferred",
     });

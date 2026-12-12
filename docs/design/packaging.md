@@ -63,3 +63,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | dk-0090 | Document Delivery Kit onboarding for one app                          | [dk-0090.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0090.md) |
 | dk-0092 | Publish the CLI and optional adapter refactor                         | [dk-0092.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0092.md) |
 | dk-0093 | Align operator documentation with Delivery Kit 11.1                   | [dk-0093.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0093.md) |
+| dk-0094 | Qualify Coordination Kit 12 for app delivery                          | [dk-0094.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0094.md) |

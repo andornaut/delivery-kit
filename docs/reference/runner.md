@@ -113,8 +113,8 @@ with `schema` 1, `version` and `distSha256`.
 - **Missing CLI:** while the file is missing, for example during `npm ci` at the root, reviews
   and ingests defer with reason `cli-unavailable`. The next call after the install finishes
   reaches the CLI again.
-- **Range:** legacy mode accepts the workspace CLI range `>=3.0.0 <12.0.0`. App mode requires
-  the app-compatible CLI starting at 7.8.0 within that range. An unsupported CLI defers
+- **Range:** legacy mode accepts the workspace CLI range `>=3.0.0 <12.0.0`. App mode accepts
+  `>=7.8.0 <13.0.0`. An unsupported CLI defers
   with reason `cli-version`, and while the last seen CLI is out of range the runner asks only for
   its version until a supported install answers. Departures continue.
 - **Identity:** the runner logs `bus: coordinator CLI VERSION (dist sha256 SHA256), inside RANGE`

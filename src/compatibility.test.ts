@@ -51,7 +51,8 @@ describe("ranges", () => {
       ["11.0.0-rc.1", false, false],
       ["11.0.0", true, true],
       ["11.99.0", true, true],
-      ["12.0.0", false, false],
+      ["12.0.0", false, true],
+      ["13.0.0", false, false],
     ] as const) {
       expect(satisfies(COORDINATOR_CLI_RANGE, version), version).toBe(cli);
       expect(satisfies(APP_COORDINATOR_CLI_RANGE, version), version).toBe(bundle);
