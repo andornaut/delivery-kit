@@ -10,6 +10,7 @@ import {
 import { readRoleRoute, routeRecipient } from "@andornaut/coordination-kit/build/review";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
+import { adapterProblems } from "../lib/delivery-adapter.ts";
 import { readJsonIfExists } from "../lib/durable.ts";
 import { addressedRoles, loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
@@ -23,6 +24,7 @@ function checkGame(
   registry: Registry | undefined,
   rawRegistry: unknown,
   game: string,
+  env: NodeJS.ProcessEnv,
 ): string[] {
   const entry = appLayout(layout, game);
   let config: ProjectConfig;
@@ -43,6 +45,13 @@ function checkGame(
   }
   if (layout.mode === "delivery") {
     return problems;
+  }
+  if (layout.mode === "adapter") {
+    try {
+      return [...problems, ...adapterProblems(layout, env, game)];
+    } catch (error) {
+      return [...problems, errorMessage(error)];
+    }
   }
   problems.push(...workerParentProblems(rawRegistry, entry.configFile, config));
   if (registry !== undefined) {
@@ -72,7 +81,7 @@ export const checkConfig: Handler = (io, root, args) => {
   const { selector, values } = parseAppOptions(SPECS["check-config"].options, args);
   let layout: Layout;
   try {
-    layout = loadLayout(root);
+    layout = loadLayout(root, io.env);
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
@@ -80,7 +89,7 @@ export const checkConfig: Handler = (io, root, args) => {
   const problems: string[] = [];
   let registry: Registry | undefined;
   let rawRegistry: unknown;
-  if (layout.mode !== "delivery") {
+  if (layout.mode !== "delivery" && layout.mode !== "adapter") {
     try {
       rawRegistry = readJsonIfExists(layout.registryFile);
       registry =
@@ -95,9 +104,9 @@ export const checkConfig: Handler = (io, root, args) => {
       io.err(`delivery-kit: unknown ${selector}: ${game}\n`);
       return EXIT_USAGE;
     }
-    problems.push(...checkGame(layout, registry, rawRegistry, game));
+    problems.push(...checkGame(layout, registry, rawRegistry, game, io.env));
   }
-  if (layout.mode !== "delivery") {
+  if (layout.mode !== "delivery" && layout.mode !== "adapter") {
     problems.push(...checkRoute(layout));
   }
   if (problems.length > 0) {
@@ -107,9 +116,11 @@ export const checkConfig: Handler = (io, root, args) => {
   const registryNote =
     layout.mode === "delivery"
       ? "standalone delivery"
-      : registry === undefined
-        ? "registry absent; role names not resolved"
-        : `registry revision ${registry.revision}`;
+      : layout.mode === "adapter"
+        ? "coordinated delivery adapter"
+        : registry === undefined
+          ? "registry absent; role names not resolved"
+          : `registry revision ${registry.revision}`;
   io.out(
     `delivery-kit: configuration accepted (${games.join(", ") || "no games"}; ${registryNote})\n`,
   );

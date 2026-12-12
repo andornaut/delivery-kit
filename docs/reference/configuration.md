@@ -31,6 +31,35 @@ event log locally and can stop once delivery work drains without an ingest
 cursor. Keep an existing coordinated workspace on its coordinated
 configuration during migration.
 
+## Optional coordinated adapter
+
+A consumer can select its Node adapter with `delivery-adapter.json` at the
+workspace root. Set `schema` to 1 and `path` to the adapter module relative to
+that root. The module must resolve inside the workspace. A standalone file
+and an adapter cannot select the same root.
+
+Delivery Kit invokes the module with the running Node binary and
+`--root WORKSPACE` before the adapter arguments. Commands print one JSON line
+on success:
+
+| Command                            | Schema 1 reply                                         |
+| ---------------------------------- | ------------------------------------------------------ |
+| `workspace --json`                 | `timezone`, `wakeMinutes`, `apps` keyed by app ID      |
+| `authorize --app ID [--supervise]` | `appId` and the active authorized `role`               |
+| `check-config --app ID`            | `appId` and `problems`, an array of diagnostic strings |
+
+Each app supplies `name`, `repo`, `configFile` and `busDir`. Paths are normalized
+and absolute, with `configFile` at `delivery-kit.json` in the repository.
+When the coordinated workspace configuration is still present, its apps,
+paths and review schedule must match the adapter projection.
+
+The adapter checks the current operator on each mutation. `--supervise`
+also checks review and event-ingest authority on runner startup and at
+each departure. An adapter failure, malformed reply or mismatched app
+denies the mutation. The adapter forwards the existing
+`--version --json`, `review deliver --app ID --slot ISO_MINUTE` and
+`events ingest --app ID` subprocess contracts.
+
 ## Workspace configuration
 
 Schema 1 requires `timezone` (an IANA zone), `wakeMinutes` (unique integers 0 to 59),

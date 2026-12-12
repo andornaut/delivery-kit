@@ -1,5 +1,5 @@
 // Runner start spawns the installed CLI detached. Runner stop signals the fixture runner.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 import { join } from "node:path";
 
@@ -95,6 +95,87 @@ suite("runner lifecycle", () => {
       const conflicting = await run(["runner", "start"]);
       expect(conflicting.code).toBe(EXIT_INVALID);
       expect(conflicting.stderr).toContain("cannot select standalone delivery alongside");
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  contract(
+    "uses the adapter at the old bus and refuses operator and path mismatches",
+    async () => {
+      const ws = workspace({ layout: "migrated-apps", selector: "--app" });
+      quiet(ws);
+      ws.scriptCoordinator({ selector: "--app", version: "11.2.0" });
+      const adapter = join(ws.coordinator, "fixture-adapter.mjs");
+      const app = ws.game;
+      const projection = {
+        apps: {
+          [app]: { busDir: ws.state, configFile: ws.configFile, name: "Fixture", repo: ws.repo },
+        },
+        schema: 1,
+        timezone: "America/Toronto",
+        wakeMinutes: [20, 50],
+      };
+      writeJson(join(ws.coordinator, "delivery-adapter.json"), {
+        path: "fixture-adapter.mjs",
+        schema: 1,
+      });
+      writeFileSync(
+        adapter,
+        `import { spawnSync } from "node:child_process";
+const args = process.argv.slice(2);
+const [flag, root, verb] = args;
+const app = ${JSON.stringify(app)};
+if (flag !== "--root") process.exit(2);
+const body = ${JSON.stringify(projection)};
+if (verb === "workspace") {
+  if (process.env.ADAPTER_TEST === "wrong-path") body.apps[app].busDir += "-other";
+  console.log(JSON.stringify(body));
+} else if (verb === "authorize") {
+  if (!["allowed", "wrong-app"].includes(process.env.ADAPTER_TEST)) process.exit(1);
+  console.log(JSON.stringify({ appId: process.env.ADAPTER_TEST === "wrong-app" ? "other" : app, role: "fixture-tech", schema: 1 }));
+} else if (verb === "check-config") {
+  console.log(JSON.stringify({ appId: app, problems: [], schema: 1 }));
+} else {
+  const path = root + "/node_modules/@andornaut/coordination-kit/dist/cli.js";
+  const result = spawnSync(process.execPath, [path, ...args], { stdio: "inherit" });
+  process.exit(result.status ?? 1);
+}
+`,
+      );
+      const run = (words: string[], mode: string) => {
+        const command = impl.command(ws, words);
+        return execute({ ...command, env: { ...command.env, ADAPTER_TEST: mode } });
+      };
+      const checked = await run(["check-config"], "allowed");
+      expect(checked.code, checked.stderr).toBe(0);
+      expect(checked.stdout).toContain("coordinated delivery adapter");
+      for (const [mode, message] of [
+        ["denied", "authorize failed"],
+        ["wrong-app", "authorization did not identify an operator"],
+        ["wrong-path", "adapter paths or identity differ"],
+      ] as const) {
+        const refused = await run(["runner", "start"], mode);
+        expect(refused.code, refused.stderr).toBe(EXIT_INVALID);
+        expect(refused.stderr).toContain(message);
+        expect(ws.exists("runner.identity.json")).toBe(false);
+      }
+      const started = await run(["runner", "start"], "allowed");
+      try {
+        expect(started.code, started.stderr).toBe(0);
+        expect(JSON.parse(started.stdout)).toMatchObject({ appId: app, method: "spawn" });
+        expect(ws.readJson("runner.identity.json")).toMatchObject({ state_dir: ws.state });
+        const stopped = await run(["runner", "stop"], "allowed");
+        expect(stopped.code, stopped.stderr).toBe(0);
+        expect(JSON.parse(stopped.stdout)).toMatchObject({
+          appId: app,
+          locksFree: true,
+          method: "signal",
+        });
+      } finally {
+        if ((await run(["status"], "allowed")).stdout.includes('"runner_lock_held": true')) {
+          reap(ws);
+        }
+      }
     },
     CASE_TIMEOUT_MS,
   );

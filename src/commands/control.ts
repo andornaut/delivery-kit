@@ -57,9 +57,10 @@ export const control: Handler = (io, root, args) => {
       throw new Error("--requester must match the active delivery operator");
     }
     const role =
-      resolved.layout.mode === "delivery"
+      operator ??
+      (resolved.layout.mode === "delivery" || resolved.layout.mode === "adapter"
         ? requester
-        : (operator ?? resolveRole(readRegistry(resolved.layout), requester));
+        : resolveRole(readRegistry(resolved.layout), requester));
     mkdirSync(resolved.game.busDir, { recursive: true });
     const record = setDesiredDelivery(
       { dir: resolved.game.busDir },

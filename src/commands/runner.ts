@@ -58,7 +58,7 @@ export const runnerStop: Handler = async (io, root, args) => {
     systemLifecycle(
       paths,
       game.repo,
-      layout.mode === "app" ? APP_COORDINATOR_CLI_RANGE : undefined,
+      layout.mode === "app" || layout.mode === "adapter" ? APP_COORDINATOR_CLI_RANGE : undefined,
       layout.mode !== "delivery",
     ),
     { game: game.id, paths },
@@ -87,7 +87,7 @@ export const runnerStart: Handler = async (io, root, args) => {
     const lifecycle = systemLifecycle(
       paths,
       game.repo,
-      layout.mode === "app" ? APP_COORDINATOR_CLI_RANGE : undefined,
+      layout.mode === "app" || layout.mode === "adapter" ? APP_COORDINATOR_CLI_RANGE : undefined,
       layout.mode !== "delivery",
     );
     const result = await startRunner(lifecycle, {

@@ -19,11 +19,18 @@ export const run: Handler = async (io, root, args) => {
   }
   const { config, game, layout } = resolved;
   const authorizeDeparture =
-    layout.mode === "app"
+    layout.mode === "app" || layout.mode === "adapter"
       ? () => {
-          const current = loadLayout(layout.root);
+          const current = loadLayout(layout.root, io.env);
           const app = appLayout(current, game.appId);
-          if (current.mode !== "app" || app.busDir !== game.busDir || app.repo !== game.repo) {
+          if (
+            current.mode !== layout.mode ||
+            (current.mode === "adapter" &&
+              layout.mode === "adapter" &&
+              current.adapterPath !== layout.adapterPath) ||
+            app.busDir !== game.busDir ||
+            app.repo !== game.repo
+          ) {
             throw new Error("the app workspace layout changed; restart at a safe boundary");
           }
           deliveryOperator(current, io.env, game.appId, true);
@@ -32,13 +39,13 @@ export const run: Handler = async (io, root, args) => {
   // A registry with non-canonical conversation IDs stops the runner before any native call;
   // every send still resolves the registry again at send time.
   try {
-    if (layout.mode === "app") {
+    if (layout.mode === "app" || layout.mode === "adapter") {
       deliveryOperator(layout, io.env, game.appId, true);
     } else if (layout.mode !== "delivery") {
       readRegistry(layout);
     }
   } catch (error) {
-    if (layout.mode === "app" || !(error instanceof RegistryMissing)) {
+    if (layout.mode === "app" || layout.mode === "adapter" || !(error instanceof RegistryMissing)) {
       io.err(`delivery-kit: ${errorMessage(error)}\n`);
       return EXIT_INVALID;
     }

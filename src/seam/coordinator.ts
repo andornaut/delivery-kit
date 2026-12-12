@@ -143,6 +143,7 @@ export interface Coordinator {
 interface CoordinatorOptions {
   /** The coordinator root, passed as `--root` and used as the working directory. */
   readonly root: string;
+  readonly cliPath?: string;
   readonly game: string;
   readonly appMode?: boolean;
   /** The coordinator `config.json` timezone the wake slots are selected in. */
@@ -188,7 +189,7 @@ export class CoordinatorCli implements Coordinator {
 
   constructor(options: CoordinatorOptions) {
     this.#options = options;
-    this.#cliPath = join(options.root, COORDINATOR_CLI);
+    this.#cliPath = options.cliPath ?? join(options.root, COORDINATOR_CLI);
     this.#range = options.appMode === true ? APP_COORDINATOR_CLI_RANGE : COORDINATOR_CLI_RANGE;
   }
 

@@ -30,7 +30,8 @@ type BusConfig = ProjectConfig & {
 /** Resolved workspace inputs consumed by the delivery runner. */
 interface DeliveryWorkspace {
   readonly root: string;
-  readonly mode: "legacy" | "app" | "standalone" | "delivery";
+  readonly mode: "legacy" | "app" | "standalone" | "delivery" | "adapter";
+  readonly adapterPath?: string;
   readonly config: {
     readonly timezone: string;
     readonly wakeMinutes: readonly number[];
@@ -136,13 +137,14 @@ export function busContext(
     timezone: config.schedule.timezone ?? layout.config.timezone,
   };
   const clock = options.clock ?? systemClock;
-  const appMode = layout.mode === "app" || layout.mode === "delivery";
+  const appMode = layout.mode === "app" || layout.mode === "delivery" || layout.mode === "adapter";
   const coordinator =
     options.coordinator ??
     (layout.mode === "delivery"
       ? NO_COORDINATOR
       : new CoordinatorCli({
           appMode,
+          ...(layout.adapterPath === undefined ? {} : { cliPath: layout.adapterPath }),
           game: game.id,
           log,
           now: () => clock.now(),
@@ -161,6 +163,7 @@ export function busContext(
       busEvents(
         new EventLog({
           appMode,
+          ...(layout.adapterPath === undefined ? {} : { cliPath: layout.adapterPath }),
           game: game.id,
           log,
           now: () => clock.now(),

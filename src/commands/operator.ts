@@ -5,6 +5,7 @@ import {
   resolveHarness,
 } from "@andornaut/coordination-kit/build/registry";
 
+import { adapterOperator } from "../lib/delivery-adapter.ts";
 import type { Layout } from "./game.ts";
 
 const NATIVE_ENV = { claude: "CLAUDE_CODE_SESSION_ID", codex: "CODEX_THREAD_ID" } as const;
@@ -16,6 +17,9 @@ export function deliveryOperator(
   appId: string,
   supervising = false,
 ): string | undefined {
+  if (layout.mode === "adapter") {
+    return adapterOperator(layout, env, appId, supervising);
+  }
   if (layout.mode !== "app") {
     return undefined;
   }
