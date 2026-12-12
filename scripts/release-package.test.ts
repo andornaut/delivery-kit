@@ -74,9 +74,14 @@ describe("actual release package", () => {
         "-e",
         `
       const canonical = await import('@andornaut/delivery-kit/build/source-identity');
-      const alias = await import('@andornaut/delivery-kit/source-identity');
-      if (canonical !== alias || !['snapshotSourceIdentity', 'restoreSourceIdentity']
+      if (!['snapshotSourceIdentity', 'restoreSourceIdentity']
         .every(name => typeof canonical[name] === 'function')) process.exit(1);
+      try {
+        await import('@andornaut/delivery-kit/source-identity');
+        process.exit(1);
+      } catch (error) {
+        if (error.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error;
+      }
       const manifest = JSON.parse((await import('node:fs')).readFileSync('package.json', 'utf8'));
       if ('devDependencies' in manifest || 'dependencies' in manifest) process.exit(1);
     `,

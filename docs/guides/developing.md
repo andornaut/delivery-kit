@@ -34,7 +34,7 @@ Remove them when upstream resolves the patched versions without overrides.
 | `npm run build`         | Build the CLI and public build API bundles and declarations.                                 |
 | `npm test`              | Unit tests, using at most four workers by default; build first.                              |
 | `npm run contract`      | Build, contract types and the complete native contract suite.                                |
-| `npm run package:check` | Inspect the extracted CLI, canonical/alias API identity and strict NodeNext declarations.    |
+| `npm run package:check` | Inspect the extracted CLI, source identity API and strict NodeNext declarations.             |
 
 Full verification also runs the protected workflow fixtures. To run them on their own, use
 `npm run test:cloudflare-workflow` in the same isolated Node environment. The command installs

@@ -28,6 +28,10 @@ is managed by an existing unit, drain and retire that unit before installing the
 new pin. Use `runner start --app APP_ID` from the authorized operator environment
 to launch a detached resident and verify its identity and locks with `status`.
 
+Update any imports of `@andornaut/delivery-kit/source-identity` to
+`@andornaut/delivery-kit/build/source-identity` before upgrading. The canonical
+path is also available in Delivery Kit 10.
+
 ## Upgrading to 10.0
 
 Delivery Kit 10.0 deploys with the Cloudflare CLI `cf` 1.0.0 instead of Wrangler. The

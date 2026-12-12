@@ -15,10 +15,6 @@
     "./build/source-identity": {
       "types": "./dist/source-identity.d.ts",
       "import": "./dist/source-identity.js"
-    },
-    "./source-identity": {
-      "types": "./dist/source-identity.d.ts",
-      "import": "./dist/source-identity.js"
     }
   },
   "files": [

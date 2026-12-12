@@ -127,32 +127,23 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
   });
   if (version.status !== 0 || version.stdout.trim() !== manifest.version)
     throw new Error("package CLI version differs from package.json");
-  const modules = ["source-identity"];
-  const expectedExports = [
-    "./package.json",
-    ...modules.flatMap((name) => [`./build/${name}`, `./${name}`]),
-  ].sort();
+  const sourceIdentityPath = "./build/source-identity";
+  const expectedExports = [sourceIdentityPath, "./package.json"];
   if (JSON.stringify(Object.keys(manifest.exports).sort()) !== JSON.stringify(expectedExports))
-    throw new Error(
-      "package must export only explicit build APIs, compatibility aliases and metadata",
-    );
+    throw new Error("package must export only the source identity build API and metadata");
   if (manifest.exports["./package.json"] !== "./package.json")
     throw new Error("package metadata export differs");
-  for (const name of modules) {
-    for (const path of [`./build/${name}`, `./${name}`]) {
-      const entry = manifest.exports[path];
-      if (
-        entry === undefined ||
-        typeof entry === "string" ||
-        entry.types !== `./dist/${name}.d.ts` ||
-        entry.import !== `./dist/${name}.js` ||
-        JSON.stringify(Object.keys(entry).sort()) !== JSON.stringify(["import", "types"]) ||
-        !existsSync(join(pkg, entry.types)) ||
-        !existsSync(join(pkg, entry.import))
-      ) {
-        throw new Error("package build API or compatibility target differs: " + path);
-      }
-    }
+  const entry = manifest.exports[sourceIdentityPath];
+  if (
+    entry === undefined ||
+    typeof entry === "string" ||
+    entry.types !== "./dist/source-identity.d.ts" ||
+    entry.import !== "./dist/source-identity.js" ||
+    JSON.stringify(Object.keys(entry).sort()) !== JSON.stringify(["import", "types"]) ||
+    !existsSync(join(pkg, entry.types)) ||
+    !existsSync(join(pkg, entry.import))
+  ) {
+    throw new Error("package source identity export target differs");
   }
   const imports = Object.fromEntries(
     BUNDLES.map((bundle) => [bundle, nodeImports(join(pkg, bundle))]),
@@ -161,14 +152,6 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
   if (manifest.dependencies !== undefined)
     throw new Error("package must not declare runtime dependencies");
   const built = { version: bundledCoordinationKit(root) };
-  node(pkg, "--input-type=module", [
-    "-e",
-    `for (const name of ${JSON.stringify(modules)}) {
-      const canonical = await import('@andornaut/delivery-kit/build/' + name);
-      const alias = await import('@andornaut/delivery-kit/' + name);
-      if (canonical !== alias) throw new Error('compatibility alias has a separate module: ' + name);
-    }`,
-  ]);
   node(pkg, "--input-type=module", [
     "-e",
     "import { snapshotSourceIdentity, restoreSourceIdentity, SourceIdentityError } " +
@@ -194,11 +177,6 @@ restoreSourceIdentity({ workRoot: "/work", artifactDir: "/artifact" }, { expecte
 export { commit, dirty, snapshotSourceIdentity, restoreSourceIdentity, SourceIdentityError };
 `;
   writeFileSync(source, consumerSource);
-  const aliasSource = join(consumer, "compatibility.mts");
-  writeFileSync(
-    aliasSource,
-    consumerSource.replaceAll("@andornaut/delivery-kit/build/", "@andornaut/delivery-kit/"),
-  );
   node(consumer, join(root, "node_modules/typescript-7/bin/tsc"), [
     "--noEmit",
     "--strict",
@@ -213,7 +191,6 @@ export { commit, dirty, snapshotSourceIdentity, restoreSourceIdentity, SourceIde
     "--typeRoots",
     join(root, "node_modules/@types"),
     source,
-    aliasSource,
   ]);
   const result = {
     version: 1,
@@ -227,9 +204,7 @@ export { commit, dirty, snapshotSourceIdentity, restoreSourceIdentity, SourceIde
     bundleImports: imports,
     nodeNextExports: {
       source: "extracted-package",
-      canonicalSpecifiers: modules.map((name) => `@andornaut/delivery-kit/build/${name}`),
-      compatibilitySpecifiers: modules.map((name) => `@andornaut/delivery-kit/${name}`),
-      compatibilityModuleIdentity: "equal",
+      canonicalSpecifiers: ["@andornaut/delivery-kit/build/source-identity"],
       classification: "node-build-operations-only",
       status: "passed",
     },

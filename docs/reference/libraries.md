@@ -1,20 +1,11 @@
 # Libraries
 
-The public Node build API: its subpath and compatibility alias, and the source identity library.
+The public Node build API for exact source identity.
 
 ## Public build API
 
 The library API is a Node build and operations tool, not an API for the running game. Import its
-explicit canonical subpath:
-
-| Canonical subpath                               | Purpose                                              | Deprecated compatibility alias            |
-| ----------------------------------------------- | ---------------------------------------------------- | ----------------------------------------- |
-| `@andornaut/delivery-kit/build/source-identity` | Exact Git identity capture and isolated restoration. | `@andornaut/delivery-kit/source-identity` |
-
-The alias resolves to the same bundle and declarations as its canonical path. Known consumers
-include Ada the Navigator's source-identity integration. CLEANUP (added 2026-11-15): remove the
-compatibility alias only after the known consumer owners confirm migration to the canonical path.
-Use the canonical path in new integrations.
+explicit subpath `@andornaut/delivery-kit/build/source-identity`.
 
 The registry, transport, accounting and protocol subpaths and their unprefixed aliases moved to
 `@andornaut/coordination-kit/build/registry`, `/build/transport`, `/build/accounting` and
