@@ -6,7 +6,7 @@ export const PACKAGE = "@andornaut/delivery-kit";
  * runner accepts. A result from a CLI outside it defers reviews and event delivery.
  */
 export const COORDINATOR_CLI_RANGE = ">=3.0.0 <12.0.0";
-export const APP_COORDINATOR_CLI_RANGE = ">=7.8.0 <13.0.0";
+export const APP_COORDINATOR_CLI_RANGE = ">=7.8.0 <14.0.0";
 
 declare const __DK_VERSION__: string;
 /** The delivery-kit version the build embedded; source runs report "0.0.0-source". */

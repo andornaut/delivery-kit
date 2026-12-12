@@ -1,4 +1,5 @@
-import { copyFileSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { expect } from "vitest";
@@ -6,8 +7,9 @@ import { expect } from "vitest";
 import { cli, execute, impl, startRunner } from "../lib/adapter.ts";
 import { contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
 import { admissionRef, commitWorkflow, serveDeployment } from "../lib/protected-delivery.ts";
+import { iso } from "../lib/review.ts";
 import { at } from "../lib/time.ts";
-import { KIT_ROOT, type Workspace, writeJson } from "../lib/workspace.ts";
+import { COORDINATOR_CLI, KIT_ROOT, type Workspace, writeJson } from "../lib/workspace.ts";
 
 const CLAUDE_OPERATOR = "00000000-0000-4000-8000-000000000101";
 const CODEX_OPERATOR = "00000000-0000-4000-8000-000000000202";
@@ -109,6 +111,13 @@ suite("standalone delivery with configured roles", () => {
           wakeMinutes: [17],
         });
         selectCoordinationAdapter(ws);
+        ws.env.NODE_OPTIONS = [
+          ws.baseEnv().NODE_OPTIONS,
+          `--import=${new URL("../lib/trace-coordination-kit.mjs", import.meta.url).href}`,
+        ]
+          .filter(Boolean)
+          .join(" ");
+        ws.env.DK_TRACE_COORDINATOR_CLI = join(ws.coordinator, COORDINATOR_CLI);
       }
       const check = await execute(impl.checkConfig(ws));
       expect(check.code, check.stderr).toBe(0);
@@ -124,7 +133,7 @@ suite("standalone delivery with configured roles", () => {
         if (appMode) {
           const review = `bus: scheduled review ${at(17)}`;
           await runner.until(() => runner.output().stdout.includes(review));
-          expect(runner.output().stdout).toContain("inside >=7.8.0 <13.0.0");
+          expect(runner.output().stdout).toContain("inside >=7.8.0 <14.0.0");
           expect(runner.output().stdout).toContain(`${review}: skipped nothing-due`);
           await runner.until(() => ws.events().some((event) => event.type === "scheduled-status"));
           await runner.until(
@@ -144,11 +153,64 @@ suite("standalone delivery with configured roles", () => {
       ]);
       expectDelivery(ws, head, true);
       if (appMode) {
+        const child = join(ws.coordinator, COORDINATOR_CLI);
+        const distSha256 = createHash("sha256").update(readFileSync(child)).digest("hex");
+        const { version } = JSON.parse(
+          readFileSync(join(dirname(dirname(child)), "package.json"), "utf8"),
+        ) as { version: string };
+        const slot = iso(at(17));
+        const reviewArgs = ["review", "deliver", "--app", ws.game, "--slot", slot];
+        const ingestArgs = ["events", "ingest", "--app", ws.game];
+        const calls = ws.coordinatorCalls().map((call) => call.args);
+        expect(calls).toContainEqual(["--version", "--json"]);
+        expect(calls.filter((args) => args[0] === "review")).toEqual([reviewArgs]);
+        expect(calls).toContainEqual(ingestArgs);
+        expect(calls.flat()).not.toContain("--game");
+        expect(ws.readJson("seam.json")).toMatchObject({ distSha256, version });
+
         ws.updateCoordinatorConfig({ wakeMinutes: [] });
         const adapter = join(
           ws.coordinator,
           "node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs",
         );
+        const cursor = ws.readJson("events.cursor");
+        expect(cursor.offset).toBe(Buffer.byteLength(ws.read("events.jsonl")));
+        for (const entry of [child, adapter]) {
+          const invoke = (args: string[]) =>
+            execute({
+              argv: [process.execPath, entry, "--root", ws.coordinator, ...args],
+              cwd: ws.coordinator,
+              env: ws.baseEnv(),
+            });
+          const identity = await invoke(["--version", "--json"]);
+          expect(identity.code, identity.stderr).toBe(0);
+          expect(JSON.parse(identity.stdout)).toEqual({ distSha256, schema: 1, version });
+          const review = await invoke(reviewArgs);
+          expect(review.code, review.stderr).toBe(0);
+          expect(JSON.parse(review.stdout)).toMatchObject({
+            appId: ws.game,
+            cli: { distSha256, version },
+            kind: "review-deliver",
+            schema: 1,
+            slot,
+          });
+          const replay = await invoke(ingestArgs);
+          expect(replay.code, replay.stderr).toBe(0);
+          expect(JSON.parse(replay.stdout)).toMatchObject({
+            appId: ws.game,
+            cli: { distSha256, version },
+            ingested: 0,
+            kind: "events-ingest",
+            reason: "no-events",
+            schema: 1,
+            status: "skipped",
+          });
+          const failure = await invoke(["events", "ingest", "--app", "unknown-app"]);
+          expect(failure.code).not.toBe(0);
+          expect(failure.stdout).toBe("");
+          expect(ws.readJson("events.cursor")).toEqual(cursor);
+          expect(ws.exists("events.quarantine.jsonl")).toBe(false);
+        }
         const projected = await execute({
           argv: [process.execPath, adapter, "--root", ws.coordinator, "workspace", "--json"],
           cwd: ws.coordinator,

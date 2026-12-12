@@ -21,9 +21,9 @@ describe("satisfies", () => {
 });
 
 describe("ranges", () => {
-  it("accepts 3.x through 11.x coordinator CLIs and a 7.8 through 11.x bundle", () => {
+  it("accepts 3.x through 11.x coordinator CLIs and 7.8 through 13.x app CLIs", () => {
     expect(COORDINATOR_CLI_RANGE).toBe(">=3.0.0 <12.0.0");
-    for (const [version, cli, bundle] of [
+    for (const [version, legacy, app] of [
       ["2.0.0", false, false],
       ["2.0.1", false, false],
       ["3.0.0", true, false],
@@ -52,10 +52,11 @@ describe("ranges", () => {
       ["11.0.0", true, true],
       ["11.99.0", true, true],
       ["12.0.0", false, true],
-      ["13.0.0", false, false],
+      ["13.0.0", false, true],
+      ["14.0.0", false, false],
     ] as const) {
-      expect(satisfies(COORDINATOR_CLI_RANGE, version), version).toBe(cli);
-      expect(satisfies(APP_COORDINATOR_CLI_RANGE, version), version).toBe(bundle);
+      expect(satisfies(COORDINATOR_CLI_RANGE, version), version).toBe(legacy);
+      expect(satisfies(APP_COORDINATOR_CLI_RANGE, version), version).toBe(app);
     }
   });
 });
