@@ -8,6 +8,7 @@ const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const ENTRIES = [
   { entry: "src/bin.ts", name: "cli" },
   { entry: "src/source-identity.ts", name: "source-identity" },
+  { entry: "src/lib/role-admission.ts", name: "role-admission" },
 ];
 
 for (const [index, { entry, name }] of ENTRIES.entries()) {

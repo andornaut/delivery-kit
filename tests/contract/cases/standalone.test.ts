@@ -21,12 +21,17 @@ const RUNNER_GRANTS = [OPERATE, REVIEW, INGEST];
 
 function selectCoordinationAdapter(ws: Workspace): void {
   ws.installReleasedCoordinatorCli("coordination-kit-app-fixture");
-  const module = "adapters/coordination-kit.mjs";
-  const path = `node_modules/@andornaut/delivery-kit/${module}`;
-  const target = join(ws.coordinator, path);
-  mkdirSync(dirname(target), { recursive: true });
-  copyFileSync(join(KIT_ROOT, module), target);
-  writeJson(join(ws.coordinator, "delivery-adapter.json"), { path, schema: 1 });
+  const directory = "node_modules/@andornaut/delivery-kit";
+  const adapter = "adapters/coordination-kit.mjs";
+  for (const file of [adapter, "dist/role-admission.js"]) {
+    const target = join(ws.coordinator, directory, file);
+    mkdirSync(dirname(target), { recursive: true });
+    copyFileSync(join(KIT_ROOT, file), target);
+  }
+  writeJson(join(ws.coordinator, "delivery-adapter.json"), {
+    path: `${directory}/${adapter}`,
+    schema: 1,
+  });
 }
 
 function grant(ws: Workspace, role: string, permissions: string[]) {

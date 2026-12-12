@@ -1,7 +1,8 @@
 // Optional workspace adapter. Install Coordination Kit at the selected workspace root.
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   appLayout,
   loadLayout,
@@ -17,6 +18,8 @@ import {
   CANONICAL_UUID,
   loadReportsConfig,
 } from "@andornaut/coordination-kit/build/shared";
+
+import { DELIVERY_ADMISSION_PIN, withDeliveryAdmission } from "../dist/role-admission.js";
 
 const NATIVE_ENV = {
   claude: "CLAUDE_CODE_SESSION_ID",
@@ -114,12 +117,11 @@ function forwardsToCoordinationKit(args) {
   );
 }
 
-function main([rootFlag, root, ...args]) {
-  if (rootFlag !== "--root" || !root || !isAbsolute(root)) {
-    throw new Error("--root must name an absolute coordinator workspace");
-  }
-  const workspaceRoot = realpathSync(root);
+function dispatch(workspaceRoot, args) {
   if (forwardsToCoordinationKit(args)) {
+    if (lstatSync(join(workspaceRoot, DELIVERY_ADMISSION_PIN), { throwIfNoEntry: false })) {
+      throw new Error("Selected delivery requires the qualified owner dispatcher");
+    }
     const cli = join(workspaceRoot, "node_modules/@andornaut/coordination-kit/dist/cli.js");
     const result = spawnSync(process.execPath, [cli, "--root", workspaceRoot, ...args], {
       cwd: workspaceRoot,
@@ -152,7 +154,16 @@ function main([rootFlag, root, ...args]) {
 }
 
 try {
-  process.exitCode = main(process.argv.slice(2));
+  const [rootFlag, root, ...args] = process.argv.slice(2);
+  if (rootFlag !== "--root" || !root || !isAbsolute(root)) {
+    throw new Error("--root must name an absolute coordinator workspace");
+  }
+  const workspace = realpathSync(root);
+  process.exitCode = await withDeliveryAdmission(
+    workspace,
+    fileURLToPath(new URL("..", import.meta.url)),
+    () => dispatch(workspace, args),
+  );
 } catch (error) {
   process.stderr.write(`delivery-adapter: ${error.message}\n`);
   process.exitCode = 1;

@@ -345,6 +345,33 @@ fields remain null in new runner records.
   against the installed archive. It refuses new departures after the selected
   installation changes, pending controlled idle replacement.
 
+## Selected runner admission
+
+A qualified coordinator launcher uses the installed package's
+`dist/role-admission.js` entry and calls
+`runDeliverySuccessor(workspaceRoot, packageRoot, owner, argv, reply)`.
+The owner supplies `provider`, the pinned successor `input`, the independent
+CK `buildSha256` and optional `nativeProvider`. Its `verifyPackage(packageRoot)`
+must verify the exact installed Coordination Kit artifact and return the pinned
+companion CLI `{version, distSha256}`.
+
+The launcher passes the app probe, review and ingest arguments without a root
+override. The function acquires Delivery Kit admission, invokes Coordination
+Kit's selected dispatcher with its own consumer pin and calls
+`reply({code, stdout, stderr})` while Delivery Kit admission is still held.
+Keep final output and any caller receipt inside that callback.
+
+The workspace's `.coordination-kit/delivery-kit-admission.json` pins
+`schema: 1`, `directory`, `epoch`, `openSha256` and `buildSha256`. The
+owner provides the epoch and digest independently. Compute the Delivery Kit
+build digest with `deliveryKitBuildSha256(packageRoot)` from the same package
+entry. That digest covers the CLI, packaged adapter and admission module.
+
+The packaged CLI and adapter continue their ordinary operation in an
+unenrolled workspace. Enrolled forwarding requires the qualified owner
+dispatcher. The launcher and native custody provider remain the owner's
+scope and require their own qualification.
+
 ## Status provenance
 
 `status --app ID` includes `provenance` in its existing JSON report:

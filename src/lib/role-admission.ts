@@ -1,0 +1,220 @@
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { fileSha256 } from "./files.ts";
+import { CANONICAL_UUID, isRecord } from "./values.ts";
+
+export const DELIVERY_ADMISSION_PIN = ".coordination-kit/delivery-kit-admission.json";
+
+const buildFiles = [
+  "dist/cli.js",
+  "adapters/coordination-kit.mjs",
+  "dist/role-admission.js",
+] as const;
+const sha256 = /^(?!0{64}$)[a-f0-9]{64}$/;
+
+interface AdmissionPin {
+  readonly directory: string;
+  readonly epoch: string;
+  readonly openSha256: string;
+  readonly buildSha256: string;
+}
+
+interface CompanionIdentity {
+  readonly version: string;
+  readonly distSha256: string;
+}
+
+/** Supplied by the deployment owner, independent of the open admission record. */
+interface SuccessorOwner {
+  readonly buildSha256: string;
+  readonly input: unknown;
+  readonly nativeProvider?: unknown;
+  readonly provider: unknown;
+  readonly verifyPackage: (packageRoot: string) => CompanionIdentity;
+}
+
+interface CommandResult {
+  readonly code: number;
+  readonly stderr: string;
+  readonly stdout: string;
+}
+
+type Admit = <T>(
+  binding: AdmissionPin & { readonly consumer: "deliveryKit" },
+  run: () => Promise<T> | T,
+) => Promise<T>;
+
+function packageFile(root: string, name: string): string {
+  const file = join(root, name);
+  if (!lstatSync(file).isFile() || realpathSync(file) !== file) {
+    throw new Error(`Invalid role admission package file: ${name}`);
+  }
+  return file;
+}
+
+/** Hash path, byte count and raw bytes in the fixed order above. */
+export function deliveryKitBuildSha256(packageRoot: string): string {
+  const root = realpathSync(packageRoot);
+  const digest = createHash("sha256");
+  for (const file of buildFiles) {
+    const bytes = readFileSync(packageFile(root, file));
+    digest.update(`${file}\0${bytes.length}\0`).update(bytes);
+  }
+  return digest.digest("hex");
+}
+
+function readPin(workspace: string): AdmissionPin | undefined {
+  const file = join(workspace, DELIVERY_ADMISSION_PIN);
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (stat === undefined) {
+    return undefined;
+  }
+  if (!stat.isFile() || stat.nlink !== 1 || realpathSync(file) !== file) {
+    throw new Error("Invalid Delivery Kit role admission pin file");
+  }
+  let pin: unknown;
+  try {
+    pin = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new Error("Invalid Delivery Kit role admission pin");
+  }
+  if (
+    !isRecord(pin) ||
+    Object.keys(pin).length !== 5 ||
+    pin.schema !== 1 ||
+    typeof pin.directory !== "string" ||
+    !isAbsolute(pin.directory) ||
+    typeof pin.epoch !== "string" ||
+    !CANONICAL_UUID.test(pin.epoch) ||
+    typeof pin.openSha256 !== "string" ||
+    !sha256.test(pin.openSha256) ||
+    typeof pin.buildSha256 !== "string" ||
+    !sha256.test(pin.buildSha256)
+  ) {
+    throw new Error("Invalid Delivery Kit role admission pin");
+  }
+  const { buildSha256, directory, epoch, openSha256 } = pin;
+  return { buildSha256, directory, epoch, openSha256 };
+}
+
+function coordinationKitRoot(workspace: string): string {
+  // Resolve this workspace's installation, including its managed package symlink.
+  const root = realpathSync(join(workspace, "node_modules/@andornaut/coordination-kit"));
+  const manifest: unknown = JSON.parse(readFileSync(packageFile(root, "package.json"), "utf8"));
+  if (!isRecord(manifest) || manifest.name !== "@andornaut/coordination-kit") {
+    throw new Error("Invalid workspace Coordination Kit package");
+  }
+  return root;
+}
+
+async function installedAdmission(root: string): Promise<Admit> {
+  const entry = pathToFileURL(packageFile(root, "dist/shared.js")).href;
+  // eslint-disable-next-line no-restricted-syntax -- Enrolled workspaces load their installed admission runtime.
+  const shared: unknown = await import(entry);
+  if (!isRecord(shared) || typeof shared.withRoleAdmissionV1 !== "function") {
+    throw new Error("Workspace Coordination Kit does not support role admission");
+  }
+  return shared.withRoleAdmissionV1 as Admit;
+}
+
+function checkBuild(packageRoot: string, pin: AdmissionPin): void {
+  if (deliveryKitBuildSha256(packageRoot) !== pin.buildSha256) {
+    throw new Error("Delivery Kit role admission build pin mismatch");
+  }
+}
+
+/** Enter admission before invoking any managed operation and await its final receipt. */
+export async function withDeliveryAdmission<T>(
+  workspaceRoot: string,
+  packageRoot: string,
+  run: () => Promise<T> | T,
+): Promise<T> {
+  const workspace = realpathSync(workspaceRoot);
+  const pin = readPin(workspace);
+  if (pin === undefined) {
+    return run();
+  }
+
+  checkBuild(packageRoot, pin);
+  const admit = await installedAdmission(coordinationKitRoot(workspace));
+  return admit({ ...pin, consumer: "deliveryKit" }, run);
+}
+
+/** Use the selected-generation dispatcher and hold DK admission through the final reply. */
+export async function runDeliverySuccessor<T>(
+  workspaceRoot: string,
+  packageRoot: string,
+  owner: SuccessorOwner,
+  argv: readonly string[],
+  reply: (result: CommandResult) => Promise<T> | T,
+): Promise<T> {
+  const workspace = realpathSync(workspaceRoot);
+  const pin = readPin(workspace);
+  if (pin === undefined || !sha256.test(owner.buildSha256)) {
+    throw new Error("Selected delivery requires independently pinned DK and CK builds");
+  }
+  const args = [...argv];
+  const [command, verb, selector, app, option, slot] = args;
+  const probe = command === "--version" && verb === "--json" && args.length === 2;
+  if (
+    !probe &&
+    !(
+      selector === "--app" &&
+      app &&
+      ((command === "events" && verb === "ingest" && args.length === 4) ||
+        (command === "review" &&
+          verb === "deliver" &&
+          option === "--slot" &&
+          slot &&
+          args.length === 6))
+    )
+  ) {
+    throw new Error("Unsupported selected delivery command");
+  }
+  checkBuild(packageRoot, pin);
+  const root = coordinationKitRoot(workspace);
+  const expected = owner.verifyPackage(root);
+  if (fileSha256(packageFile(root, "dist/cli.js")) !== expected.distSha256) {
+    throw new Error("Selected Coordination Kit companion CLI digest mismatch");
+  }
+  const admit = await installedAdmission(root);
+  return admit({ ...pin, consumer: "deliveryKit" }, async () => {
+    const entry = pathToFileURL(packageFile(root, "dist/store.js")).href;
+    // eslint-disable-next-line no-restricted-syntax -- Selected delivery dispatches through the verified CK package.
+    const store: unknown = await import(entry);
+    if (!isRecord(store) || typeof store.runRoleSuccessorV1 !== "function") {
+      throw new Error("Workspace Coordination Kit does not support selected delivery");
+    }
+    const result: unknown = await store.runRoleSuccessorV1(
+      owner.provider,
+      owner.input,
+      { ...pin, buildSha256: owner.buildSha256, consumer: "coordinationKit" },
+      args,
+      probe ? undefined : owner.nativeProvider,
+    );
+    if (
+      !isRecord(result) ||
+      typeof result.code !== "number" ||
+      typeof result.stderr !== "string" ||
+      typeof result.stdout !== "string"
+    ) {
+      throw new Error("Invalid selected Coordination Kit response");
+    }
+    const { code, stderr, stdout } = result;
+    if (code === 0) {
+      const output: unknown = JSON.parse(stdout);
+      const identity = probe ? output : isRecord(output) ? output.cli : undefined;
+      if (
+        !isRecord(identity) ||
+        identity.version !== expected.version ||
+        identity.distSha256 !== expected.distSha256
+      ) {
+        throw new Error("Selected Coordination Kit response identity mismatch");
+      }
+    }
+    return reply({ code, stderr, stdout });
+  });
+}

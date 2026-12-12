@@ -93,6 +93,7 @@ describe("packed package", () => {
     expect(files.filter((path) => path.startsWith("docs/work/"))).toEqual([]);
     expect(dist.filter((path) => !path.startsWith("dist/types/"))).toEqual([
       "dist/cli.js",
+      "dist/role-admission.js",
       "dist/source-identity.d.ts",
       "dist/source-identity.js",
     ]);
@@ -101,6 +102,7 @@ describe("packed package", () => {
     ).toEqual([]);
     expect(readdirSync(join(root, "dist")).sort()).toEqual([
       "cli.js",
+      "role-admission.js",
       "source-identity.d.ts",
       "source-identity.js",
       "types",

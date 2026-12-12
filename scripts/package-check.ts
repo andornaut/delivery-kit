@@ -58,7 +58,7 @@ export function packagedDocs(root: string): string[] {
 }
 
 /** The bundles the package ships; each must import only node: builtins. */
-export const BUNDLES = ["dist/cli.js", "dist/source-identity.js"];
+export const BUNDLES = ["dist/cli.js", "dist/source-identity.js", "dist/role-admission.js"];
 
 /** The module specifiers a bundle imports or re-exports, statically or dynamically. */
 export function bundleSpecifiers(text: string): string[] {
