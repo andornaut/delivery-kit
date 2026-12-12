@@ -105,7 +105,7 @@ suite("standalone delivery with configured roles", () => {
       if (appMode) {
         ws.env.CLAUDE_CODE_SESSION_ID = CLAUDE_OPERATOR;
         ws.updateCoordinatorConfig({
-          permissions: grant(ws, operator, RUNNER_GRANTS),
+          permissions: grant(ws, operator, [REVIEW, INGEST]),
           wakeMinutes: [17],
         });
         ws.installReleasedCoordinatorCli();
@@ -260,14 +260,10 @@ suite("app delivery authorization", () => {
     { caller: "unknown", words: ["request", "--id", "unauthorized"] },
     { caller: "other app's owner", words: ["request", "--id", "unauthorized"] },
     { caller: "held", words: ["request", "--id", "unauthorized"] },
-    { caller: "missing operate", words: ["request", "--id", "unauthorized"] },
+    { caller: "held", words: ["runner", "start"] },
     { caller: "unbound", words: control("publisher") },
     { caller: "unbound", words: control("publisher").slice(0, -2) },
     { caller: "spoofed requester", words: control(releaser) },
-    { caller: "missing review", words: ["run"] },
-    { caller: "missing ingest", words: ["run"] },
-    { caller: "missing review", words: ["runner", "start"] },
-    { caller: "missing ingest", words: ["runner", "start"] },
     { caller: "other app's owner", words: ["runner", "stop"] },
   ];
   contract.each(denials)("$caller cannot invoke $words", async ({ caller, words }) => {
@@ -280,7 +276,7 @@ suite("app delivery authorization", () => {
     });
     catalog.installReleasedCoordinatorCli();
     selectCoordinationAdapter(catalog);
-    const ledger = workspace({
+    workspace({
       alongside: catalog,
       deliveryState: null,
       game: "ledger",
@@ -298,30 +294,12 @@ suite("app delivery authorization", () => {
         [releaser]: { conversations: { codex: CODEX_OPERATOR }, harness: "codex" },
       },
     });
-    const missing: Partial<Record<string, string>> = {
-      "missing ingest": INGEST,
-      "missing operate": OPERATE,
-      "missing review": REVIEW,
-    };
-    const publisherGrants = RUNNER_GRANTS.filter((permission) => permission !== missing[caller]);
-    catalog.updateCoordinatorConfig({
-      permissions: {
-        publisher: {
-          apps: { [catalog.game]: publisherGrants, [ledger.game]: RUNNER_GRANTS },
-          workspace: [],
-        },
-        [releaser]: {
-          apps: { [catalog.game]: RUNNER_GRANTS, [ledger.game]: RUNNER_GRANTS },
-          workspace: [],
-        },
-      },
-    });
     if (caller === "other app's owner") {
       catalog.env.CODEX_THREAD_ID = CODEX_OPERATOR;
     } else if (caller !== "unbound") {
       catalog.env.CLAUDE_CODE_SESSION_ID = caller === "unknown" ? REVIEWER : CLAUDE_OPERATOR;
     }
-    // A broken lock prevents an unexpected resident from starting if the permission check regresses.
+    // A broken lock prevents an unexpected resident from starting if authorization regresses.
     if (words[0] === "run" || words[1] === "start") catalog.write("runner.lock/sentinel", "");
     const before = catalog.list();
     const result = await cli(catalog, words);

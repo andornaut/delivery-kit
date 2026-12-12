@@ -67,3 +67,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | dk-0095 | Publish Coordination Kit 12 app-mode support                          | [dk-0095.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0095.md) |
 | dk-0096 | Support pinned archive installs for non-JavaScript apps               | [dk-0096.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0096.md) |
 | dk-0097 | Simplify CLI dispatch and validation internals                        | [dk-0097.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0097.md) |
+| dk-0098 | Use the active bus owner as delivery authority                        | [dk-0098.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0098.md) |

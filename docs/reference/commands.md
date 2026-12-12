@@ -40,8 +40,9 @@ stop syntax and default timeout.
 In an `apps` workspace, `run`, `runner start`, `runner stop`, `request` and `control`
 require an active registry binding for the caller's exact native conversation ID
 (`CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID`). Its role must match
-`operations.<appId>.busOwner` and have `delivery:operate` for the app. `run` and
-`runner start` also require `review:deliver` and `events:ingest` for the same app.
+`operations.<appId>.busOwner`, own the app actively and be free of a role hold.
+Coordination Kit releases that check grants on review and event commands still
+need their own observer configuration.
 Coordinated `control` records the authenticated caller role. If supplied,
 `--requester ROLE` must match that role. Standalone `control` requires
 `--requester ROLE` for attribution.

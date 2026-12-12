@@ -43,9 +43,8 @@ and an adapter cannot select the same root.
 The optional module at `node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs`
 uses the separately installed Coordination Kit. The workspace selects it explicitly.
 The module supports Coordination Kit app workspaces and uses public registry,
-reports and review contracts. The adapter reads the workspace's configured
-`permissions` grants directly, including when Coordination Kit omits them from
-its normalized layout.
+reports and review contracts. The packaged adapter authorizes the app's active
+bus owner through the registered native conversation.
 
 Delivery Kit invokes the module with the running Node binary and
 `--root WORKSPACE` before the adapter arguments. Commands print one JSON line
@@ -89,11 +88,9 @@ Each `apps.<id>` entry has a display `name`, repository `path` and a non-empty l
 exact registry role keys in `roles`. A solo repo can set `path` to `"."`. Role keys such as
 `operator` and `reports/operator` are used verbatim by the registry, the route and reports.
 
-Declare grants under `permissions.<role>` with a `workspace` array and an `apps` map from
-app IDs to grant arrays. Use an empty `workspace` array for a role whose grants apply only
-to named apps. Set the app's `operations.<id>.busOwner` in the registry and grant that role
-`delivery:operate`, `review:deliver` and `events:ingest` for the app to run its resident.
-See [authorization](commands.md#app-mode-authorization) for command requirements.
+Set the app's `operations.<id>.busOwner` in the registry and bind that role
+to the native conversation running the app's resident. See
+[authorization](commands.md#app-mode-authorization) for command requirements.
 
 Canonical app workspaces use `.coordination-kit/apps/<id>/bus/` by default. Set
 `"appStateRoot": "var"` to keep an existing bus under `var/` during a layout migration.
@@ -114,7 +111,7 @@ The [`games` configuration](https://github.com/andornaut/delivery-kit/blob/v8.8.
 requires a compatible consumer adapter. The supplied adapter accepts only `apps` workspaces.
 Each `games.<id>` entry has `name`, `path` and unqualified `roles`.
 The corresponding registry role keys are `<id>/<role>`, plus the shared role names.
-`permissions` and `appStateDir` are app-mode fields. A `games` config always uses the
+`appStateDir` is an app-mode field. A `games` config always uses the
 `games/<id>/bus/` subdirectory. It can set `"appStateRoot": "var"` as well.
 
 ## App `delivery-kit.json`

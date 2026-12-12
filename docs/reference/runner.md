@@ -2,7 +2,7 @@
 
 Launch one resident per app from the app's canonical checkout, using its installed Delivery Kit.
 In app mode, launch from the active bus owner's environment with the
-[required grants](commands.md#app-mode-authorization).
+[registered binding](commands.md#app-mode-authorization).
 
 ```bash
 cd /absolute/path/to/app \

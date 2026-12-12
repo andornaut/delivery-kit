@@ -1,6 +1,6 @@
 // Optional workspace adapter. Install Coordination Kit at the selected workspace root.
 import { spawnSync } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import {
   appLayout,
@@ -34,36 +34,7 @@ function workspace(layout) {
   return { schema: 1, timezone, wakeMinutes, apps };
 }
 
-function own(object, key) {
-  return object &&
-    typeof object === "object" &&
-    !Array.isArray(object) &&
-    Object.hasOwn(object, key)
-    ? object[key]
-    : undefined;
-}
-
-function configuredGrants(layout, role, appId) {
-  // Coordination Kit no longer exposes grants in its validated layout.
-  const config = JSON.parse(readFileSync(layout.configFile, "utf8"));
-  const roleGrants = own(own(config, "permissions"), role);
-  const workspace = own(roleGrants, "workspace");
-  const apps = own(roleGrants, "apps");
-  const app = own(apps, appId);
-  if (
-    !apps ||
-    typeof apps !== "object" ||
-    Array.isArray(apps) ||
-    !Array.isArray(workspace) ||
-    workspace.some((grant) => typeof grant !== "string") ||
-    (app !== undefined && (!Array.isArray(app) || app.some((grant) => typeof grant !== "string")))
-  ) {
-    throw new Error(`app ${appId} requires valid grants for its delivery operator`);
-  }
-  return new Set([...workspace, ...(app ?? [])]);
-}
-
-function authorize(layout, appId, supervise, env) {
+function authorize(layout, appId, env) {
   appLayout(layout, appId);
   const registry = readRegistry(layout);
   const role = registry.operations[appId]?.busOwner;
@@ -73,7 +44,7 @@ function authorize(layout, appId, supervise, env) {
     const nativeId = env[NATIVE_ENV[resolveHarness(registry, key)]];
     return nativeId && resolveConversation(registry, key) === nativeId;
   });
-  const record = own(registry.roles, role);
+  const record = Object.hasOwn(registry.roles, role) ? registry.roles[role] : undefined;
   if (
     matches.length !== 1 ||
     matches[0] !== role ||
@@ -81,14 +52,7 @@ function authorize(layout, appId, supervise, env) {
     record.phase === "held" ||
     record.phase === "source-held"
   ) {
-    throw new Error(`app ${appId} requires its active operator with delivery:operate`);
-  }
-  const grants = configuredGrants(layout, role, appId);
-  if (!grants.has("delivery:operate")) {
-    throw new Error(`app ${appId} requires delivery:operate`);
-  }
-  if (supervise && (!grants.has("review:deliver") || !grants.has("events:ingest"))) {
-    throw new Error(`app ${appId} runner requires review:deliver and events:ingest permissions`);
+    throw new Error(`app ${appId} requires its active bus owner`);
   }
   return { schema: 1, appId, role };
 }
@@ -179,7 +143,7 @@ function main([rootFlag, root, ...args]) {
     command === "authorize" &&
     (args.length === 3 || (args.length === 4 && modifier === "--supervise"))
   ) {
-    response = authorize(layout, appId, modifier === "--supervise", process.env);
+    response = authorize(layout, appId, process.env);
   } else {
     throw new Error("unsupported adapter command");
   }

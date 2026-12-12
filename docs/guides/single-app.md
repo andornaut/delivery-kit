@@ -31,9 +31,9 @@ free of `coordination-kit.json`, legacy `config.json`, and
 
 Install Coordination Kit separately. Use its app workspace configuration
 with the app at `.`, bind the operator's actual conversation in the registry,
-and assign that role as the app's `busOwner`. Grant the operator
-`delivery:operate`, `review:deliver`, and `events:ingest` on the app for
-runner supervision. Set `reports.recipient` to the bound role.
+and assign that role as the app's `busOwner`. Set `reports.recipient` to the bound
+role. With older Coordination Kit releases, follow their observer authorization
+requirements for review and event delivery.
 
 Delivery Kit 11.1 ships an optional [coordinated adapter](../reference/configuration.md#optional-coordinated-adapter).
 Select it in `delivery-adapter.json`. Install Coordination Kit separately in the same
