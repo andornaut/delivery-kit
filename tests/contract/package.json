@@ -14,7 +14,7 @@
   "devDependencies": {
     "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v11.2.1/coordination-kit-11.2.1.tgz",
     "@types/node": "24.19.5",
-    "coordination-kit-app-fixture": "https://github.com/andornaut/coordination-kit/releases/download/v12.5.0/coordination-kit-12.5.0.tgz",
+    "coordination-kit-app-fixture": "https://github.com/andornaut/coordination-kit/releases/download/v12.6.0/coordination-kit-12.6.0.tgz",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   }

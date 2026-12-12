@@ -37,7 +37,7 @@ requirements for review and event delivery.
 
 Delivery Kit 11.1 ships an optional [coordinated adapter](../reference/configuration.md#optional-coordinated-adapter).
 Select it in `delivery-adapter.json`. Install Coordination Kit separately in the same
-workspace. The contract harness qualifies the adapter with Coordination Kit 12.5.0.
+workspace. The contract harness qualifies the adapter with Coordination Kit 12.6.0.
 
 ```json
 {
