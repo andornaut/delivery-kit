@@ -22,6 +22,37 @@ of only types are written `import type`, so the cycle rule sees every runtime im
 Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgrading.md),
 [Developing](../guides/developing.md), [Compatibility and releases](../guides/developing.md#compatibility-and-releases).
 
+## Legacy workspace retirement
+
+The next major release may retire the coordinated `games` layout and legacy
+game wire format after the affected owners verify migration. The current
+release supports both workspace layouts. The standalone Delivery Kit workspace
+keeps its independent app configuration.
+
+1. Inventory the exact installed callers with their owners. Record the
+   workspace and adapter revisions, selected Coordination Kit version, status
+   and review parsers, and effective scheduled and external callers. Resolve
+   unavailable consumers before removing a contract they may still use.
+2. Qualify app mode on the existing runner version first. Migrate the workspace
+   map from `games` to `apps`, preserving each ID, repository and bus owner.
+   With Coordination Kit, `appStateDir: "games"` keeps the existing state
+   directory. Preserve the effective state root and review route. Qualify the
+   owner-selected adapter with `--app` and `appId`, including event ingestion.
+3. In a detached copy with real pre-existing records, compare the bus path,
+   control revision, request receipts, last push and CI state, pending
+   deployment and event cursor before and after migration. Ingest the
+   remaining legacy rows and newly written app rows. Verify replay adds no
+   duplicate records and drains to the exact cursor without quarantine.
+   Exercise the existing start, status and drained-stop commands on both
+   sides of the migration.
+4. Run each approved live migration at the existing owner's idle, drained
+   singleton boundary. Record exact pins, state readback and the next actual
+   review and departure. Keep each verified state directory in place.
+5. Remove the legacy projection and wire negotiation in the major release
+   once the consumer inventory and migration evidence are complete. Qualify
+   the exact replacement adapter and standalone runner, including earlier
+   state carried into app mode.
+
 ## Work items
 
 | ID      | Title                                                                 | Link                                                                                   |
