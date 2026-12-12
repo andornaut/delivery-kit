@@ -36,8 +36,9 @@ and assign that role as the app's `busOwner`. Grant the operator
 runner supervision. Set `reports.recipient` to the bound role.
 
 Delivery Kit 11.1 ships an optional [coordinated adapter](../reference/configuration.md#optional-coordinated-adapter).
-Select it in `delivery-adapter.json`. Pin Coordination Kit 11.2.1 or an independently
-qualified compatible release in the same workspace.
+Select it in `delivery-adapter.json`. Install Coordination Kit separately in the same
+workspace. Delivery Kit 11.2 qualifies the adapter with Coordination Kit 11.2.1 and
+12.0.0.
 
 ```json
 {
