@@ -58,6 +58,8 @@ it("resolves a workspace archive for a nested app and refuses an altered archive
     });
     writeFileSync(archivePath, "altered archive");
     expect(() => deliveryInstallation(workspace, repo)).toThrow("does not match its archive pin");
+    rmSync(join(workspace, "tool-pins.json"));
+    expect(() => deliveryInstallation(workspace, workspace)).toThrow("has no Delivery Kit pin");
   } finally {
     rmSync(workspace, { force: true, recursive: true });
   }

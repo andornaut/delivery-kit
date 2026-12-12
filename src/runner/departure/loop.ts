@@ -46,7 +46,7 @@ export async function departureLoop(
     } catch (error) {
       const detail = String(error);
       if (detail !== lastDenial) {
-        context.log(`bus: departure blocked by app operator authorization: ${detail}`);
+        context.log(`bus: departure admission blocked: ${detail}`);
         lastDenial = detail;
       }
       return false;

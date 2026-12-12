@@ -4,7 +4,7 @@
 // departure it compares them with the installed copy; on a mismatch it logs, emits one
 // deduplicated pin-mismatch event and finishes on the loaded code.
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { PACKAGE } from "../compatibility.ts";
@@ -100,6 +100,12 @@ export function deliveryInstallation(workspace: string, repo: string): Installat
     }
   }
   const installed = join(repo, "node_modules", PACKAGE);
+  if (
+    lstatSync(installed, { throwIfNoEntry: false })?.isSymbolicLink() &&
+    /^\.ck-tools\/delivery-kit\/[a-f0-9]{64}\/package$/.test(readlinkSync(installed))
+  ) {
+    throw new Error(`${manifestPath}: the archive installation has no Delivery Kit pin`);
+  }
   const cliPath = join(installed, "dist", "cli.js");
   return {
     archive: false,

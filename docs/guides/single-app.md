@@ -39,6 +39,13 @@ Delivery Kit 11.1 ships an optional [coordinated adapter](../reference/configura
 Select it in `delivery-adapter.json`. Install Coordination Kit separately in the same
 workspace. The contract harness qualifies the adapter with Coordination Kit 12.6.0.
 
+For an app without an npm manifest, use
+[Coordination Kit's archive installer](https://github.com/andornaut/coordination-kit/blob/v12.7.0/docs/guides/getting-started.md#install-pinned-archives-in-a-checkout).
+Pin both kits in the workspace's `tool-pins.json` and run the installer from that
+workspace. After changing a pin, rerun the installer and replace the runner at
+an idle, drained boundary. The runner checks the selected archive before
+admitting new departures.
+
 ```json
 {
   "schema": 1,
