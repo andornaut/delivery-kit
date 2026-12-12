@@ -28,7 +28,7 @@ interface CompanionIdentity {
 }
 
 /** Supplied by the deployment owner, independent of the open admission record. */
-interface SuccessorOwner {
+export interface SuccessorOwner {
   readonly buildSha256: string;
   readonly input: unknown;
   readonly nativeProvider?: unknown;
@@ -151,6 +151,18 @@ export async function runDeliverySuccessor<T>(
   argv: readonly string[],
   reply: (result: CommandResult) => Promise<T> | T,
 ): Promise<T> {
+  return dispatchDeliverySuccessor(workspaceRoot, packageRoot, owner, argv, reply);
+}
+
+export async function dispatchDeliverySuccessor<T>(
+  workspaceRoot: string,
+  packageRoot: string,
+  owner: SuccessorOwner,
+  argv: readonly string[],
+  reply: (result: CommandResult) => Promise<T> | T,
+  assertCurrent?: () => void,
+  signal?: AbortSignal,
+): Promise<T> {
   const workspace = realpathSync(workspaceRoot);
   const pin = readPin(workspace);
   if (pin === undefined || !sha256.test(owner.buildSha256)) {
@@ -188,6 +200,8 @@ export async function runDeliverySuccessor<T>(
     if (!isRecord(store) || typeof store.runRoleSuccessorV1 !== "function") {
       throw new Error("Workspace Coordination Kit does not support selected delivery");
     }
+    signal?.throwIfAborted();
+    assertCurrent?.();
     const result: unknown = await store.runRoleSuccessorV1(
       owner.provider,
       owner.input,
@@ -215,6 +229,7 @@ export async function runDeliverySuccessor<T>(
         throw new Error("Selected Coordination Kit response identity mismatch");
       }
     }
+    assertCurrent?.();
     return reply({ code, stderr, stdout });
   });
 }

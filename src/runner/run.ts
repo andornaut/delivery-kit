@@ -7,9 +7,9 @@ import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { VERSION } from "../compatibility.ts";
-import { ensureDir } from "../lib/files.ts";
+import { ensureDir, readText } from "../lib/files.ts";
 import { holdLock, LockBusy, type LockHandle } from "../lib/lock.ts";
-import { recordIdentity } from "../state/identity.ts";
+import { readIdentity, recordIdentity } from "../state/identity.ts";
 import { legacyOutboxIssue } from "../state/paths.ts";
 import {
   deliveryInstallation,
@@ -51,7 +51,21 @@ interface RunnerOptions {
   readonly authorizeDeparture?: () => void;
   /** The loaded bundle, for the pin guard; defaults to the running script. */
   readonly cliPath?: string;
+  /** Stop new observation passes after the host seals an idle drain. */
+  readonly allowObservation?: () => boolean;
+  /** Bind an in-process host to the exact resident after writing its identity and pin. */
+  readonly onStarted?: (resident: ResidentIdentity) => void;
   readonly signal: AbortSignal;
+}
+
+export interface ResidentIdentity {
+  readonly pid: number;
+  readonly token: string;
+  readonly stateDir: string;
+  readonly installation: PinIdentity;
+  readonly settled: () => boolean;
+  /** Refuse entry or receipt if this incarnation no longer owns the resident. */
+  readonly assertCurrent: () => void;
 }
 
 function holdSingleton(context: BusContext): LockHandle[] {
@@ -111,6 +125,9 @@ export async function runRunner(
   ensureDir(context.paths.dir);
   const locks = holdSingleton(context);
   let failed = false;
+  let residentActive = true;
+  let observing = false;
+  let probing = true;
   try {
     // Before any append: torn-tail repair and dedupe rebuild.
     context.events.open();
@@ -136,6 +153,36 @@ export async function runRunner(
       { cliPath, pid: process.pid, startedAt: context.clock.now() },
       loaded,
     );
+    if (options.onStarted !== undefined) {
+      if (runnerToken === undefined || signal.aborted) {
+        throw new RunnerRefused("cannot bind the resident without a current runner identity");
+      }
+      const token = runnerToken;
+      const assertCurrent = (): void => {
+        const identity = readIdentity(context.paths);
+        if (
+          !residentActive ||
+          identity === null ||
+          identity === "unreadable" ||
+          identity.pid !== process.pid ||
+          identity.state_dir !== context.paths.dir ||
+          identity.token !== token ||
+          identity.cli_sha256 !== loaded.cliSha256 ||
+          readText(context.paths.runnerLock)?.trim() !== token
+        ) {
+          throw new RunnerRefused("resident identity no longer matches this incarnation");
+        }
+      };
+      assertCurrent();
+      options.onStarted({
+        assertCurrent,
+        installation: loaded,
+        pid: process.pid,
+        settled: () => !observing && !probing && tasks.idle,
+        stateDir: context.paths.dir,
+        token,
+      });
+    }
     const guard = pinGuard(context, loaded);
     tasks.resume(context);
     // The seam never delays startup or a departure: the probe logs the CLI identity early, and
@@ -143,20 +190,33 @@ export async function runRunner(
     signal.addEventListener("abort", () => context.coordinator.stop(), { once: true });
     const startedKey = runnerToken ?? `${process.pid}:${context.clock.now()}`;
     const background = [
-      context.coordinator.probe(signal).then((cli) =>
-        context.events.started(startedKey, {
-          cliSha256: loaded.cliSha256,
-          coordinationKitVersion: cli?.version ?? null,
-          deliveryKitVersion: VERSION,
-          distSha256: cli?.distSha256 ?? null,
-          token: runnerToken ?? null,
+      context.coordinator
+        .probe(signal)
+        .then((cli) =>
+          context.events.started(startedKey, {
+            cliSha256: loaded.cliSha256,
+            coordinationKitVersion: cli?.version ?? null,
+            deliveryKitVersion: VERSION,
+            distSha256: cli?.distSha256 ?? null,
+            token: runnerToken ?? null,
+          }),
+        )
+        .finally(() => {
+          probing = false;
         }),
-      ),
       sampleResources(context, signal),
-      observer(context, signal, () => {
-        tasks.refresh(context);
-        tasks.observeDeployment(context);
-      }),
+      observer(
+        context,
+        signal,
+        () => {
+          tasks.refresh(context);
+          tasks.observeDeployment(context);
+        },
+        options.allowObservation,
+        (active) => {
+          observing = active;
+        },
+      ),
     ];
     let backgroundFailure: PromiseRejectedResult | undefined;
     try {
@@ -195,6 +255,8 @@ export async function runRunner(
     failed = true;
     throw error;
   } finally {
+    residentActive = false;
+    stop.abort();
     settleDeliveryRunner(context, failed ? "failed" : "stopped");
     unbindDeliveryRunner(context);
     for (const lock of locks.reverse()) {

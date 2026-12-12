@@ -372,6 +372,22 @@ unenrolled workspace. Enrolled forwarding requires the qualified owner
 dispatcher. The launcher and native custody provider remain the owner's
 scope and require their own qualification.
 
+### Selected resident lifecycle
+
+Run one app per dedicated owner process. Import
+`runSelectedDeliveryResident(workspaceRoot, packageRoot, owner, options)`
+from the admitted package entry. Supply `app`, `env`, an abort `signal` and
+`onStarted`. The existing bus paths, controls and singleton locks apply.
+Probe, review and ingest use the owner dispatcher in the same process.
+
+`onStarted` receives the host `pid`, incarnation `token`, `stateDir`,
+`installation`, `readback()` and `drain(timeoutMs)`. A drain fences new
+departures and waits for active work, callbacks and durable blockers. Abort
+only after a successful idle and drained readback. Wait for the entry to
+return and confirm both locks are free before replacement. A drain timeout
+restores admission in the same resident. The desired delivery control is
+independent of this lifecycle transition.
+
 ## Recent delivery status
 
 The default `status --app ID` response includes `delivery` for that app.

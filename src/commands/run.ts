@@ -2,13 +2,35 @@
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
 import { testOptions } from "../lib/overrides.ts";
 import { errorMessage } from "../lib/values.ts";
+import type { DeliveryApp } from "../lib/workspace.ts";
 import { busContext } from "../runner/context.ts";
 import { RunnerRefused, runRunner } from "../runner/run.ts";
-import { appLayout, loadLayout, resolveGame } from "./game.ts";
+import { appLayout, type Layout, loadLayout, resolveGame } from "./game.ts";
 import { deliveryOperator } from "./operator.ts";
 import { commandUsage, SPECS } from "./spec.ts";
 
 const USAGE = commandUsage("run");
+
+/** Recheck role authority and the app's original paths before admitting a departure. */
+export function authorizeResidentDeparture(
+  layout: Layout,
+  env: NodeJS.ProcessEnv,
+  game: DeliveryApp,
+): void {
+  const current = loadLayout(layout.root, env);
+  const app = appLayout(current, game.appId);
+  if (
+    current.mode !== "adapter" ||
+    layout.mode !== "adapter" ||
+    current.adapterPath !== layout.adapterPath ||
+    current.legacyWire !== layout.legacyWire ||
+    app.busDir !== game.busDir ||
+    app.repo !== game.repo
+  ) {
+    throw new Error("the app workspace layout changed; restart at a safe boundary");
+  }
+  deliveryOperator(current, env, game.appId, true);
+}
 
 export const run: Handler = async (io, root, args) => {
   const resolved = resolveGame(io, root, SPECS.run.options, USAGE, args);
@@ -17,22 +39,7 @@ export const run: Handler = async (io, root, args) => {
   }
   const { config, game, layout } = resolved;
   const authorizeDeparture =
-    layout.mode === "adapter"
-      ? () => {
-          const current = loadLayout(layout.root, io.env);
-          const app = appLayout(current, game.appId);
-          if (
-            current.mode !== "adapter" ||
-            current.adapterPath !== layout.adapterPath ||
-            current.legacyWire !== layout.legacyWire ||
-            app.busDir !== game.busDir ||
-            app.repo !== game.repo
-          ) {
-            throw new Error("the app workspace layout changed; restart at a safe boundary");
-          }
-          deliveryOperator(current, io.env, game.appId, true);
-        }
-      : undefined;
+    layout.mode === "adapter" ? () => authorizeResidentDeparture(layout, io.env, game) : undefined;
   try {
     if (layout.mode === "adapter") {
       deliveryOperator(layout, io.env, game.appId, true);

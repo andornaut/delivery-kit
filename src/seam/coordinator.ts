@@ -1,7 +1,7 @@
-// The review and event seam: the runner spawns the coordinator-installed coordination-kit CLI with
-// the running Node binary and reads one typed JSON result line from it. A failed spawn, a missing
-// or unreadable result, a nonzero exit, a timeout or an abort claims no delivery. The CLI owns the
-// per-slot receipt and dedupe; the runner keeps no slot receipt and never reads brief content.
+// The review and event seam reads one typed JSON result line from the coordinator CLI. The
+// runner normally spawns the installed CLI with the running Node binary. A selected dispatcher
+// runs the command and consumes its result within admission. The CLI owns per-slot receipt and
+// dedupe; the runner keeps no slot receipt and never reads brief content.
 import { type ChildProcess, spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { join } from "node:path";
@@ -35,9 +35,22 @@ const SEAM_TIMEOUT_MS = 45_000;
 const MAX_STDOUT = 1024 * 1024;
 const STDERR_TAIL = 2000;
 
+export interface CoordinatorCommandResult {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+/** Run a command and return its consumer's result before releasing admission. */
+export type CoordinatorDispatch = <T>(
+  args: readonly string[],
+  signal: AbortSignal,
+  consume: (result: CoordinatorCommandResult) => T,
+) => Promise<T>;
+
 type Spawned =
   | { readonly kind: "missing" }
-  | { readonly kind: "exited"; readonly code: number; readonly stdout: string; stderr: string }
+  | ({ readonly kind: "exited" } & CoordinatorCommandResult)
   | { readonly kind: "failed"; readonly why: string };
 
 function killGroup(child: ChildProcess): void {
@@ -134,9 +147,9 @@ export interface Coordinator {
    * undefined when it is unavailable.
    */
   probe(signal?: AbortSignal): Promise<CliIdentity | undefined>;
-  /** Kill every running child's process group. */
+  /** Signal dispatch admission to stop and kill every running child's process group. */
   stop(): void;
-  /** Settle every running child and queued ingest. */
+  /** Settle every running command and queued ingest. */
   drain(): Promise<void>;
 }
 
@@ -144,6 +157,8 @@ interface CoordinatorOptions {
   /** The coordinator root, passed as `--root` and used as the working directory. */
   readonly root: string;
   readonly cliPath?: string;
+  /** Selected in-process transport, bound to the coordinator root by the caller. */
+  readonly dispatch?: CoordinatorDispatch;
   readonly game: string;
   readonly appMode?: boolean;
   /** The coordinator `config.json` timezone the wake slots are selected in. */
@@ -193,9 +208,34 @@ export class CoordinatorCli implements Coordinator {
     this.#range = options.appMode === true ? APP_COORDINATOR_CLI_RANGE : COORDINATOR_CLI_RANGE;
   }
 
-  #spawn(args: readonly string[], signal?: AbortSignal): Promise<Spawned> {
+  #execute<T>(
+    args: readonly string[],
+    signal: AbortSignal | undefined,
+    consume: (result: Spawned) => T,
+  ): Promise<T> {
     const combined =
       signal === undefined ? this.#stop.signal : AbortSignal.any([this.#stop.signal, signal]);
+    const { dispatch } = this.#options;
+    if (dispatch !== undefined) {
+      const run = Promise.resolve()
+        .then(() =>
+          combined.aborted
+            ? consume({ kind: "failed", why: "aborted" })
+            : dispatch(args, combined, (result) => consume({ ...result, kind: "exited" })),
+        )
+        .catch((error: unknown) =>
+          consume({
+            kind: "failed",
+            why: combined.aborted ? "aborted" : `dispatch failed: ${String(error)}`,
+          }),
+        );
+      this.#running.add(run);
+      const remove = (): void => {
+        this.#running.delete(run);
+      };
+      void run.then(remove, remove);
+      return run;
+    }
     const run = runCli(
       {
         cliPath: this.#cliPath,
@@ -207,7 +247,7 @@ export class CoordinatorCli implements Coordinator {
     );
     this.#running.add(run);
     void run.finally(() => this.#running.delete(run));
-    return run;
+    return run.then(consume);
   }
 
   /** Record a CLI identity: log it when it changes and keep bus/seam.json current. */
@@ -253,14 +293,14 @@ export class CoordinatorCli implements Coordinator {
     };
   }
 
-  /** The result of one spawn, with the identity noted and the range applied. */
+  /** The result of one command, with the identity noted and the range applied. */
   async #call(expected: Expected, signal?: AbortSignal): Promise<SeamOutcome> {
     // The startup probe settles first, so the first call already knows the CLI identity.
     await this.#probing;
     if (this.#stop.signal.aborted || signal?.aborted === true) {
       return { claimed: false, why: "aborted" };
     }
-    const file = cliFileKey(this.#cliPath);
+    const file = this.#options.dispatch === undefined ? cliFileKey(this.#cliPath) : undefined;
     const prior = this.#identity;
     // An adapter can forward to a CLI that changes independently of its own file. Probe it
     // fresh, as in app mode. Direct legacy CLI calls can reuse an unchanged identity.
@@ -286,7 +326,12 @@ export class CoordinatorCli implements Coordinator {
       expected.kind === "review-deliver"
         ? ["review", "deliver", flag, expected.game, "--slot", expected.slot]
         : ["events", "ingest", flag, expected.game];
-    const spawned = await this.#spawn(args, signal);
+    return this.#execute(args, signal, (spawned) =>
+      this.#reviewOrIngestResult(expected, app, spawned),
+    );
+  }
+
+  #reviewOrIngestResult(expected: Expected, app: boolean, spawned: Spawned): SeamOutcome {
     if (spawned.kind === "missing") {
       return this.#unavailable();
     }
@@ -308,10 +353,15 @@ export class CoordinatorCli implements Coordinator {
   }
 
   /** A supported CLI identity, or a deferral or failure to report. */
-  async #probe(signal?: AbortSignal): Promise<CliIdentity | SeamOutcome> {
-    const file = cliFileKey(this.#cliPath);
+  #probe(signal?: AbortSignal): Promise<CliIdentity | SeamOutcome> {
+    const file = this.#options.dispatch === undefined ? cliFileKey(this.#cliPath) : undefined;
     this.#probedFile = undefined;
-    const spawned = await this.#spawn(["--version", "--json"], signal);
+    return this.#execute(["--version", "--json"], signal, (spawned) =>
+      this.#probeResult(file, spawned),
+    );
+  }
+
+  #probeResult(file: string | undefined, spawned: Spawned): CliIdentity | SeamOutcome {
     if (spawned.kind === "missing") {
       return this.#unavailable();
     }
@@ -322,7 +372,7 @@ export class CoordinatorCli implements Coordinator {
     if (typeof cli === "string") {
       return { claimed: false, why: `version probe: ${cli}` };
     }
-    if (file !== cliFileKey(this.#cliPath)) {
+    if (this.#options.dispatch === undefined && file !== cliFileKey(this.#cliPath)) {
       return { claimed: false, why: "coordinator CLI changed during version probe" };
     }
     if (!this.#note(cli)) {

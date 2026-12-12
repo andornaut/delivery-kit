@@ -51,7 +51,11 @@ function configStatus(identity: Record<string, unknown>): "changed" | "loaded" |
 }
 
 interface StatusReport {
+  readonly drained: boolean;
+  readonly idle: boolean;
+  readonly idle_blockers: string[];
   readonly provenance: ProvenanceReport;
+  readonly reporter_blockers: string[];
   readonly [key: string]: unknown;
 }
 

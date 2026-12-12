@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { coordinatorCliReport } from "../state/seam.ts";
 import { coordinatorCalls, installCoordinator, scriptCoordinator } from "../testing/coordinator.ts";
-import { COORDINATOR_CLI, CoordinatorCli } from "./coordinator.ts";
+import { COORDINATOR_CLI, CoordinatorCli, type CoordinatorDispatch } from "./coordinator.ts";
 
 const GAME = "fixture-game";
 // 2026-11-04 03:20 UTC, the :20 wake slot of 22:20 EST in America/Toronto.
@@ -24,7 +24,12 @@ afterEach(() => {
   }
 });
 
-function fixture(control?: Record<string, unknown>, timeoutMs?: number, appMode = false) {
+function fixture(
+  control?: Record<string, unknown>,
+  timeoutMs?: number,
+  appMode = false,
+  dispatch?: CoordinatorDispatch,
+) {
   const root = mkdtempSync(join(tmpdir(), "seam-"));
   roots.push(root);
   if (control !== undefined) {
@@ -41,6 +46,7 @@ function fixture(control?: Record<string, unknown>, timeoutMs?: number, appMode 
     root,
     seamFile,
     timezone: TIMEZONE,
+    ...(dispatch === undefined ? {} : { dispatch }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   });
   return {
@@ -88,6 +94,116 @@ function reviewRecords(root: string): string[] {
   const dir = join(root, "var", "games", GAME, "bus", "unblock", "review-deliver");
   return existsSync(dir) ? readdirSync(dir) : [];
 }
+
+describe("selected coordinator dispatch", () => {
+  const identity = { distSha256: SHA, version: "3.0.0" };
+  const reviewIdentity = { ...identity, distSha256: "d".repeat(64) };
+  const version = { code: 0, stderr: "", stdout: JSON.stringify({ ...identity, schema: 1 }) };
+
+  function reviewResult(slot = ISO) {
+    return {
+      code: 0,
+      stderr: "",
+      stdout: JSON.stringify({
+        cli: reviewIdentity,
+        detail: "review delivered",
+        game: GAME,
+        kind: "review-deliver",
+        reason: null,
+        schema: 1,
+        slot,
+        status: "delivered",
+      }),
+    };
+  }
+
+  it("validates the version and review and writes each identity within admission", async () => {
+    const calls: (readonly string[])[] = [];
+    const { cli, seamFile } = fixture(
+      undefined,
+      undefined,
+      false,
+      async (args, _signal, consume) => {
+        calls.push(args);
+        const probe = args[0] === "--version";
+        const result = consume(probe ? version : reviewResult());
+        expect(JSON.parse(readFileSync(seamFile, "utf8"))).toMatchObject(
+          probe ? identity : reviewIdentity,
+        );
+        return result;
+      },
+    );
+
+    expect(await cli.review(SLOT)).toMatchObject({ cli: reviewIdentity, status: "delivered" });
+    expect(calls).toEqual([
+      ["--version", "--json"],
+      ["review", "deliver", "--game", GAME, "--slot", ISO],
+    ]);
+  });
+
+  it("rejects bad review output and dispatcher failures without using an installed CLI", async () => {
+    const { cli, root, seamFile } = fixture(
+      {},
+      undefined,
+      false,
+      async (args, _signal, consume) => {
+        if (args[0] === "--version") {
+          return consume(version);
+        }
+        if (args.includes(ISO)) {
+          return consume(reviewResult("wrong slot"));
+        }
+        throw new Error("entry refused");
+      },
+    );
+
+    expect(await cli.review(SLOT)).toEqual({
+      claimed: false,
+      why: "malformed result: slot differs",
+    });
+    expect(await cli.review(SLOT + 60)).toEqual({
+      claimed: false,
+      why: "dispatch failed: Error: entry refused",
+    });
+    expect(JSON.parse(readFileSync(seamFile, "utf8"))).toMatchObject(identity);
+    expect(coordinatorCalls(root)).toEqual([]);
+  });
+
+  it("drains an admitted review through consumption and rejects new entry after stop", async () => {
+    const entered = Promise.withResolvers<AbortSignal>();
+    const release = Promise.withResolvers<void>();
+    const consumed = Promise.withResolvers<void>();
+    const settle = Promise.withResolvers<void>();
+    const { cli } = fixture(undefined, undefined, false, async (args, signal, consume) => {
+      if (args[0] === "--version") {
+        return consume(version);
+      }
+      entered.resolve(signal);
+      await release.promise;
+      const result = consume(reviewResult());
+      consumed.resolve();
+      await settle.promise;
+      return result;
+    });
+
+    const review = cli.review(SLOT);
+    const signal = await entered.promise;
+    let drained = false;
+    const drain = cli.drain().then(() => {
+      drained = true;
+    });
+    cli.stop();
+    expect(signal.aborted).toBe(true);
+    expect(await cli.review(SLOT)).toEqual({ claimed: false, why: "aborted" });
+    release.resolve();
+    await consumed.promise;
+    expect(drained).toBe(false);
+    settle.resolve();
+    expect(await review).toMatchObject({ status: "delivered" });
+    await drain;
+    expect(drained).toBe(true);
+  });
+});
 
 describe("review deliver", () => {
   it("spawns the coordinator CLI with the running Node binary, the root and the ISO slot", async () => {

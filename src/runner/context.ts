@@ -6,7 +6,7 @@ import { loadavg } from "node:os";
 import { type Clock, systemClock } from "../lib/clock.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
-import { type Coordinator, CoordinatorCli } from "../seam/coordinator.ts";
+import { type Coordinator, CoordinatorCli, type CoordinatorDispatch } from "../seam/coordinator.ts";
 import { EventLog } from "../state/eventlog.ts";
 import { type EventType, type RunnerStarted, startedDetail } from "../state/events.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";
@@ -120,6 +120,7 @@ interface ContextOptions {
   readonly clock?: Clock;
   readonly events?: Events;
   readonly coordinator?: Coordinator;
+  readonly coordinatorDispatch?: CoordinatorDispatch;
   /** The seam's spawn deadline; tests shorten it. */
   readonly seamTimeoutMs?: number;
   readonly log?: (line: string) => void;
@@ -152,6 +153,9 @@ export function busContext(
       : new CoordinatorCli({
           appMode,
           ...(layout.adapterPath === undefined ? {} : { cliPath: layout.adapterPath }),
+          ...(options.coordinatorDispatch === undefined
+            ? {}
+            : { dispatch: options.coordinatorDispatch }),
           game: game.id,
           log,
           now: () => clock.now(),

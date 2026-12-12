@@ -90,4 +90,8 @@ export class CiTasks {
   async drain(): Promise<void> {
     await Promise.all([...this.#running.values(), this.#observation]);
   }
+
+  get idle(): boolean {
+    return this.#running.size === 0 && this.#observation === undefined;
+  }
 }

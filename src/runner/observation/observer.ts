@@ -103,18 +103,27 @@ export async function observer(
   context: BusContext,
   signal: AbortSignal,
   beforePass: () => void,
+  allowPass: () => boolean = () => true,
+  markPass: (active: boolean) => void = () => {},
 ): Promise<void> {
   const reservedSlots = new Set<number>();
   let previous = context.clock.now();
   while (!signal.aborted) {
-    deliveryRunnerReady(context);
-    beforePass();
     const now = context.clock.now();
-    // The observer is sequential by design.
-    // eslint-disable-next-line no-await-in-loop
-    await observe(context, previous, now, reservedSlots, signal).catch((error: unknown) =>
-      context.log(`bus: observer: ${String(error)}`),
-    );
+    if (allowPass()) {
+      markPass(true);
+      try {
+        deliveryRunnerReady(context);
+        beforePass();
+        // The observer is sequential by design.
+        // eslint-disable-next-line no-await-in-loop
+        await observe(context, previous, now, reservedSlots, signal).catch((error: unknown) =>
+          context.log(`bus: observer: ${String(error)}`),
+        );
+      } finally {
+        markPass(false);
+      }
+    }
     previous = now;
     // eslint-disable-next-line no-await-in-loop
     await context.clock.sleep(untilMinuteAfter(now, context.clock.now()), signal);
