@@ -3,15 +3,7 @@ import { spawnSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  appLayout,
-  loadLayout,
-  readRegistry,
-  RegistryMissing,
-  resolveConversation,
-  resolveHarness,
-  resolveRole,
-} from "@andornaut/coordination-kit/build/registry";
+import * as registryApi from "@andornaut/coordination-kit/build/registry";
 import { readRoleRoute, routeRecipient } from "@andornaut/coordination-kit/build/review";
 import {
   addressedRoles,
@@ -21,10 +13,22 @@ import {
 
 import { DELIVERY_ADMISSION_PIN, withDeliveryAdmission } from "../dist/role-admission.js";
 
+const {
+  appLayout,
+  loadLayout,
+  readRegistry,
+  RegistryMissing,
+  resolveConversation,
+  resolveHarness,
+} = registryApi;
+
 const NATIVE_ENV = {
   claude: "CLAUDE_CODE_SESSION_ID",
   codex: "CODEX_THREAD_ID",
 };
+
+// Older companions only know stored role names. A companion with public names owns their mapping.
+const resolveAddress = registryApi.resolvePublicRole ?? registryApi.resolveRole;
 
 function workspace(layout) {
   const apps = Object.fromEntries(
@@ -74,14 +78,19 @@ function checkConfig(layout, appId) {
     if (registry) {
       for (const role of addressedRoles(config)) {
         try {
-          resolveRole(registry, role);
+          resolveAddress(registry, role);
         } catch (error) {
           problems.push(`${app.configFile}: ${error.message}`);
         }
       }
       const parents = new Set();
       for (const [index, role] of config.reports.workerParents.entries()) {
-        const id = Object.hasOwn(registry.roles, role) ? resolveConversation(registry, role) : null;
+        let id = null;
+        try {
+          id = resolveConversation(registry, resolveAddress(registry, role));
+        } catch {
+          // The addressed-role check reports unknown addresses separately.
+        }
         if (!id || !CANONICAL_UUID.test(id) || parents.has(id)) {
           problems.push(
             `${app.configFile}: /reports/workerParents/${index}: ${role} requires a unique canonical conversation UUID`,
