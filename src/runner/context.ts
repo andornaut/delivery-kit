@@ -3,8 +3,6 @@
 import { appendFileSync } from "node:fs";
 import { loadavg } from "node:os";
 
-import type { GameLayout, Layout } from "@andornaut/coordination-kit/build/shared";
-
 import { type Clock, systemClock } from "../lib/clock.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
@@ -29,9 +27,28 @@ type BusConfig = ProjectConfig & {
   readonly schedule: ProjectConfig["schedule"] & { readonly timezone: string };
 };
 
+/** Resolved workspace inputs consumed by the delivery runner. */
+interface DeliveryWorkspace {
+  readonly root: string;
+  readonly mode: "legacy" | "app" | "standalone";
+  readonly config: {
+    readonly timezone: string;
+    readonly wakeMinutes: readonly number[];
+  };
+}
+
+/** Resolved application paths and display identity consumed by delivery. */
+interface DeliveryApplication {
+  readonly id: string;
+  readonly name: string;
+  readonly repo: string;
+  readonly configFile: string;
+  readonly busDir: string;
+}
+
 export interface BusContext {
-  readonly layout: Layout;
-  readonly game: GameLayout;
+  readonly layout: DeliveryWorkspace;
+  readonly game: DeliveryApplication;
   readonly config: BusConfig;
   readonly paths: BusPaths;
   readonly exec: Exec;
@@ -96,8 +113,8 @@ interface ContextOptions {
 
 export function busContext(
   options: ContextOptions,
-  layout: Layout,
-  game: GameLayout,
+  layout: DeliveryWorkspace,
+  game: DeliveryApplication,
   config: ProjectConfig,
 ): BusContext {
   const paths = busPaths(game.busDir);
