@@ -283,7 +283,7 @@ export class Workspace {
   }
 
   /** Install the pinned contract fixture release, including its CLI. */
-  installReleasedCoordinatorCli(): void {
+  installReleasedCoordinatorCli(packageName = "@andornaut/coordination-kit"): void {
     // File authority requires an actual primary Git checkout with ignored runtime paths.
     if (!existsSync(join(this.coordinator, ".git"))) {
       execFileSync("/usr/bin/git", ["-C", this.coordinator, "init", "-q", "-b", "main"], {
@@ -293,7 +293,7 @@ export class Workspace {
     }
     const target = join(this.coordinator, "node_modules", "@andornaut", "coordination-kit");
     rmSync(target, { force: true, recursive: true });
-    cpSync(join(HERE, "..", "node_modules", "@andornaut", "coordination-kit"), target, {
+    cpSync(join(HERE, "..", "node_modules", packageName), target, {
       recursive: true,
     });
   }

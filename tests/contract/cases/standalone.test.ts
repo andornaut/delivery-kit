@@ -18,6 +18,7 @@ const INGEST = "events:ingest";
 const RUNNER_GRANTS = [OPERATE, REVIEW, INGEST];
 
 function selectCoordinationAdapter(ws: Workspace): void {
+  ws.installReleasedCoordinatorCli("coordination-kit-app-fixture");
   const module = "adapters/coordination-kit.mjs";
   const path = `node_modules/@andornaut/delivery-kit/${module}`;
   const target = join(ws.coordinator, path);
@@ -105,10 +106,8 @@ suite("standalone delivery with configured roles", () => {
       if (appMode) {
         ws.env.CLAUDE_CODE_SESSION_ID = CLAUDE_OPERATOR;
         ws.updateCoordinatorConfig({
-          permissions: grant(ws, operator, [REVIEW, INGEST]),
           wakeMinutes: [17],
         });
-        ws.installReleasedCoordinatorCli();
         selectCoordinationAdapter(ws);
       }
       const check = await execute(impl.checkConfig(ws));
@@ -274,7 +273,6 @@ suite("app delivery authorization", () => {
       roles: ["publisher"],
       sharedRoles: [],
     });
-    catalog.installReleasedCoordinatorCli();
     selectCoordinationAdapter(catalog);
     workspace({
       alongside: catalog,
