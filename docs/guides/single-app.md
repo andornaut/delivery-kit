@@ -35,8 +35,8 @@ and assign that role as the app's `busOwner`. Grant the operator
 `delivery:operate`, `review:deliver`, and `events:ingest` on the app for
 runner supervision. Set `reports.recipient` to the bound role.
 
-Select the packaged [coordinated adapter](../reference/configuration.md#optional-coordinated-adapter)
-in `delivery-adapter.json`. Pin Coordination Kit 11.2.1 or an independently
+Delivery Kit 11.1 ships an optional [coordinated adapter](../reference/configuration.md#optional-coordinated-adapter).
+Select it in `delivery-adapter.json`. Pin Coordination Kit 11.2.1 or an independently
 qualified compatible release in the same workspace.
 
 ```json

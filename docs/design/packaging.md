@@ -66,3 +66,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | dk-0086 | Own full delivery configuration validation in Delivery Kit            | [dk-0086.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0086.md) |
 | dk-0087 | Separate Delivery Kit from the Coordination Kit package               | [dk-0087.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0087.md) |
 | dk-0090 | Document Delivery Kit onboarding for one app                          | [dk-0090.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0090.md) |
+| dk-0092 | Publish the CLI and optional adapter refactor                         | [dk-0092.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0092.md) |
