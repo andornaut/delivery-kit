@@ -1,6 +1,6 @@
 // runner start and runner stop on a real runner in the fixture workspace. The workspace HOME has
 // no systemd user unit, so start spawns the installed CLI detached and stop signals it.
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 
 import { expect } from "vitest";
 
@@ -62,6 +62,10 @@ suite("runner lifecycle", () => {
           schema: 1,
           status: { coordinator_cli: expect.anything(), idle: true, running: true },
         });
+        if (process.platform === "linux") {
+          const argv = readFileSync(`/proc/${String(pid)}/cmdline`, "utf8").split("\0");
+          expect(argv.slice(-4)).toEqual(["run", "--app", ws.game, ""]);
+        }
         expect(ws.readJson("runner.json").pid).toBe(pid);
         expect(ws.exists("runner.out")).toBe(true);
 

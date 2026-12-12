@@ -109,7 +109,7 @@ export function renderRunnerUnit(input: RunnerUnitInput): string {
       throw new UnitUnavailable(`a PATH directory contains ${delimiter}: ${directory}`);
     }
   }
-  const exec = [input.nodePath, input.cliPath, "run", "--game", input.gameId]
+  const exec = [input.nodePath, input.cliPath, "run", "--app", input.gameId]
     .map((value) => word("ExecStart", value))
     .join(" ");
   const environment = (key: string, value: string): string =>

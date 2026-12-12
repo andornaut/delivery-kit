@@ -64,7 +64,7 @@ describe("runner unit", () => {
     expect(lines).toContain(`WorkingDirectory=${test.repo}`);
     expect(lines).toContain(`Environment="DELIVERY_KIT_ROOT=${test.layout.root}"`);
     expect(lines).toContain(`Environment="PATH=${dirname(process.execPath)}:${tools}"`);
-    expect(lines).toContain(`ExecStart=${process.execPath} ${cliPath} run --game ${GAME}`);
+    expect(lines).toContain(`ExecStart=${process.execPath} ${cliPath} run --app ${GAME}`);
     expect(lines).toContain(`RestartPreventExitStatus=${EXIT_REFUSED}`);
     expect(lines).toContain(
       "Description=delivery-kit resident runner for Archie (archies-dog-walks)",

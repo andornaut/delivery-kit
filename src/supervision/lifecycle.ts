@@ -292,7 +292,7 @@ export function systemLifecycle(paths: BusPaths, repo: string, cliRange?: string
       ensureDir(dirname(spec.output));
       const output = openSync(spec.output, "a", 0o600);
       try {
-        const child = spawn(spec.node, [spec.cliPath, "run", "--game", spec.game], {
+        const child = spawn(spec.node, [spec.cliPath, "run", "--app", spec.game], {
           cwd: spec.cwd,
           detached: true,
           env: { ...spec.env, DELIVERY_KIT_ROOT: spec.coordinatorRoot },

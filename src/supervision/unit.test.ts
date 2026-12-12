@@ -58,7 +58,7 @@ describe("renderRunnerUnit", () => {
         "WorkingDirectory=/games/archie",
         'Environment="DELIVERY_KIT_ROOT=/games/game-coordinator"',
         'Environment="PATH=/opt/node/bin:/usr/bin"',
-        `ExecStart=/opt/node/bin/node ${INPUT.cliPath} run --game archies-dog-walks`,
+        `ExecStart=/opt/node/bin/node ${INPUT.cliPath} run --app archies-dog-walks`,
         "Restart=on-failure",
         "RestartSec=30",
         "SuccessExitStatus=143",
@@ -82,7 +82,7 @@ describe("renderRunnerUnit", () => {
       cliPath: "/my games/100%/cli.js",
       coordinatorRoot: "/root$1/50%",
     });
-    expect(unit).toContain('ExecStart=/opt/node/bin/node "/my games/100%%/cli.js" run --game');
+    expect(unit).toContain('ExecStart=/opt/node/bin/node "/my games/100%%/cli.js" run --app');
     expect(unit).toContain('Environment="DELIVERY_KIT_ROOT=/root$1/50%%"');
     for (const input of [
       { ...INPUT, repo: "relative/game" },
