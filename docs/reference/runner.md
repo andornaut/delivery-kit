@@ -440,6 +440,8 @@ cherry-pick, rewrite or revert. Each scheduled or requested departure, under `de
    reads the local branch named by `git.main`, verifies its captured SHA and keeps that SHA.
 2. For a scheduled departure, reads the local branch named by `git.main` in the canonical
    checkout. Reads the remote counterpart with `git ls-remote` in both cases.
+   The read has a 25-second deadline that covers Git and its transport.
+   A timeout records a blocked preflight before gate admission.
 3. Skips when HEAD is the remote `main` or the last pushed SHA, or has a `gate-failed/<sha>`
    record. Nothing new means nothing departs.
 4. Waits while the one-minute load is at or above `loadLimit`, re-checking it every 60 seconds

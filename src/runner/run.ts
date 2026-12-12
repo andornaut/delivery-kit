@@ -82,12 +82,12 @@ function holdSingleton(context: BusContext): LockHandle[] {
 /** Hold the singleton locks, record identity and pin, then run until aborted. */
 export async function runRunner(
   options: RunnerOptions,
-  makeContext: (startCi: (sha: string) => void) => BusContext,
+  makeContext: (startCi: (sha: string) => void, signal: AbortSignal) => BusContext,
 ): Promise<void> {
   const stop = new AbortController();
   const signal = AbortSignal.any([options.signal, stop.signal]);
   const tasks = new CiTasks(signal);
-  const context: BusContext = makeContext((sha) => tasks.start(context, sha));
+  const context: BusContext = makeContext((sha) => tasks.start(context, sha), signal);
   const legacy = legacyOutboxIssue(context.paths);
   if (legacy !== undefined) {
     throw new RunnerRefused(legacy.detail);

@@ -57,7 +57,8 @@ export const run: Handler = async (io, root, args) => {
         ...(authorizeDeparture === undefined ? {} : { authorizeDeparture }),
         signal: controller.signal,
       },
-      (startCi) => busContext({ ...testOptions(io.env), startCi }, layout, game, config),
+      (startCi, signal) =>
+        busContext({ ...testOptions(io.env), signal, startCi }, layout, game, config),
     );
   } catch (error) {
     if (error instanceof RunnerRefused) {

@@ -3,12 +3,18 @@
 import { spawn } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
 
+import { errnoCode } from "./files.ts";
+
 export interface ExecSpec {
   readonly command: string;
   readonly args: readonly string[];
   readonly cwd?: string;
   /** Append stdout and stderr to this file instead of capturing them. */
   readonly logFile?: string;
+  /** Put a timed child and its transport in a separate process group. */
+  readonly processGroup?: boolean;
+  /** Cancel an independently grouped transport during runner shutdown. */
+  readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
 }
 
@@ -40,23 +46,53 @@ export const spawnExec: Exec = (spec) => {
   if (!allowed(spec)) {
     return Promise.reject(new ExecRefused(spec.command));
   }
+  if (spec.processGroup === true && spec.signal?.aborted === true) {
+    return Promise.resolve({ signal: "SIGTERM", status: null, stderr: "", stdout: "" });
+  }
   const logFd =
     spec.logFile === undefined
       ? undefined
       : openSync(spec.logFile, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND, 0o600);
   const output = logFd ?? "pipe";
   return new Promise((resolve) => {
+    const group = spec.processGroup === true;
     const child = spawn(spec.command, [...spec.args], {
       cwd: spec.cwd,
+      detached: group,
       stdio: ["ignore", output, output],
       // A timeout kills with SIGKILL, so SIGTERM and SIGINT always mean an outside stop.
-      ...(spec.timeoutMs === undefined ? {} : { killSignal: "SIGKILL", timeout: spec.timeoutMs }),
+      ...(spec.timeoutMs === undefined || group
+        ? {}
+        : { killSignal: "SIGKILL", timeout: spec.timeoutMs }),
     });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
     child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
     let settled = false;
+    let stopped: { readonly signal: NodeJS.Signals; readonly detail: string } | undefined;
+    const stopGroup = (signal: NodeJS.Signals, detail: string): void => {
+      if (settled || stopped !== undefined || child.pid === undefined) {
+        return;
+      }
+      stopped = { detail, signal };
+      try {
+        // Killing only git can leave its SSH transport holding the output pipes open.
+        process.kill(-child.pid, "SIGKILL");
+      } catch (error) {
+        if (errnoCode(error) !== "ESRCH") {
+          child.kill("SIGKILL");
+        }
+      }
+    };
+    const abort = (): void => stopGroup("SIGTERM", "");
+    const timeout =
+      group && spec.timeoutMs !== undefined
+        ? setTimeout(
+            () => stopGroup("SIGKILL", `\n${spec.command} timed out after ${spec.timeoutMs} ms`),
+            spec.timeoutMs,
+          )
+        : undefined;
     const finish = (
       status: number | null,
       extra = "",
@@ -66,18 +102,28 @@ export const spawnExec: Exec = (spec) => {
         return;
       }
       settled = true;
+      clearTimeout(timeout);
+      if (group) {
+        spec.signal?.removeEventListener("abort", abort);
+      }
       if (logFd !== undefined) {
         closeSync(logFd);
       }
       resolve({
-        signal,
-        status,
-        stderr: Buffer.concat(stderr).toString("utf8") + extra,
+        signal: stopped?.signal ?? signal,
+        status: stopped === undefined ? status : null,
+        stderr: Buffer.concat(stderr).toString("utf8") + extra + (stopped?.detail ?? ""),
         stdout: Buffer.concat(stdout).toString("utf8"),
       });
     };
     child.once("error", (error) => finish(null, error.message));
     child.once("close", (status, signal) => finish(status, "", signal));
+    if (group) {
+      spec.signal?.addEventListener("abort", abort, { once: true });
+      if (spec.signal?.aborted === true) {
+        abort();
+      }
+    }
   });
 };
 
@@ -105,10 +151,15 @@ export function assertNotInterrupted(what: string, result: ExecResult): ExecResu
 }
 
 /** Run git and return trimmed stdout, or throw with its diagnostic. */
-export async function git(exec: Exec, cwd: string, args: readonly string[]): Promise<string> {
+export async function git(
+  exec: Exec,
+  cwd: string,
+  args: readonly string[],
+  options?: Pick<ExecSpec, "processGroup" | "signal" | "timeoutMs">,
+): Promise<string> {
   const result = assertNotInterrupted(
     `git ${args[0] ?? ""}`,
-    await exec({ args: ["-C", cwd, ...args], command: "git" }),
+    await exec({ args: ["-C", cwd, ...args], command: "git", ...options }),
   );
   if (result.status !== 0) {
     throw new GitError(args, result);

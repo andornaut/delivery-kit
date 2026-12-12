@@ -100,7 +100,13 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<bo
   }
   let current: string | undefined;
   try {
-    current = await remoteMain(context.exec, context.game.repo, config.git.remote, config.git.main);
+    current = await remoteMain(
+      context.exec,
+      context.game.repo,
+      config.git.remote,
+      config.git.main,
+      context.signal,
+    );
   } catch (error) {
     if (error instanceof Interrupted) {
       throw error;
@@ -336,6 +342,7 @@ export async function prepareDeploy(
         context.game.repo,
         config.git.remote,
         config.git.main,
+        context.signal,
       );
       if (current === previous.sha) {
         throw new Error(`pushed deployment ${previous.sha} awaits recovery`);
@@ -382,6 +389,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
       context.game.repo,
       config.git.remote,
       config.git.main,
+      context.signal,
     );
     if (current !== prepared.sha) {
       return undefined;

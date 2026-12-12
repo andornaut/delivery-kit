@@ -184,7 +184,13 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
   attempt.sha = head;
   updateDeliveryWork(context, attempt.activity, "checking", head);
   try {
-    remote = await remoteMain(context.exec, context.game.repo, config.git.remote, config.git.main);
+    remote = await remoteMain(
+      context.exec,
+      context.game.repo,
+      config.git.remote,
+      config.git.main,
+      attempt.signal ?? context.signal,
+    );
   } catch (error) {
     rethrowInterrupted(error);
     return blocked(

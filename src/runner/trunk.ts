@@ -8,6 +8,8 @@ import { readTrimmed } from "../lib/files.ts";
 import { type BusPaths, gateFailedFile } from "../state/paths.ts";
 import type { BusContext } from "./context.ts";
 
+const REMOTE_HEAD_TIMEOUT_MS = 25_000;
+
 /** The exact commit local main points at. */
 export function mainHead(exec: Exec, repo: string, main: string): Promise<string> {
   return git(exec, repo, ["rev-parse", "--verify", `refs/heads/${main}^{commit}`]);
@@ -19,8 +21,13 @@ export async function remoteMain(
   repo: string,
   remote: string,
   main: string,
+  signal?: AbortSignal,
 ): Promise<string | undefined> {
-  const line = await git(exec, repo, ["ls-remote", remote, `refs/heads/${main}`]);
+  const line = await git(exec, repo, ["ls-remote", remote, `refs/heads/${main}`], {
+    processGroup: true,
+    ...(signal === undefined ? {} : { signal }),
+    timeoutMs: REMOTE_HEAD_TIMEOUT_MS,
+  });
   const sha = line.split(/\s+/)[0];
   return sha === undefined || sha === "" ? undefined : sha;
 }

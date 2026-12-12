@@ -64,6 +64,8 @@ export interface BusContext {
   readonly base: string;
   /** Load average source, injectable for tests. */
   readonly loadAverage: () => number;
+  /** The resident's shutdown signal for independently grouped transports. */
+  readonly signal?: AbortSignal;
   /** Start the in-runner CI watch for a pushed SHA. */
   readonly startCi: (sha: string) => void;
 }
@@ -123,6 +125,7 @@ interface ContextOptions {
   readonly log?: (line: string) => void;
   readonly loadAverage?: () => number;
   readonly startCi?: (sha: string) => void;
+  readonly signal?: AbortSignal;
 }
 
 export function busContext(
@@ -181,6 +184,7 @@ export function busContext(
     loadAverage: options.loadAverage ?? defaultLoad,
     log,
     paths,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
     startCi: options.startCi ?? ((sha) => log(`bus: no CI watcher in this process for ${sha}`)),
   };
 }
