@@ -1,10 +1,11 @@
 import {
   isPermitted,
-  type Layout,
   readRegistry,
   resolveConversation,
   resolveHarness,
 } from "@andornaut/coordination-kit/build/registry";
+
+import type { Layout } from "./game.ts";
 
 const NATIVE_ENV = { claude: "CLAUDE_CODE_SESSION_ID", codex: "CODEX_THREAD_ID" } as const;
 

@@ -33,6 +33,7 @@ export const status: Handler = async (io, root, args) => {
     busPaths(game.busDir),
     game.repo,
     layout.mode === "app" ? APP_COORDINATOR_CLI_RANGE : undefined,
+    layout.mode !== "delivery",
   );
   io.out(`${dumpsJson(selector === "app" ? { ...report, appId: game.id } : report)}\n`);
   return EXIT_OK;

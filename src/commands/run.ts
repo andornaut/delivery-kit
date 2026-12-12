@@ -1,17 +1,12 @@
 // run --game ID: the resident delivery runner for one game.
-import {
-  appLayout,
-  loadLayout,
-  readRegistry,
-  RegistryMissing,
-} from "@andornaut/coordination-kit/build/registry";
+import { readRegistry, RegistryMissing } from "@andornaut/coordination-kit/build/registry";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
 import { testOptions } from "../lib/overrides.ts";
 import { errorMessage } from "../lib/values.ts";
 import { busContext } from "../runner/context.ts";
 import { RunnerRefused, runRunner } from "../runner/run.ts";
-import { resolveGame } from "./game.ts";
+import { appLayout, loadLayout, resolveGame } from "./game.ts";
 import { deliveryOperator } from "./operator.ts";
 import { commandUsage, SPECS } from "./spec.ts";
 
@@ -39,7 +34,7 @@ export const run: Handler = async (io, root, args) => {
   try {
     if (layout.mode === "app") {
       deliveryOperator(layout, io.env, game.appId, true);
-    } else {
+    } else if (layout.mode !== "delivery") {
       readRegistry(layout);
     }
   } catch (error) {

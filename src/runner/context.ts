@@ -30,7 +30,7 @@ type BusConfig = ProjectConfig & {
 /** Resolved workspace inputs consumed by the delivery runner. */
 interface DeliveryWorkspace {
   readonly root: string;
-  readonly mode: "legacy" | "app" | "standalone";
+  readonly mode: "legacy" | "app" | "standalone" | "delivery";
   readonly config: {
     readonly timezone: string;
     readonly wakeMinutes: readonly number[];
@@ -99,6 +99,18 @@ function fileLog(path: string): (line: string) => void {
   return (line) => appendFileSync(path, `${line}\n`, { mode: 0o600 });
 }
 
+const NO_COORDINATOR: Coordinator = {
+  async drain() {},
+  ingest() {},
+  async probe() {
+    return undefined;
+  },
+  async review() {
+    return { claimed: false, why: "no coordinator configured" };
+  },
+  stop() {},
+};
+
 interface ContextOptions {
   readonly exec?: Exec;
   readonly clock?: Clock;
@@ -124,19 +136,21 @@ export function busContext(
     timezone: config.schedule.timezone ?? layout.config.timezone,
   };
   const clock = options.clock ?? systemClock;
-  const appMode = layout.mode === "app";
+  const appMode = layout.mode === "app" || layout.mode === "delivery";
   const coordinator =
     options.coordinator ??
-    new CoordinatorCli({
-      appMode,
-      game: game.id,
-      log,
-      now: () => clock.now(),
-      root: layout.root,
-      seamFile: paths.seam,
-      timezone: layout.config.timezone,
-      ...(options.seamTimeoutMs === undefined ? {} : { timeoutMs: options.seamTimeoutMs }),
-    });
+    (layout.mode === "delivery"
+      ? NO_COORDINATOR
+      : new CoordinatorCli({
+          appMode,
+          game: game.id,
+          log,
+          now: () => clock.now(),
+          root: layout.root,
+          seamFile: paths.seam,
+          timezone: layout.config.timezone,
+          ...(options.seamTimeoutMs === undefined ? {} : { timeoutMs: options.seamTimeoutMs }),
+        }));
   return {
     base: `${config.git.remote}/${config.git.main}`,
     clock,

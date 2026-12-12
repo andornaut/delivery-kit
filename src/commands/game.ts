@@ -3,19 +3,36 @@ import { parseArgs, type ParseArgsConfig } from "node:util";
 
 import {
   type AppLayout,
-  appLayout,
-  type Layout,
-  loadLayout,
+  appLayout as coordinatedAppLayout,
+  type Layout as CoordinatedLayout,
+  loadLayout as loadCoordinatedLayout,
 } from "@andornaut/coordination-kit/build/registry";
 
 import { EXIT_INVALID, EXIT_USAGE, type Io } from "../lib/cli.ts";
 import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
+import {
+  type DeliveryApp,
+  readStandaloneWorkspace,
+  type StandaloneWorkspace,
+} from "../lib/workspace.ts";
 import { APP_OPTIONS } from "./spec.ts";
+
+export type Layout = CoordinatedLayout | StandaloneWorkspace;
+
+export function loadLayout(root: string): Layout {
+  return readStandaloneWorkspace(root) ?? loadCoordinatedLayout(root);
+}
+
+export function appLayout(layout: Layout, appId: string): AppLayout | DeliveryApp {
+  return layout.mode === "delivery"
+    ? layout.config.apps[appId]!
+    : coordinatedAppLayout(layout, appId);
+}
 
 interface ResolvedGame {
   readonly layout: Layout;
-  readonly game: AppLayout;
+  readonly game: AppLayout | DeliveryApp;
   readonly config: ProjectConfig;
   readonly selector: "app" | "game";
   readonly values: Record<string, string | boolean | undefined>;

@@ -199,7 +199,12 @@ export function controlReport(
  * The status report, read only from bus/. The last push needs a CI record, because every 1.x game
  * watches CI.
  */
-export function statusReport(paths: BusPaths, repo?: string, cliRange?: string): StatusReport {
+export function statusReport(
+  paths: BusPaths,
+  repo?: string,
+  cliRange?: string,
+  requireEventIngest = true,
+): StatusReport {
   const running = lockHeld(paths.runnerLock);
   const read = readIdentity(paths);
   const identity = read === "unreadable" ? null : read;
@@ -244,7 +249,12 @@ export function statusReport(paths: BusPaths, repo?: string, cliRange?: string):
     }
   }
   const events = eventLogReport(paths);
-  const reporters = [...events.blockers];
+  const reporters = requireEventIngest
+    ? [...events.blockers]
+    : events.blockers.filter(
+        (blocker) =>
+          !blocker.startsWith("events_uningested:") && !blocker.startsWith("events_rotated:"),
+      );
   const legacy = legacyOutboxIssue(paths);
   if (legacy !== undefined) {
     reporters.push(legacy.blocker);

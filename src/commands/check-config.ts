@@ -2,9 +2,7 @@
 import { basename } from "node:path";
 
 import {
-  appLayout,
-  type Layout,
-  loadLayout,
+  type Layout as CoordinatedLayout,
   type Registry,
   resolveRole,
   validateRegistry,
@@ -16,7 +14,7 @@ import { readJsonIfExists } from "../lib/durable.ts";
 import { addressedRoles, loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { hostedBranchProblem } from "../runner/post-push/hosted-config.ts";
-import { parseAppOptions } from "./game.ts";
+import { appLayout, type Layout, loadLayout, parseAppOptions } from "./game.ts";
 import { SPECS } from "./spec.ts";
 import { workerParentProblems } from "./worker-parents.ts";
 
@@ -43,6 +41,9 @@ function checkGame(
       `${entry.configFile}: /reports/project must be ${entry.name}, the name in ${basename(layout.configFile)}`,
     );
   }
+  if (layout.mode === "delivery") {
+    return problems;
+  }
   problems.push(...workerParentProblems(rawRegistry, entry.configFile, config));
   if (registry !== undefined) {
     for (const role of addressedRoles(config)) {
@@ -56,7 +57,7 @@ function checkGame(
   return problems;
 }
 /** Validate the selected route and resolve its recipient from the host app. */
-function checkRoute(layout: Layout): string[] {
+function checkRoute(layout: CoordinatedLayout): string[] {
   try {
     const route = readRoleRoute(layout);
     if (route !== null) {
@@ -79,11 +80,14 @@ export const checkConfig: Handler = (io, root, args) => {
   const problems: string[] = [];
   let registry: Registry | undefined;
   let rawRegistry: unknown;
-  try {
-    rawRegistry = readJsonIfExists(layout.registryFile);
-    registry = rawRegistry === undefined ? undefined : validateRegistry(layout.config, rawRegistry);
-  } catch (error) {
-    problems.push(errorMessage(error));
+  if (layout.mode !== "delivery") {
+    try {
+      rawRegistry = readJsonIfExists(layout.registryFile);
+      registry =
+        rawRegistry === undefined ? undefined : validateRegistry(layout.config, rawRegistry);
+    } catch (error) {
+      problems.push(errorMessage(error));
+    }
   }
   const games = values.game === undefined ? Object.keys(layout.config.apps) : [values.game];
   for (const game of games) {
@@ -93,15 +97,19 @@ export const checkConfig: Handler = (io, root, args) => {
     }
     problems.push(...checkGame(layout, registry, rawRegistry, game));
   }
-  problems.push(...checkRoute(layout));
+  if (layout.mode !== "delivery") {
+    problems.push(...checkRoute(layout));
+  }
   if (problems.length > 0) {
     io.err(problems.map((problem) => `delivery-kit: ${problem}\n`).join(""));
     return EXIT_INVALID;
   }
   const registryNote =
-    registry === undefined
-      ? "registry absent; role names not resolved"
-      : `registry revision ${registry.revision}`;
+    layout.mode === "delivery"
+      ? "standalone delivery"
+      : registry === undefined
+        ? "registry absent; role names not resolved"
+        : `registry revision ${registry.revision}`;
   io.out(
     `delivery-kit: configuration accepted (${games.join(", ") || "no games"}; ${registryNote})\n`,
   );

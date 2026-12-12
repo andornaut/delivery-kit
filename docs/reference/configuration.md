@@ -8,6 +8,29 @@ reads its reporting fields for coordination commands.
 Configuration never holds secret values. Use the operator's existing authentication and
 credential references.
 
+## Standalone delivery workspace
+
+A standalone workspace can run Delivery Kit without a Coordination Kit
+installation or configuration. Commit `delivery-workspace.json` at the root:
+
+```json
+{
+  "schema": 1,
+  "timezone": "UTC",
+  "apps": {
+    "example": { "name": "Example app", "path": "." }
+  }
+}
+```
+
+Each app has a unique repository path within the workspace and its own
+`delivery-kit.json`. Run `delivery-kit --root WORKSPACE check-config --app example`
+to validate the setup. The account running the CLI owns standalone operations.
+Runner state goes under `.delivery-kit/apps/<id>/bus/`. The runner keeps its
+event log locally and can stop once delivery work drains without an ingest
+cursor. Keep an existing coordinated workspace on its coordinated
+configuration during migration.
+
 ## Workspace configuration
 
 Schema 1 requires `timezone` (an IANA zone), `wakeMinutes` (unique integers 0 to 59),

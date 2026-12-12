@@ -59,6 +59,7 @@ export const runnerStop: Handler = async (io, root, args) => {
       paths,
       game.repo,
       layout.mode === "app" ? APP_COORDINATOR_CLI_RANGE : undefined,
+      layout.mode !== "delivery",
     ),
     { game: game.id, paths },
     timeout,
@@ -87,6 +88,7 @@ export const runnerStart: Handler = async (io, root, args) => {
       paths,
       game.repo,
       layout.mode === "app" ? APP_COORDINATOR_CLI_RANGE : undefined,
+      layout.mode !== "delivery",
     );
     const result = await startRunner(lifecycle, {
       game: game.id,

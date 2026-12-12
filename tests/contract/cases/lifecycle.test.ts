@@ -1,12 +1,14 @@
 // Runner start spawns the installed CLI detached. Runner stop signals the fixture runner.
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+
+import { join } from "node:path";
 
 import { expect } from "vitest";
 
-import { cli } from "../lib/adapter.ts";
+import { cli, execute, impl } from "../lib/adapter.ts";
 import { CASE_TIMEOUT_MS, contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
 import { at } from "../lib/time.ts";
-import type { Workspace } from "../lib/workspace.ts";
+import { type Workspace, writeJson } from "../lib/workspace.ts";
 
 function quiet(ws: Workspace): void {
   ws.config = {
@@ -35,6 +37,67 @@ function reap(ws: Workspace): void {
 
 suite("runner lifecycle", () => {
   const workspace = workspaces();
+
+  contract(
+    "starts and drains in a standalone workspace with no coordination installation",
+    async () => {
+      const ws = workspace({ deliveryState: null, selector: "--app" });
+      quiet(ws);
+      const settings = join(ws.repo, "delivery-workspace.json");
+      const bus = join(ws.repo, ".delivery-kit", "apps", ws.game, "bus");
+      writeJson(settings, {
+        schema: 1,
+        timezone: "UTC",
+        apps: { [ws.game]: { name: "Fixture", path: "." } },
+      });
+      const run = (words: string[]) => {
+        const command = impl.command(ws, words);
+        return execute({
+          ...command,
+          cwd: ws.repo,
+          env: { ...command.env, DELIVERY_KIT_ROOT: ws.repo },
+        });
+      };
+      expect(existsSync(join(ws.repo, "node_modules", "@andornaut", "coordination-kit"))).toBe(
+        false,
+      );
+      expect((await run(["check-config"])).stdout).toContain("standalone delivery");
+
+      const start = await run(["runner", "start"]);
+      let pid: number | undefined;
+      try {
+        expect(start.code, start.stderr).toBe(0);
+        pid = (JSON.parse(start.stdout) as { pid: number }).pid;
+        const status = await run(["status"]);
+        expect(status.code, status.stderr).toBe(0);
+        expect(JSON.parse(status.stdout)).toMatchObject({
+          appId: ws.game,
+          drained: true,
+          events: { drained: false },
+          identity: { pid },
+        });
+        const event = JSON.parse(readFileSync(join(bus, "events.jsonl"), "utf8").split("\n")[0]!);
+        expect(event).toMatchObject({ appId: ws.game, type: "runner.started" });
+        const stop = await run(["runner", "stop"]);
+        expect(stop.code, stop.stderr).toBe(0);
+        expect(JSON.parse(stop.stdout)).toMatchObject({ locksFree: true, method: "signal", pid });
+        pid = undefined;
+      } finally {
+        if (pid !== undefined) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            // The runner already exited.
+          }
+        }
+      }
+      writeJson(join(ws.repo, "coordination-kit.json"), {});
+      const conflicting = await run(["runner", "start"]);
+      expect(conflicting.code).toBe(EXIT_INVALID);
+      expect(conflicting.stderr).toContain("cannot select standalone delivery alongside");
+    },
+    CASE_TIMEOUT_MS,
+  );
 
   contract.each([
     { bus: "an existing bus directory", deliveryState: "enabled", desiredState: "enabled" },

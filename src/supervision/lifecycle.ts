@@ -234,7 +234,12 @@ export async function startRunner(
 }
 
 /** The production seams. */
-export function systemLifecycle(paths: BusPaths, repo: string, cliRange?: string): Lifecycle {
+export function systemLifecycle(
+  paths: BusPaths,
+  repo: string,
+  cliRange?: string,
+  requireEventIngest = true,
+): Lifecycle {
   return {
     fileExists: existsSync,
     kill: (pid, signal) => process.kill(pid, signal),
@@ -263,6 +268,7 @@ export function systemLifecycle(paths: BusPaths, repo: string, cliRange?: string
         closeSync(output);
       }
     },
-    status: () => statusReport(paths, repo, cliRange) as unknown as RunnerStatus,
+    status: () =>
+      statusReport(paths, repo, cliRange, requireEventIngest) as unknown as RunnerStatus,
   };
 }
