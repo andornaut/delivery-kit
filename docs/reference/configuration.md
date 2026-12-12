@@ -40,6 +40,11 @@ workspace root. Set `schema` to 1 and `path` to the adapter module relative to
 that root. The module must resolve inside the workspace. A standalone file
 and an adapter cannot select the same root.
 
+The optional module at `node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs`
+uses the separately installed Coordination Kit. The workspace selects it explicitly.
+The module supports Coordination Kit app workspaces and uses public registry,
+reports and review contracts.
+
 Delivery Kit invokes the module with the running Node binary and
 `--root WORKSPACE` before the adapter arguments. Commands print one JSON line
 on success:

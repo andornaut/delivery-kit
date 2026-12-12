@@ -12,7 +12,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v11.2.0/coordination-kit-11.2.0.tgz",
+    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v11.2.1/coordination-kit-11.2.1.tgz",
     "@types/node": "24.19.5",
     "typescript": "7.0.2",
     "vitest": "5.1.2"

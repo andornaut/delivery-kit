@@ -1,10 +1,13 @@
+import { copyFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+
 import { expect } from "vitest";
 
 import { cli, execute, impl, startRunner } from "../lib/adapter.ts";
 import { contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
 import { admissionRef, commitWorkflow, serveDeployment } from "../lib/protected-delivery.ts";
 import { at } from "../lib/time.ts";
-import type { Workspace } from "../lib/workspace.ts";
+import { KIT_ROOT, type Workspace, writeJson } from "../lib/workspace.ts";
 
 const CLAUDE_OPERATOR = "00000000-0000-4000-8000-000000000101";
 const CODEX_OPERATOR = "00000000-0000-4000-8000-000000000202";
@@ -13,6 +16,15 @@ const OPERATE = "delivery:operate";
 const REVIEW = "review:deliver";
 const INGEST = "events:ingest";
 const RUNNER_GRANTS = [OPERATE, REVIEW, INGEST];
+
+function selectCoordinationAdapter(ws: Workspace): void {
+  const module = "adapters/coordination-kit.mjs";
+  const path = `node_modules/@andornaut/delivery-kit/${module}`;
+  const target = join(ws.coordinator, path);
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(join(KIT_ROOT, module), target);
+  writeJson(join(ws.coordinator, "delivery-adapter.json"), { path, schema: 1 });
+}
 
 function grant(ws: Workspace, role: string, permissions: string[]) {
   return { [role]: { apps: { [ws.game]: permissions }, workspace: [] } };
@@ -97,6 +109,7 @@ suite("standalone delivery with configured roles", () => {
           wakeMinutes: [17],
         });
         ws.installReleasedCoordinatorCli();
+        selectCoordinationAdapter(ws);
       }
       const check = await execute(impl.checkConfig(ws));
       expect(check.code, check.stderr).toBe(0);
@@ -131,6 +144,23 @@ suite("standalone delivery with configured roles", () => {
         { [appMode ? "appId" : "game"]: ws.game, key: String(at(17)) },
       ]);
       expectDelivery(ws, head, true);
+      if (appMode) {
+        ws.updateCoordinatorConfig({ wakeMinutes: [] });
+        const adapter = join(
+          ws.coordinator,
+          "node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs",
+        );
+        const projected = await execute({
+          argv: [process.execPath, adapter, "--root", ws.coordinator, "workspace", "--json"],
+          cwd: ws.coordinator,
+          env: ws.baseEnv(),
+        });
+        expect(projected.code, projected.stderr).toBe(0);
+        expect(JSON.parse(projected.stdout)).toMatchObject({
+          apps: { [ws.game]: { busDir: ws.state, repo: ws.repo } },
+          wakeMinutes: [],
+        });
+      }
     },
   );
 
@@ -248,6 +278,8 @@ suite("app delivery authorization", () => {
       roles: ["publisher"],
       sharedRoles: [],
     });
+    catalog.installReleasedCoordinatorCli();
+    selectCoordinationAdapter(catalog);
     const ledger = workspace({
       alongside: catalog,
       deliveryState: null,

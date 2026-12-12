@@ -10,6 +10,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { BUNDLES, nodeImports, packagedDocs } from "./package-check.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const ADAPTER = "adapters/coordination-kit.mjs";
 const METADATA = ["LICENSE", "README.md", "SOURCE_COMMIT", "package.json", ...packagedDocs(root)];
 
 beforeAll(() => {
@@ -80,12 +81,15 @@ describe("packed package", () => {
     ) as [{ files: { path: string }[] }];
     const files = pack.files.map((file) => file.path).sort();
     const dist = files.filter((path) => path.startsWith("dist/"));
-    expect(files.filter((path) => !path.startsWith("dist/") && !METADATA.includes(path))).toEqual(
-      [],
-    );
+    expect(
+      files.filter(
+        (path) => !path.startsWith("dist/") && path !== ADAPTER && !METADATA.includes(path),
+      ),
+    ).toEqual([]);
     expect(METADATA.filter((path) => path.startsWith("docs/") && !files.includes(path))).toEqual(
       [],
     );
+    expect(files).toContain(ADAPTER);
     expect(files.filter((path) => path.startsWith("docs/work/"))).toEqual([]);
     expect(dist.filter((path) => !path.startsWith("dist/types/"))).toEqual([
       "dist/cli.js",

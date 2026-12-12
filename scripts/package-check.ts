@@ -95,6 +95,9 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
   mkdirSync(extracted);
   run(root, "tar", ["-xzf", archive, "-C", extracted]);
   const pkg = join(extracted, "package");
+  if (!existsSync(join(pkg, "adapters/coordination-kit.mjs"))) {
+    throw new Error("package is missing the optional Coordination Kit adapter");
+  }
   const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")) as {
     version: string;
     exports: Record<string, string | { types: string; import: string }>;

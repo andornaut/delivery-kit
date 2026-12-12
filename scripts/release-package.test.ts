@@ -18,6 +18,7 @@ import { packagedDocs } from "./package-check.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const helper = join(root, "scripts/release-package.mjs");
+const adapter = "adapters/coordination-kit.mjs";
 const fixtureCommit = `${"1".repeat(40)}\n`;
 
 function fixture(omitGuide?: string) {
@@ -30,6 +31,8 @@ function fixture(omitGuide?: string) {
   for (const path of ["VERSION", "package.json", "README.md", "LICENSE", "dist"]) {
     cpSync(join(root, path), join(source, path), { recursive: true });
   }
+  mkdirSync(join(source, dirname(adapter)));
+  cpSync(join(root, adapter), join(source, adapter));
   writeFileSync(join(source, "SOURCE_COMMIT"), fixtureCommit);
   const omitted = omitGuide === undefined ? undefined : join(root, omitGuide);
   cpSync(join(root, "docs"), join(source, "docs"), {
@@ -64,6 +67,7 @@ describe("actual release package", () => {
     for (const doc of packagedDocs(root)) {
       expect(readFileSync(join(pkg, doc))).toEqual(readFileSync(join(root, doc)));
     }
+    expect(readFileSync(join(pkg, adapter))).toEqual(readFileSync(join(root, adapter)));
     expect(existsSync(join(pkg, "docs", "work"))).toBe(false);
     expect(readFileSync(join(pkg, "SOURCE_COMMIT"), "utf8")).toBe(fixtureCommit);
     execFileSync("sha256sum", ["--check", "SHA256SUMS"], { cwd: test.output, stdio: "pipe" });

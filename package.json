@@ -19,6 +19,7 @@
   },
   "files": [
     "dist",
+    "adapters/coordination-kit.mjs",
     "README.md",
     "docs/README.md",
     "docs/guides/README.md",

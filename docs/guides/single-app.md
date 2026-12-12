@@ -35,11 +35,20 @@ and assign that role as the app's `busOwner`. Grant the operator
 `delivery:operate`, `review:deliver`, and `events:ingest` on the app for
 runner supervision. Set `reports.recipient` to the bound role.
 
-Select a [coordinated adapter](../reference/configuration.md#optional-coordinated-adapter)
-with `delivery-adapter.json`. The
-[pinned single-app example](https://github.com/andornaut/game-coordinator/blob/82e1ca7601648a43b902c2952be26080a6eff053/docs/guides/single-app.md#coordination-kit-and-delivery-kit-in-one-checkout)
-provides the workspace config, registry steps and reference adapter. Commit
-the selector and keep local registry and runtime files out of Git.
+Select the packaged [coordinated adapter](../reference/configuration.md#optional-coordinated-adapter)
+in `delivery-adapter.json`. Pin Coordination Kit 11.2.1 or an independently
+qualified compatible release in the same workspace.
+
+```json
+{
+  "schema": 1,
+  "path": "node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs"
+}
+```
+
+The [pinned single-app example](https://github.com/andornaut/game-coordinator/blob/82e1ca7601648a43b902c2952be26080a6eff053/docs/guides/single-app.md#coordination-kit-and-delivery-kit-in-one-checkout)
+shows the workspace config and registry steps. Commit the selector and keep
+local registry and runtime files out of Git.
 
 Set `wakeMinutes` to `[]` to keep automatic reviews disabled while the
 runner still ingests events. To enable runner-triggered reviews, configure
