@@ -1,0 +1,101 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+
+import { describe, expect, it, vi } from "vitest";
+
+import { assertNotInterrupted, Interrupted, spawnExec } from "./exec.ts";
+
+const TRANSPORT_LIFETIME_MS = 6_000;
+
+// The transport keeps the same stdout pipe open even if only the Git wrapper dies.
+const FAKE_GIT = `#!${process.execPath}
+const { spawn } = require("node:child_process");
+const { renameSync, writeFileSync } = require("node:fs");
+
+if (process.argv[2] === "transport") {
+  console.log("transport ready");
+  writeFileSync("transport.pid.tmp", String(process.pid));
+  renameSync("transport.pid.tmp", "transport.pid");
+  setTimeout(() => console.log("transport survived"), ${TRANSPORT_LIFETIME_MS});
+} else if (process.argv.slice(2).join(" ") === "ls-remote origin refs/heads/main") {
+  spawn(process.execPath, [__filename, "transport"], { stdio: "inherit" });
+} else {
+  process.exitCode = 2;
+}
+`;
+
+async function withGitTransport(
+  test: (cwd: string, pidFile: string) => Promise<void>,
+): Promise<void> {
+  const cwd = mkdtempSync(join(tmpdir(), "exec-git-"));
+  try {
+    writeFileSync(join(cwd, "git"), FAKE_GIT, { mode: 0o700 });
+    vi.stubEnv("PATH", `${cwd}${delimiter}${process.env.PATH ?? ""}`);
+    await test(cwd, join(cwd, "transport.pid"));
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(cwd, { force: true, recursive: true });
+  }
+}
+
+function transportStopped(pidFile: string): boolean {
+  const pid = readFileSync(pidFile, "utf8").trim();
+  const status = `/proc/${pid}/status`;
+  try {
+    // A fixture descendant can remain a zombie until the container reaps it.
+    return /^State:\s+Z\b/m.test(readFileSync(status, "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return true;
+    }
+    throw error;
+  }
+}
+
+describe("spawnExec process groups", () => {
+  const args = ["ls-remote", "origin", "refs/heads/main"];
+
+  it("kills Git and its transport on timeout without reporting a shutdown", async () => {
+    await withGitTransport(async (cwd, pidFile) => {
+      const result = await spawnExec({
+        args,
+        command: "git",
+        cwd,
+        processGroup: true,
+        timeoutMs: 2_000,
+      });
+      expect(result).toMatchObject({ signal: "SIGKILL", status: null });
+      expect(result.stderr).toMatch(/timed out|timeout/i);
+      expect(result.stdout).toContain("transport ready");
+      expect(result.stdout).not.toContain("transport survived");
+      await vi.waitFor(() => expect(transportStopped(pidFile)).toBe(true), { timeout: 1_000 });
+      expect(assertNotInterrupted("git ls-remote", result)).toBe(result);
+    });
+  }, 10_000);
+
+  it("terminates Git and its transport on abort and reports a shutdown", async () => {
+    await withGitTransport(async (cwd, pidFile) => {
+      const abort = new AbortController();
+      const pending = spawnExec({
+        args,
+        command: "git",
+        cwd,
+        processGroup: true,
+        signal: abort.signal,
+        timeoutMs: 8_000,
+      });
+      try {
+        await vi.waitFor(() => expect(existsSync(pidFile)).toBe(true), { timeout: 3_000 });
+      } finally {
+        abort.abort();
+      }
+      const result = await pending;
+      expect(result).toMatchObject({ signal: "SIGTERM", status: null });
+      expect(result.stderr).not.toMatch(/timed out|timeout/i);
+      expect(result.stdout).not.toContain("transport survived");
+      await vi.waitFor(() => expect(transportStopped(pidFile)).toBe(true), { timeout: 1_000 });
+      expect(() => assertNotInterrupted("git ls-remote", result)).toThrow(Interrupted);
+    });
+  }, 10_000);
+});

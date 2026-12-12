@@ -701,6 +701,39 @@ describe("shutdown", () => {
     expect(events.list.map(([kind]) => kind)).toEqual(["blocked-fetch"]);
   });
 
+  it("blocks a timed-out ls-remote before capturing an attempt, gating, or pushing", async () => {
+    const { context, creates, events, exec, test } = setup();
+    const before = originMain(test);
+    mergeFastForward(test, "feature");
+    const shutdown = new AbortController();
+    const calls: ExecSpec[] = [];
+    const timedOut: ExecResult = {
+      signal: "SIGKILL",
+      status: null,
+      stderr: "git ls-remote timed out after 25000 ms",
+      stdout: "",
+    };
+    const trackedExec: Exec = (spec) => {
+      calls.push(spec);
+      return spec.args.includes("ls-remote") ? Promise.resolve(timedOut) : exec(spec);
+    };
+
+    expect(await depart({ ...context, exec: trackedExec }, { signal: shutdown.signal })).toBe(1);
+    expect(calls.filter((spec) => spec.args.includes("ls-remote"))).toEqual([
+      expect.objectContaining({
+        command: "git",
+        processGroup: true,
+        signal: shutdown.signal,
+        timeoutMs: 25_000,
+      }),
+    ]);
+    expect(events.list.map(([kind]) => kind)).toEqual(["blocked-fetch"]);
+    expect(events.list[0]?.[2]).toContain(timedOut.stderr);
+    expect(creates()).toBe(0);
+    expect(calls.some((spec) => spec.command === "git" && spec.args.includes("push"))).toBe(false);
+    expect(originMain(test)).toBe(before);
+  });
+
   it("records no gate failure when the shutdown signal stops the gate", async () => {
     const test = makeGame();
     const head = mergeFastForward(test, "feature");
