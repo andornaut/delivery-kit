@@ -12,14 +12,13 @@ import { checkConfig } from "./commands/check-config.ts";
 import { control } from "./commands/control.ts";
 import { request } from "./commands/request.ts";
 import { run } from "./commands/run.ts";
-import { runnerStart, runnerStop, runnerUnit } from "./commands/runner.ts";
+import { runnerStart, runnerStop } from "./commands/runner.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { VERSION } from "./compatibility.ts";
 import { errorMessage } from "./lib/values.ts";
 const COMMANDS = [
   "run",
-  "runner unit",
   "runner stop",
   "runner start",
   "status",
@@ -53,7 +52,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   run,
   "runner start": runnerStart,
   "runner stop": runnerStop,
-  "runner unit": runnerUnit,
   status,
 };
 /** Extract one global root option before the option terminator. */

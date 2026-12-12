@@ -1,5 +1,4 @@
-// runner start and runner stop on a real runner in the fixture workspace. The workspace HOME has
-// no systemd user unit, so start spawns the installed CLI detached and stop signals it.
+// Runner start spawns the installed CLI detached. Runner stop signals the fixture runner.
 import { readFileSync, rmSync } from "node:fs";
 
 import { expect } from "vitest";

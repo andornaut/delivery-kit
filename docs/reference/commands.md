@@ -15,9 +15,8 @@ apply.
 | Command                                                                   | Purpose                                                                                                                         |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `run --app ID`                                                            | The resident runner for one app.                                                                                                |
-| `runner unit --app ID`                                                    | Print the optional systemd user unit for the app's resident runner without installing it.                                       |
 | `runner stop --app ID [--timeout SECONDS]`                                | Wait until the app's runner is idle and drained, then stop it through its unit or by signal.                                    |
-| `runner start --app ID`                                                   | Start one runner through the app's systemd user unit, or detached without one.                                                  |
+| `runner start --app ID`                                                   | Start one detached resident runner for the app.                                                                                 |
 | `status --app ID [--resources]`                                           | Read-only runner identity, singleton, idle and drain report as one JSON line. `--resources` prints the resource report instead. |
 | `status --scope app:ID [--resources]`                                     | Select the app by scope for the same status report.                                                                             |
 | `control --app ID --state enabled\|paused --reason TEXT --requester ROLE` | Persist desired delivery control with its reason and requesting role.                                                           |
@@ -96,11 +95,11 @@ See [Configuration](configuration.md#app-mode) to declare the grants and
   path and reason in `deployment_receipt_blockers` and `idle_blockers`. Missing receipts
   are allowed. A valid pending deployment remains an ordinary drain blocker.
 - `runner stop --app ID [--timeout SECONDS]`: waits up to `SECONDS` (default 900) until the
-  runner is idle and drained, then stops it through its active systemd user unit or with
+  runner is idle and drained, then sends
   `SIGTERM` to the `runner.json` PID while that PID holds the runner identity token. After the
   stop action it waits up to another 150 s for `runner.lock` and `loop.lock` to be free. The
   result is one JSON line `{schema, appId, pid, method, stopped, locksFree}` with `method`
-  `systemd`, `signal` or `none`.
+  `signal` or `none`.
   Exit 0 when stopped with the locks free or when no runner runs; 1 on a timeout, a PID that does
   not hold the identity or a runner that does not exit, leaving the runner untouched in the first
   two cases. An unreadable or invalid deployment receipt also exits 1 before signalling, with
@@ -110,18 +109,12 @@ See [Configuration](configuration.md#app-mode) to declare the grants and
 - `run --app ID`: exits 3 before writing runner state if the legacy outbox check fails. A
   refused singleton start also exits 3.
 - `runner start --app ID`: exits 1 and starts nothing while either lock is held, a deployment
-  receipt is unreadable or invalid, or the legacy outbox check fails. Starts the systemd user
-  unit when its file is installed, otherwise spawns
+  receipt is unreadable or invalid, or the legacy outbox check fails. Spawns
   the app's installed Delivery Kit CLI detached with output appended to
   `bus/runner.out`. Stdout is one JSON line `{schema, appId, pid, method, status}` with
-  `method` `systemd` or `spawn` and `status`
+  `method` `spawn` and `status`
   `{running, idle, coordinator_cli}`. After the launch call returns, the command waits up to
   30 s to attest startup. It exits 1 if attestation fails.
-- `runner unit`: prints the systemd user unit for the app's resident runner to stdout and writes
-  nothing: no unit file, no `systemctl` call. It resolves the workspace root, the app's
-  canonical checkout and installed `dist/cli.js`, the running Node binary and the directories of
-  `gh`, `docker`, `git`, `flock` and `claude` on `PATH`. A missing installed CLI or tool exits 1
-  with no stdout. Install and upgrade steps are in [Supervision](runner.md#supervision).
 
 ## Moved commands
 

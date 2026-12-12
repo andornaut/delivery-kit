@@ -13,7 +13,7 @@ The runner holds `runner.lock` and `loop.lock` (a second runner is refused), rec
 and runs the scheduled and requested departure loop, the per-minute observer (scheduled reviews,
 scheduled-slot reports and event ingests), the 1800 s resource sampler and the CI watches
 in-process. The schedule needs no external timer or cron entry. A missed scheduled slot is
-never replayed. See [Supervision](#supervision) for the optional systemd user service.
+never replayed. See [Supervision](#supervision) for runner replacement.
 
 The observer wakes at the start of each minute after its previous clock reading, so a pass that
 runs past a minute boundary still reviews that minute's slot. A slot whose whole minute passes
@@ -252,73 +252,26 @@ are left in place.
 
 ## Supervision
 
-Supervision by a systemd user service is optional and adds no timer: the service starts the same
-resident runner, whose schedule stays in-process. `runner unit` prints a unit for one app.
-Use the app's canonical checkout and the Node binary and `PATH` the runner should use.
-
-```bash
-mkdir -p ~/.config/systemd/user \
-  && cd /absolute/path/to/app \
-  && DELIVERY_KIT_ROOT=/absolute/path/to/workspace node node_modules/@andornaut/delivery-kit/dist/cli.js runner unit --app APP_ID \
-  > ~/.config/systemd/user/delivery-kit-APP_ID.service
-```
-
-The unit resolves every path when it is printed:
-
-- `WorkingDirectory` is the app's canonical checkout. `ExecStart` uses the absolute Node binary
-  running the command (`process.execPath`) and the app's installed
-  `node_modules/@andornaut/delivery-kit/dist/cli.js` to run the selected app.
-- `Environment` sets `DELIVERY_KIT_ROOT` to the resolved coordinator root and `PATH` to the
-  directory of `process.execPath`, followed by the directories of `gh`, `docker`, `git`,
-  `flock` and `claude` from the caller's `PATH`. A missing tool or installed CLI exits 1
-  with no unit printed.
-- `Restart=on-failure` with `RestartSec=30`. A sixth start within 600 s (`StartLimitIntervalSec`,
-  `StartLimitBurst=5`) is refused and the unit stays failed until `systemctl --user reset-failed`,
-  so a persistent failure does not loop.
-- `SuccessExitStatus=143` makes a `SIGTERM` stop a clean exit. `RestartPreventExitStatus=3` never
-  restarts a refused start, because another runner holds the locks.
-- `KillMode=mixed` and `KillSignal=SIGTERM` signal only the runner, which ends its own children.
-  `TimeoutStopSec=120` covers an idle shutdown; processes still running after it are killed.
-- `[Install]` has `WantedBy=default.target`.
-
-In app mode the operator provisions the service environment, for example in a unit drop-in,
-with the actual registered native ID of the active bus owner. Set `CODEX_THREAD_ID` for Codex
-or `CLAUDE_CODE_SESSION_ID` for Claude, using the selected harness binding. A role label or
-`--requester` supplies no native identity. Requalify the service environment when the active
-binding changes. Detached `runner start` inherits the caller environment. Git push and `gh`
-authentication must also work in the resident's environment.
-
-Enable and start the service after stopping any manually launched runner for the app.
-
-```bash
-systemctl --user daemon-reload \
-  && systemctl --user enable --now delivery-kit-APP_ID.service
-```
-
-Starting at boot without a login session needs lingering, which the user enables with
-`sudo loginctl enable-linger "$USER"`.
-
-`runner stop` and `runner start` replace a runner with or without the unit:
+`runner start` inherits the active bus owner's environment. In app mode that
+environment must carry the registered native ID in `CODEX_THREAD_ID` or
+`CLAUDE_CODE_SESSION_ID` for the selected harness. Git push and `gh`
+authentication must work in the resident's environment.
 
 - `runner stop --app APP_ID [--timeout SECONDS]` polls `status` (default timeout 900 s) until
   the runner is idle and drained: no active departure, deploy retry, CI watch or pending
-  request, and the event log ingested. It then runs
-  `systemctl --user stop delivery-kit-APP_ID` when
-  `~/.config/systemd/user/delivery-kit-APP_ID.service` exists and `systemctl --user is-active`
-  reports the unit active; otherwise it sends `SIGTERM` to the PID in `bus/runner.json`, but only while `runner.lock` holds the token `runner.identity.json`
+  request, and the event log ingested. It then sends `SIGTERM` to the PID in `bus/runner.json`, but only while `runner.lock` holds the token `runner.identity.json`
   records for that PID, so a recycled PID is never signalled. It waits up to 150 s for both locks
   to be free and prints one JSON line `{schema, appId, pid, method, stopped, locksFree}`, `method`
-  being `systemd`, `signal` or `none`. It exits 0 when the runner stopped with both locks free,
+  being `signal` or `none`. It exits 0 when the runner stopped with both locks free,
   or when no runner was running (`method` `none`, `pid` null). On a timeout, or when the PID does
   not hold the identity, it exits 1 and leaves the runner running and untouched.
 - `runner start --app APP_ID` exits 1 and starts nothing while either lock is held or the
-  legacy outbox check fails. With the unit file installed it runs
-  `systemctl --user start delivery-kit-APP_ID`. Otherwise it spawns the running Node binary
+  legacy outbox check fails. It spawns the running Node binary
   directly with the app's installed Delivery Kit CLI, detached in its own
   session from the app checkout with `DELIVERY_KIT_ROOT` set and stdout and stderr appended to
   `bus/runner.out`, creating its parent directory if needed. It waits up to 30 s for both locks,
   a current identity and a `runner.json` naming that PID, then prints `{schema, appId, pid, method, status}`, where
-  `method` is `systemd` or `spawn` and `status` is `{running, idle, coordinator_cli}`. A runner
+  `method` is `spawn` and `status` is `{running, idle, coordinator_cli}`. A runner
   that does not come up, or exits first, exits 1.
 
 The legacy `--game` selector preserves the `game` field in these replies.
@@ -332,13 +285,11 @@ When starts race, the singleton locks admit only one runner.
 Upgrade or replace a supervised runner in a quiet window:
 
 1. Install the new pin in the app checkout and run `npm ci`.
-2. After a Node upgrade or a moved tool, run `runner unit` again, replace the unit file and run
-   `systemctl --user daemon-reload`. A pin change alone keeps every path.
-3. Run `runner stop --app APP_ID`, which waits until the runner is idle and drained.
-4. Run `runner start --app APP_ID`.
-5. Verify exactly one holder of each lock with `status` (`runner_lock_held`, `loop_lock_held`,
+2. Run `runner stop --app APP_ID`, which waits until the runner is idle and drained.
+3. Run `runner start --app APP_ID`.
+4. Verify exactly one holder of each lock with `status` (`runner_lock_held`, `loop_lock_held`,
    `identity_status` `current`) and `runner.json`.
-6. Confirm `observer_adoption` `current` once the new runner's `runner.started` is ingested (see
+5. Confirm `observer_adoption` `current` once the new runner's `runner.started` is ingested (see
    [Observer adoption](#observer-adoption)), then observe the next normal slot.
 
 ## Observer adoption

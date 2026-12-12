@@ -48,17 +48,12 @@ export const SPECS = {
   "runner start": {
     forms: [["app"]],
     options: APP_OPTIONS,
-    summary: "start one runner for the app through its systemd user unit, or detached without one",
+    summary: "start one detached runner for the app",
   },
   "runner stop": {
     forms: [["app", "timeout?"]],
     options: { ...APP_OPTIONS, timeout: { type: "string" } },
     summary: "wait until the app's runner is idle and drained, then stop it",
-  },
-  "runner unit": {
-    forms: [["app"]],
-    options: APP_OPTIONS,
-    summary: "print the optional systemd user unit for the app's resident runner; installs nothing",
   },
   status: {
     forms: [

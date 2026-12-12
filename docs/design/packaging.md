@@ -18,7 +18,7 @@ The source is layered, and each module imports only its own group and lower laye
 `src/compatibility.ts` and `src/source-identity.ts`; then `src/state/` (the bus directory's files);
 then `src/status/` (the read-only report), `src/seam/` (the coordinator CLI) and `src/gate/` (the
 gate container); then `src/runner/` (the resident process, departures, CI and deployment) and
-`src/supervision/` (runner start, stop and the systemd unit); then `src/commands/`, `src/cli.ts` and
+`src/supervision/` (detached runner start and guarded stop); then `src/commands/`, `src/cli.ts` and
 `src/bin.ts`. A group is a directory or a module directly in `src/`, and groups in one layer do not
 import each other. `src/testing/` holds test fixtures; shipped code never imports it, `scripts/` or
 `tests/`. ESLint resolves relative import and re-export paths to their top-level source groups,

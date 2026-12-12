@@ -1,11 +1,7 @@
-// `runner stop` and `runner start`: stop a game's runner once it is idle and drained, and start a
-// single instance, through its systemd user unit when one is installed, otherwise by signal or a
-// detached spawn. Startup checks the legacy outbox path before starting a process. Neither command
-// touches the delivery control record or coordination-kit state. Process, systemctl and clock
-// interactions are injected.
-import { spawn, spawnSync } from "node:child_process";
+// Start one detached runner or signal the existing runner after it drains.
+import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 
 import { sleepMs } from "../lib/clock.ts";
 import { ensureDir } from "../lib/files.ts";
@@ -16,12 +12,9 @@ import { statusReport } from "../status/status.ts";
 export const STOP_TIMEOUT_SECONDS = 900;
 /** How long `runner start` waits for the runner to hold its locks and record runner.json. */
 export const START_WAIT_SECONDS = 30;
-/** How long a stop waits for the process to exit; the unit kills a stop that takes longer. */
+/** How long a stop waits for both runner locks to be released. */
 export const EXIT_WAIT_SECONDS = 150;
 const POLL_MS = 1000;
-
-type StopMethod = "systemd" | "signal" | "none";
-type StartMethod = "systemd" | "spawn";
 
 /** The summary each status poll needs; statusReport provides it. */
 export interface RunnerStatus {
@@ -38,8 +31,6 @@ export interface RunnerStatus {
 export interface Lifecycle {
   /** The read-only status report. */
   readonly status: () => RunnerStatus;
-  /** Run `systemctl --user ARGS`; the exit status. */
-  readonly systemctl: (args: readonly string[]) => { readonly status: number | null };
   readonly fileExists: (path: string) => boolean;
   /** Send a signal to a process. */
   readonly kill: (pid: number, signal: NodeJS.Signals) => void;
@@ -64,18 +55,6 @@ interface SpawnSpec {
 export interface Target {
   readonly game: string;
   readonly paths: BusPaths;
-  /** The systemd user unit file for this game's runner. */
-  readonly unitFile: string;
-}
-
-/** The unit name `runner unit` output is installed under. */
-function unitName(game: string): string {
-  return `delivery-kit-${game}`;
-}
-
-/** ~/.config/systemd/user/delivery-kit-<game>.service. */
-export function unitFile(home: string, game: string): string {
-  return join(home, ".config", "systemd", "user", `${unitName(game)}.service`);
 }
 
 function running(report: RunnerStatus): boolean {
@@ -102,18 +81,11 @@ function holdsIdentity(report: RunnerStatus, pid: number): boolean {
   return report.identity_status === "current" && report.identity?.pid === pid;
 }
 
-function unitActive(lifecycle: Lifecycle, target: Target): boolean {
-  return (
-    lifecycle.fileExists(target.unitFile) &&
-    lifecycle.systemctl(["is-active", "--quiet", unitName(target.game)]).status === 0
-  );
-}
-
 interface StopResult {
   readonly schema: 1;
   readonly game: string;
   readonly pid: number | null;
-  readonly method: StopMethod;
+  readonly method: "signal" | "none";
   readonly stopped: boolean;
   readonly locksFree: boolean;
   readonly deployment_receipt_blockers?: readonly string[];
@@ -134,7 +106,7 @@ async function locksFreed(lifecycle: Lifecycle, deadline: number): Promise<boole
 }
 
 /**
- * Wait until the runner is idle and drained, then stop it through its active unit or by SIGTERM
+ * Wait until the runner is idle and drained, then send SIGTERM
  * to the PID in runner.json, and wait for both locks to be free. On a timeout, or when the PID no
  * longer holds the runner identity, the runner is left untouched. An unreadable or invalid
  * deployment receipt refuses the stop immediately, including when both locks are already free.
@@ -177,30 +149,23 @@ export async function stopRunner(
   if (!running(report)) {
     return result({ locksFree: true, method: "none", pid: null, stopped: true });
   }
-  let method: StopMethod;
-  if (unitActive(lifecycle, target)) {
-    method = "systemd";
-    lifecycle.systemctl(["stop", unitName(game)]);
-  } else {
-    method = "signal";
-    if (pid === null || !holdsIdentity(report, pid)) {
-      return result({ locksFree: false, method, pid, stopped: false });
-    }
-    try {
-      lifecycle.kill(pid, "SIGTERM");
-    } catch {
-      // It exited between the check and the signal; the lock check below decides.
-    }
+  if (pid === null || !holdsIdentity(report, pid)) {
+    return result({ locksFree: false, method: "signal", pid, stopped: false });
+  }
+  try {
+    lifecycle.kill(pid, "SIGTERM");
+  } catch {
+    // It exited between the check and the signal; the lock check below decides.
   }
   const freed = await locksFreed(lifecycle, lifecycle.now() + EXIT_WAIT_SECONDS * 1000);
-  return result({ locksFree: freed, method, pid, stopped: freed });
+  return result({ locksFree: freed, method: "signal", pid, stopped: freed });
 }
 
 interface StartResult {
   readonly schema: 1;
   readonly game: string;
   readonly pid: number;
-  readonly method: StartMethod;
+  readonly method: "spawn";
   readonly status: {
     readonly running: boolean;
     readonly idle: boolean;
@@ -212,7 +177,7 @@ export class StartRefused extends Error {}
 
 /**
  * Refuse startup while either lock is held, when a deployment receipt is unreadable or invalid,
- * or when the legacy outbox check fails. Start the installed unit or spawn the game's CLI detached.
+ * or when the legacy outbox check fails. Spawn the game's installed CLI detached.
  * Resolve once both locks and a current runner.json identity attest startup, within START_WAIT_SECONDS.
  */
 export async function startRunner(
@@ -232,21 +197,10 @@ export async function startRunner(
   if (legacy !== undefined) {
     throw new StartRefused(legacy.detail);
   }
-  let method: StartMethod;
-  let child: { readonly pid: number; exited(): boolean } | undefined;
-  if (lifecycle.fileExists(target.unitFile)) {
-    method = "systemd";
-    const started = lifecycle.systemctl(["start", unitName(game)]);
-    if (started.status !== 0) {
-      throw new StartRefused(`systemctl --user start ${unitName(game)} failed`);
-    }
-  } else {
-    method = "spawn";
-    if (!lifecycle.fileExists(target.spawn.cliPath)) {
-      throw new StartRefused(`${target.spawn.cliPath} is missing; run npm ci in the game checkout`);
-    }
-    child = lifecycle.spawnRunner({ ...target.spawn, game, output: paths.runnerOut });
+  if (!lifecycle.fileExists(target.spawn.cliPath)) {
+    throw new StartRefused(`${target.spawn.cliPath} is missing; run npm ci in the game checkout`);
   }
+  const child = lifecycle.spawnRunner({ ...target.spawn, game, output: paths.runnerOut });
   const deadline = lifecycle.now() + START_WAIT_SECONDS * 1000;
   for (;;) {
     const report = lifecycle.status();
@@ -256,24 +210,22 @@ export async function startRunner(
       report.loop_lock_held &&
       pid !== null &&
       holdsIdentity(report, pid) &&
-      (child === undefined || child.pid === pid);
+      child.pid === pid;
     if (up) {
       return {
         game,
-        method,
+        method: "spawn",
         pid,
         schema: 1,
         status: { coordinator_cli: report.coordinator_cli, idle: report.idle, running: true },
       };
     }
-    if (child?.exited() === true) {
+    if (child.exited()) {
       throw new StartRefused(`the runner exited during startup; see ${paths.runnerOut}`);
     }
     if (lifecycle.now() >= deadline) {
       throw new StartRefused(
-        `the runner did not come up within ${START_WAIT_SECONDS} s; see ${
-          method === "spawn" ? paths.runnerOut : `journalctl --user -u ${unitName(game)}`
-        }`,
+        `the runner did not come up within ${START_WAIT_SECONDS} s; see ${paths.runnerOut}`,
       );
     }
     // eslint-disable-next-line no-await-in-loop
@@ -312,7 +264,5 @@ export function systemLifecycle(paths: BusPaths, repo: string, cliRange?: string
       }
     },
     status: () => statusReport(paths, repo, cliRange) as unknown as RunnerStatus,
-    systemctl: (args) =>
-      spawnSync("systemctl", ["--user", ...args], { stdio: "ignore", timeout: 300_000 }),
   };
 }

@@ -16,7 +16,6 @@ import {
   startRunner,
   stopRunner,
   type Target,
-  unitFile,
 } from "./lifecycle.ts";
 
 const GAME = "archies-dog-walks";
@@ -65,10 +64,8 @@ function fake(
   options: {
     readonly status?: (fake: Fake) => RunnerStatus;
     readonly files?: readonly string[];
-    readonly unitActive?: boolean;
     readonly spawnedPid?: number;
     readonly onKill?: (fake: Fake) => void;
-    readonly onSystemctl?: (fake: Fake, args: readonly string[]) => void;
     readonly exited?: boolean;
   } = {},
 ): Fake {
@@ -94,25 +91,17 @@ function fake(
       return { exited: () => options.exited ?? false, pid: options.spawnedPid ?? PID };
     },
     status: () => (options.status === undefined ? lifecycle.current : options.status(lifecycle)),
-    systemctl(args) {
-      lifecycle.calls.push(`systemctl ${args.join(" ")}`);
-      options.onSystemctl?.(lifecycle, args);
-      if (args[0] === "is-active") {
-        return { status: options.unitActive === true ? 0 : 3 };
-      }
-      return { status: 0 };
-    },
   };
   return lifecycle;
 }
 
-function target(pid: number | null = PID): Target & { home: string } {
+function target(pid: number | null = PID): Target {
   const base = mkdtempSync(join(tmpdir(), "lifecycle-"));
   const paths = busPaths(base);
   if (pid !== null) {
     writeFileSync(paths.runnerJson, JSON.stringify({ pid, schema: 1 }));
   }
-  return { game: GAME, home: base, paths, unitFile: unitFile(base, GAME) };
+  return { game: GAME, paths };
 }
 
 describe("runner stop", () => {
@@ -161,48 +150,6 @@ describe("runner stop", () => {
     });
     expect(lifecycle.calls).toEqual([`kill ${PID} SIGTERM`]);
     expect(polls).toBeGreaterThan(5);
-  });
-
-  it("stops through the active systemd unit when its file exists", async () => {
-    const t = target();
-    const lifecycle = fake({
-      files: [t.unitFile],
-      onSystemctl: (self, args) => {
-        if (args[0] === "stop") {
-          self.current = STOPPED;
-        }
-      },
-      unitActive: true,
-    });
-    lifecycle.current = runningStatus();
-    expect(t.unitFile).toBe(
-      join(t.home, ".config", "systemd", "user", "delivery-kit-archies-dog-walks.service"),
-    );
-    expect(await stopRunner(lifecycle, t)).toMatchObject({
-      locksFree: true,
-      method: "systemd",
-      stopped: true,
-    });
-    expect(lifecycle.calls).toEqual([
-      "systemctl is-active --quiet delivery-kit-archies-dog-walks",
-      "systemctl stop delivery-kit-archies-dog-walks",
-    ]);
-  });
-
-  it("signals a manually launched runner when the installed unit is inactive", async () => {
-    const t = target();
-    const lifecycle = fake({
-      files: [t.unitFile],
-      onKill: (self) => {
-        self.current = STOPPED;
-      },
-    });
-    lifecycle.current = runningStatus();
-    expect(await stopRunner(lifecycle, t)).toMatchObject({ method: "signal", stopped: true });
-    expect(lifecycle.calls).toEqual([
-      "systemctl is-active --quiet delivery-kit-archies-dog-walks",
-      `kill ${PID} SIGTERM`,
-    ]);
   });
 
   it("leaves a runner that never becomes idle and drained untouched at the timeout", async () => {
@@ -313,12 +260,10 @@ describe("deployment receipt drain", () => {
         idle_blockers: [blocker],
       });
       const lifecycle = fake({
-        files: [t.unitFile],
         status: (self) => ({
           ...self.current,
           deployment_receipt_blockers: deploymentReceipts(t.paths).blockers,
         }),
-        unitActive: true,
       });
       lifecycle.current = runningStatus();
       expect(await stopRunner(lifecycle, t)).toMatchObject({
@@ -365,7 +310,7 @@ describe("runner start", () => {
       { ...STOPPED, loop_lock_held: true },
     ]) {
       const t = startTarget();
-      const lifecycle = fake({ files: [t.spawn.cliPath, t.unitFile] });
+      const lifecycle = fake({ files: [t.spawn.cliPath] });
       lifecycle.current = status;
       // eslint-disable-next-line no-await-in-loop
       await expect(startRunner(lifecycle, t)).rejects.toThrow(StartRefused);
@@ -373,7 +318,7 @@ describe("runner start", () => {
     }
   });
 
-  it("spawns the installed CLI without a unit and reports the runner's PID", async () => {
+  it("spawns the installed CLI detached and reports the runner's PID", async () => {
     const t = startTarget(target(null));
     const lifecycle = fake({
       files: [t.spawn.cliPath],
@@ -394,18 +339,6 @@ describe("runner start", () => {
       status: { coordinator_cli: CLI, idle: true, running: true },
     });
     expect(lifecycle.calls).toEqual([`spawn /usr/bin/node ${t.spawn.cliPath} ${GAME} /game`]);
-  });
-
-  it("starts the unit when its file exists", async () => {
-    const t = startTarget();
-    const lifecycle = fake({
-      files: [t.unitFile, t.spawn.cliPath],
-      onSystemctl: (self) => {
-        self.current = runningStatus();
-      },
-    });
-    expect(await startRunner(lifecycle, t)).toMatchObject({ method: "systemd", pid: PID });
-    expect(lifecycle.calls).toEqual(["systemctl start delivery-kit-archies-dog-walks"]);
   });
 
   it("does not accept a stale runner.json from an earlier runner", async () => {
