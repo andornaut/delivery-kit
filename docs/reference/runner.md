@@ -19,11 +19,8 @@ The observer wakes at the start of each minute after its previous clock reading,
 runs past a minute boundary still reviews that minute's slot. A slot whose whole minute passes
 during one pass is skipped, not replayed.
 
-For each due slot the observer calls the coordinator-installed `coordination-kit review deliver`,
-logs the line for its result, reports scheduled slots when `scheduledTicks` is set, then requests
-an event ingest ([Coordinator CLI seam](#coordinator-cli-seam)). coordination-kit composes and
-delivers the review and owns the per-slot receipt. For the conditions that allow a retry,
-see [Scheduled reviews](review.md#scheduled-reviews).
+The observer reports scheduled slots when `scheduledTicks` is set. For coordinated
+review scheduling, ingestion and retries, see [Scheduled reviews](review.md#scheduled-reviews).
 
 A departure slot's `scheduled-status` report comes from whichever of the observer and that slot's
 departure appends it first. The observer compares the start epoch in `active-departure` with the
@@ -64,11 +61,10 @@ the holder's identity intact.
 
 ## Coordinator CLI seam
 
-The runner spawns the coordinator root's
-`node_modules/@andornaut/coordination-kit/dist/cli.js` with its own Node binary
-(`process.execPath`). It resolves the coordinator root from `--root`, then `DELIVERY_KIT_ROOT`,
-then the working directory. The child inherits the runner's environment and uses that root
-both as `--root` and as its working directory.
+The runner invokes the selected adapter with its own Node binary and workspace root.
+The child inherits the runner's environment and uses that root as both `--root` and its
+working directory. The supplied adapter forwards these calls to the workspace-installed
+Coordination Kit CLI.
 
 | Call                                      | When                                                                   |
 | ----------------------------------------- | ---------------------------------------------------------------------- |
@@ -79,8 +75,8 @@ both as `--root` and as its working directory.
 The table shows the subprocess contract for Coordination Kit 7.8 and later supported releases.
 An older supported CLI receives `--game ID` in a legacy workspace. The installed CLI version
 chooses the subprocess selector. Workspace settings still choose the bus path and event identity.
-App mode probes before each call. Legacy mode reuses a supported version probe until the installed
-CLI file changes. A failed call leaves its outcome unconfirmed and never tries the other selector.
+The runner probes the selected adapter before each review and ingest call. A failed call
+leaves its outcome unconfirmed and never tries the other selector.
 
 `SLOT` is the slot's minute start in ISO 8601 with the workspace timezone's offset, such as
 `2026-11-18T16:30:00-05:00`, so the two daylight-saving fold slots at one wall minute differ. Each
@@ -218,9 +214,12 @@ when `firstId` equals that file's first line ID or, when `firstId` is null, when
 first line ID and its inode and device match. The offset counts only for the file the cursor
 names; the runner and `status` parse every field strictly.
 
-`status` reports a non-empty log as drained when the cursor names the live `events.jsonl` and
+In coordinated delivery, `status` reports a non-empty log as drained when the cursor names the live `events.jsonl` and
 its `offset` equals the file's size, with no rotated log or torn line. An absent or empty log
 can be drained without a cursor if there are no event blockers.
+Standalone runner drain excludes unconsumed bytes and rotated logs. Other event blockers
+still apply.
+
 A cursor naming a rotated log adds `events_cursor_rotated`, and one naming no file present
 `events_cursor_unmatched`. Ingest finds the file the cursor names, finishes it from `offset` and
 reads newer files from 0, or every file from 0 when none matches; it never consumes a torn line
@@ -258,7 +257,7 @@ authentication must work in the resident's environment.
 
 - `runner stop --app APP_ID [--timeout SECONDS]` polls `status` (default timeout 900 s) until
   the runner is idle and drained: no active departure, deploy retry, CI watch or pending
-  request, and the event log ingested. It then sends `SIGTERM` to the PID in `bus/runner.json`, but only while `runner.lock` holds the token `runner.identity.json`
+  request. Coordinated delivery also waits for event ingestion. It then sends `SIGTERM` to the PID in `bus/runner.json`, but only while `runner.lock` holds the token `runner.identity.json`
   records for that PID, so a recycled PID is never signalled. It waits up to 150 s for both locks
   to be free and prints one JSON line `{schema, appId, pid, method, stopped, locksFree}`, `method`
   being `signal` or `none`. It exits 0 when the runner stopped with both locks free,

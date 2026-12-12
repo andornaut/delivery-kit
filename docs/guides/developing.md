@@ -54,16 +54,13 @@ requests. `lint` checks types, Prettier, ESLint and Markdown. The separate attri
 runs on branch pushes and pull requests. The `build`, `test`, `contract` and `package` jobs
 skip when the classifier finds a non-empty diff entirely under `docs/`. A change to the
 [root README](../../README.md), an empty diff, a forced push, a new branch or a base that cannot
-be verified as an ancestor runs every job.
+be verified as an ancestor runs the build, test, contract and package jobs. The hosted
+delivery self-test runs only on qualifying pushes to `main`.
 
 Package inspection always reports `immutableCommitClaim: false`. Snapshot metadata retains
 `CHECK_REVISION`, `CHECK_SOURCE_SHA256` and `CHECK_SOURCE_DIRTY` when supplied; native
 inspection without that metadata invents no commit or source hash. Inspection writes its
 archive and `CHECK_CONTEXT.json` to a fresh temporary directory and prints that location.
-
-Use `npm run verify --` for the former `scripts/check.sh`, `npm run contract --` for
-`tests/contract/run.sh`, and `npm run pack --` for `scripts/pack.sh`. Pass the same arguments
-after `--`.
 
 The separately invoked `npm run pack -- EXACT_COMMIT_SHA /new/absolute/directory` is the
 explicit host release-controller exception: it archives the requested commit and starts
@@ -83,7 +80,7 @@ registry and route through its adapter.
 
 A release is three files from `pack`:
 
-- `delivery-kit-VERSION.tgz`, the npm package (`dist/`, `README.md`, [guides, reference and design docs](../README.md), `LICENSE` and `SOURCE_COMMIT`);
+- `delivery-kit-VERSION.tgz`, the npm package (`dist/`, `adapters/coordination-kit.mjs`, `README.md`, [guides, reference and design docs](../README.md), `LICENSE` and `SOURCE_COMMIT`);
 - `SOURCE_COMMIT`, the exact commit it was built from, also inside the archive;
 - `SHA256SUMS`, covering the archive and `SOURCE_COMMIT`.
 

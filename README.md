@@ -10,29 +10,14 @@ builds and deploys admitted Cloudflare releases. Delivery Kit observes the exact
 outcomes. Eligible
 [docs-only ranges](docs/reference/runner.md#departures) push and watch CI without gating or deploying.
 
-## Install and pin
-
-[Install or replace a pinned release](docs/guides/upgrading.md#install-and-pin).
-
-## Commands
-
-[CLI command reference](docs/reference/commands.md).
-
-## Configuration
-
-[Workspace and app configuration](docs/reference/configuration.md).
-
 ## Documentation
 
-[Documentation index](docs/README.md).
-
-## Developing
-
-[Source checks, CI and packaging](docs/guides/developing.md).
-
-## Compatibility and releases
-
-[Versioned interfaces and release procedure](docs/guides/developing.md#compatibility-and-releases).
+- [Single-app setup](docs/guides/single-app.md)
+- [Install and pin](docs/guides/upgrading.md#install-and-pin)
+- [Commands](docs/reference/commands.md)
+- [Configuration](docs/reference/configuration.md)
+- [Development and releases](docs/guides/developing.md)
+- [Documentation index](docs/README.md)
 
 ## Licence
 

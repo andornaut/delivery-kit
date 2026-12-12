@@ -12,8 +12,9 @@ layout.
 - `reviews/`: review and inbox snapshots, health history, acknowledgements and retentions.
   A `games` config or an `apps` config with `"appStateDir": "games"` uses `game-dev/`.
 
-Delivery Kit owns each app's bus and shares the event log and cursor formats with
-Coordination Kit. The bus follows the workspace's coordination state directory by default. With
+Standalone delivery stores the bus under `.delivery-kit/apps/<id>/bus/`. Coordinated
+delivery uses the adapter-projected bus path and shares event log and cursor formats with
+Coordination Kit. With
 `appStateRoot: "var"`, the bus stays under `var/`. A `games` config or an `apps` config
 with `appStateDir: "games"` uses `games/<id>/bus/` instead of `apps/<id>/bus/`.
 See [workspace configuration](configuration.md#workspace-configuration).
@@ -110,9 +111,9 @@ locks are free and its runner token matches the identity and lock token.
 ## Adopt persistent control
 
 During an idle, drained replacement, initialize any missing desired record with the upgraded
-CLI and the approved state. In app mode, use the [active bus owner's binding](commands.md#app-mode-authorization)
-and pass that exact role as `--requester`. In a legacy workspace with a registered
-`game-coordinator`, use the corresponding command for each approved state.
+CLI and the approved state. Standalone control requires `--requester ROLE`. Coordinated
+control uses the [authenticated operator](commands.md#app-mode-authorization). An explicit
+requester must match that role.
 
 ```bash
 delivery-kit control --app APP_ID --state paused \
@@ -122,6 +123,6 @@ delivery-kit control --app OTHER_APP_ID --state enabled \
 ```
 
 These are explicit adoption operations, not built-in defaults. Preserve an existing upgraded
-control record and its desired state on later upgrades. Check `status` before and after Tech's
+control record and its desired state on later upgrades. Check `status` before and after the authorized operator's
 idle replacement, including singleton identity, desired/observed control, drain state and
 blockers. Observe the next normal scheduled slot; adoption starts no manual departure.

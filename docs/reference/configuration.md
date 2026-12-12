@@ -69,6 +69,9 @@ denies the mutation. The adapter forwards the existing
 
 ## Workspace configuration
 
+These settings belong to Coordination Kit. The supplied adapter requires app mode.
+Delivery Kit validates the adapter projection against any existing coordinated configuration.
+
 Schema 1 requires `timezone` (an IANA zone), `wakeMinutes` (unique integers 0 to 59),
 `kits` (a map of kit IDs to `{path}`), `sharedRoles` (role keys) and exactly one of
 `apps` or `games`. Paths resolve relative to the workspace root. An empty `wakeMinutes`
@@ -98,6 +101,7 @@ See the [app-mode upgrade procedure](../guides/upgrading.md#opt-in-to-app-mode).
 
 To try the [solo example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/examples/solo/config.json),
 save its workspace config as `coordination-kit.json` and its `delivery-kit.json` alongside it.
+Select an adapter as described in the [single-app setup guide](../guides/single-app.md).
 Place the example route at `.coordination-kit/route.json` and ignore `/.coordination-kit/`.
 Set the GitHub repository, CI check names and gate commands for your project. Create the
 [registry binding](registry.md) and run `delivery-kit --root WORKSPACE check-config --app reports`.
@@ -105,7 +109,8 @@ Set the GitHub repository, CI check names and gate commands for your project. Cr
 ### Legacy game mode
 
 The [`games` configuration](https://github.com/andornaut/delivery-kit/blob/v8.8.0/examples/config.json)
-works in either layout. Each `games.<id>` entry has `name`, `path` and unqualified `roles`.
+requires a compatible consumer adapter. The supplied adapter accepts only `apps` workspaces.
+Each `games.<id>` entry has `name`, `path` and unqualified `roles`.
 The corresponding registry role keys are `<id>/<role>`, plus the shared role names.
 `permissions` and `appStateDir` are app-mode fields. A `games` config always uses the
 `games/<id>/bus/` subdirectory. It can set `"appStateRoot": "var"` as well.

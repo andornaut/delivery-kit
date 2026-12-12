@@ -1,14 +1,14 @@
 # Review and events
 
-The resident runner calls the workspace-installed Coordination Kit CLI for scheduled reviews
-and bus event ingestion. See the [wire contract](runner.md#coordinator-cli-seam).
+The coordinated runner delegates scheduled reviews and event ingestion through its selected
+adapter. Standalone delivery keeps its event log locally. See the [wire contract](runner.md#coordinator-cli-seam).
 
 ## Scheduled reviews
 
 Coordination Kit owns the review route, the brief, the inbox inventory and the Claude and Codex
 adapters. The route is `.coordination-kit/route.json` on the canonical layout and `var/route.json`
 on the legacy layout. The runner's observer decides when a workspace `wakeMinutes` slot is due
-and calls the workspace-installed `coordination-kit review deliver` for it.
+and calls the selected adapter for it.
 Coordination Kit resolves the route, stores the brief for the recipient when due and
 records the slot result. The schema-2 route's `host` is the app ID. The host's
 `reports.recipient` receives the review, and an active route's `targets` list contains

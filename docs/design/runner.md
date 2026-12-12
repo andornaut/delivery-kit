@@ -4,11 +4,11 @@ One resident runner per game runs from that game's own `node_modules`. It holds 
 and `loop.lock`, so a second runner is refused. Runner state and gate worktrees live under its
 bus directory. The departure loop, the per-minute observer (scheduled reviews, slot reports
 and event ingests), the
-resource sampler and the CI watches run in-process. Reviews and event ingest are child processes
-of the coordinator-installed coordination-kit CLI with a typed result, a 45 s deadline and a
-process-group kill; a failed call claims no delivery and never holds a departure. A missed slot
-is never replayed. The runner is the only writer of its append-only event log; the CLI's ingest
-cursor is the only state it reads back, so `status` reports drain without the store. Every start
+resource sampler and the CI watches run in-process. Coordinated reviews and event ingestion
+use the selected adapter with a typed result, a 45 s deadline and a process-group kill. A failed
+call claims no delivery and never holds a departure. A missed slot
+is never replayed. The runner is the only writer of its append-only event log; the coordinated ingest
+cursor is the only coordination state it reads back, so `status` reports drain without the store. Every start
 appends `runner.started` with its identity token, and `status` derives observer adoption from
 that line, the cursor and the last seen CLI, reading no store or work protocol.
 

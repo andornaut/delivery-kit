@@ -3,13 +3,8 @@
 The package is `@andornaut/delivery-kit`. Its CLI and `build/source-identity` API import
 only Node built-ins. A coordinated workspace calls its own adapter, which uses the installed
 Coordination Kit CLI. The separate contract fixture pins Coordination Kit for integration tests.
-The npm package ships `dist/`, the README, the documentation index,
-the guides, reference pages, design summaries, `LICENSE` and `SOURCE_COMMIT`. Work files live in
-the source repository. The `make` targets
-run every check in stock containers with the checkout bound read-only, and CI runs the same npm
-commands natively. Releases are cut from `main` only after every
-required CI workflow passes on the exact commit, and a published tag is never moved. Public
-interfaces follow semver.
+See [Developing](../guides/developing.md) for package contents, checks and release procedure.
+Public interfaces follow semver.
 
 The source is layered, and each module imports only its own group and lower layers: `src/lib/`
 (child processes, files, clock, zoned time and the test clock and load overrides),
@@ -67,3 +62,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | dk-0087 | Separate Delivery Kit from the Coordination Kit package               | [dk-0087.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0087.md) |
 | dk-0090 | Document Delivery Kit onboarding for one app                          | [dk-0090.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0090.md) |
 | dk-0092 | Publish the CLI and optional adapter refactor                         | [dk-0092.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0092.md) |
+| dk-0093 | Align operator documentation with Delivery Kit 11.1                   | [dk-0093.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0093.md) |

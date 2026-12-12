@@ -1,11 +1,8 @@
 # Review
 
-The review route, the brief, the inbox inventory and the Claude and Codex adapters moved to
-coordination-kit in 5.0 ([ck-0001](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0001.md)). The dependency runs one way: the
-runner's observer decides when a `wakeMinutes` slot is due and, from 6.0, spawns the
-coordinator-installed `coordination-kit review deliver` ([dk-0022](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0022.md)) and, from
-6.1, appends its bus events to a per-game log that `coordination-kit events ingest` reads
-([dk-0025](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0025.md)).
+Coordination Kit owns review routes, briefs, inbox inventory and native delivery.
+The runner observer delegates due workspace review slots and event ingestion through
+the selected adapter. Standalone delivery keeps its event log locally.
 
 Reference: [review](../reference/review.md), [coordination-kit review](https://github.com/andornaut/coordination-kit/blob/main/docs/design/review.md).
 
