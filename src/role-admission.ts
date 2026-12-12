@@ -2,12 +2,12 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { appLayout, loadLayout } from "./commands/game.ts";
-import { deliveryOperator } from "./commands/operator.ts";
-import { authorizeResidentDeparture } from "./commands/run.ts";
+import { currentResidentLayout } from "./commands/run.ts";
 import { APP_COORDINATOR_CLI_RANGE } from "./compatibility.ts";
 import { sleepMs } from "./lib/clock.ts";
 import { loadProjectConfig } from "./lib/project-config.ts";
 import {
+  authorizeSelectedDelivery,
   dispatchDeliverySuccessor,
   runDeliverySuccessor,
   type SuccessorOwner,
@@ -64,7 +64,11 @@ export async function runSelectedDeliveryResident(
   const game = appLayout(layout, options.app);
   const config = loadProjectConfig(game.configFile);
   const paths = busPaths(game.busDir);
-  deliveryOperator(layout, options.env, game.appId, true);
+  const authorize = async (): Promise<void> => {
+    currentResidentLayout(layout, options.env, game);
+    await authorizeSelectedDelivery(workspace, packageRoot, owner, game.appId, options.env);
+  };
+  await authorize();
   await runDeliverySuccessor(workspace, packageRoot, owner, ["--version", "--json"], (result) => {
     if (result.code !== 0) {
       throw new Error("Selected resident companion probe refused startup");
@@ -100,13 +104,9 @@ export async function runSelectedDeliveryResident(
 
   await runRunner(
     {
+      allowDeparture: () => lifecycle === "running",
       allowObservation: () => lifecycle !== "drained",
-      authorizeDeparture: () => {
-        if (lifecycle !== "running") {
-          throw new Error("Selected resident is draining");
-        }
-        authorizeResidentDeparture(layout, options.env, game);
-      },
+      authorizeDeparture: authorize,
       cliPath,
       onStarted: (resident) => {
         identity = resident;
@@ -132,20 +132,23 @@ export async function runSelectedDeliveryResident(
             throw new Error("Selected resident drain is already active");
           }
           options.signal.throwIfAborted();
-          deliveryOperator(layout, options.env, game.appId, true);
           lifecycle = "draining";
           const deadline = performance.now() + timeoutMs;
           try {
+            resident.assertCurrent();
+            await authorize();
             for (;;) {
               options.signal.throwIfAborted();
-              const state = readback();
-              if (state.idle && state.drained) {
-                lifecycle = "drained";
-                return state;
-              }
               const remaining = deadline - performance.now();
               if (remaining <= 0) {
                 throw new Error("Selected resident did not drain before the deadline");
+              }
+              const state = readback();
+              if (state.idle && state.drained) {
+                // The synchronous draining transition above excludes another drain caller.
+                // eslint-disable-next-line require-atomic-updates
+                lifecycle = "drained";
+                return state;
               }
               // eslint-disable-next-line no-await-in-loop
               await sleepMs(Math.min(250, remaining));

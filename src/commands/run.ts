@@ -11,12 +11,12 @@ import { commandUsage, SPECS } from "./spec.ts";
 
 const USAGE = commandUsage("run");
 
-/** Recheck role authority and the app's original paths before admitting a departure. */
-export function authorizeResidentDeparture(
+/** Resolve the current adapter while preserving the original app and bus paths. */
+export function currentResidentLayout(
   layout: Layout,
   env: NodeJS.ProcessEnv,
   game: DeliveryApp,
-): void {
+): Layout {
   const current = loadLayout(layout.root, env);
   const app = appLayout(current, game.appId);
   if (
@@ -29,7 +29,7 @@ export function authorizeResidentDeparture(
   ) {
     throw new Error("the app workspace layout changed; restart at a safe boundary");
   }
-  deliveryOperator(current, env, game.appId, true);
+  return current;
 }
 
 export const run: Handler = async (io, root, args) => {
@@ -39,7 +39,11 @@ export const run: Handler = async (io, root, args) => {
   }
   const { config, game, layout } = resolved;
   const authorizeDeparture =
-    layout.mode === "adapter" ? () => authorizeResidentDeparture(layout, io.env, game) : undefined;
+    layout.mode === "adapter"
+      ? () => {
+          deliveryOperator(currentResidentLayout(layout, io.env, game), io.env, game.appId, true);
+        }
+      : undefined;
   try {
     if (layout.mode === "adapter") {
       deliveryOperator(layout, io.env, game.appId, true);

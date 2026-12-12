@@ -26,8 +26,9 @@ export function scheduledStep(now: number, next: number): "due" | "early" | "mis
 export async function departureLoop(
   context: BusContext,
   beforeDeparture: () => void,
-  authorizeDeparture: (() => void) | undefined,
+  authorizeDeparture: (() => void | Promise<void>) | undefined,
   signal: AbortSignal,
+  allowDeparture: () => boolean = () => true,
 ): Promise<void> {
   const { config, paths } = context;
   const { departures, timezone } = config.schedule;
@@ -38,9 +39,12 @@ export async function departureLoop(
     `bus: scheduled ${departures.join(" ")} (${timezone}), deployment route ${config.deploy.mode}`,
   );
   let lastDenial: string | undefined;
-  const authorized = (): boolean => {
+  const authorized = async (): Promise<boolean> => {
+    if (!allowDeparture()) {
+      return false;
+    }
     try {
-      authorizeDeparture?.();
+      await authorizeDeparture?.();
       lastDenial = undefined;
       return true;
     } catch (error) {
@@ -60,8 +64,10 @@ export async function departureLoop(
       let now = context.clock.now();
       const step = scheduledStep(now, next);
       if (step === "early") {
+        // eslint-disable-next-line no-await-in-loop
+        const mayClaim = hasPendingRequest(context.paths) && (await authorized());
         const admission =
-          hasPendingRequest(context.paths) && authorized()
+          mayClaim && !signal.aborted && allowDeparture()
             ? beginDeliveryWork(context, "checking", null)
             : undefined;
         let request: string | undefined;
@@ -103,7 +109,8 @@ export async function departureLoop(
         next = now + untilNext(timezone, departures, now);
         continue;
       }
-      if (authorized()) {
+      // eslint-disable-next-line no-await-in-loop
+      if ((await authorized()) && !signal.aborted && allowDeparture()) {
         writeLines(paths.activeDeparture, String(now));
         beforeDeparture();
         // eslint-disable-next-line no-await-in-loop

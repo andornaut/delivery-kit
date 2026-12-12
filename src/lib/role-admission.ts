@@ -163,11 +163,6 @@ export async function dispatchDeliverySuccessor<T>(
   assertCurrent?: () => void,
   signal?: AbortSignal,
 ): Promise<T> {
-  const workspace = realpathSync(workspaceRoot);
-  const pin = readPin(workspace);
-  if (pin === undefined || !sha256.test(owner.buildSha256)) {
-    throw new Error("Selected delivery requires independently pinned DK and CK builds");
-  }
   const args = [...argv];
   const [command, verb, selector, app, option, slot] = args;
   const probe = command === "--version" && verb === "--json" && args.length === 2;
@@ -186,6 +181,130 @@ export async function dispatchDeliverySuccessor<T>(
   ) {
     throw new Error("Unsupported selected delivery command");
   }
+  return withSelectedDelivery(
+    workspaceRoot,
+    packageRoot,
+    owner,
+    async (store, binding, expected) => {
+      if (typeof store.runRoleSuccessorV1 !== "function") {
+        throw new Error("Workspace Coordination Kit does not support selected delivery");
+      }
+      signal?.throwIfAborted();
+      assertCurrent?.();
+      const result: unknown = await store.runRoleSuccessorV1(
+        owner.provider,
+        owner.input,
+        binding,
+        args,
+        probe ? undefined : owner.nativeProvider,
+      );
+      if (
+        !isRecord(result) ||
+        typeof result.code !== "number" ||
+        typeof result.stderr !== "string" ||
+        typeof result.stdout !== "string"
+      ) {
+        throw new Error("Invalid selected Coordination Kit response");
+      }
+      const { code, stderr, stdout } = result;
+      if (code === 0) {
+        const output: unknown = JSON.parse(stdout);
+        const identity = probe ? output : isRecord(output) ? output.cli : undefined;
+        if (
+          !isRecord(identity) ||
+          identity.version !== expected.version ||
+          identity.distSha256 !== expected.distSha256
+        ) {
+          throw new Error("Selected Coordination Kit response identity mismatch");
+        }
+      }
+      assertCurrent?.();
+      return reply({ code, stderr, stdout });
+    },
+  );
+}
+
+export function authorizeSelectedDelivery(
+  workspaceRoot: string,
+  packageRoot: string,
+  owner: SuccessorOwner,
+  app: string,
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  return withSelectedDelivery(workspaceRoot, packageRoot, owner, async (store, binding) => {
+    if (typeof store.readRoleSuccessorRegistryV1 !== "function") {
+      throw new Error("Workspace Coordination Kit lacks selected delivery authorization");
+    }
+    const registry: unknown = await store.readRoleSuccessorRegistryV1(
+      owner.provider,
+      owner.input,
+      binding,
+      null,
+    );
+    if (
+      !isRecord(registry) ||
+      registry.schema !== 1 ||
+      registry.epoch !== binding.epoch ||
+      registry.openSha256 !== binding.openSha256 ||
+      !isRecord(registry.operations) ||
+      !isRecord(registry.roles)
+    ) {
+      throw new Error("Invalid selected delivery registry response");
+    }
+    const operation = Object.hasOwn(registry.operations, app)
+      ? registry.operations[app]
+      : undefined;
+    const role = isRecord(operation) ? operation.busOwner : undefined;
+    const matches = Object.entries(registry.roles).filter(([, record]) => {
+      if (!isRecord(record)) {
+        return false;
+      }
+      const nativeId =
+        record.effectiveHarness === "codex"
+          ? env.CODEX_THREAD_ID
+          : record.effectiveHarness === "claude"
+            ? env.CLAUDE_CODE_SESSION_ID
+            : undefined;
+      return typeof nativeId === "string" && nativeId !== "" && record.conversation === nativeId;
+    });
+    const [match] = matches;
+    if (
+      typeof role !== "string" ||
+      matches.length !== 1 ||
+      match?.[0] !== role ||
+      !isRecord(match[1]) ||
+      match[1].publicName !== role ||
+      match[1].ownership !== "active" ||
+      match[1].phase === "held" ||
+      match[1].phase === "source-held"
+    ) {
+      throw new Error(`app ${app} requires its active selected bus owner`);
+    }
+  });
+}
+
+async function withSelectedDelivery<T>(
+  workspaceRoot: string,
+  packageRoot: string,
+  owner: SuccessorOwner,
+  run: (
+    store: Record<string, unknown>,
+    binding: AdmissionPin & { readonly consumer: "coordinationKit" },
+    expected: CompanionIdentity,
+  ) => Promise<T>,
+): Promise<T> {
+  const workspace = realpathSync(workspaceRoot);
+  if (
+    !isRecord(owner.input) ||
+    !isRecord(owner.input.cutover) ||
+    owner.input.cutover.root !== workspace
+  ) {
+    throw new Error("Selected delivery owner workspace mismatch");
+  }
+  const pin = readPin(workspace);
+  if (pin === undefined || !sha256.test(owner.buildSha256)) {
+    throw new Error("Selected delivery requires independently pinned DK and CK builds");
+  }
   checkBuild(packageRoot, pin);
   const root = coordinationKitRoot(workspace);
   const expected = owner.verifyPackage(root);
@@ -195,41 +314,15 @@ export async function dispatchDeliverySuccessor<T>(
   const admit = await installedAdmission(root);
   return admit({ ...pin, consumer: "deliveryKit" }, async () => {
     const entry = pathToFileURL(packageFile(root, "dist/store.js")).href;
-    // eslint-disable-next-line no-restricted-syntax -- Selected delivery dispatches through the verified CK package.
+    // eslint-disable-next-line no-restricted-syntax -- Selected delivery uses the verified CK store.
     const store: unknown = await import(entry);
-    if (!isRecord(store) || typeof store.runRoleSuccessorV1 !== "function") {
-      throw new Error("Workspace Coordination Kit does not support selected delivery");
+    if (!isRecord(store)) {
+      throw new Error("Invalid selected Coordination Kit store");
     }
-    signal?.throwIfAborted();
-    assertCurrent?.();
-    const result: unknown = await store.runRoleSuccessorV1(
-      owner.provider,
-      owner.input,
+    return run(
+      store,
       { ...pin, buildSha256: owner.buildSha256, consumer: "coordinationKit" },
-      args,
-      probe ? undefined : owner.nativeProvider,
+      expected,
     );
-    if (
-      !isRecord(result) ||
-      typeof result.code !== "number" ||
-      typeof result.stderr !== "string" ||
-      typeof result.stdout !== "string"
-    ) {
-      throw new Error("Invalid selected Coordination Kit response");
-    }
-    const { code, stderr, stdout } = result;
-    if (code === 0) {
-      const output: unknown = JSON.parse(stdout);
-      const identity = probe ? output : isRecord(output) ? output.cli : undefined;
-      if (
-        !isRecord(identity) ||
-        identity.version !== expected.version ||
-        identity.distSha256 !== expected.distSha256
-      ) {
-        throw new Error("Selected Coordination Kit response identity mismatch");
-      }
-    }
-    assertCurrent?.();
-    return reply({ code, stderr, stdout });
   });
 }

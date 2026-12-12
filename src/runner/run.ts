@@ -48,7 +48,9 @@ export class RunnerRefused extends Error {}
 
 interface RunnerOptions {
   /** Recheck app-mode authority before claiming a request or admitting a scheduled slot. */
-  readonly authorizeDeparture?: () => void;
+  readonly authorizeDeparture?: () => void | Promise<void>;
+  /** Synchronous incarnation fence, checked immediately before admission. */
+  readonly allowDeparture?: () => boolean;
   /** The loaded bundle, for the pin guard; defaults to the running script. */
   readonly cliPath?: string;
   /** Stop new observation passes after the host seals an idle drain. */
@@ -223,8 +225,8 @@ export async function runRunner(
       await departureLoop(
         context,
         guard,
-        () => {
-          options.authorizeDeparture?.();
+        async () => {
+          await options.authorizeDeparture?.();
           const current = deliveryInstallation(context.layout.root, context.game.repo);
           if (
             (installation.archive || current.archive) &&
@@ -237,6 +239,7 @@ export async function runRunner(
           }
         },
         signal,
+        options.allowDeparture,
       );
     } finally {
       stop.abort();
