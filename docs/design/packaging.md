@@ -61,3 +61,9 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | dk-0067 | Upgrade lint dependencies to a patched minimatch                      | [dk-0067.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0067.md) |
 | dk-0068 | Refresh the Node verification pin                                     | [dk-0068.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0068.md) |
 | dk-0069 | Upgrade the pinned Markdown lint CLI to 0.24.2                        | [dk-0069.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0069.md) |
+| dk-0081 | Pin Node 24.24.0 for Delivery Kit checks and hosted delivery          | [dk-0081.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0081.md) |
+| dk-0082 | Retire the source identity import and game selector aliases           | [dk-0082.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0082.md) |
+| dk-0083 | Update the minimatch lock resolution to 11.0.12                       | [dk-0083.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0083.md) |
+| dk-0085 | Refresh Delivery Kit dependencies and workflow tools                  | [dk-0085.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0085.md) |
+| dk-0086 | Own full delivery configuration validation in Delivery Kit            | [dk-0086.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0086.md) |
+| dk-0087 | Separate Delivery Kit from the Coordination Kit package               | [dk-0087.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0087.md) |
