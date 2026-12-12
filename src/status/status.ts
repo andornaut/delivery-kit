@@ -204,6 +204,7 @@ export function statusReport(
   repo?: string,
   cliRange?: string,
   requireEventIngest = true,
+  workspace?: string,
 ): StatusReport {
   const running = lockHeld(paths.runnerLock);
   const read = readIdentity(paths);
@@ -287,7 +288,7 @@ export function statusReport(
     loop_lock_held: loopHeld,
     observer_adoption: adoption.status,
     observer_adoption_reason: adoption.reason,
-    provenance: provenanceReport(repo, { identity, identityStatus: status, loopHeld }),
+    provenance: provenanceReport(repo, { identity, identityStatus: status, loopHeld }, workspace),
     reporter_blockers: reporters,
     runner_lock_held: running,
     status: running ? "running" : "not running",

@@ -1,11 +1,10 @@
 // Start one detached runner or stop it after draining.
-import { join } from "node:path";
-
-import { APP_COORDINATOR_CLI_RANGE, PACKAGE } from "../compatibility.ts";
+import { APP_COORDINATOR_CLI_RANGE } from "../compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
+import { deliveryInstallation } from "../state/pin.ts";
 import {
   StartRefused,
   startRunner,
@@ -69,8 +68,10 @@ export const runnerStart: Handler = async (io, root, args) => {
   }
   const { game, layout } = resolved;
   const paths = busPaths(game.busDir);
+  let cliPath: string;
   try {
     deliveryOperator(layout, io.env, game.appId, true);
+    cliPath = deliveryInstallation(layout.root, game.repo).cliPath;
   } catch (error) {
     io.err(`delivery-kit: runner start: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
@@ -86,7 +87,7 @@ export const runnerStart: Handler = async (io, root, args) => {
       appId: game.id,
       paths,
       spawn: {
-        cliPath: join(game.repo, "node_modules", PACKAGE, "dist", "cli.js"),
+        cliPath,
         coordinatorRoot: layout.root,
         cwd: game.repo,
         env: io.env,

@@ -34,6 +34,7 @@ export const status: Handler = async (io, root, args) => {
     game.repo,
     usesAppAdapter(layout) ? APP_COORDINATOR_CLI_RANGE : undefined,
     layout.mode !== "delivery",
+    layout.root,
   );
   io.out(`${dumpsJson({ ...report, appId: game.id })}\n`);
   return EXIT_OK;

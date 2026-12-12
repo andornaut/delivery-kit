@@ -331,13 +331,19 @@ a compatible external Coordination Kit CLI using the
 [Coordinator CLI seam](#coordinator-cli-seam).
 
 At startup the runner writes `bus/runner.json` with `schema`, `pid`, `startedAt`,
-`version`, `cliPath`, `cliSha256` and the lockfile `integrity` of
-`node_modules/@andornaut/delivery-kit`. The older bundled-version fields remain
-null in new runner records. Before each departure it compares the
-loaded version, `cliSha256` and integrity with the game's installed package and `package-lock.json`.
-On a mismatch, or a missing package, it logs, emits one `pin-mismatch` event deduplicated on the
-loaded and installed values, and finishes on the loaded code until a controlled idle replacement.
-Short commands load fresh code.
+`version`, `cliPath`, `cliSha256` and `integrity`. The older bundled-version
+fields remain null in new runner records.
+
+- npm installs use the app's `node_modules/@andornaut/delivery-kit` and
+  `package-lock.json` integrity. Before departure the runner compares the
+  loaded version, CLI digest and integrity with the current install. On a
+  mismatch it logs, emits a deduplicated `pin-mismatch` event and continues on
+  the loaded code until a controlled idle replacement.
+- Workspace archive installs use the Delivery Kit entry from `tool-pins.json`
+  and the selection made by `coordination-kit tools install`. The runner
+  records the declared archive digest as `sha256-<hex>` after checking it
+  against the installed archive. It refuses new departures after the selected
+  installation changes, pending controlled idle replacement.
 
 ## Status provenance
 
@@ -353,8 +359,9 @@ Short commands load fresh code.
 }
 ```
 
-- `installed` reads the selected game's `node_modules/@andornaut/delivery-kit`, independently of
-  the package running the status command. Missing, unreadable or invalid evidence is null.
+- `installed` reads the workspace archive selection or the app-local npm
+  installation independently of the package running the status command.
+  Missing, unreadable or invalid evidence is null.
 - `resident` uses the startup pin capture bound into `runner.identity.json`, including its
   `cli_sha256`. It is `attested` only with the current identity token, both singleton locks held
   and a valid startup digest. Otherwise its fields are null and `resident_status` is `unknown`.

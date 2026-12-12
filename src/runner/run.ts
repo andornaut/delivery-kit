@@ -12,7 +12,7 @@ import { holdLock, LockBusy, type LockHandle } from "../lib/lock.ts";
 import { recordIdentity } from "../state/identity.ts";
 import { legacyOutboxIssue } from "../state/paths.ts";
 import {
-  installedIdentity,
+  deliveryInstallation,
   loadedIdentity,
   type PinIdentity,
   pinMismatch,
@@ -29,7 +29,10 @@ import { bindDeliveryRunner, settleDeliveryRunner, unbindDeliveryRunner } from "
 function pinGuard(context: BusContext, loaded: PinIdentity): () => void {
   let reported: string | undefined;
   return () => {
-    const mismatch = pinMismatch(loaded, installedIdentity(context.game.repo));
+    const mismatch = pinMismatch(
+      loaded,
+      deliveryInstallation(context.layout.root, context.game.repo).identity,
+    );
     if (mismatch === undefined) {
       return;
     }
@@ -89,15 +92,28 @@ export async function runRunner(
   if (legacy !== undefined) {
     throw new RunnerRefused(legacy.detail);
   }
+  const cliPath = options.cliPath ?? realpathSync(process.argv[1] ?? "");
+  const toolRoot = dirname(dirname(cliPath));
+  const installation = deliveryInstallation(context.layout.root, context.game.repo);
+  const startup = loadedIdentity(context.game.repo, VERSION, cliPath);
+  const loaded = installation.archive
+    ? { ...startup, integrity: installation.identity.integrity }
+    : startup;
+  if (
+    installation.archive &&
+    (realpathSync(cliPath) !== installation.cliPath ||
+      loaded.cliSha256 === null ||
+      loaded.sourceCommit !== installation.identity.sourceCommit ||
+      pinMismatch(loaded, installation.identity) !== undefined)
+  ) {
+    throw new RunnerRefused("loaded Delivery Kit does not match the selected workspace archive");
+  }
   ensureDir(context.paths.dir);
   const locks = holdSingleton(context);
   let failed = false;
   try {
     // Before any append: torn-tail repair and dedupe rebuild.
     context.events.open();
-    const cliPath = options.cliPath ?? realpathSync(process.argv[1] ?? "");
-    const toolRoot = dirname(dirname(cliPath));
-    const loaded = loadedIdentity(context.game.repo, VERSION, cliPath);
     let runnerToken: string | undefined;
     try {
       const identity = recordIdentity(context.paths, {
@@ -144,7 +160,24 @@ export async function runRunner(
     ];
     let backgroundFailure: PromiseRejectedResult | undefined;
     try {
-      await departureLoop(context, guard, options.authorizeDeparture, signal);
+      await departureLoop(
+        context,
+        guard,
+        () => {
+          options.authorizeDeparture?.();
+          const current = deliveryInstallation(context.layout.root, context.game.repo);
+          if (
+            (installation.archive || current.archive) &&
+            (!current.archive ||
+              current.cliPath !== installation.cliPath ||
+              current.identity.sourceCommit !== loaded.sourceCommit ||
+              pinMismatch(loaded, current.identity) !== undefined)
+          ) {
+            throw new RunnerRefused("workspace archive selection changed; replace the idle runner");
+          }
+        },
+        signal,
+      );
     } finally {
       stop.abort();
       context.coordinator.stop();
