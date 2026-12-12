@@ -111,11 +111,15 @@ export function parsePending(text: string, strict = false): PendingDeploy {
 }
 
 type ReceiptInspection =
-  | { readonly state: "absent" | "valid" }
+  | { readonly state: "absent" }
+  | { readonly state: "valid"; readonly receipt: PendingDeploy }
   | { readonly state: "invalid" | "unreadable"; readonly reason: string };
 
 /** Read-only inspection for supervision. Active runner readers retain their recovery semantics. */
-function inspectDeploymentReceipt(file: string, kind: "pending" | "prepared"): ReceiptInspection {
+export function inspectDeploymentReceipt(
+  file: string,
+  kind: "pending" | "prepared",
+): ReceiptInspection {
   let text: Buffer;
   try {
     // Open the exact entry without following links or blocking on a FIFO.
@@ -136,12 +140,9 @@ function inspectDeploymentReceipt(file: string, kind: "pending" | "prepared"): R
   }
   try {
     const decoded = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(text);
-    if (kind === "prepared") {
-      parsePrepared(decoded);
-    } else {
-      parsePending(decoded.trimEnd(), true);
-    }
-    return { state: "valid" };
+    const receipt =
+      kind === "prepared" ? parsePrepared(decoded) : parsePending(decoded.trimEnd(), true);
+    return { receipt, state: "valid" };
   } catch {
     return { reason: "expected a supported deployment receipt", state: "invalid" };
   }

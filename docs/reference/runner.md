@@ -372,6 +372,21 @@ unenrolled workspace. Enrolled forwarding requires the qualified owner
 dispatcher. The launcher and native custody provider remain the owner's
 scope and require their own qualification.
 
+## Recent delivery status
+
+The default `status --app ID` response includes `delivery` for that app.
+
+| Field               | Recorded value                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| `push_sha`          | The last pushed commit.                                                                  |
+| `ci`                | The watch state for `push_sha`, including pending, running, success, failure or timeout. |
+| `deployment`        | The outcome for `push_sha`: pending, success, failure, skipped or disabled.              |
+| `last_deployed_sha` | The latest successful deployment stamp, which may precede `push_sha`.                    |
+
+Each value is null when its evidence is unavailable. CI and deployment for the
+last push are independent. An older successful deployment can remain current
+while CI or deployment for a newer push is pending or failed.
+
 ## Status provenance
 
 `status --app ID` includes `provenance` in its existing JSON report:

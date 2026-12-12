@@ -11,14 +11,79 @@ import {
   setDesiredDelivery,
   setObservedDelivery,
 } from "../state/control.ts";
+import { formatLine, makeEvent } from "../state/events.ts";
 import { recordIdentity } from "../state/identity.ts";
-import { busPaths } from "../state/paths.ts";
+import { busPaths, ciStatusFile } from "../state/paths.ts";
 import { makeGame } from "../testing/game.ts";
+import { deliverySummary } from "./delivery.ts";
 import { controlReport, identityStatus, statusReport } from "./status.ts";
 
 function paths() {
   return busPaths(makeGame().game.busDir);
 }
+
+describe("recent delivery", () => {
+  const current = "a".repeat(40);
+  const previous = "b".repeat(40);
+
+  it("associates CI and skip receipts with the latest push", () => {
+    const bus = paths();
+    mkdirSync(bus.ciDir, { recursive: true });
+    writeFileSync(bus.lastPushSha, current);
+    writeFileSync(bus.lastDeploySha, previous);
+    writeFileSync(bus.lastDeploySkippedSha, current);
+    writeFileSync(ciStatusFile(bus, previous), "success");
+    writeFileSync(ciStatusFile(bus, current), "timeout");
+
+    expect(deliverySummary(bus)).toEqual({
+      ci: "timeout",
+      deployment: "skipped",
+      last_deployed_sha: previous,
+      push_sha: current,
+    });
+  });
+
+  it("reads an exact hosted failure without treating the previous deploy as current", () => {
+    const bus = paths();
+    mkdirSync(bus.dir, { recursive: true });
+    writeFileSync(bus.lastPushSha, current);
+    writeFileSync(bus.lastDeploySha, previous);
+    writeFileSync(
+      bus.deployPending,
+      JSON.stringify({
+        attempt: "fixture",
+        remote: { attempt: 1, jobId: 2, runId: 3, state: "failure" },
+        schema: 2,
+        sha: current,
+      }),
+    );
+
+    expect(deliverySummary(bus)).toEqual({
+      ci: null,
+      deployment: "failure",
+      last_deployed_sha: previous,
+      push_sha: current,
+    });
+  });
+
+  it("reads a disabled event only for the exact push and ignores a torn line", () => {
+    const bus = paths();
+    mkdirSync(bus.dir, { recursive: true });
+    writeFileSync(bus.lastPushSha, current);
+    const fields = { at: "2026-12-12T12:00:00Z", detail: "", game: "fixture" };
+    const disabled = formatLine(makeEvent(fields, "deploy_disabled", current), true);
+    const previousSuccess = formatLine(makeEvent(fields, "deploy_success", previous));
+    const incomplete = formatLine(makeEvent(fields, "deploy_failure", current)).trimEnd();
+    writeFileSync(bus.eventsLog, previousSuccess + disabled + incomplete);
+
+    expect(deliverySummary(bus)).toEqual({
+      ci: null,
+      deployment: "disabled",
+      last_deployed_sha: null,
+      push_sha: current,
+    });
+  });
+});
 
 function controlledRunner() {
   const bus = paths();

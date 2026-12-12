@@ -10,6 +10,7 @@ import { at } from "../lib/time.ts";
 import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
 interface Report {
+  delivery: Record<string, unknown>;
   status: string;
   runner_lock_held: boolean;
   loop_lock_held: boolean;
@@ -91,6 +92,12 @@ suite("status", () => {
       const ws = workspace({ deliveryState: "paused" });
       quiet(ws);
       const result = await report(ws);
+      expect(result.delivery).toEqual({
+        ci: null,
+        deployment: null,
+        last_deployed_sha: null,
+        push_sha: null,
+      });
       expect(result.control).toMatchObject({
         desired_state: "paused",
         migration_required: false,

@@ -7,6 +7,7 @@ import { testOptions } from "../lib/overrides.ts";
 import { busContext } from "../runner/context.ts";
 import { resourceReport } from "../runner/observation/resources.ts";
 import { busPaths } from "../state/paths.ts";
+import { deliverySummary } from "../status/delivery.ts";
 import { statusReport } from "../status/status.ts";
 import { resolveGame, usesAppAdapter } from "./game.ts";
 import { commandUsage, SPECS } from "./spec.ts";
@@ -29,13 +30,14 @@ export const status: Handler = async (io, root, args) => {
     io.out(await resourceReport(context));
     return EXIT_OK;
   }
+  const paths = busPaths(game.busDir);
   const report = statusReport(
-    busPaths(game.busDir),
+    paths,
     game.repo,
     usesAppAdapter(layout) ? APP_COORDINATOR_CLI_RANGE : undefined,
     layout.mode !== "delivery",
     layout.root,
   );
-  io.out(`${dumpsJson({ ...report, appId: game.id })}\n`);
+  io.out(`${dumpsJson({ ...report, appId: game.id, delivery: deliverySummary(paths) })}\n`);
   return EXIT_OK;
 };
