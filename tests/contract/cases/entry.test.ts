@@ -73,7 +73,7 @@ suite("entry", () => {
   });
 
   contract(
-    "control requires explicit options and registered role names and preserves corrupt state",
+    "control requires a state and reason, validates supplied roles, and preserves corrupt state",
     async () => {
       const ws = workspace({ deliveryState: null });
       minimal(ws);
@@ -87,7 +87,7 @@ suite("entry", () => {
         "--requester",
         "game-coordinator",
       ];
-      for (const flag of ["--state", "--reason", "--requester"]) {
+      for (const flag of ["--state", "--reason"]) {
         const words = [...valid];
         words.splice(words.indexOf(flag), 2);
         expect((await cli(ws, words)).code).toBe(2);

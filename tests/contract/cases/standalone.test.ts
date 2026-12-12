@@ -37,8 +37,9 @@ function control(requester: string): string[] {
   ];
 }
 
-async function enable(ws: Workspace, requester: string): Promise<void> {
-  const result = await cli(ws, control(requester));
+async function enable(ws: Workspace, requester: string, includeRequester = true): Promise<void> {
+  const words = control(requester);
+  const result = await cli(ws, includeRequester ? words : words.slice(0, -2));
   expect(result.code, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({ requester, state: "enabled" });
 }
@@ -99,7 +100,7 @@ suite("standalone delivery with configured roles", () => {
       }
       const check = await execute(impl.checkConfig(ws));
       expect(check.code, check.stderr).toBe(0);
-      await enable(ws, operator);
+      await enable(ws, operator, !appMode);
 
       ws.holdClock(at(16, 59));
       const runner = startRunner(ws);
@@ -231,6 +232,7 @@ suite("app delivery authorization", () => {
     { caller: "held", words: ["request", "--id", "unauthorized"] },
     { caller: "missing operate", words: ["request", "--id", "unauthorized"] },
     { caller: "unbound", words: control("publisher") },
+    { caller: "unbound", words: control("publisher").slice(0, -2) },
     { caller: "spoofed requester", words: control(releaser) },
     { caller: "missing review", words: ["run"] },
     { caller: "missing ingest", words: ["run"] },

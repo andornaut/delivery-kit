@@ -23,6 +23,7 @@
     "docs/README.md",
     "docs/guides/README.md",
     "docs/guides/developing.md",
+    "docs/guides/single-app.md",
     "docs/guides/upgrading.md",
     "docs/reference/README.md",
     "docs/reference/cloudflare-delivery.md",

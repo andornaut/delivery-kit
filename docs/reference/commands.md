@@ -11,18 +11,18 @@ The workspace configuration determines which [authorization rules](#app-mode-aut
 apply.
 `check-config` checks all configured apps when no ID is supplied.
 
-| Command                                                                   | Purpose                                                                                                                         |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `run --app ID`, `runner run --app ID`                                     | The resident runner for one app.                                                                                                |
-| `runner stop --app ID [--timeout SECONDS]`                                | Wait until the app's runner is idle and drained, then stop it by signal.                                                        |
-| `runner start --app ID`                                                   | Start one detached resident runner for the app.                                                                                 |
-| `status [--app ID] [--resources]`                                         | Read-only runner identity, singleton, idle and drain report as one JSON line. `--resources` prints the resource report instead. |
-| `status --scope app:ID [--resources]`                                     | Select the app by scope for the same status report.                                                                             |
-| `control --app ID --state enabled\|paused --reason TEXT --requester ROLE` | Persist desired delivery control with its reason and requesting role.                                                           |
-| `check-config [--app ID]`                                                 | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity.       |
-| `request --app ID --id SAFE_ID`                                           | Record an operator-authorized one-off departure of the current local `main` HEAD. The runner performs it.                       |
-| `help`, `--help`, `--version`                                             | Usage and version.                                                                                                              |
-| `COMMAND --help`                                                          | Show the syntax and purpose of one command, including a runner verb.                                                            |
+| Command                                                                     | Purpose                                                                                                                         |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `run --app ID`, `runner run --app ID`                                       | The resident runner for one app.                                                                                                |
+| `runner stop --app ID [--timeout SECONDS]`                                  | Wait until the app's runner is idle and drained, then stop it by signal.                                                        |
+| `runner start --app ID`                                                     | Start one detached resident runner for the app.                                                                                 |
+| `status [--app ID] [--resources]`                                           | Read-only runner identity, singleton, idle and drain report as one JSON line. `--resources` prints the resource report instead. |
+| `status --scope app:ID [--resources]`                                       | Select the app by scope for the same status report.                                                                             |
+| `control --app ID --state enabled\|paused --reason TEXT [--requester ROLE]` | Persist desired delivery control with its reason and requesting role.                                                           |
+| `check-config [--app ID]`                                                   | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity.       |
+| `request --app ID --id SAFE_ID`                                             | Record an operator-authorized one-off departure of the current local `main` HEAD. The runner performs it.                       |
+| `help`, `--help`, `--version`                                               | Usage and version.                                                                                                              |
+| `COMMAND --help`                                                            | Show the syntax and purpose of one command, including a runner verb.                                                            |
 
 `check-config` reads the selected [workspace configuration](configuration.md#workspace-configuration)
 and validates its registry and route when those files are present.
@@ -42,7 +42,9 @@ require an active registry binding for the caller's exact native conversation ID
 (`CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID`). Its role must match
 `operations.<appId>.busOwner` and have `delivery:operate` for the app. `run` and
 `runner start` also require `review:deliver` and `events:ingest` for the same app.
-`control --requester ROLE` must match the resolved caller role.
+Coordinated `control` records the authenticated caller role. If supplied,
+`--requester ROLE` must match that role. Standalone `control` requires
+`--requester ROLE` for attribution.
 
 The adapter checks authorization before mutation. In a standalone workspace the account running Delivery Kit owns operations.
 See [Configuration](configuration.md#optional-coordinated-adapter) and
@@ -55,8 +57,7 @@ See [Configuration](configuration.md#optional-coordinated-adapter) and
   An invalid ID exits 1. Omitting `--id` exits 2.
 - `control` persists the desired state approved for the app. The command changes
   admission for subsequent departures without starting a runner or terminating an active batch.
-  `reason` must be non-blank and at most 4096 characters. In adapter mode,
-  `requester` must match the role returned by the adapter. Stdout is the desired record as one JSON line.
+  `reason` must be non-blank and at most 4096 characters. Stdout is the desired record as one JSON line.
 - `status --scope app:ID` and `status --scope ID` select one app with the same report as
   `status --app ID`. Without a selector, status uses the sole configured app. Multi-app
   workspaces require a selector. Add `--resources` to print the resource report in place

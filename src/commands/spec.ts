@@ -29,7 +29,9 @@ export const SPECS = {
       "validate the workspace configuration, optional registry and route, and each delivery-kit.json",
   },
   control: {
-    forms: [["app", "state", "reason", "requester"]],
+    details:
+      "Coordinated workspaces use the authenticated operator role. Standalone control requires --requester.",
+    forms: [["app", "state", "reason", "requester?"]],
     options: {
       ...APP_OPTIONS,
       reason: { type: "string" },

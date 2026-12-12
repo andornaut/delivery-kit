@@ -13,7 +13,12 @@ import {
 } from "../../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
 import { main } from "../cli.ts";
 import { readDeliveryControl } from "../state/control.ts";
-import { CLAUDE_COORDINATOR, makeFixture, registryInput } from "../testing/fixtures.ts";
+import {
+  CLAUDE_COORDINATOR,
+  makeFixture,
+  registryInput,
+  writeFixtureJson,
+} from "../testing/fixtures.ts";
 import { controlInput } from "./control.ts";
 
 const GAME = "archies-dog-walks";
@@ -24,7 +29,11 @@ async function run(root: string, ...argv: string[]) {
   const code = await main(
     {
       cwd: "/nonexistent",
-      env: { DELIVERY_FIXTURE_REQUESTER: argv[argv.indexOf("--requester") + 1] },
+      env: {
+        DELIVERY_FIXTURE_REQUESTER: argv.includes("--requester")
+          ? argv[argv.indexOf("--requester") + 1]
+          : undefined,
+      },
       err: (text) => (err += text),
       out: (text) => (out += text),
     },
@@ -94,6 +103,20 @@ describe("control command", () => {
     expect(readDeliveryControl(test.store).desired.requester).toBe("archies-dog-walks/tech");
   });
 
+  it("requires explicit requester attribution for standalone control", async () => {
+    const root = join(makeFixture().base, GAME);
+    writeFixtureJson(join(root, "delivery-workspace.json"), {
+      schema: 1,
+      timezone: "UTC",
+      apps: { [GAME]: { name: "Archie", path: "." } },
+    });
+    const result = await run(root, ...args().slice(0, -2));
+    expect(result).toMatchObject({ code: 2, out: "" });
+    expect(result.err).toContain("standalone control requires --requester");
+    expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
+    expect((await run(root, ...args("paused", "owner"))).code).toBe(0);
+  });
+
   it("increments revisions on explicit updates and refuses to overwrite a corrupt pause", async () => {
     const test = fixture();
     await run(test.root, ...args());
@@ -127,7 +150,7 @@ describe("controlInput", () => {
     { reason: "r".repeat(4097) },
     { reason: true },
     { requester: "" },
-    { requester: undefined },
+    { requester: true },
   ])("refuses %j", (change) => {
     expect(controlInput({ ...valid, ...change })).toBeUndefined();
   });

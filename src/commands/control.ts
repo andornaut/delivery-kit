@@ -1,5 +1,4 @@
-// Persist desired delivery state. The requester names the trusted OS caller's registered role;
-// it is an attribution supplied by that caller, not an authentication mechanism.
+// Persist desired delivery state with the authorized adapter role or standalone attribution.
 import { mkdirSync } from "node:fs";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
@@ -13,14 +12,14 @@ import { commandUsage, SPECS } from "./spec.ts";
 const USAGE = commandUsage("control");
 
 /**
- * The requested state, reason and requester role, or undefined when one is missing or invalid:
+ * The requested state, reason and requester role, or undefined when the input is invalid:
  * the state is `enabled` or `paused`, the reason is 1 to 4096 characters and not blank, and the
- * requester is not blank.
+ * requester is nonblank when supplied.
  */
 export function controlInput(values: Readonly<Record<string, string | boolean | undefined>>):
   | {
       readonly reason: string;
-      readonly requester: string;
+      readonly requester: string | undefined;
       readonly state: "enabled" | "paused";
     }
   | undefined {
@@ -30,8 +29,7 @@ export function controlInput(values: Readonly<Record<string, string | boolean | 
     typeof reason !== "string" ||
     reason.trim() === "" ||
     reason.length > 4096 ||
-    typeof requester !== "string" ||
-    requester.trim() === ""
+    (requester !== undefined && (typeof requester !== "string" || requester.trim() === ""))
   ) {
     return undefined;
   }
@@ -51,13 +49,18 @@ export const control: Handler = (io, root, args) => {
   const { reason, requester, state } = input;
   try {
     const operator = deliveryOperator(resolved.layout, io.env, resolved.game.appId);
-    if (operator !== undefined && requester !== operator) {
+    if (operator !== undefined && requester !== undefined && requester !== operator) {
       throw new Error("--requester must match the active delivery operator");
+    }
+    const attributedRole = operator ?? requester;
+    if (attributedRole === undefined) {
+      io.err(`delivery-kit: standalone control requires --requester ROLE\n${USAGE}\n`);
+      return EXIT_USAGE;
     }
     mkdirSync(resolved.game.busDir, { recursive: true });
     const record = setDesiredDelivery(
       { dir: resolved.game.busDir },
-      { reason, requester: operator ?? requester, state },
+      { reason, requester: attributedRole, state },
     );
     io.out(`${dumpsJson(record.desired)}\n`);
     return EXIT_OK;
