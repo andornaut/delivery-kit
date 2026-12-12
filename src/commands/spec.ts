@@ -1,5 +1,6 @@
 // Command options and forms shared by the argument parser and help text.
 import { type CommandSpec, formSynopsis, usageText } from "../lib/cli.ts";
+import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
 const BINARY = "delivery-kit";
 /** The placeholder each string option shows in help. */
@@ -16,6 +17,7 @@ export const APP_OPTIONS = { app: { type: "string" } } as const;
 /** Commands are top-level verbs or verbs in the runner group. */
 export const SPECS = {
   "check-config": {
+    details: "With no --app, check every app in the workspace.",
     forms: [["app?"]],
     options: APP_OPTIONS,
     summary:
@@ -32,6 +34,7 @@ export const SPECS = {
     summary: "persist the requested delivery state without starting a runner",
   },
   request: {
+    details: "Reuse the same --id to retrieve the existing request receipt.",
     forms: [["app", "id"]],
     options: { ...APP_OPTIONS, id: { type: "string" } },
     summary: "record a user-authorized one-off departure request",
@@ -47,11 +50,13 @@ export const SPECS = {
     summary: "start one detached runner for the app",
   },
   "runner stop": {
+    details: `The default timeout is ${STOP_TIMEOUT_SECONDS} seconds.`,
     forms: [["app", "timeout?"]],
     options: { ...APP_OPTIONS, timeout: { type: "string" } },
     summary: "wait until the app's runner is idle and drained, then stop it",
   },
   status: {
+    details: "Use --resources for a human-readable resource report.",
     forms: [
       ["app", "resources?"],
       ["scope", "resources?"],
@@ -60,7 +65,7 @@ export const SPECS = {
     summary:
       "print the read-only runner and delivery status, or with --resources the resource report",
   },
-} as const satisfies Readonly<Record<string, CommandSpec>>;
+} as const satisfies Readonly<Record<string, CommandSpec & { readonly details?: string }>>;
 export type Command = keyof typeof SPECS;
 /** One `COMMAND ...` line per accepted form. */
 export function synopsis(command: Command): string[] {

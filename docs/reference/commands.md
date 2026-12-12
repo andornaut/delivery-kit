@@ -14,7 +14,7 @@ apply.
 | Command                                                                   | Purpose                                                                                                                         |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `run --app ID`                                                            | The resident runner for one app.                                                                                                |
-| `runner stop --app ID [--timeout SECONDS]`                                | Wait until the app's runner is idle and drained, then stop it through its unit or by signal.                                    |
+| `runner stop --app ID [--timeout SECONDS]`                                | Wait until the app's runner is idle and drained, then stop it by signal.                                                        |
 | `runner start --app ID`                                                   | Start one detached resident runner for the app.                                                                                 |
 | `status --app ID [--resources]`                                           | Read-only runner identity, singleton, idle and drain report as one JSON line. `--resources` prints the resource report instead. |
 | `status --scope app:ID [--resources]`                                     | Select the app by scope for the same status report.                                                                             |
@@ -31,7 +31,9 @@ Exit status is 0 on success, 1 for invalid configuration, a failed precondition 
 read, 2 for a usage error or an unexpected failure, and 3 for a refused `run` (held singleton locks or an
 unmigrated legacy outbox). `run` exits 130 on `SIGINT` and 143 on `SIGTERM`. Errors, a
 refused runner start and a refused request go to stderr prefixed `delivery-kit:`. The main
-help lists the global root option. Command help lists accepted forms.
+help groups app operations, runner supervision and foreground execution. Use
+`runner --help` for supervision commands, or `help runner stop` for the
+stop syntax and default timeout.
 
 ## App-mode authorization
 
@@ -42,8 +44,7 @@ require an active registry binding for the caller's exact native conversation ID
 `runner start` also require `review:deliver` and `events:ingest` for the same app.
 `control --requester ROLE` must match the resolved caller role.
 
-Both selector spellings apply the adapter's checks before mutation. In a
-standalone workspace the account running Delivery Kit owns operations.
+The adapter checks authorization before mutation. In a standalone workspace the account running Delivery Kit owns operations.
 See [Configuration](configuration.md#optional-coordinated-adapter) and
 [Supervision](runner.md#supervision).
 

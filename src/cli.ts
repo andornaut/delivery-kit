@@ -11,30 +11,45 @@ import { status } from "./commands/status.ts";
 import { VERSION } from "./compatibility.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
 import { errorMessage } from "./lib/values.ts";
-const COMMANDS = [
-  "run",
-  "runner stop",
-  "runner start",
-  "status",
-  "control",
-  "check-config",
-  "request",
-] as const satisfies readonly Command[];
-/** Help text, generated from each command's parser options. */
-export const USAGE = [
-  "usage: delivery-kit COMMAND [options] [--root COORDINATOR_ROOT]",
-  "",
-  "App operations:",
-  ...COMMANDS.flatMap((command) => [
+const APP_COMMANDS = ["status", "check-config", "request", "control"] as const;
+const RUNNER_COMMANDS = ["runner start", "runner stop"] as const;
+const COMMANDS = [...APP_COMMANDS, ...RUNNER_COMMANDS, "run"] as const satisfies readonly Command[];
+
+function commandLines(commands: readonly Command[]): string[] {
+  return commands.flatMap((command) => [
     ...synopsis(command).map((line) => `  ${line}`),
     `      ${SPECS[command].summary}`,
-  ]),
+  ]);
+}
+const RUNNER_USAGE = [
+  "usage: delivery-kit runner COMMAND [options]",
+  "",
+  ...commandLines(RUNNER_COMMANDS),
+  "",
+  "Run delivery-kit runner COMMAND --help for command options.",
+  "",
+].join("\n");
+
+/** Help text, generated from each command's parser options. */
+export const USAGE = [
+  "usage: delivery-kit COMMAND [options] [--root WORKSPACE_ROOT]",
+  "",
+  "App operations:",
+  ...commandLines(APP_COMMANDS),
+  "",
+  "Runner supervision:",
+  ...commandLines(RUNNER_COMMANDS),
+  "      Use runner --help for group help.",
+  "",
+  "Foreground runner:",
+  ...commandLines(["run"]),
   "",
   "  help, --help      print this text",
-  "  COMMAND --help    print help for one command",
+  "  help COMMAND      print command or group help",
+  "  COMMAND --help    print command or group help",
   "  --version         print the version",
   "",
-  "Set the coordinator root once with --root DIR or --root=DIR before --.",
+  "Set the workspace root once with --root DIR or --root=DIR before --.",
   "The default is DELIVERY_KIT_ROOT, then the working directory.",
   "",
 ].join("\n");
@@ -92,6 +107,12 @@ function commandOf(args: readonly string[]):
   }
   return undefined;
 }
+function commandHelp(command: Command): string {
+  const spec = SPECS[command];
+  const details = "details" in spec ? `\n${spec.details}\n` : "";
+  return `${commandUsage(command)}\n\n${spec.summary}\n${details}`;
+}
+
 export async function main(io: Io, argv: readonly string[]): Promise<number> {
   const args = [...argv];
   const extracted = extractRoot(args);
@@ -101,8 +122,20 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   const root = extracted.root ?? io.env.DELIVERY_KIT_ROOT ?? io.cwd;
   const [word] = args;
+  if (word === "runner" && args.length === 2 && args[1] === "--help") {
+    io.out(RUNNER_USAGE);
+    return EXIT_OK;
+  }
   if (word === "help" || word === "--help") {
-    io.out(USAGE);
+    const topic = word === "help" ? args.slice(1) : [];
+    const command = commandOf(topic);
+    if (topic.length === 1 && topic[0] === "runner") {
+      io.out(RUNNER_USAGE);
+    } else if (command && command.rest.length === 0) {
+      io.out(commandHelp(command.command));
+    } else {
+      io.out(USAGE);
+    }
     return EXIT_OK;
   }
   if (word === "--version") {
@@ -116,7 +149,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   const { command, rest } = found;
   if (rest.length === 1 && rest[0] === "--help") {
-    io.out(`${commandUsage(command)}\n\n${SPECS[command].summary}\n`);
+    io.out(commandHelp(command));
     return EXIT_OK;
   }
   let code: number;

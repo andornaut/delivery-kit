@@ -254,8 +254,19 @@ describe("dispatcher", () => {
         "",
         "wait until the app's runner is idle and drained, then stop it",
         "",
+        "The default timeout is 900 seconds.",
+        "",
       ].join("\n"),
     });
+    expect(await invoke("help", "runner", "stop")).toEqual(
+      await invoke("runner", "stop", "--help"),
+    );
+    const group = await invoke("runner", "--help");
+    expect(group).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(group.out).toContain("runner start --app ID");
+    expect(group.out).toContain("runner stop --app ID");
+    expect(group.out).not.toContain("App operations:");
+    expect(await invoke("help", "runner")).toEqual(group);
     expect(await invoke("runner", "stop", "--", "--help")).toMatchObject({
       code: EXIT_USAGE,
       out: "",
