@@ -39,27 +39,89 @@ interface RemoteObservation extends RemoteDeploymentReceipt {
   readonly failure?: string;
 }
 
+interface ObserverState {
+  retryAt: number;
+  secondaryDelay: number;
+  success?: {
+    readonly sha: string;
+    readonly observation: RemoteObservation;
+  };
+}
+
+const observerStates = new WeakMap<BusContext, ObserverState>();
+
+function responseParts(stdout: string) {
+  const envelope = /^(HTTP\/\S+ (\d{3})[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*)\r?\n/u.exec(stdout);
+  const headers = new Map<string, string>();
+  if (envelope === null) {
+    return { body: stdout, headers, status: undefined };
+  }
+  for (const line of envelope[0].split(/\r?\n/u)) {
+    const colon = line.indexOf(":");
+    if (colon > 0) {
+      headers.set(line.slice(0, colon).toLowerCase(), line.slice(colon + 1).trim());
+    }
+  }
+  return { body: stdout.slice(envelope[0].length), headers, status: Number(envelope[2]) };
+}
+
+function retryDeadline(
+  state: ObserverState,
+  now: number,
+  response: ReturnType<typeof responseParts>,
+  stderr: string,
+): number {
+  const { headers, status } = response;
+  const exhausted = headers.get("x-ratelimit-remaining") === "0";
+  const reset = Number(headers.get("x-ratelimit-reset"));
+  const retryAfter = Number(headers.get("retry-after"));
+  const limited =
+    status === 429 ||
+    (status === 403 && (exhausted || retryAfter > 0)) ||
+    /rate limit exceeded|exceeded a secondary rate limit/iu.test(stderr);
+  const primary = exhausted && Number.isSafeInteger(reset) && reset >= now ? reset + 1 : 0;
+  const hinted =
+    limited && Number.isSafeInteger(retryAfter) && retryAfter >= 0 ? now + retryAfter : 0;
+  if (!limited) {
+    state.secondaryDelay = 60;
+    return primary;
+  }
+  if (primary > now || hinted > now) {
+    return Math.max(primary, hinted);
+  }
+  const next = now + state.secondaryDelay;
+  state.secondaryDelay = Math.min(state.secondaryDelay * 2, 900);
+  return next;
+}
+
 function positiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
 async function list(
   context: BusContext,
+  state: ObserverState,
   path: string,
   field: "workflow_runs" | "jobs",
 ): Promise<Record<string, unknown>[]> {
   const result = assertNotInterrupted(
     "observe GitHub deployment",
     await context.exec({
-      args: ["api", "--hostname", "github.com", "--method", "GET", path],
+      args: ["api", "--hostname", "github.com", "--method", "GET", "--include", path],
       command: "gh",
       timeoutMs: 25_000,
     }),
   );
+  const response = responseParts(result.stdout);
+  const now = context.clock.now();
+  state.retryAt = retryDeadline(state, now, response, result.stderr);
   if (result.status !== 0) {
+    if (state.retryAt > now) {
+      throw new Error(`GitHub deployment observation rate-limited until epoch ${state.retryAt}`);
+    }
     throw new Error(`GitHub deployment observation unavailable (exit ${String(result.status)})`);
   }
-  const data: unknown = JSON.parse(result.stdout);
+  const data: unknown = JSON.parse(response.body);
   const rows = isRecord(data) ? data[field] : undefined;
   if (
     !isRecord(data) ||
@@ -230,6 +292,11 @@ export async function observeRemoteDeployment(
   if (!SHA_PATTERN.test(sha) || !/^[a-z0-9-]+\/(?!\.{1,2}$)[a-z0-9_.-]+$/iu.test(github)) {
     throw new Error("invalid GitHub deployment repository or source SHA");
   }
+  const state = observerStates.get(context) ?? { retryAt: 0, secondaryDelay: 60 };
+  observerStates.set(context, state);
+  if (state.retryAt > context.clock.now()) {
+    return undefined;
+  }
   const actions = `repos/${github}/actions`;
   const query = new URLSearchParams({
     branch: main,
@@ -242,6 +309,7 @@ export async function observeRemoteDeployment(
     sha,
     await list(
       context,
+      state,
       `${actions}/workflows/${DELIVERY_WORKFLOW}/runs?${query.toString()}`,
       "workflow_runs",
     ),
@@ -256,10 +324,27 @@ export async function observeRemoteDeployment(
   if (run.status !== "completed") {
     return { ...binding, jobId: null, state: "waiting" };
   }
+  const cached = state.success;
+  if (
+    cached?.sha === sha &&
+    cached.observation.runId === run.id &&
+    cached.observation.attempt === run.attempt &&
+    run.conclusion === "success"
+  ) {
+    return cached.observation;
+  }
+  if (state.retryAt > context.clock.now()) {
+    return undefined;
+  }
   const jobs = await list(
     context,
+    state,
     `${actions}/runs/${run.id}/attempts/${run.attempt}/jobs?per_page=100`,
     "jobs",
   );
-  return completedDeployment(jobs, run, sha);
+  const observation = completedDeployment(jobs, run, sha);
+  if (observation?.state === "success") {
+    state.success = { observation, sha };
+  }
+  return observation;
 }

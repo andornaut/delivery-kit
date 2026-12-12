@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import { ciStatusFile } from "../../state/paths.ts";
-import { makeGame, ok, recordingEvents, testContext } from "../../testing/game.ts";
+import { makeGame, manualClock, ok, recordingEvents, testContext } from "../../testing/game.ts";
 import { CiTasks } from "./ci-tasks.ts";
 import { readPending } from "./deploy.ts";
 import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "./remote-deploy.ts";
@@ -29,18 +29,21 @@ function job(name: string, conclusion: string, id: number, attempt = 1) {
 
 function setup() {
   const test = makeGame();
+  const clock = manualClock(1_800_000_000);
   const events = recordingEvents();
   const tasks = new CiTasks(new AbortController().signal);
   const requests: string[] = [];
   const github = {
     attempt: 1,
     conclusion: "failure",
+    refusal: undefined as string | undefined,
     jobCount: undefined as number | undefined,
     jobs: [] as ReturnType<typeof job>[],
     runSha: SHA,
     status: "completed",
   };
   const context = testContext(test, {
+    clock,
     events,
     exec: async ({ args, command }) => {
       if (command === "git" && args[2] === "ls-remote") {
@@ -53,9 +56,17 @@ function setup() {
         "github.com",
         "--method",
         "GET",
+        "--include",
       ]);
       const endpoint = args.at(-1)!;
       requests.push(endpoint);
+      if (github.refusal !== undefined) {
+        return {
+          ...ok(`${github.refusal}\r\n\r\n{}`),
+          status: 1,
+          stderr: "gh: API rate limit exceeded (HTTP 403)",
+        };
+      }
       if (endpoint.includes("/attempts/")) {
         return ok(
           JSON.stringify({
@@ -98,10 +109,39 @@ function setup() {
     tasks.observeDeployment(context);
     return tasks.drain();
   };
-  return { context, events, github, pass, requests, setCi, tasks };
+  return { clock, context, events, github, pass, requests, setCi, tasks };
 }
 
 describe("hosted deployment observer", () => {
+  it.each([
+    {
+      delay: 121,
+      name: "primary quota reset",
+      response:
+        "HTTP/2.0 403 Forbidden\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 1800000120",
+    },
+    {
+      delay: 90,
+      name: "secondary retry hint",
+      response: "HTTP/2.0 429 Too Many Requests\r\nRetry-After: 90",
+    },
+  ])("waits for the $name and preserves the receipt", async ({ delay, response }) => {
+    const { clock, context, events, github, pass, requests } = setup();
+    github.refusal = response;
+    const pending = readPending(context.paths);
+    await pass();
+    clock.time += delay - 1;
+    await pass();
+    expect(requests).toHaveLength(1);
+    expect(readPending(context.paths)).toEqual(pending);
+    expect(events.list).toEqual([]);
+    github.refusal = undefined;
+    github.status = "in_progress";
+    clock.time += 1;
+    await pass();
+    expect(requests).toHaveLength(2);
+  });
+
   it.each([
     { jobId: 11, jobs: [job(ADMISSION, "failure", 11)], phase: "admission" },
     {
@@ -165,7 +205,7 @@ describe("hosted deployment observer", () => {
   });
 
   it("waits for local CI proof even after the exact protected job succeeds", async () => {
-    const { context, events, github, pass, setCi } = setup();
+    const { context, events, github, pass, requests, setCi } = setup();
     github.conclusion = "success";
     github.jobs = [job(DELIVERY_JOB, "success", 13)];
     setCi("failure");
@@ -179,6 +219,7 @@ describe("hosted deployment observer", () => {
     await pass();
     expect(readPending(context.paths)).toBeUndefined();
     expect(events.list.map(([kind]) => kind)).toEqual(["deploy_success"]);
+    expect(requests.filter((path) => path.includes("/attempts/"))).toHaveLength(1);
   });
 
   it("defers incomplete and mismatched evidence before reporting a verified admission skip", async () => {
