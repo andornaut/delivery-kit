@@ -110,7 +110,7 @@ and check verification before upload.
 
 ## Deployable data and tools
 
-The uncredentialed build job provides pinned Docker 29.9.3 and Buildx 0.38.2
+The uncredentialed build job provides pinned Docker 29.10.2 and Buildx 0.39.1
 with the Docker driver for capped app builds. The game's build_command runs
 its locked install and its Vite build with `@cloudflare/vite-plugin`, which
 writes a Build Output v1 tree. The build job validates that tree and packs it.
@@ -145,7 +145,7 @@ Worker that the plugin named after the Vite root instead of the game.
 
 The protected job checks out the reusable workflow's repository at
 job.workflow_sha using GitHub's job context. It installs the checked-in lock
-for `cf` 1.0.0 with lifecycle scripts disabled. It validates the downloaded
+for `cf` 1.1.0 with lifecycle scripts disabled. It validates the downloaded
 artifact again and moves the Build Output into a new directory that contains
 only `.cloudflare/output/v1/`. No game files, `.env` files or package files
 reach that directory, and no game code runs in the protected job.

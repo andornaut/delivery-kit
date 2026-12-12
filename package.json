@@ -62,11 +62,11 @@
     "package:check": "node scripts/package-check.ts"
   },
   "devDependencies": {
-    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v11.0.0/coordination-kit-11.0.0.tgz",
+    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v11.2.0/coordination-kit-11.2.0.tgz",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
     "eslint": "^10.15.0",
-    "eslint-plugin-import-x": "4.19.0",
+    "eslint-plugin-import-x": "4.20.0",
     "eslint-plugin-simple-import-sort": "^14.0.0",
     "eslint-plugin-sort-destructure-keys": "^3.0.0",
     "globals": "^17.13.0",
@@ -88,7 +88,6 @@
   "homepage": "https://github.com/andornaut/delivery-kit#readme",
   "overrides": {
     "markdownlint-cli2@0.24.2": {
-      "markdownlint": "0.42.1",
       "katex": "0.19.1"
     }
   }

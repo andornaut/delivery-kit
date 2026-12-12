@@ -171,11 +171,11 @@ test("package CI and reusable build resolve one pinned Docker composite from the
     [
       [
         "docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6",
-        { version: "v29.9.3" },
+        { version: "v29.10.2" },
       ],
       [
         "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069",
-        { version: "v0.38.2", driver: "docker" },
+        { version: "v0.39.1", driver: "docker" },
       ],
     ],
   );

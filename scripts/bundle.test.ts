@@ -80,7 +80,7 @@ describe("bundles", () => {
 
 describe("bundled coordination-kit", () => {
   it("is inside the supported range, and the package check refuses one outside it", () => {
-    expect(bundledCoordinationKit(root)).toBe("11.0.0");
+    expect(bundledCoordinationKit(root)).toBe("11.2.0");
     expect(COORDINATION_KIT_RANGE).toBe(">=7.8.0 <12.0.0");
     for (const [version, accepted] of [
       ["7.8.0", true],
