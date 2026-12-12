@@ -29,9 +29,9 @@ function checkGame(layout: Layout, game: string, env: NodeJS.ProcessEnv): string
   }
   if (layout.mode === "adapter") {
     try {
-      return [...problems, ...adapterProblems(layout, env, game)];
+      problems.push(...adapterProblems(layout, env, game));
     } catch (error) {
-      return [...problems, errorMessage(error)];
+      problems.push(errorMessage(error));
     }
   }
   return problems;

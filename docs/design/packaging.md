@@ -66,3 +66,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | dk-0094 | Qualify Coordination Kit 12 for app delivery                          | [dk-0094.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0094.md) |
 | dk-0095 | Publish Coordination Kit 12 app-mode support                          | [dk-0095.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0095.md) |
 | dk-0096 | Support pinned archive installs for non-JavaScript apps               | [dk-0096.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0096.md) |
+| dk-0097 | Simplify CLI dispatch and validation internals                        | [dk-0097.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0097.md) |

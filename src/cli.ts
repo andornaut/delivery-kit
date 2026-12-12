@@ -13,7 +13,6 @@ import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
 import { errorMessage } from "./lib/values.ts";
 const APP_COMMANDS = ["status", "check-config", "request", "control"] as const;
 const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run"] as const;
-const COMMANDS = [...APP_COMMANDS, ...RUNNER_COMMANDS, "run"] as const satisfies readonly Command[];
 
 function commandLines(commands: readonly Command[]): string[] {
   return commands.flatMap((command) => [
@@ -91,6 +90,9 @@ function extractRoot(args: string[]): {
   }
   return root === undefined ? {} : { root };
 }
+function isCommand(name: string): name is Command {
+  return Object.hasOwn(HANDLERS, name);
+}
 /** The command a line names: two words for a noun group, otherwise one. */
 function commandOf(args: readonly string[]):
   | {
@@ -100,11 +102,11 @@ function commandOf(args: readonly string[]):
   | undefined {
   const [first = "", second = ""] = args;
   const pair = `${first} ${second}`;
-  if ((COMMANDS as readonly string[]).includes(pair)) {
-    return { command: pair as Command, rest: args.slice(2) };
+  if (isCommand(pair)) {
+    return { command: pair, rest: args.slice(2) };
   }
-  if ((COMMANDS as readonly string[]).includes(first)) {
-    return { command: first as Command, rest: args.slice(1) };
+  if (isCommand(first)) {
+    return { command: first, rest: args.slice(1) };
   }
   return undefined;
 }
