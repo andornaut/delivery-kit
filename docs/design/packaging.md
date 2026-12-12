@@ -35,9 +35,11 @@ keeps its independent app configuration.
    unavailable consumers before removing a contract they may still use.
 2. Qualify app mode on the existing runner version first. Migrate the workspace
    map from `games` to `apps`, preserving each ID, repository and bus owner.
-   With Coordination Kit, `appStateDir: "games"` keeps the existing state
-   directory. Preserve the effective state root and review route. Qualify the
-   owner-selected adapter with `--app` and `appId`, including event ingestion.
+   Expand relative role names to their existing full registry keys, such as
+   `catalog/publisher`. With Coordination Kit, `appStateDir: "games"` keeps
+   the existing state directory. Preserve the effective state root and review
+   route. Qualify the owner-selected adapter with `--app` and `appId`,
+   including event ingestion.
 3. In a detached copy with real pre-existing records, compare the bus path,
    control revision, request receipts, last push and CI state, pending
    deployment and event cursor before and after migration. Ingest the
