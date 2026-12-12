@@ -15,9 +15,8 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 
-import type { GateStep, ProjectConfig } from "@andornaut/coordination-kit/build/shared";
-
 import { type Exec, type ExecResult, Interrupted } from "../lib/exec.ts";
+import type { GateStep, ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import {
   checkoutMount,

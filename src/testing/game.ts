@@ -19,12 +19,11 @@ import {
   gameLayout,
   type Layout,
   loadLayout,
-  type ProjectConfig,
-  validateProjectConfig,
 } from "@andornaut/coordination-kit/build/shared";
 
 import type { Clock } from "../lib/clock.ts";
 import { type Exec, type ExecResult, type ExecSpec, spawnExec } from "../lib/exec.ts";
+import { type ProjectConfig, validateProjectConfig } from "../lib/project-config.ts";
 import { type BusContext, busContext, type Events } from "../runner/context.ts";
 import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "../runner/post-push/remote-deploy.ts";
 import type { Coordinator } from "../seam/coordinator.ts";

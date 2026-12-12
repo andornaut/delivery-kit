@@ -3,10 +3,11 @@
 import { appendFileSync } from "node:fs";
 import { loadavg } from "node:os";
 
-import type { GameLayout, Layout, ProjectConfig } from "@andornaut/coordination-kit/build/shared";
+import type { GameLayout, Layout } from "@andornaut/coordination-kit/build/shared";
 
 import { type Clock, systemClock } from "../lib/clock.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
+import type { ProjectConfig } from "../lib/project-config.ts";
 import { type Coordinator, CoordinatorCli } from "../seam/coordinator.ts";
 import { EventLog } from "../state/eventlog.ts";
 import { type EventType, type RunnerStarted, startedDetail } from "../state/events.ts";

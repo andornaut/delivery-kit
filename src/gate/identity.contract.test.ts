@@ -13,14 +13,11 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import {
-  gameLayout,
-  loadLayout,
-  validateProjectConfig,
-} from "@andornaut/coordination-kit/build/shared";
+import { gameLayout, loadLayout } from "@andornaut/coordination-kit/build/shared";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult, ExecSpec } from "../lib/exec.ts";
+import { validateProjectConfig } from "../lib/project-config.ts";
 import { busContext } from "../runner/context.ts";
 import { makeFixture, projectConfig } from "../testing/fixtures.ts";
 import { noVerification, runGate } from "./gate.ts";

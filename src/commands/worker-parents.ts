@@ -2,8 +2,9 @@
 // selected harness, to a canonical lowercase conversation UUID, and no two parents may
 // share one. Problems name the delivery-kit.json field, read from the raw registry so a registry
 // that fails its own validation still points at the parent that caused it.
-import { CANONICAL_UUID, type ProjectConfig } from "@andornaut/coordination-kit/build/shared";
+import { CANONICAL_UUID } from "@andornaut/coordination-kit/build/shared";
 
+import type { ProjectConfig } from "../lib/project-config.ts";
 import { isRecord } from "../lib/values.ts";
 
 type Json = Record<string, unknown>;

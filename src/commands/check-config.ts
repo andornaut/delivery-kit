@@ -11,16 +11,14 @@ import {
 } from "@andornaut/coordination-kit/build/registry";
 import { readRoleRoute, routeRecipient } from "@andornaut/coordination-kit/build/review";
 import {
-  addressedRoles,
   EXIT_INVALID,
   EXIT_OK,
   EXIT_USAGE,
   type Handler,
-  loadProjectConfig,
-  type ProjectConfig,
   readJsonIfExists,
 } from "@andornaut/coordination-kit/build/shared";
 
+import { addressedRoles, loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { hostedBranchProblem } from "../runner/post-push/hosted-config.ts";
 import { parseAppOptions } from "./game.ts";
