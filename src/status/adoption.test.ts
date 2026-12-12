@@ -2,9 +2,9 @@ import { appendFileSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { holdLock } from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
+import { holdLock } from "../lib/lock.ts";
 import { logIdentity } from "../state/eventlog-read.ts";
 import { EVENTS_FILE, formatLine, makeEvent, startedDetail } from "../state/events.ts";
 import { recordIdentity } from "../state/identity.ts";

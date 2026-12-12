@@ -7,9 +7,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { writeJsonDurable } from "@andornaut/coordination-kit/build/shared";
-
 import { COORDINATION_KIT_BUNDLED, PACKAGE } from "../compatibility.ts";
+import { writeJsonDurable } from "../lib/durable.ts";
 import { fileSha256, readTrimmed } from "../lib/files.ts";
 
 export interface PinIdentity {

@@ -1,15 +1,9 @@
 // Start one detached runner or stop it after draining.
 import { join } from "node:path";
 
-import {
-  dumpsJson,
-  EXIT_INVALID,
-  EXIT_OK,
-  EXIT_USAGE,
-  type Handler,
-} from "@andornaut/coordination-kit/build/shared";
-
 import { APP_COORDINATOR_CLI_RANGE, PACKAGE } from "../compatibility.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
+import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
 import {

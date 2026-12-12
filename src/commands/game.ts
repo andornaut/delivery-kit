@@ -7,8 +7,8 @@ import {
   type Layout,
   loadLayout,
 } from "@andornaut/coordination-kit/build/registry";
-import { EXIT_INVALID, EXIT_USAGE, type Io } from "@andornaut/coordination-kit/build/shared";
 
+import { EXIT_INVALID, EXIT_USAGE, type Io } from "../lib/cli.ts";
 import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { APP_OPTIONS } from "./spec.ts";

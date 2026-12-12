@@ -2,8 +2,7 @@
 import { existsSync, lstatSync, readdirSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
-import { fsyncDirectory } from "@andornaut/coordination-kit/build/shared";
-
+import { fsyncDirectory } from "../../lib/durable.ts";
 import { git, Interrupted } from "../../lib/exec.ts";
 import { ensureDir, errnoCode, readTrimmed, writeLines } from "../../lib/files.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";

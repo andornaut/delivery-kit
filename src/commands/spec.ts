@@ -1,9 +1,5 @@
 // Command options and forms shared by the argument parser and help text.
-import {
-  type CommandSpec,
-  formSynopsis,
-  usageText,
-} from "@andornaut/coordination-kit/build/shared";
+import { type CommandSpec, formSynopsis, usageText } from "../lib/cli.ts";
 
 const BINARY = "delivery-kit";
 /** The placeholder each string option shows in help. */

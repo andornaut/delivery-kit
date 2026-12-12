@@ -1,8 +1,8 @@
 // status --app ID [--resources]: the read-only runner, idle and drain report as one JSON line, or
 // with --resources the reporting-only resource information.
-import { dumpsJson, EXIT_OK, type Handler } from "@andornaut/coordination-kit/build/shared";
-
 import { APP_COORDINATOR_CLI_RANGE } from "../compatibility.ts";
+import { EXIT_OK, type Handler } from "../lib/cli.ts";
+import { dumpsJson } from "../lib/json.ts";
 import { testOptions } from "../lib/overrides.ts";
 import { busContext } from "../runner/context.ts";
 import { resourceReport } from "../runner/observation/resources.ts";

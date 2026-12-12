@@ -4,15 +4,10 @@
 import { appendFileSync, readdirSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
-import {
-  holdLock,
-  LockBusy,
-  SHA_PATTERN,
-  writeDurable,
-} from "@andornaut/coordination-kit/build/shared";
-
+import { writeDurable } from "../../lib/durable.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
-import { isoSeconds } from "../../lib/values.ts";
+import { holdLock, LockBusy } from "../../lib/lock.ts";
+import { isoSeconds, SHA_PATTERN } from "../../lib/values.ts";
 import { unfinishedCiWatches } from "../../state/ci.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";

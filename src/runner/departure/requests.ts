@@ -4,15 +4,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import {
-  dumpsJson,
-  fsyncDirectory,
-  holdLockAsync,
-  writeDurable,
-} from "@andornaut/coordination-kit/build/shared";
-
+import { fsyncDirectory, writeDurable } from "../../lib/durable.ts";
 import type { Exec } from "../../lib/exec.ts";
 import { ensureDir, errnoCode } from "../../lib/files.ts";
+import { dumpsJson } from "../../lib/json.ts";
+import { holdLockAsync } from "../../lib/lock.ts";
 import type { BusPaths } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
 import { mainHead, skipReason } from "../trunk.ts";

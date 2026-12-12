@@ -1,13 +1,6 @@
 // delivery-kit command dispatcher. The runner command group takes a verb.
 // Every command resolves the coordinator from --root, DELIVERY_KIT_ROOT or
 // the working directory, in that order.
-import {
-  EXIT_OK,
-  EXIT_USAGE,
-  type Handler,
-  type Io,
-} from "@andornaut/coordination-kit/build/shared";
-
 import { checkConfig } from "./commands/check-config.ts";
 import { control } from "./commands/control.ts";
 import { request } from "./commands/request.ts";
@@ -16,6 +9,7 @@ import { runnerStart, runnerStop } from "./commands/runner.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { VERSION } from "./compatibility.ts";
+import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
 import { errorMessage } from "./lib/values.ts";
 const COMMANDS = [
   "run",

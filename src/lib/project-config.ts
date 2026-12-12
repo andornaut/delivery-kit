@@ -1,5 +1,6 @@
 // A game's committed delivery-kit.json. It holds project values only: no conversation IDs,
 // absolute paths or secret material. Reports address roles by name; the registry resolves them.
+import { readJson } from "./durable.ts";
 import {
   checkArray,
   checkBoolean,
@@ -11,8 +12,7 @@ import {
   checkTimezone,
   Issues,
   type Json,
-  readJson,
-} from "@andornaut/coordination-kit/build/shared";
+} from "./validate.ts";
 
 export interface GateStep {
   readonly name: string;

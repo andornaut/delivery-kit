@@ -2,7 +2,7 @@
 import { chmodSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
-import { fsyncDirectory } from "@andornaut/coordination-kit/build/shared";
+import { fsyncDirectory } from "../../lib/durable.ts";
 
 const DIGEST = /^[a-f0-9]{64}$/u;
 const MODE = 0o777;

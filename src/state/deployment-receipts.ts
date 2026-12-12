@@ -1,10 +1,8 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { SHA_PATTERN } from "@andornaut/coordination-kit/build/shared";
-
 import { errnoCode } from "../lib/files.ts";
-import { isRecord } from "../lib/values.ts";
+import { isRecord, SHA_PATTERN } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
 
 export interface GatedWorktree {

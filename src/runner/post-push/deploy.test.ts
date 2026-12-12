@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { holdLock } from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
 import { type ExecResult, Interrupted, spawnExec } from "../../lib/exec.ts";
 import { writeLines } from "../../lib/files.ts";
+import { holdLock } from "../../lib/lock.ts";
 import { readDeliveryControl } from "../../state/control.ts";
 import { ciStatusFile } from "../../state/paths.ts";
 import { lockHeld } from "../../status/locks.ts";

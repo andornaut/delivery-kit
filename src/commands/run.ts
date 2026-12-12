@@ -5,13 +5,8 @@ import {
   readRegistry,
   RegistryMissing,
 } from "@andornaut/coordination-kit/build/registry";
-import {
-  EXIT_INVALID,
-  EXIT_OK,
-  EXIT_REFUSED,
-  type Handler,
-} from "@andornaut/coordination-kit/build/shared";
 
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
 import { testOptions } from "../lib/overrides.ts";
 import { errorMessage } from "../lib/values.ts";
 import { busContext } from "../runner/context.ts";

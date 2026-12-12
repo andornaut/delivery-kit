@@ -1,8 +1,8 @@
-import { ValidationError } from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
 import { projectConfig } from "../testing/fixtures.ts";
 import { validateProjectConfig } from "./project-config.ts";
+import { ValidationError } from "./validate.ts";
 
 type Json = Record<string, unknown>;
 

@@ -3,8 +3,7 @@
 // A direct caller without a resident runner takes the same singleton locks for the duration.
 import { randomUUID } from "node:crypto";
 
-import { holdLock } from "@andornaut/coordination-kit/build/shared";
-
+import { holdLock } from "../lib/lock.ts";
 import {
   beginDeliveryActivity,
   claimDeliveryRunner,

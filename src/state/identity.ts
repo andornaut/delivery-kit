@@ -3,8 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fsyncSync, openSync, writeSync } from "node:fs";
 
-import { writeDurable } from "@andornaut/coordination-kit/build/shared";
-
+import { writeDurable } from "../lib/durable.ts";
 import { fileSha256, readText } from "../lib/files.ts";
 import { isoSeconds } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";

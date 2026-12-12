@@ -1,9 +1,9 @@
 import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { holdLock } from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
+import { holdLock } from "../../lib/lock.ts";
 import { makeGame, manualClock, recordingEvents, testContext } from "../../testing/game.ts";
 import {
   type CheckRun,

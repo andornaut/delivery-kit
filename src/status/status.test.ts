@@ -2,9 +2,9 @@ import { spawn } from "node:child_process";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { holdLock } from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
+import { holdLock } from "../lib/lock.ts";
 import {
   beginDeliveryActivity,
   claimDeliveryRunner,

@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync } from "node:fs";
 
-import { writeDurable } from "@andornaut/coordination-kit/build/shared";
+import { writeDurable } from "./durable.ts";
 
 /** File text, or undefined when it cannot be read. */
 export function readText(path: string): string | undefined {

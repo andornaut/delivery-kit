@@ -2,9 +2,8 @@
 // it, and the read-only `coordinator_cli` status field derived from it.
 import { readFileSync } from "node:fs";
 
-import { writeJsonDurable } from "@andornaut/coordination-kit/build/shared";
-
 import { COORDINATOR_CLI_RANGE, satisfies } from "../compatibility.ts";
+import { writeJsonDurable } from "../lib/durable.ts";
 import { isoSeconds, isRecord } from "../lib/values.ts";
 
 const SHA256 = /^[a-f0-9]{64}$/u;

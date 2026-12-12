@@ -2,16 +2,11 @@ import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 
 import { createRegistry, type Registry } from "@andornaut/coordination-kit/build/registry";
-import {
-  EXIT_INVALID,
-  EXIT_OK,
-  EXIT_USAGE,
-  gameLayout,
-  loadLayout,
-} from "@andornaut/coordination-kit/build/shared";
+import { gameLayout, loadLayout } from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
 import { main, USAGE } from "./cli.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "./lib/cli.ts";
 import { makeFixture, projectConfig, registryInput, writeFixtureJson } from "./testing/fixtures.ts";
 
 const CHECK_CONFIG_HINT = "Hint: Run delivery-kit check-config --help for accepted syntax.\n";

@@ -6,10 +6,9 @@
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { holdLock, LockBusy, type LockHandle } from "@andornaut/coordination-kit/build/shared";
-
 import { COORDINATION_KIT_BUNDLED, VERSION } from "../compatibility.ts";
 import { ensureDir } from "../lib/files.ts";
+import { holdLock, LockBusy, type LockHandle } from "../lib/lock.ts";
 import { recordIdentity } from "../state/identity.ts";
 import { legacyOutboxIssue } from "../state/paths.ts";
 import {

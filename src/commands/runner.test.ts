@@ -1,12 +1,8 @@
-import {
-  EXIT_INVALID,
-  EXIT_REFUSED,
-  EXIT_USAGE,
-  holdLock,
-} from "@andornaut/coordination-kit/build/shared";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
+import { EXIT_INVALID, EXIT_REFUSED, EXIT_USAGE } from "../lib/cli.ts";
+import { holdLock } from "../lib/lock.ts";
 import { busPaths } from "../state/paths.ts";
 import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 import { GAME, makeGame } from "../testing/game.ts";

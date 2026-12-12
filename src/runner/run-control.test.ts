@@ -1,9 +1,9 @@
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { lockIsFree } from "@andornaut/coordination-kit/build/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { lockIsFree } from "../lib/lock.ts";
 import { readDeliveryControl, setDesiredDelivery } from "../state/control.ts";
 import { ciStatusFile } from "../state/paths.ts";
 import { recordingCoordinator } from "../testing/coordinator.ts";

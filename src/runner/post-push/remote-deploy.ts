@@ -1,8 +1,6 @@
 // Observe the producer workflow. GitHub owns the protected deployment job.
-import { SHA_PATTERN } from "@andornaut/coordination-kit/build/shared";
-
 import { assertNotInterrupted } from "../../lib/exec.ts";
-import { isRecord } from "../../lib/values.ts";
+import { isRecord, SHA_PATTERN } from "../../lib/values.ts";
 import type { RemoteDeploymentReceipt } from "../../state/deployment-receipts.ts";
 import type { BusContext } from "../context.ts";
 

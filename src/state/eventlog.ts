@@ -14,8 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { fsyncDirectory } from "@andornaut/coordination-kit/build/shared";
-
+import { fsyncDirectory } from "../lib/durable.ts";
 import { readText, readTrimmed, writeLines } from "../lib/files.ts";
 import { isoSeconds } from "../lib/values.ts";
 import { logIdentity, readCursor, sizeOf, tornTail } from "./eventlog-read.ts";

@@ -1,11 +1,10 @@
 // One trunk-based departure under departure.lock. See "Departures" in docs/reference/runner.md.
 import { join } from "node:path";
 
-import { holdLockAsync } from "@andornaut/coordination-kit/build/shared";
-
 import { runGate, treeFingerprint } from "../../gate/gate.ts";
 import { assertNotInterrupted, git, Interrupted } from "../../lib/exec.ts";
 import { ensureDir, writeLines } from "../../lib/files.ts";
+import { holdLockAsync } from "../../lib/lock.ts";
 import { latestScheduledSlot, stamp } from "../../lib/time.ts";
 import { errorMessage } from "../../lib/values.ts";
 import type { BlockedStage } from "../../state/events.ts";

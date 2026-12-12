@@ -1,5 +1,8 @@
 // Value checks and formatting shared across modules.
 
+export const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const SHA_PATTERN = /^[0-9a-f]{40}$/;
+
 /** A plain object: not null and not an array. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

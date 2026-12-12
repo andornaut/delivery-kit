@@ -3,14 +3,9 @@
 import { mkdirSync } from "node:fs";
 
 import { readRegistry, resolveRole } from "@andornaut/coordination-kit/build/registry";
-import {
-  dumpsJson,
-  EXIT_INVALID,
-  EXIT_OK,
-  EXIT_USAGE,
-  type Handler,
-} from "@andornaut/coordination-kit/build/shared";
 
+import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
+import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import { resolveGame } from "./game.ts";

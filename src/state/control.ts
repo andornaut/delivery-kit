@@ -1,12 +1,8 @@
 // Desired control and token-bound runner activities share one short atomic update lock.
 import { join } from "node:path";
 
-import {
-  readJsonIfExists,
-  withLock,
-  writeJsonDurable,
-} from "@andornaut/coordination-kit/build/shared";
-
+import { readJsonIfExists, writeJsonDurable } from "../lib/durable.ts";
+import { withLock } from "../lib/lock.ts";
 import { isRecord } from "../lib/values.ts";
 
 type DesiredDeliveryState = "enabled" | "paused";
