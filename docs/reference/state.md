@@ -115,9 +115,9 @@ and pass that exact role as `--requester`. In a legacy workspace with a register
 `game-coordinator`, use the corresponding command for each approved state.
 
 ```bash
-delivery-kit control --game GAME_ID --state paused \
+delivery-kit control --app APP_ID --state paused \
   --reason 'Approved initial pause' --requester game-coordinator
-delivery-kit control --game OTHER_GAME_ID --state enabled \
+delivery-kit control --app OTHER_APP_ID --state enabled \
   --reason 'Approved initial enablement' --requester game-coordinator
 ```
 

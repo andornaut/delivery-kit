@@ -1,4 +1,4 @@
-// Node 1.0 adapter shape: `node dist/cli.js <command> --game <g>` with game-coordinator as the working
+// Node 1.0 adapter shape: `node dist/cli.js <command> --app <g>` with game-coordinator as the working
 // directory. The CLI resolves config.json, the game's delivery-kit.json and var/ itself.
 // Cases are skipped until dist/cli.js exists.
 //
@@ -13,8 +13,8 @@
 // - DELIVERY_KIT_TEST_LOADAVG: a decimal load reading. ws.hostLoad "ignore" sets it to 0;
 //   "real" leaves it unset, so the host's load applies.
 // - The built package is installed into the game's node_modules with a package-lock entry, so
-//   the pin guard sees the installed identity equal to the loaded one. The bundle inlines
-//   coordination-kit, so the game installs no coordination-kit package.
+//   the pin guard sees the installed identity equal to the loaded one. The fixture adapter
+//   forwards reviews and events to the coordinator installation.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -186,7 +186,7 @@ function command(ws: Workspace, words: string[]): Command {
   const rest = words.slice(width);
   const requester = words.indexOf("--requester");
   return {
-    argv: [process.execPath, CLI, ...verb, ws.selector, ws.game, ...rest],
+    argv: [process.execPath, CLI, ...verb, "--app", ws.game, ...rest],
     cwd: ws.coordinator,
     env: {
       ...env(ws),

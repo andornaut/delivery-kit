@@ -35,6 +35,10 @@ Update any imports of `@andornaut/delivery-kit/source-identity` to
 `@andornaut/delivery-kit/build/source-identity` before upgrading. The canonical
 path is also available in Delivery Kit 10.
 
+Replace Delivery Kit `--game ID` arguments with `--app ID`. Read `appId`
+from runner start and stop replies. The Coordination Kit subprocess still
+uses the selector supported by the installed Coordination Kit version.
+
 ## Upgrading to 10.0
 
 Delivery Kit 10.0 deploys with the Cloudflare CLI `cf` 1.0.0 instead of Wrangler. The

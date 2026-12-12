@@ -41,7 +41,7 @@ suite("runner lifecycle", () => {
   contract(
     "starts and drains in a standalone workspace with no coordination installation",
     async () => {
-      const ws = workspace({ deliveryState: null, selector: "--app" });
+      const ws = workspace({ deliveryState: null });
       quiet(ws);
       const settings = join(ws.repo, "delivery-workspace.json");
       const bus = join(ws.repo, ".delivery-kit", "apps", ws.game, "bus");
@@ -102,7 +102,7 @@ suite("runner lifecycle", () => {
   contract(
     "uses the adapter at the old bus and refuses operator and path mismatches",
     async () => {
-      const ws = workspace({ layout: "migrated-apps", selector: "--app" });
+      const ws = workspace({ layout: "migrated-apps" });
       quiet(ws);
       ws.scriptCoordinator({ selector: "--app", version: "11.2.0" });
       const adapter = join(ws.coordinator, "fixture-adapter.mjs");
@@ -199,7 +199,7 @@ if (verb === "workspace") {
         const start = JSON.parse(started.stdout) as Record<string, unknown>;
         const pid = ws.readJson("runner.identity.json").pid;
         expect(start).toEqual({
-          game: ws.game,
+          appId: ws.game,
           method: "spawn",
           pid,
           schema: 1,
@@ -220,7 +220,7 @@ if (verb === "workspace") {
         const stopped = await cli(ws, ["runner", "stop", "--timeout", "120"]);
         expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
         expect(JSON.parse(stopped.stdout)).toEqual({
-          game: ws.game,
+          appId: ws.game,
           locksFree: true,
           method: "signal",
           pid,

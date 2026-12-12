@@ -38,7 +38,7 @@ function checkGame(layout: Layout, game: string, env: NodeJS.ProcessEnv): string
 }
 
 export const checkConfig: Handler = (io, root, args) => {
-  const { selector, values } = parseAppOptions(SPECS["check-config"].options, args);
+  const values = parseAppOptions(SPECS["check-config"].options, args);
   let layout: Layout;
   try {
     layout = loadLayout(root, io.env);
@@ -47,10 +47,10 @@ export const checkConfig: Handler = (io, root, args) => {
     return EXIT_INVALID;
   }
   const problems: string[] = [];
-  const games = values.game === undefined ? Object.keys(layout.config.apps) : [values.game];
+  const games = values.app === undefined ? Object.keys(layout.config.apps) : [values.app];
   for (const game of games) {
     if (!Object.hasOwn(layout.config.apps, game)) {
-      io.err(`delivery-kit: unknown ${selector}: ${game}\n`);
+      io.err(`delivery-kit: unknown app: ${game}\n`);
       return EXIT_USAGE;
     }
     problems.push(...checkGame(layout, game, io.env));

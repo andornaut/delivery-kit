@@ -17,14 +17,6 @@ import { resolveGame, usesAppAdapter } from "./game.ts";
 import { deliveryOperator } from "./operator.ts";
 import { commandUsage, SPECS } from "./spec.ts";
 
-function runnerResult<T extends { readonly game: string }>(result: T, selector: "app" | "game") {
-  if (selector === "game") {
-    return result;
-  }
-  const { game: appId, ...status } = result;
-  return { ...status, appId };
-}
-
 const STOP_USAGE = commandUsage("runner stop");
 
 /** `--timeout` in seconds: 1 to 9999999, or the default when it is omitted; undefined otherwise. */
@@ -41,7 +33,7 @@ export const runnerStop: Handler = async (io, root, args) => {
   if (typeof resolved === "number") {
     return resolved;
   }
-  const { game, layout, selector, values } = resolved;
+  const { game, layout, values } = resolved;
   const timeout = stopTimeout(values.timeout);
   if (timeout === undefined) {
     io.err(`delivery-kit: --timeout must be a positive whole number of seconds\n${STOP_USAGE}\n`);
@@ -61,10 +53,10 @@ export const runnerStop: Handler = async (io, root, args) => {
       usesAppAdapter(layout) ? APP_COORDINATOR_CLI_RANGE : undefined,
       layout.mode !== "delivery",
     ),
-    { game: game.id, paths },
+    { appId: game.id, paths },
     timeout,
   );
-  io.out(`${dumpsJson(runnerResult(result, selector))}\n`);
+  io.out(`${dumpsJson(result)}\n`);
   return result.stopped && result.locksFree ? EXIT_OK : EXIT_INVALID;
 };
 
@@ -75,7 +67,7 @@ export const runnerStart: Handler = async (io, root, args) => {
   if (typeof resolved === "number") {
     return resolved;
   }
-  const { game, layout, selector } = resolved;
+  const { game, layout } = resolved;
   const paths = busPaths(game.busDir);
   try {
     deliveryOperator(layout, io.env, game.appId, true);
@@ -91,7 +83,7 @@ export const runnerStart: Handler = async (io, root, args) => {
       layout.mode !== "delivery",
     );
     const result = await startRunner(lifecycle, {
-      game: game.id,
+      appId: game.id,
       paths,
       spawn: {
         cliPath: join(game.repo, "node_modules", PACKAGE, "dist", "cli.js"),
@@ -101,7 +93,7 @@ export const runnerStart: Handler = async (io, root, args) => {
         node: process.execPath,
       },
     });
-    io.out(`${dumpsJson(runnerResult(result, selector))}\n`);
+    io.out(`${dumpsJson(result)}\n`);
     return EXIT_OK;
   } catch (error) {
     if (error instanceof StartRefused) {

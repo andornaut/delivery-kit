@@ -44,7 +44,7 @@ export interface Lifecycle {
 interface SpawnSpec {
   readonly node: string;
   readonly cliPath: string;
-  readonly game: string;
+  readonly appId: string;
   readonly cwd: string;
   readonly coordinatorRoot: string;
   /** bus/runner.out: the runner's stdout and stderr are appended here. */
@@ -53,7 +53,7 @@ interface SpawnSpec {
 }
 
 export interface Target {
-  readonly game: string;
+  readonly appId: string;
   readonly paths: BusPaths;
 }
 
@@ -83,7 +83,7 @@ function holdsIdentity(report: RunnerStatus, pid: number): boolean {
 
 interface StopResult {
   readonly schema: 1;
-  readonly game: string;
+  readonly appId: string;
   readonly pid: number | null;
   readonly method: "signal" | "none";
   readonly stopped: boolean;
@@ -116,9 +116,9 @@ export async function stopRunner(
   target: Target,
   timeoutSeconds: number = STOP_TIMEOUT_SECONDS,
 ): Promise<StopResult> {
-  const { game, paths } = target;
-  const result = (fields: Omit<StopResult, "game" | "schema">): StopResult => ({
-    game,
+  const { appId, paths } = target;
+  const result = (fields: Omit<StopResult, "appId" | "schema">): StopResult => ({
+    appId,
     schema: 1,
     ...fields,
   });
@@ -163,7 +163,7 @@ export async function stopRunner(
 
 interface StartResult {
   readonly schema: 1;
-  readonly game: string;
+  readonly appId: string;
   readonly pid: number;
   readonly method: "spawn";
   readonly status: {
@@ -182,25 +182,27 @@ export class StartRefused extends Error {}
  */
 export async function startRunner(
   lifecycle: Lifecycle,
-  target: Target & { readonly spawn: Omit<SpawnSpec, "output" | "game"> },
+  target: Target & { readonly spawn: Omit<SpawnSpec, "output" | "appId"> },
 ): Promise<StartResult> {
-  const { game, paths } = target;
+  const { appId, paths } = target;
   const report = lifecycle.status();
   if (running(report)) {
-    throw new StartRefused(`a runner for ${game} is already running; nothing started`);
+    throw new StartRefused(`a runner for ${appId} is already running; nothing started`);
   }
   const blockers = report.deployment_receipt_blockers;
   if (blockers.length > 0) {
-    throw new StartRefused(`cannot verify deployment receipts for ${game}; ${blockers.join("; ")}`);
+    throw new StartRefused(
+      `cannot verify deployment receipts for ${appId}; ${blockers.join("; ")}`,
+    );
   }
   const legacy = legacyOutboxIssue(paths);
   if (legacy !== undefined) {
     throw new StartRefused(legacy.detail);
   }
   if (!lifecycle.fileExists(target.spawn.cliPath)) {
-    throw new StartRefused(`${target.spawn.cliPath} is missing; run npm ci in the game checkout`);
+    throw new StartRefused(`${target.spawn.cliPath} is missing; run npm ci in the app checkout`);
   }
-  const child = lifecycle.spawnRunner({ ...target.spawn, game, output: paths.runnerOut });
+  const child = lifecycle.spawnRunner({ ...target.spawn, appId, output: paths.runnerOut });
   const deadline = lifecycle.now() + START_WAIT_SECONDS * 1000;
   for (;;) {
     const report = lifecycle.status();
@@ -213,7 +215,7 @@ export async function startRunner(
       child.pid === pid;
     if (up) {
       return {
-        game,
+        appId,
         method: "spawn",
         pid,
         schema: 1,
@@ -249,7 +251,7 @@ export function systemLifecycle(
       ensureDir(dirname(spec.output));
       const output = openSync(spec.output, "a", 0o600);
       try {
-        const child = spawn(spec.node, [spec.cliPath, "run", "--app", spec.game], {
+        const child = spawn(spec.node, [spec.cliPath, "run", "--app", spec.appId], {
           cwd: spec.cwd,
           detached: true,
           env: { ...spec.env, DELIVERY_KIT_ROOT: spec.coordinatorRoot },

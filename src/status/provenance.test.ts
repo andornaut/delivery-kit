@@ -77,7 +77,7 @@ describe("status provenance", () => {
       let err = "";
       const code = await main(
         { cwd: test.root, env: {}, err: (text) => (err += text), out: (text) => (out += text) },
-        ["status", "--game", "archies-dog-walks"],
+        ["status", "--app", "archies-dog-walks"],
       );
       expect({ code, err }).toEqual({ code: 0, err: "" });
       const original = { cli_sha256: digest("build A"), source_commit: SOURCE, version: "3.0.1" };

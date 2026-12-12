@@ -30,7 +30,7 @@ describe("run refusal", () => {
     const bus = busPaths(test.game.busDir);
     const holder = holdLock(bus.runnerLock);
     try {
-      const result = await cli({}, test.layout.root, "run", "--game", GAME);
+      const result = await cli({}, test.layout.root, "run", "--app", GAME);
       expect(result).toEqual({
         code: EXIT_REFUSED,
         err: "delivery-kit: a runner is already active\n",

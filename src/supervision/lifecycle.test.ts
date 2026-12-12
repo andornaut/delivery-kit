@@ -87,7 +87,7 @@ function fake(
       return Promise.resolve();
     },
     spawnRunner(spec) {
-      lifecycle.calls.push(`spawn ${spec.node} ${spec.cliPath} ${spec.game} ${spec.cwd}`);
+      lifecycle.calls.push(`spawn ${spec.node} ${spec.cliPath} ${spec.appId} ${spec.cwd}`);
       return { exited: () => options.exited ?? false, pid: options.spawnedPid ?? PID };
     },
     status: () => (options.status === undefined ? lifecycle.current : options.status(lifecycle)),
@@ -101,14 +101,14 @@ function target(pid: number | null = PID): Target {
   if (pid !== null) {
     writeFileSync(paths.runnerJson, JSON.stringify({ pid, schema: 1 }));
   }
-  return { game: GAME, paths };
+  return { appId: GAME, paths };
 }
 
 describe("runner stop", () => {
   it("exits with method none when no runner runs", async () => {
     const lifecycle = fake();
     expect(await stopRunner(lifecycle, target())).toEqual({
-      game: GAME,
+      appId: GAME,
       locksFree: true,
       method: "none",
       pid: null,
@@ -141,7 +141,7 @@ describe("runner stop", () => {
     });
     const result = await stopRunner(lifecycle, target());
     expect(result).toEqual({
-      game: GAME,
+      appId: GAME,
       locksFree: true,
       method: "signal",
       pid: PID,
@@ -156,7 +156,7 @@ describe("runner stop", () => {
     const lifecycle = fake();
     lifecycle.current = runningStatus({ drained: false, idle: false });
     expect(await stopRunner(lifecycle, target(), 60)).toEqual({
-      game: GAME,
+      appId: GAME,
       locksFree: false,
       method: "none",
       pid: PID,
@@ -332,7 +332,7 @@ describe("runner start", () => {
       },
     });
     expect(await startRunner(lifecycle, t)).toEqual({
-      game: GAME,
+      appId: GAME,
       method: "spawn",
       pid: PID,
       schema: 1,

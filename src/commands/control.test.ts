@@ -48,7 +48,7 @@ function fixture() {
 function args(state = "paused", requester = "game-coordinator"): string[] {
   return [
     "control",
-    "--game",
+    "--app",
     GAME,
     "--state",
     state,

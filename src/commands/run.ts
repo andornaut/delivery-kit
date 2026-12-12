@@ -1,4 +1,4 @@
-// run --game ID: the resident delivery runner for one game.
+// run --app ID: the resident delivery runner for one game.
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
 import { testOptions } from "../lib/overrides.ts";
 import { errorMessage } from "../lib/values.ts";

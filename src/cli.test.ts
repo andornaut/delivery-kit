@@ -136,33 +136,27 @@ describe("check-config", () => {
     },
   );
 
-  it("limits checks with either selector", async () => {
+  it("limits checks to the selected app", async () => {
     const { base, root } = makeFixture();
     writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), projectConfig("Archie"));
-    const legacy = await run(root, "check-config", "--game", "archies-dog-walks");
-    expect(legacy).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(await run(root, "check-config", "--app=archies-dog-walks")).toEqual(legacy);
-    await Promise.all(
-      ["app", "game"].map(async (selector) => {
-        expect(await run(root, "check-config", `--${selector}`, "nope")).toEqual({
-          code: EXIT_USAGE,
-          err: `delivery-kit: unknown ${selector}: nope\n${CHECK_CONFIG_HINT}`,
-          out: "",
-        });
-      }),
-    );
+    expect(await run(root, "check-config", "--app=archies-dog-walks")).toMatchObject({
+      code: EXIT_OK,
+      err: "",
+    });
+    expect(await run(root, "check-config", "--app", "nope")).toEqual({
+      code: EXIT_USAGE,
+      err: `delivery-kit: unknown app: nope\n${CHECK_CONFIG_HINT}`,
+      out: "",
+    });
   });
 });
 
 describe("app selection", () => {
-  it("identifies app status without changing the legacy response", async () => {
+  it("identifies app status through either supported form", async () => {
     const { root } = makeFixture();
-    const legacy = await run(root, "status", "--game", "archies-dog-walks");
-    expect(legacy).toMatchObject({ code: EXIT_OK, err: "" });
     const neutral = await run(root, "status", "--app", "archies-dog-walks");
     expect(neutral).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(JSON.parse(neutral.out)).toEqual({
-      ...JSON.parse(legacy.out),
+    expect(JSON.parse(neutral.out)).toMatchObject({
       appId: "archies-dog-walks",
     });
     expect(await run(root, "status", "--scope=app:archies-dog-walks")).toEqual(neutral);
@@ -170,7 +164,7 @@ describe("app selection", () => {
     const invalidScopes = [
       ["--scope", "kit:archies-dog-walks"],
       ["--scope", "app:"],
-      ["--scope", "archies-dog-walks", "--game", "archies-dog-walks"],
+      ["--scope", "archies-dog-walks", "--app", "archies-dog-walks"],
       ["--scope", "archies-dog-walks", "--scope=chibis-way-home"],
     ];
     await Promise.all(
@@ -186,7 +180,7 @@ describe("app selection", () => {
 
   it.each([
     {
-      diagnostic: "--app and --game cannot be used together",
+      diagnostic: "Unknown option '--game'",
       selectors: ["--app", "archies-dog-walks", "--game=archies-dog-walks"],
     },
     {
@@ -194,8 +188,8 @@ describe("app selection", () => {
       selectors: ["--app=archies-dog-walks", "--app", "chibis-way-home"],
     },
     {
-      diagnostic: "--game is given more than once",
-      selectors: ["--game", "archies-dog-walks", "--game=archies-dog-walks"],
+      diagnostic: "Unknown option '--game'",
+      selectors: ["--game", "archies-dog-walks"],
     },
   ])(
     "rejects ambiguous selectors without creating delivery state ($diagnostic)",
@@ -298,7 +292,7 @@ describe("dispatcher", () => {
     expect(help.out).toContain("control --app ID --state enabled|paused --reason TEXT");
     expect(help.out).toContain("status --app ID [--resources]");
     expect(help.out).toContain("check-config [--app ID]");
-    expect(help.out).toContain("--game ID is a compatibility alias for --app ID.");
+    expect(help.out).not.toContain("--game");
     expect(help.out).not.toContain("moved to coordination-kit");
     expect(await run(root, "scheduled-once")).toMatchObject({ code: EXIT_USAGE });
     expect((await run(root, "check-config", "--unknown")).code).toBe(EXIT_USAGE);
@@ -318,7 +312,7 @@ describe("dispatcher", () => {
 
   it("rejects status --harness as an unknown option", async () => {
     const { root } = makeFixture();
-    const result = await run(root, "status", "--game", "archies-dog-walks", "--harness", "codex");
+    const result = await run(root, "status", "--app", "archies-dog-walks", "--harness", "codex");
     expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
     expect(result.err).toContain("Unknown option '--harness'");
     expect(result.err).toContain("usage: delivery-kit status --app ID [--resources]");

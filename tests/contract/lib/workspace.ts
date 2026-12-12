@@ -83,7 +83,6 @@ export interface GameOptions {
   /** Key in the existing coordinator `config.json` games map. */
   game?: string;
   layout?: "apps" | "migrated-apps";
-  selector?: "--app" | "--game";
   name?: string;
   roles?: string[];
   /** Shared role keys for a new coordinator; omit for the legacy game fixtures. */
@@ -173,7 +172,6 @@ export class Workspace {
   readonly fakeBin: string;
   readonly game: string;
   readonly layout: "legacy" | "apps" | "migrated-apps";
-  readonly selector: "--app" | "--game";
   readonly repo: string;
   readonly state: string;
   config: GameConfig;
@@ -197,7 +195,6 @@ export class Workspace {
     this.fakeBin = join(this.fakeDir, "bin");
     this.game = options.game ?? "fixture-game";
     this.layout = options.alongside?.layout ?? options.layout ?? "legacy";
-    this.selector = options.selector ?? "--game";
     this.repo = join(this.root, this.game);
     const stateDir = this.layout === "apps" ? "apps" : "games";
     this.state = join(this.coordinator, "var", stateDir, this.game, "bus");

@@ -10,7 +10,6 @@ import {
   readStandaloneWorkspace,
   type StandaloneWorkspace,
 } from "../lib/workspace.ts";
-import { APP_OPTIONS } from "./spec.ts";
 
 export type Layout = StandaloneWorkspace | AdapterWorkspace;
 
@@ -43,32 +42,23 @@ interface ResolvedGame {
   readonly layout: Layout;
   readonly game: DeliveryApp;
   readonly config: ProjectConfig;
-  readonly selector: "app" | "game";
   readonly values: Record<string, string | boolean | undefined>;
 }
 
 type Options = NonNullable<ParseArgsConfig["options"]>;
 
-/** Parse a single app selector, keeping the legacy value key for command handlers. */
+/** Parse a single app selector, normalizing the status scope to an app ID. */
 export function parseAppOptions(options: Options, args: string[]) {
-  const allOptions: Options = { ...options, ...APP_OPTIONS };
   const {
     tokens,
-    values: { app, game, scope, ...values },
-  } = parseArgs({ args, options: allOptions, strict: true, tokens: true });
-  const selectors = tokens.filter(
-    (token) => token.kind === "option" && (token.name === "app" || token.name === "game"),
-  );
-  if (app !== undefined && game !== undefined) {
-    throw new Error("--app and --game cannot be used together");
-  }
-  const selector: ResolvedGame["selector"] = app === undefined ? "game" : "app";
-  if (selectors.length > 1) {
-    throw new Error(`--${selector} is given more than once`);
+    values: { app, scope, ...values },
+  } = parseArgs({ args, options, strict: true, tokens: true });
+  if (tokens.filter((token) => token.kind === "option" && token.name === "app").length > 1) {
+    throw new Error("--app is given more than once");
   }
   if (typeof scope === "string") {
-    if (selectors.length > 0) {
-      throw new Error("--scope cannot be used with --app or --game");
+    if (app !== undefined) {
+      throw new Error("--scope cannot be used with --app");
     }
     if (tokens.filter((token) => token.kind === "option" && token.name === "scope").length > 1) {
       throw new Error("--scope is given more than once");
@@ -77,10 +67,9 @@ export function parseAppOptions(options: Options, args: string[]) {
     if (!appId.trim() || appId.includes(":")) {
       throw new Error("--scope needs app:ID or an app ID");
     }
-    return { selector: "app" as const, values: { ...values, game: appId } };
+    return { ...values, app: appId };
   }
-  const appId = app ?? game;
-  return { selector, values: { ...values, game: typeof appId === "string" ? appId : undefined } };
+  return { ...values, app: typeof app === "string" ? app : undefined };
 }
 
 /** Resolve the app and extra options, or print the problem and return an exit code. */
@@ -91,15 +80,14 @@ export function resolveGame(
   usage: string,
   args: string[],
 ): ResolvedGame | number {
-  let parsed: ReturnType<typeof parseAppOptions>;
+  let values: ReturnType<typeof parseAppOptions>;
   try {
-    parsed = parseAppOptions(extra, args);
+    values = parseAppOptions(extra, args);
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n${usage}\n`);
     return EXIT_USAGE;
   }
-  const { selector, values } = parsed;
-  if (values.game === undefined) {
+  if (values.app === undefined) {
     io.err(`${usage}\n`);
     return EXIT_USAGE;
   }
@@ -110,13 +98,13 @@ export function resolveGame(
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
   }
-  if (!Object.hasOwn(layout.config.apps, values.game)) {
-    io.err(`delivery-kit: unknown ${selector}: ${values.game}\n`);
+  if (!Object.hasOwn(layout.config.apps, values.app)) {
+    io.err(`delivery-kit: unknown app: ${values.app}\n`);
     return EXIT_USAGE;
   }
-  const game = appLayout(layout, values.game);
+  const game = appLayout(layout, values.app);
   try {
-    return { config: loadProjectConfig(game.configFile), game, layout, selector, values };
+    return { config: loadProjectConfig(game.configFile), game, layout, values };
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;

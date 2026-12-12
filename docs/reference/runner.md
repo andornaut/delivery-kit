@@ -124,7 +124,7 @@ with `schema` 1, `version` and `distSha256`.
 - **Identity:** the runner logs `bus: coordinator CLI VERSION (dist sha256 SHA256), inside RANGE`
   (or `is outside RANGE; reviews and event delivery defer`) at startup and whenever a result
   carries a different identity, since `npm ci` can replace the CLI under a live runner. It records
-  the last identity and the time it saw it in `bus/seam.json`. `status --game ID` reports it,
+  the last identity and the time it saw it in `bus/seam.json`. `status --app ID` reports it,
   read-only, as `coordinator_cli`: `{version, distSha256, seenAt, supported}`, all null before the
   runner has seen a result. Runner identity records keep the Delivery Kit package identity.
 
@@ -273,8 +273,6 @@ authentication must work in the resident's environment.
   `method` is `spawn` and `status` is `{running, idle, coordinator_cli}`. A runner
   that does not come up, or exits first, exits 1.
 
-The legacy `--game` selector preserves the `game` field in these replies.
-
 Neither command changes desired delivery control or any coordination-kit state. Both use the status
 report and `runner.json` to attest the runner. Startup also checks the legacy outbox path.
 Both refuse replacement when `status` cannot verify a present pending or prepared deployment
@@ -298,7 +296,7 @@ CLI probe settles ([Event log](#event-log)). That line is the runner's identity 
 observer has adopted the running runner once the coordinator CLI has ingested it. There is no
 separate adoption record, owner attestation or identity-change event.
 
-`status --game ID` reports `observer_adoption`, read only from `bus/` (no coordinator store, work
+`status --app ID` reports `observer_adoption`, read only from `bus/` (no coordinator store, work
 protocol or registry read):
 
 - The record is the latest complete `runner.started` line in `events.jsonl`, or in the newest
@@ -344,7 +342,7 @@ Short commands load fresh code.
 
 ## Status provenance
 
-`status --game ID` includes `provenance` in its existing JSON report:
+`status --app ID` includes `provenance` in its existing JSON report:
 
 ```json
 {
@@ -373,7 +371,7 @@ A provenance match does not establish readiness or authorise replacement. Inspec
 configuration, control, lock, idle and reporter/drain fields separately. Status performs no repair,
 registry update, runner replacement or scheduling action.
 
-Reporter drain is separate from recipient inbox health. Use `status --game ID` to read
+Reporter drain is separate from recipient inbox health. Use `status --app ID` to read
 `events`, `reporter_blockers` and `drained`; an idle runner can still have uningested events.
 delivery-kit has no reporter-event list, reconciliation or ingest command. The resident observer
 requests coordination-kit's `events ingest`, which advances the cursor only past lines it has

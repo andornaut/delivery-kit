@@ -4,10 +4,9 @@ The `delivery-kit` CLI manages delivery runners, configuration checks, status an
 
 Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, then
 `DELIVERY_KIT_ROOT`, then the working directory. Supply `--root` at most once, before the
-`--` option terminator. Select an app with
-`--app ID`. Delivery Kit also accepts `--game ID` as a compatibility alias. Supply only one
-selector. The separate Coordination Kit subprocess selector depends on the installed reader
-version ([wire contract](runner.md#coordinator-cli-seam)).
+`--` option terminator. Select an app with `--app ID`. The separate Coordination Kit
+subprocess selector depends on the installed reader version
+([wire contract](runner.md#coordinator-cli-seam)).
 The workspace configuration determines which [authorization rules](#app-mode-authorization)
 apply.
 `check-config` checks all configured apps when no ID is supplied.
@@ -32,8 +31,7 @@ Exit status is 0 on success, 1 for invalid configuration, a failed precondition 
 read, 2 for a usage error or an unexpected failure, and 3 for a refused `run` (held singleton locks or an
 unmigrated legacy outbox). `run` exits 130 on `SIGINT` and 143 on `SIGTERM`. Errors, a
 refused runner start and a refused request go to stderr prefixed `delivery-kit:`. The main
-help lists the global root option and the legacy selector alias. Command help lists the
-canonical forms.
+help lists the global root option. Command help lists accepted forms.
 
 ## App-mode authorization
 
@@ -67,7 +65,7 @@ See [Configuration](configuration.md#optional-coordinated-adapter) and
   at startup; `config_status` is `loaded` while the file still matches, `changed` when it differs
   (the runner keeps the loaded copy until an idle restart), `unknown` when either digest is
   unavailable, and `null` without a current runner.
-  The JSON report includes `appId` with the primary selector. The legacy selector preserves its original report.
+  The JSON report includes `appId`.
   `observer_adoption` is `current`, `stale` or `unknown`, derived from bus/ alone: `current` when
   the latest `runner.started` carries the running token, the cursor shows that line ingested and
   the last seen coordinator CLI is in range, and `stale` when that token differs.

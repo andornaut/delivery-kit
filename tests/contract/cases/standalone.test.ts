@@ -78,7 +78,6 @@ suite("standalone delivery with configured roles", () => {
         layout: appMode ? layout : undefined,
         name: "Catalog",
         roles: ["publisher"],
-        selector: appMode ? "--app" : "--game",
         sharedRoles: [],
       });
       configure(ws, "Catalog", operator, ["17"]);
@@ -143,7 +142,6 @@ suite("standalone delivery with configured roles", () => {
         layout: "migrated-apps",
         name: "Catalog",
         roles: ["catalog/publisher"],
-        selector: "--app",
         sharedRoles: [],
       });
       const ledger = workspace({
@@ -152,7 +150,6 @@ suite("standalone delivery with configured roles", () => {
         game: "ledger",
         name: "Ledger",
         roles: ["ledger/releaser", "ledger/reviewer"],
-        selector: "--game",
       });
       const publisher = "catalog/publisher";
       const releaser = "ledger/releaser";
@@ -227,11 +224,10 @@ suite("standalone delivery with configured roles", () => {
 suite("app delivery authorization", () => {
   const workspace = workspaces();
   const releaser = "ledger/releaser";
-  const denials: { caller: string; selector?: "--app" | "--game"; words: string[] }[] = [
+  const denials: { caller: string; words: string[] }[] = [
     { caller: "unbound", words: ["request", "--id", "unauthorized"] },
     { caller: "unknown", words: ["request", "--id", "unauthorized"] },
     { caller: "other app's owner", words: ["request", "--id", "unauthorized"] },
-    { caller: "other app's owner", selector: "--game", words: ["request", "--id", "unauthorized"] },
     { caller: "held", words: ["request", "--id", "unauthorized"] },
     { caller: "missing operate", words: ["request", "--id", "unauthorized"] },
     { caller: "unbound", words: control("publisher") },
@@ -242,67 +238,63 @@ suite("app delivery authorization", () => {
     { caller: "missing ingest", words: ["runner", "start"] },
     { caller: "other app's owner", words: ["runner", "stop"] },
   ];
-  contract.each(denials)(
-    "$caller cannot invoke $words ($selector)",
-    async ({ caller, selector, words }) => {
-      const catalog = workspace({
-        deliveryState: null,
-        game: "catalog",
-        layout: "apps",
-        roles: ["publisher"],
-        selector: selector ?? "--app",
-        sharedRoles: [],
-      });
-      const ledger = workspace({
-        alongside: catalog,
-        deliveryState: null,
-        game: "ledger",
-        roles: ["ledger/releaser"],
-      });
-      configure(catalog, "Catalog", "publisher", ["17"]);
-      catalog.writeRegistry({
-        ...catalog.registry(),
-        operations: { catalog: { busOwner: "publisher" }, ledger: { busOwner: releaser } },
-        roles: {
-          publisher: {
-            conversations: { claude: CLAUDE_OPERATOR },
-            ...(caller === "held" ? { phase: "source-held" } : {}),
-          },
-          [releaser]: { conversations: { codex: CODEX_OPERATOR }, harness: "codex" },
+  contract.each(denials)("$caller cannot invoke $words", async ({ caller, words }) => {
+    const catalog = workspace({
+      deliveryState: null,
+      game: "catalog",
+      layout: "apps",
+      roles: ["publisher"],
+      sharedRoles: [],
+    });
+    const ledger = workspace({
+      alongside: catalog,
+      deliveryState: null,
+      game: "ledger",
+      roles: ["ledger/releaser"],
+    });
+    configure(catalog, "Catalog", "publisher", ["17"]);
+    catalog.writeRegistry({
+      ...catalog.registry(),
+      operations: { catalog: { busOwner: "publisher" }, ledger: { busOwner: releaser } },
+      roles: {
+        publisher: {
+          conversations: { claude: CLAUDE_OPERATOR },
+          ...(caller === "held" ? { phase: "source-held" } : {}),
         },
-      });
-      const missing: Partial<Record<string, string>> = {
-        "missing ingest": INGEST,
-        "missing operate": OPERATE,
-        "missing review": REVIEW,
-      };
-      const publisherGrants = RUNNER_GRANTS.filter((permission) => permission !== missing[caller]);
-      catalog.updateCoordinatorConfig({
-        permissions: {
-          publisher: {
-            apps: { [catalog.game]: publisherGrants, [ledger.game]: RUNNER_GRANTS },
-            workspace: [],
-          },
-          [releaser]: {
-            apps: { [catalog.game]: RUNNER_GRANTS, [ledger.game]: RUNNER_GRANTS },
-            workspace: [],
-          },
+        [releaser]: { conversations: { codex: CODEX_OPERATOR }, harness: "codex" },
+      },
+    });
+    const missing: Partial<Record<string, string>> = {
+      "missing ingest": INGEST,
+      "missing operate": OPERATE,
+      "missing review": REVIEW,
+    };
+    const publisherGrants = RUNNER_GRANTS.filter((permission) => permission !== missing[caller]);
+    catalog.updateCoordinatorConfig({
+      permissions: {
+        publisher: {
+          apps: { [catalog.game]: publisherGrants, [ledger.game]: RUNNER_GRANTS },
+          workspace: [],
         },
-      });
-      if (caller === "other app's owner") {
-        catalog.env.CODEX_THREAD_ID = CODEX_OPERATOR;
-      } else if (caller !== "unbound") {
-        catalog.env.CLAUDE_CODE_SESSION_ID = caller === "unknown" ? REVIEWER : CLAUDE_OPERATOR;
-      }
-      // A broken lock prevents an unexpected resident from starting if the permission check regresses.
-      if (words[0] === "run" || words[1] === "start") catalog.write("runner.lock/sentinel", "");
-      const before = catalog.list();
-      const result = await cli(catalog, words);
-      expect(result, result.stderr).toMatchObject({ code: EXIT_INVALID, stdout: "" });
-      expect(result.stderr).toMatch(/permission|authoriz|caller|operator|requester|bus.?owner/i);
-      expect(catalog.list()).toEqual(before);
-      expect(catalog.events()).toEqual([]);
-      expect(pushes(catalog)).toEqual([]);
-    },
-  );
+        [releaser]: {
+          apps: { [catalog.game]: RUNNER_GRANTS, [ledger.game]: RUNNER_GRANTS },
+          workspace: [],
+        },
+      },
+    });
+    if (caller === "other app's owner") {
+      catalog.env.CODEX_THREAD_ID = CODEX_OPERATOR;
+    } else if (caller !== "unbound") {
+      catalog.env.CLAUDE_CODE_SESSION_ID = caller === "unknown" ? REVIEWER : CLAUDE_OPERATOR;
+    }
+    // A broken lock prevents an unexpected resident from starting if the permission check regresses.
+    if (words[0] === "run" || words[1] === "start") catalog.write("runner.lock/sentinel", "");
+    const before = catalog.list();
+    const result = await cli(catalog, words);
+    expect(result, result.stderr).toMatchObject({ code: EXIT_INVALID, stdout: "" });
+    expect(result.stderr).toMatch(/permission|authoriz|caller|operator|requester|bus.?owner/i);
+    expect(catalog.list()).toEqual(before);
+    expect(catalog.events()).toEqual([]);
+    expect(pushes(catalog)).toEqual([]);
+  });
 });

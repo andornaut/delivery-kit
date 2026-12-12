@@ -77,9 +77,9 @@ volume from the lockfile, then invokes this controller after the checks.
 
 `VERSION` and `package.json` carry the version, and `pack` refuses a mismatch. The CLI, the source
 identity module API, the supported Coordination Kit range and Delivery Kit's bus layout follow
-semver. An incompatible change needs a major version. Coordination Kit validates
-`delivery-kit.json`, the workspace configuration, the registry and the route, so their schemas
-follow Coordination Kit's versions.
+semver. An incompatible change needs a major version. Delivery Kit owns the full
+`delivery-kit.json` schema. A coordinated consumer validates its workspace configuration,
+registry and route through its adapter.
 
 A release is three files from `pack`:
 

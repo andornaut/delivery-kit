@@ -12,7 +12,7 @@ const VALUES: Readonly<Record<string, string>> = {
   state: "enabled|paused",
   timeout: "SECONDS",
 };
-export const APP_OPTIONS = { app: { type: "string" }, game: { type: "string" } } as const;
+export const APP_OPTIONS = { app: { type: "string" } } as const;
 /** Commands are top-level verbs or verbs in the runner group. */
 export const SPECS = {
   "check-config": {

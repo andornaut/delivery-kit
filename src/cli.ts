@@ -34,7 +34,6 @@ export const USAGE = [
   "  COMMAND --help    print help for one command",
   "  --version         print the version",
   "",
-  "--game ID is a compatibility alias for --app ID.",
   "Set the coordinator root once with --root DIR or --root=DIR before --.",
   "The default is DELIVERY_KIT_ROOT, then the working directory.",
   "",

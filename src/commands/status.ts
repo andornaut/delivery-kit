@@ -18,7 +18,7 @@ export const status: Handler = async (io, root, args) => {
   if (typeof resolved === "number") {
     return resolved;
   }
-  const { config, game, layout, selector, values } = resolved;
+  const { config, game, layout, values } = resolved;
   if (values.resources === true) {
     const context = busContext(
       { ...testOptions(io.env), log: (line) => io.err(`${line}\n`) },
@@ -35,6 +35,6 @@ export const status: Handler = async (io, root, args) => {
     usesAppAdapter(layout) ? APP_COORDINATOR_CLI_RANGE : undefined,
     layout.mode !== "delivery",
   );
-  io.out(`${dumpsJson(selector === "app" ? { ...report, appId: game.id } : report)}\n`);
+  io.out(`${dumpsJson({ ...report, appId: game.id })}\n`);
   return EXIT_OK;
 };

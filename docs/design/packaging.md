@@ -1,11 +1,9 @@
 # Packaging
 
-The package is `@andornaut/delivery-kit`. `dist/cli.js` is the only runtime entry point; it
-inlines the coordination-kit modules it uses and imports only `node:` builtins. The one public
-build API is `build/source-identity`, with a deprecated compatibility alias. delivery-kit
-depends one way on `@andornaut/coordination-kit` through its `build/` subpaths, pinned as a
-devDependency on the release asset like a game pins delivery-kit, and declares the coordination-kit
-range it supports once. The npm package ships `dist/`, the README, the documentation index,
+The package is `@andornaut/delivery-kit`. Its CLI and `build/source-identity` API import
+only Node built-ins. A coordinated workspace calls its own adapter, which uses the installed
+Coordination Kit CLI. The separate contract fixture pins Coordination Kit for integration tests.
+The npm package ships `dist/`, the README, the documentation index,
 the guides, reference pages, design summaries, `LICENSE` and `SOURCE_COMMIT`. Work files live in
 the source repository. The `make` targets
 run every check in stock containers with the checkout bound read-only, and CI runs the same npm
