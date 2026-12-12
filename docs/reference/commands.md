@@ -13,10 +13,10 @@ apply.
 
 | Command                                                                   | Purpose                                                                                                                         |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `run --app ID`                                                            | The resident runner for one app.                                                                                                |
+| `run --app ID`, `runner run --app ID`                                     | The resident runner for one app.                                                                                                |
 | `runner stop --app ID [--timeout SECONDS]`                                | Wait until the app's runner is idle and drained, then stop it by signal.                                                        |
 | `runner start --app ID`                                                   | Start one detached resident runner for the app.                                                                                 |
-| `status --app ID [--resources]`                                           | Read-only runner identity, singleton, idle and drain report as one JSON line. `--resources` prints the resource report instead. |
+| `status [--app ID] [--resources]`                                         | Read-only runner identity, singleton, idle and drain report as one JSON line. `--resources` prints the resource report instead. |
 | `status --scope app:ID [--resources]`                                     | Select the app by scope for the same status report.                                                                             |
 | `control --app ID --state enabled\|paused --reason TEXT --requester ROLE` | Persist desired delivery control with its reason and requesting role.                                                           |
 | `check-config [--app ID]`                                                 | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity.       |
@@ -58,8 +58,9 @@ See [Configuration](configuration.md#optional-coordinated-adapter) and
   `reason` must be non-blank and at most 4096 characters. In adapter mode,
   `requester` must match the role returned by the adapter. Stdout is the desired record as one JSON line.
 - `status --scope app:ID` and `status --scope ID` select one app with the same report as
-  `status --app ID`. Use a single selector. Add `--resources` to print the resource report
-  in place of the JSON status.
+  `status --app ID`. Without a selector, status uses the sole configured app. Multi-app
+  workspaces require a selector. Add `--resources` to print the resource report in place
+  of JSON. Commands that change state require an explicit app.
 - `status --app ID`: an unreadable `ci/`, `requests/` or `gate-failed/` directory or event log is
   a blocker, never an empty one, and a corrupt `runner.identity.json` reports `identity_status`
   `unreadable` with the `identity_unreadable` blocker. The runner loads `delivery-kit.json` once

@@ -50,10 +50,11 @@ suite("runner lifecycle", () => {
         timezone: "UTC",
         apps: { [ws.game]: { name: "Fixture", path: "." } },
       });
-      const run = (words: string[]) => {
+      const run = (words: string[], selectApp = true) => {
         const command = impl.command(ws, words);
         return execute({
           ...command,
+          argv: selectApp ? command.argv : command.argv.slice(0, -2),
           cwd: ws.repo,
           env: { ...command.env, DELIVERY_KIT_ROOT: ws.repo },
         });
@@ -70,6 +71,9 @@ suite("runner lifecycle", () => {
         pid = (JSON.parse(start.stdout) as { pid: number }).pid;
         const status = await run(["status"]);
         expect(status.code, status.stderr).toBe(0);
+        const inferred = await run(["status"], false);
+        expect(inferred.code, inferred.stderr).toBe(0);
+        expect(JSON.parse(inferred.stdout)).toMatchObject({ appId: ws.game, identity: { pid } });
         expect(JSON.parse(status.stdout)).toMatchObject({
           appId: ws.game,
           drained: true,

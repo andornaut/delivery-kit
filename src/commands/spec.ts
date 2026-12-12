@@ -14,6 +14,11 @@ const VALUES: Readonly<Record<string, string>> = {
   timeout: "SECONDS",
 };
 export const APP_OPTIONS = { app: { type: "string" } } as const;
+const FOREGROUND = {
+  forms: [["app"]],
+  options: APP_OPTIONS,
+  summary: "run one app's resident delivery runner in the foreground",
+} as const;
 /** Commands are top-level verbs or verbs in the runner group. */
 export const SPECS = {
   "check-config": {
@@ -39,11 +44,8 @@ export const SPECS = {
     options: { ...APP_OPTIONS, id: { type: "string" } },
     summary: "record a user-authorized one-off departure request",
   },
-  run: {
-    forms: [["app"]],
-    options: APP_OPTIONS,
-    summary: "run one app's resident delivery runner",
-  },
+  run: FOREGROUND,
+  "runner run": FOREGROUND,
   "runner start": {
     forms: [["app"]],
     options: APP_OPTIONS,
@@ -56,9 +58,10 @@ export const SPECS = {
     summary: "wait until the app's runner is idle and drained, then stop it",
   },
   status: {
-    details: "Use --resources for a human-readable resource report.",
+    details:
+      "With no selector, use the sole app in the workspace. Use --resources for a human-readable resource report.",
     forms: [
-      ["app", "resources?"],
+      ["app?", "resources?"],
       ["scope", "resources?"],
     ],
     options: { ...APP_OPTIONS, resources: { type: "boolean" }, scope: { type: "string" } },

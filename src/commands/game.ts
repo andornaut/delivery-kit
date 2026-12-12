@@ -79,6 +79,7 @@ export function resolveGame(
   extra: Options,
   usage: string,
   args: string[],
+  { inferSoleApp = false }: { readonly inferSoleApp?: boolean } = {},
 ): ResolvedGame | number {
   let values: ReturnType<typeof parseAppOptions>;
   try {
@@ -87,7 +88,7 @@ export function resolveGame(
     io.err(`delivery-kit: ${errorMessage(error)}\n${usage}\n`);
     return EXIT_USAGE;
   }
-  if (values.app === undefined) {
+  if (values.app === undefined && !inferSoleApp) {
     io.err(`${usage}\n`);
     return EXIT_USAGE;
   }
@@ -98,11 +99,20 @@ export function resolveGame(
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
   }
-  if (!Object.hasOwn(layout.config.apps, values.app)) {
-    io.err(`delivery-kit: unknown app: ${values.app}\n`);
+  let appId = values.app;
+  if (appId === undefined) {
+    const [onlyApp, secondApp] = Object.keys(layout.config.apps);
+    if (onlyApp === undefined || secondApp !== undefined) {
+      io.err(`delivery-kit: select an app with --app or --scope\n${usage}\n`);
+      return EXIT_USAGE;
+    }
+    appId = onlyApp;
+  }
+  if (!Object.hasOwn(layout.config.apps, appId)) {
+    io.err(`delivery-kit: unknown app: ${appId}\n`);
     return EXIT_USAGE;
   }
-  const game = appLayout(layout, values.app);
+  const game = appLayout(layout, appId);
   try {
     return { config: loadProjectConfig(game.configFile), game, layout, values };
   } catch (error) {

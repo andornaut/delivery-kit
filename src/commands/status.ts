@@ -14,7 +14,7 @@ import { commandUsage, SPECS } from "./spec.ts";
 const USAGE = commandUsage("status");
 
 export const status: Handler = async (io, root, args) => {
-  const resolved = resolveGame(io, root, SPECS.status.options, USAGE, args);
+  const resolved = resolveGame(io, root, SPECS.status.options, USAGE, args, { inferSoleApp: true });
   if (typeof resolved === "number") {
     return resolved;
   }
