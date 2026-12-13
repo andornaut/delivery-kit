@@ -2,7 +2,6 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import * as registryApi from "@andornaut/coordination-kit/build/registry";
 import { readRoleRoute, routeRecipient } from "@andornaut/coordination-kit/build/review";
 import {
@@ -10,8 +9,6 @@ import {
   CANONICAL_UUID,
   loadReportsConfig,
 } from "@andornaut/coordination-kit/build/shared";
-
-import { DELIVERY_ADMISSION_PIN, withDeliveryAdmission } from "../dist/role-admission.js";
 
 const { appLayout, loadLayout, readRegistry, RegistryMissing, resolveConversation } = registryApi;
 
@@ -109,9 +106,6 @@ function forwardsToCoordinationKit(args) {
 
 function dispatch(workspaceRoot, args) {
   if (forwardsToCoordinationKit(args)) {
-    if (lstatSync(join(workspaceRoot, DELIVERY_ADMISSION_PIN), { throwIfNoEntry: false })) {
-      throw new Error("Selected delivery requires the qualified owner dispatcher");
-    }
     const cli = join(workspaceRoot, "node_modules/@andornaut/coordination-kit/dist/cli.js");
     const result = spawnSync(process.execPath, [cli, "--root", workspaceRoot, ...args], {
       cwd: workspaceRoot,
@@ -149,11 +143,16 @@ try {
     throw new Error("--root must name an absolute coordinator workspace");
   }
   const workspace = realpathSync(root);
-  process.exitCode = await withDeliveryAdmission(
-    workspace,
-    fileURLToPath(new URL("..", import.meta.url)),
-    () => dispatch(workspace, args),
-  );
+  if (
+    lstatSync(join(workspace, ".coordination-kit/delivery-kit-admission.json"), {
+      throwIfNoEntry: false,
+    })
+  ) {
+    throw new Error(
+      "Selected Delivery Kit admission pin remains; complete offline retirement first",
+    );
+  }
+  process.exitCode = dispatch(workspace, args);
 } catch (error) {
   process.stderr.write(`delivery-adapter: ${error.message}\n`);
   process.exitCode = 1;

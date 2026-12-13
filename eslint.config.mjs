@@ -40,7 +40,7 @@ const LAYERS = [
   ["status", "seam", "gate"],
   ["runner", "supervision"],
   ["commands"],
-  ["cli.ts", "role-admission.ts"],
+  ["cli.ts"],
   ["bin.ts"],
 ];
 const SUPPORT_FOLDER = "testing";

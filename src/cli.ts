@@ -1,7 +1,8 @@
 // delivery-kit command dispatcher. The runner command group takes a verb.
 // Every command resolves the coordinator from --root, DELIVERY_KIT_ROOT or
 // the working directory, in that order.
-import { fileURLToPath } from "node:url";
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
 
 import { checkConfig } from "./commands/check-config.ts";
 import { control } from "./commands/control.ts";
@@ -12,7 +13,6 @@ import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts"
 import { status } from "./commands/status.ts";
 import { VERSION } from "./compatibility.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
-import { withDeliveryAdmission } from "./lib/role-admission.ts";
 import { errorMessage } from "./lib/values.ts";
 const APP_COMMANDS = ["status", "check-config", "request", "control"] as const;
 const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run"] as const;
@@ -160,9 +160,16 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   let code: number;
   try {
-    code = await withDeliveryAdmission(root, fileURLToPath(new URL("..", import.meta.url)), () =>
-      HANDLERS[command](io, root, rest),
-    );
+    if (
+      lstatSync(join(root, ".coordination-kit/delivery-kit-admission.json"), {
+        throwIfNoEntry: false,
+      })
+    ) {
+      throw new Error(
+        "Selected Delivery Kit admission pin remains; complete offline retirement first",
+      );
+    }
+    code = await HANDLERS[command](io, root, rest);
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     if (command === "run" || command === "runner run") {

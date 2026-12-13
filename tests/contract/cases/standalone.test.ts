@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { expect } from "vitest";
@@ -23,11 +23,9 @@ function selectCoordinationAdapter(ws: Workspace): void {
   ws.installReleasedCoordinatorCli("coordination-kit-app-fixture");
   const directory = "node_modules/@andornaut/delivery-kit";
   const adapter = "adapters/coordination-kit.mjs";
-  for (const file of [adapter, "dist/role-admission.js"]) {
-    const target = join(ws.coordinator, directory, file);
-    mkdirSync(dirname(target), { recursive: true });
-    copyFileSync(join(KIT_ROOT, file), target);
-  }
+  const target = join(ws.coordinator, directory, adapter);
+  mkdirSync(dirname(target), { recursive: true });
+  copyFileSync(join(KIT_ROOT, adapter), target);
   writeJson(join(ws.coordinator, "delivery-adapter.json"), {
     path: `${directory}/${adapter}`,
     schema: 1,
@@ -351,6 +349,39 @@ suite("trusted app delivery", () => {
       const request = await cli(ws, ["request", "--id", "trusted-request"]);
       expect(request.code, request.stderr).toBe(0);
       expect(JSON.parse(request.stdout)).toMatchObject({ id: "trusted-request", state: "pending" });
+    },
+  );
+
+  contract.each(["malformed file", "dangling symlink"] as const)(
+    "refuses a retired admission pin that is a %s before dispatch",
+    async (kind) => {
+      const ws = app();
+      const pin = join(ws.coordinator, ".coordination-kit", "delivery-kit-admission.json");
+      mkdirSync(dirname(pin), { recursive: true });
+      if (kind === "malformed file") {
+        writeFileSync(pin, "{");
+      } else {
+        symlinkSync("missing-admission-pin", pin);
+      }
+      const before = ws.list();
+      const result = await cli(ws, control("publisher"));
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain("Selected Delivery Kit admission pin remains");
+      const adapter = join(
+        ws.coordinator,
+        "node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs",
+      );
+      for (const args of [["workspace"], ["--version", "--json"]]) {
+        const direct = await execute({
+          argv: [process.execPath, adapter, "--root", ws.coordinator, ...args],
+          cwd: ws.coordinator,
+          env: ws.baseEnv(),
+        });
+        expect(direct.code).not.toBe(0);
+        expect(direct.stderr).toContain("Selected Delivery Kit admission pin remains");
+      }
+      expect(ws.list()).toEqual(before);
+      expect(ws.events()).toEqual([]);
     },
   );
 
