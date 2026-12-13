@@ -118,6 +118,26 @@ function checkProjection(
   if (!isRecord(value)) {
     throw new Error(`${configFile}: expected a coordinated workspace`);
   }
+  if (canonicalConfig !== undefined && Object.hasOwn(value, "project")) {
+    const project = value.project;
+    const id = isRecord(project) && typeof project.id === "string" ? project.id : undefined;
+    const app = id === undefined ? undefined : apps[id];
+    if (
+      value.schema !== 1 ||
+      Object.hasOwn(value, "apps") ||
+      Object.hasOwn(value, "games") ||
+      app === undefined ||
+      Object.keys(apps).length !== 1 ||
+      timezone !== "UTC" ||
+      wakeMinutes.length !== 0 ||
+      app.name !== id ||
+      app.repo !== root ||
+      app.busDir !== join(root, ".coordination-kit", "apps", app.appId, "bus")
+    ) {
+      throw new Error("adapter paths or identity differ from the standalone project");
+    }
+    return { configFile, legacyWire: false };
+  }
   const legacyWire = !Object.hasOwn(value, "apps");
   const entries = legacyWire ? value.games : value.apps;
   if (

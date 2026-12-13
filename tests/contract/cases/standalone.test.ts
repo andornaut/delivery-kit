@@ -385,6 +385,55 @@ suite("trusted app delivery", () => {
     },
   );
 
+  contract("validates the same-root standalone project before dispatch", async () => {
+    const ws = app();
+    const id = ws.game;
+    writeJson(join(ws.coordinator, "coordination-kit.json"), {
+      schema: 1,
+      project: { id, roles: ["publisher"] },
+      review: "off",
+    });
+    writeJson(join(ws.coordinator, "delivery-kit.json"), {
+      ...ws.config,
+      ci: { ...ws.config.ci, pollSeconds: 1, timeoutSeconds: 30 },
+      reports: { ...ws.config.reports, project: id, workerParents: [] },
+    });
+    const busDir = join(ws.coordinator, ".coordination-kit", "apps", id, "bus");
+    const appProjection = {
+      name: id,
+      repo: ws.coordinator,
+      configFile: join(ws.coordinator, "delivery-kit.json"),
+      busDir,
+    };
+    const selector = "projection-adapter.mjs";
+    writeJson(join(ws.coordinator, "delivery-adapter.json"), { schema: 1, path: selector });
+    const configureProjection = (apps: object, wakeMinutes: number[]) => {
+      writeFileSync(
+        join(ws.coordinator, selector),
+        "const reply = process.argv[4] === 'workspace' ? " +
+          JSON.stringify({ schema: 1, apps, timezone: "UTC", wakeMinutes }) +
+          " : " +
+          JSON.stringify({ schema: 1, appId: id, problems: [] }) +
+          "; console.log(JSON.stringify(reply));",
+      );
+    };
+    configureProjection({ [id]: appProjection }, []);
+    const check = await cli(ws, ["check-config"]);
+    expect(check.code, check.stderr).toBe(0);
+    for (const [apps, wakeMinutes] of [
+      [{ other: appProjection }, []],
+      [{ [id]: { ...appProjection, busDir: ws.state } }, []],
+      [{ [id]: appProjection }, [30]],
+    ] as const) {
+      configureProjection(apps, [...wakeMinutes]);
+      const refused = await cli(ws, ["check-config"]);
+      expect(refused.code).not.toBe(0);
+      expect(refused.stderr).toContain(
+        "adapter paths or identity differ from the standalone project",
+      );
+    }
+  });
+
   contract.each(["held", "source-held"] as const)("preserves the %s owner state", async (phase) => {
     const ws = app(phase);
     const before = ws.list();

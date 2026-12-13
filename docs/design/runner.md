@@ -82,3 +82,4 @@ and the contract suite exercises the installed CLI.
 | dk-0088 | Improve task discovery in the Delivery Kit CLI                                     | [dk-0088.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0088.md) |
 | dk-0089 | Default single-app status and add a foreground runner alias                        | [dk-0089.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0089.md) |
 | dk-0091 | Use the authenticated operator for delivery control attribution                    | [dk-0091.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0091.md) |
+| dk-0114 | Support same-checkout standalone Coordination Kit delivery                         | [dk-0114.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0114.md) |

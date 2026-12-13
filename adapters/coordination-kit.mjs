@@ -116,7 +116,11 @@ function dispatch(workspaceRoot, args) {
   }
 
   const layout = loadLayout(workspaceRoot);
-  if (layout.mode !== "app") throw new Error("expected a coordinated app workspace");
+  const standaloneApp =
+    layout.mode === "standalone" && Object.keys(layout.config.apps).length === 1;
+  if (layout.mode !== "app" && !standaloneApp) {
+    throw new Error("expected a coordinated app workspace or a standalone delivery app");
+  }
   const [command, option, appId, modifier] = args;
   let response;
   if (command === "workspace" && option === "--json" && args.length === 2) {
