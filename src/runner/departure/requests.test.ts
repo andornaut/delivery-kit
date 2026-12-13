@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { spawnExec } from "../../lib/exec.ts";
 import { busPaths } from "../../state/paths.ts";
+import type { RequestRecord } from "../../state/request-receipts.ts";
 import { makeGame, mergeFastForward, type TestGame } from "../../testing/game.ts";
 import {
   captureRequest,
@@ -14,7 +15,6 @@ import {
   interruptedRecord,
   recoverRequests,
   rejectedRecord,
-  type RequestRecord,
   type RequestStore,
   startedRecord,
   validateRequest,
@@ -82,6 +82,18 @@ describe("one-off requests", () => {
     writeFileSync(requests.paths.lastPushSha, `${head}\n`);
     await expect(captureRequest(requests, "r2")).rejects.toThrow("nothing new to depart");
     await expect(captureRequest(requests, "-bad")).rejects.toThrow("request ID must be 1-64");
+  });
+
+  it("refuses a mismatched durable receipt without modifying it", async () => {
+    const requests = store();
+    const head = mergeFastForward(requests.test, "feature");
+    await captureRequest(requests, "r1");
+    const wrong = JSON.stringify({ head, id: "r2", state: "pending" });
+    writeFileSync(requests.file("r1"), wrong);
+    await expect(captureRequest(requests, "r1")).rejects.toThrow("invalid request receipt r1");
+    await expect(claimRequest(requests)).rejects.toThrow("invalid request receipt r1");
+    await expect(finishRequest(requests, "r1", 0)).rejects.toThrow("invalid request receipt r1");
+    expect(readFileSync(requests.file("r1"), "utf8")).toBe(wrong);
   });
 
   it("refuses a HEAD whose gate already failed", async () => {

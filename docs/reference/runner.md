@@ -492,6 +492,8 @@ metadata when adding or removing a gate worktree and can update the remote-track
   HEAD that is the last pushed SHA or failed its gate is refused. At departure, the runner compares
   the captured SHA with the local ref and uses that exact SHA for gate and push. A changed ref
   rejects the request. An unavailable ref is a main-read failure.
+  The request command, runner and status validate the receipt against its file ID and
+  captured SHA. An invalid receipt is preserved and blocks a drained status.
 
 ## Gate container
 

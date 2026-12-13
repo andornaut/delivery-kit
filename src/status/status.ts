@@ -11,6 +11,7 @@ import { deploymentReceipts } from "../state/deployment-receipts.ts";
 import { eventLogReport } from "../state/eventlog-read.ts";
 import { readIdentity } from "../state/identity.ts";
 import { type BusPaths, ciStatusFile, legacyOutboxIssue } from "../state/paths.ts";
+import { parseRequestReceipt } from "../state/request-receipts.ts";
 import { coordinatorCliReport } from "../state/seam.ts";
 import { observerAdoption } from "./adoption.ts";
 import { lockHeld } from "./locks.ts";
@@ -25,13 +26,6 @@ function jsonFiles(directory: string, suffix: string): string[] | null {
   } catch (error) {
     return errnoCode(error) === "ENOENT" ? [] : null;
   }
-}
-
-function parse(text: string | undefined): unknown {
-  if (text === undefined) {
-    throw new Error("unreadable");
-  }
-  return JSON.parse(text) as unknown;
 }
 
 /**
@@ -243,14 +237,15 @@ export function statusReport(
     blockers.push("requests_dir_unreadable");
   }
   for (const name of requests ?? []) {
-    let value: unknown;
+    const id = name.slice(0, -".json".length);
+    let value: string;
     try {
-      value = (parse(readText(join(paths.requestsDir, name))) as { state?: unknown }).state;
+      value = parseRequestReceipt(readText(join(paths.requestsDir, name)) ?? "", id).state;
     } catch {
       value = "unreadable";
     }
     if (value === "pending" || value === "started" || value === "unreadable") {
-      blockers.push(`request_${value}:${name.slice(0, -".json".length)}`);
+      blockers.push(`request_${value}:${id}`);
     }
   }
   const events = eventLogReport(paths);

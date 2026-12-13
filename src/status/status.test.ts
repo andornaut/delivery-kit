@@ -385,7 +385,11 @@ describe("status report", () => {
     mkdirSync(bus.ciDir);
     writeFileSync(join(bus.ciDir, `${"b".repeat(40)}.status`), "running\n");
     mkdirSync(bus.requestsDir);
-    writeFileSync(join(bus.requestsDir, "r1.json"), '{"state": "pending"}\n');
+    writeFileSync(
+      join(bus.requestsDir, "r1.json"),
+      JSON.stringify({ head: "a".repeat(40), id: "r1", state: "pending" }),
+    );
+    writeFileSync(join(bus.requestsDir, "r2.json"), '{"state": "finished"}\n');
     writeFileSync(bus.eventsLog, '{"schema":1}\n');
     mkdirSync(bus.legacyOutbox);
     mkdirSync(bus.gateFailedDir);
@@ -399,6 +403,7 @@ describe("status report", () => {
         `ci_watch:${"b".repeat(40)}`,
         `ci_watch_unrecorded:${"a".repeat(40)}`,
         "request_pending:r1",
+        "request_unreadable:r2",
       ],
       gate_failed: ["c".repeat(40)],
       reporter_blockers: ["events_uningested:13", "events_legacy_outbox"],

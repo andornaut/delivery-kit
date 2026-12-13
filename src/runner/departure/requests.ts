@@ -2,7 +2,7 @@
 // it captured, under the same rules as a scheduled departure; it never admits queue entries.
 // Every operation holds requests/requests.lock.
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { fsyncDirectory, writeDurable } from "../../lib/durable.ts";
 import type { Exec } from "../../lib/exec.ts";
@@ -10,22 +10,13 @@ import { ensureDir, errnoCode } from "../../lib/files.ts";
 import { dumpsJson } from "../../lib/json.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
 import type { BusPaths } from "../../state/paths.ts";
+import {
+  parseRequestReceipt,
+  REQUEST_ID_PATTERN,
+  type RequestRecord,
+} from "../../state/request-receipts.ts";
 import type { BusContext } from "../context.ts";
 import { mainHead, skipReason } from "../trunk.ts";
-
-const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-
-type RequestState = "finished" | "interrupted" | "pending" | "rejected" | "started";
-
-export interface RequestRecord {
-  id: string;
-  state: RequestState;
-  /** The exact local main SHA captured at request time. */
-  head: string;
-  reason?: string;
-  departure_exit?: number;
-  completion?: string;
-}
 
 class RequestError extends Error {
   constructor(message: string) {
@@ -63,7 +54,7 @@ function writeRecord(path: string, record: RequestRecord): void {
 }
 
 function readRecord(path: string): RequestRecord {
-  return JSON.parse(readFileSync(path, "utf8")) as RequestRecord;
+  return parseRequestReceipt(readFileSync(path, "utf8"), basename(path, ".json"));
 }
 
 function recordFiles(store: RequestStore): string[] {
@@ -94,7 +85,9 @@ export function captureRequest(store: RequestStore, id: string): Promise<string>
   return withRequests(store, async () => {
     const path = recordPath(store, id);
     try {
-      return readFileSync(path, "utf8");
+      const existing = readFileSync(path, "utf8");
+      parseRequestReceipt(existing, id);
+      return existing;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
         throw error;
@@ -190,7 +183,11 @@ export function recoverRequests(store: RequestStore): Promise<void> {
 export function validateRequest(store: RequestStore, id: string, head: string): Promise<boolean> {
   return withRequests(store, () => {
     const path = recordPath(store, id);
-    const rejected = rejectedRecord(head, readRecord(path));
+    const record = readRecord(path);
+    if (record.state !== "started") {
+      return false;
+    }
+    const rejected = rejectedRecord(head, record);
     if (rejected !== undefined) {
       writeRecord(path, rejected);
     }
