@@ -1,6 +1,6 @@
 // Durable operator-authorized one-off request receipts. A request departs the local main HEAD
 // it captured, under the same rules as a scheduled departure; it never admits queue entries.
-// Every operation holds requests/requests.lock.
+// Mutations hold requests/requests.lock.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
@@ -49,19 +49,21 @@ function recordPath(store: RequestStore, id: string): string {
   return join(store.paths.requestsDir, `${id}.json`);
 }
 
-function writeRecord(path: string, record: RequestRecord): void {
-  writeDurable(path, `${dumpsJson(record)}\n`, { mode: 0o644 });
+function writeRecord(path: string, record: RequestRecord): string {
+  const text = `${dumpsJson(record)}\n`;
+  writeDurable(path, text, { mode: 0o644 });
+  return text;
 }
 
-function readRecord(path: string): RequestRecord {
-  return parseRequestReceipt(readFileSync(path, "utf8"), basename(path, ".json"));
+function readReceipt(path: string): { record: RequestRecord; text: string } {
+  const text = readFileSync(path, "utf8");
+  return { record: parseRequestReceipt(text, basename(path, ".json")), text };
 }
 
-function recordFiles(store: RequestStore): string[] {
-  return readdirSync(store.paths.requestsDir)
+function recordFiles(paths: BusPaths): string[] {
+  return readdirSync(paths.requestsDir)
     .filter((name) => name.endsWith(".json"))
-    .sort()
-    .map((name) => join(store.paths.requestsDir, name));
+    .map((name) => join(paths.requestsDir, name));
 }
 
 async function withRequests<T>(store: RequestStore, fn: () => Promise<T> | T): Promise<T> {
@@ -85,11 +87,9 @@ export function captureRequest(store: RequestStore, id: string): Promise<string>
   return withRequests(store, async () => {
     const path = recordPath(store, id);
     try {
-      const existing = readFileSync(path, "utf8");
-      parseRequestReceipt(existing, id);
-      return existing;
+      return readReceipt(path).text;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      if (errnoCode(error) !== "ENOENT") {
         throw error;
       }
     }
@@ -101,9 +101,7 @@ export function captureRequest(store: RequestStore, id: string): Promise<string>
     if (skip === "gate-failed") {
       throw new RequestError(`the gate already failed for main ${head}; merge a fix first`);
     }
-    const record: RequestRecord = { head, id, state: "pending" };
-    writeRecord(path, record);
-    return `${dumpsJson(record)}\n`;
+    return writeRecord(path, { head, id, state: "pending" });
   });
 }
 
@@ -139,12 +137,7 @@ export function finishedRecord(exit: number, record: RequestRecord): RequestReco
 /** Whether a request receipt is pending; read without the lock, since claiming re-reads under it. */
 export function hasPendingRequest(paths: BusPaths): boolean {
   try {
-    return readdirSync(paths.requestsDir).some((name) => {
-      if (!name.endsWith(".json")) {
-        return false;
-      }
-      return readRecord(join(paths.requestsDir, name)).state === "pending";
-    });
+    return recordFiles(paths).some((path) => readReceipt(path).record.state === "pending");
   } catch (error) {
     if (errnoCode(error) === "ENOENT") {
       return false;
@@ -156,8 +149,8 @@ export function hasPendingRequest(paths: BusPaths): boolean {
 /** Mark the first pending request started and return its ID. */
 export function claimRequest(store: RequestStore): Promise<string | undefined> {
   return withRequests(store, () => {
-    for (const path of recordFiles(store)) {
-      const started = startedRecord(readRecord(path));
+    for (const path of recordFiles(store.paths).sort()) {
+      const started = startedRecord(readReceipt(path).record);
       if (started !== undefined) {
         writeRecord(path, started);
         return started.id;
@@ -170,8 +163,8 @@ export function claimRequest(store: RequestStore): Promise<string | undefined> {
 /** A request left started by a stopped runner becomes interrupted and is never resumed. */
 export function recoverRequests(store: RequestStore): Promise<void> {
   return withRequests(store, () => {
-    for (const path of recordFiles(store)) {
-      const interrupted = interruptedRecord(readRecord(path));
+    for (const path of recordFiles(store.paths).sort()) {
+      const interrupted = interruptedRecord(readReceipt(path).record);
       if (interrupted !== undefined) {
         writeRecord(path, interrupted);
       }
@@ -183,7 +176,7 @@ export function recoverRequests(store: RequestStore): Promise<void> {
 export function validateRequest(store: RequestStore, id: string, head: string): Promise<boolean> {
   return withRequests(store, () => {
     const path = recordPath(store, id);
-    const rejected = rejectedRecord(head, readRecord(path));
+    const rejected = rejectedRecord(head, readReceipt(path).record);
     if (rejected !== undefined) {
       writeRecord(path, rejected);
     }
@@ -194,7 +187,7 @@ export function validateRequest(store: RequestStore, id: string, head: string): 
 export function finishRequest(store: RequestStore, id: string, exit: number): Promise<void> {
   return withRequests(store, () => {
     const path = recordPath(store, id);
-    const finished = finishedRecord(exit, readRecord(path));
+    const finished = finishedRecord(exit, readReceipt(path).record);
     if (finished !== undefined) {
       writeRecord(path, finished);
     }
