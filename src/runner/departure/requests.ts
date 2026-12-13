@@ -183,11 +183,7 @@ export function recoverRequests(store: RequestStore): Promise<void> {
 export function validateRequest(store: RequestStore, id: string, head: string): Promise<boolean> {
   return withRequests(store, () => {
     const path = recordPath(store, id);
-    const record = readRecord(path);
-    if (record.state !== "started") {
-      return false;
-    }
-    const rejected = rejectedRecord(head, record);
+    const rejected = rejectedRecord(head, readRecord(path));
     if (rejected !== undefined) {
       writeRecord(path, rejected);
     }
