@@ -2,7 +2,9 @@ import { isRecord, SHA_PATTERN } from "../lib/values.ts";
 
 export const REQUEST_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-type RequestState = "finished" | "interrupted" | "pending" | "rejected" | "started";
+const REQUEST_STATES = ["finished", "interrupted", "pending", "rejected", "started"] as const;
+type RequestState = (typeof REQUEST_STATES)[number];
+const requestStates: ReadonlySet<unknown> = new Set(REQUEST_STATES);
 
 export interface RequestRecord {
   id: string;
@@ -26,11 +28,7 @@ export function parseRequestReceipt(text: string, expectedId: string): RequestRe
     !REQUEST_ID_PATTERN.test(expectedId) ||
     typeof head !== "string" ||
     !SHA_PATTERN.test(head) ||
-    (state !== "pending" &&
-      state !== "started" &&
-      state !== "finished" &&
-      state !== "rejected" &&
-      state !== "interrupted") ||
+    !requestStates.has(state) ||
     (reason !== undefined && typeof reason !== "string") ||
     (completion !== undefined && typeof completion !== "string") ||
     (departure_exit !== undefined &&
@@ -38,13 +36,5 @@ export function parseRequestReceipt(text: string, expectedId: string): RequestRe
   ) {
     throw new Error(`invalid request receipt ${expectedId}`);
   }
-  return {
-    ...value,
-    head,
-    id,
-    state,
-    ...(reason === undefined ? {} : { reason }),
-    ...(departure_exit === undefined ? {} : { departure_exit }),
-    ...(completion === undefined ? {} : { completion }),
-  };
+  return value as Record<string, unknown> & RequestRecord;
 }
