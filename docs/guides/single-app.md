@@ -8,7 +8,7 @@ the examples.
 
 ## Delivery Kit alone
 
-Commit `delivery-workspace.json` with the app at `.`:
+Commit `delivery-workspace.json` with the app at `.`.
 
 ```json
 {
@@ -23,28 +23,32 @@ Commit `delivery-workspace.json` with the app at `.`:
 Set `reports.project` to the app name if supplied, `reports.scheduledTicks`
 to `false`, and `reports.workerParents` to `[]`. Use an operator label for
 `reports.recipient`. The account running Delivery Kit owns operations.
+For several apps, add a distinct ID and repository path for each. Keep one
+`delivery-kit.json` and one runner per app. Use `--app ID` to select an app.
 Ignore the generated `.delivery-kit/` directory. A standalone root must be
 free of `coordination-kit.json`, legacy `config.json`, and
 `delivery-adapter.json`.
 
 ## One app with Coordination Kit
 
-Install Coordination Kit separately. Use its app workspace configuration
-with the app at `.`, bind the operator's actual conversation in the registry,
-and assign that role as the app's `busOwner`. Set `reports.recipient` to the bound
-role. With older Coordination Kit releases, follow their observer authorization
-requirements for review and event delivery.
-
-Delivery Kit 11.1 ships an optional [coordinated adapter](../reference/configuration.md#optional-coordinated-adapter).
-Select it in `delivery-adapter.json`. Install Coordination Kit separately in the same
-workspace. The contract harness qualifies the adapter with Coordination Kit 12.6.0.
+This example uses Coordination Kit 14.1.0 and Delivery Kit 12.0.0.
+Install both packages in the same workspace using exact release archives.
+[Pin Delivery Kit](upgrading.md#install-and-pin) and select its optional
+[coordinated adapter](../reference/configuration.md#optional-coordinated-adapter).
+Workspace Kit is optional.
 
 For an app without an npm manifest, use
-[Coordination Kit's archive installer](https://github.com/andornaut/coordination-kit/blob/v12.7.0/docs/guides/getting-started.md#install-pinned-archives-in-a-checkout).
-Pin both kits in the workspace's `tool-pins.json` and run the installer from that
-workspace. After changing a pin, rerun the installer and replace the runner at
-an idle, drained boundary. The runner checks the selected archive before
-admitting new departures.
+[Coordination Kit's archive installer](https://github.com/andornaut/coordination-kit/blob/v14.1.0/docs/guides/getting-started.md#install-pinned-archives-in-a-checkout).
+Pin both kits in `tool-pins.json` and run the installer from that workspace.
+
+Use Coordination Kit's app configuration with the app at `.` and follow the
+[registry seed procedure](https://github.com/andornaut/coordination-kit/blob/v14.1.0/docs/reference/configuration.md#registry-seed-example).
+Bind the operator's conversation, set that role as `operations.<app>.busOwner`,
+and use its role key in `reports.recipient`. The configured owner must be
+active and unheld. Ordinary commands rely on trusted workspace write access.
+Coordination Kit uses native bindings when targeting a conversation.
+
+Commit this `delivery-adapter.json` and keep registry and runtime files local.
 
 ```json
 {
@@ -53,15 +57,14 @@ admitting new departures.
 }
 ```
 
-The [pinned single-app example](https://github.com/andornaut/game-coordinator/blob/82e1ca7601648a43b902c2952be26080a6eff053/docs/guides/single-app.md#coordination-kit-and-delivery-kit-in-one-checkout)
-shows the workspace config and registry steps. Commit the selector and keep
-local registry and runtime files out of Git.
+The [pinned single-app example](https://github.com/andornaut/games-workspace/blob/83b8f8d13d047a57a5f87f554c4a43ecb2d165ac/docs/guides/single-app.md#coordination-kit-and-delivery-kit-in-one-checkout)
+shows the configuration and registry steps. Set `wakeMinutes` to `[]`
+for event ingestion without automatic reviews. To enable scheduled reviews,
+configure a Coordination Kit review route and review minutes.
 
-Set `wakeMinutes` to `[]` to keep automatic reviews disabled while the
-runner still ingests events. To enable runner-triggered reviews, configure
-the Coordination Kit route and review minutes. An existing workspace needs
-a planned transfer of delivery authority before changing its selection or
-bus paths.
+For upgrades, follow the [runner replacement boundary](upgrading.md#install-and-pin).
+Preserve existing bus paths and verify any planned transfer of delivery ownership
+before changing the configured owner.
 
 ## Validate the configuration
 

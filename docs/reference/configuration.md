@@ -23,7 +23,8 @@ installation or configuration. Commit `delivery-workspace.json` at the root:
 }
 ```
 
-Each app has a unique repository path within the workspace and its own
+The workspace can contain one or several apps. Each app has a unique
+repository path within the workspace and its own
 `delivery-kit.json`. Run `delivery-kit --root WORKSPACE check-config --app example`
 to validate the setup. The account running the CLI owns standalone operations.
 Runner state goes under `.delivery-kit/apps/<id>/bus/`. The runner keeps its
@@ -42,6 +43,7 @@ and an adapter cannot select the same root.
 
 The optional module at `node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs`
 uses the separately installed Coordination Kit. The workspace selects it explicitly.
+Workspace Kit is optional.
 The module supports Coordination Kit app workspaces and uses public registry,
 reports and review contracts. The packaged adapter verifies the app's configured
 bus owner and its active, unheld state.
@@ -61,7 +63,9 @@ and absolute, with `configFile` at `delivery-kit.json` in the repository.
 When the coordinated workspace configuration is still present, its apps,
 paths and review schedule must match the adapter projection.
 
-The adapter checks the configured owner's state before each mutation.
+Ordinary mutations rely on trusted write access to the workspace. The configured
+bus owner records operational responsibility. The adapter checks that the owner
+is active and unheld before each mutation.
 Runner startup and departure rechecks use the same contract, including the
 existing `--supervise` argument. An adapter failure, malformed reply or
 mismatched app blocks the mutation. The adapter forwards the existing

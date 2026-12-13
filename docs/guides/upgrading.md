@@ -15,8 +15,14 @@ npm install --save-dev https://github.com/andornaut/delivery-kit/releases/downlo
 Coordination Kit is installed separately where a consumer adapter uses it.
 For the 10.x bundle and historical ranges, see the [10.0 upgrade](#upgrading-to-100).
 
-Change a pin via the devDependency and lockfile, run `npm ci`, then replace the runner while idle
-and drained.
+For an app-local package upgrade, change that app's pin and lockfile, run
+`npm ci`, then replace its runner while idle and drained. Keep its workspace selector, bus
+paths and control state in place.
+
+A workspace adapter path change affects every runner using the selector.
+Drain and stop those runners before changing the path. Validate the workspace
+with `check-config`, start one runner per affected app and verify its identity,
+both singleton locks and the next normal delivery and review slots.
 
 ## Upgrading to 12.0
 

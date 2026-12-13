@@ -4,11 +4,19 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/delivery-kit)](https://github.com/andornaut/delivery-kit/releases/latest)
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Delivery Kit runs scheduled and ad hoc trunk-based Git delivery. A full departure gates the
-app's local `main` HEAD in an isolated container and pushes that exact commit. GitHub Actions
-builds and deploys admitted Cloudflare releases. Delivery Kit observes the exact CI and deployment
-outcomes. Eligible
-[docs-only ranges](docs/reference/runner.md#departures) push and watch CI without gating or deploying.
+Delivery Kit runs scheduled and ad hoc trunk-based Git delivery for one or
+several apps. Run it standalone or add the optional Coordination Kit adapter
+for shared ownership, event ingestion and scheduled reviews.
+
+The runner gates the configured local branch in an isolated container and
+fast-forwards the remote to the exact checked commit. GitHub Actions builds
+and deploys admitted Cloudflare releases. The runner records the exact CI and
+deployment outcomes. Eligible [docs-only ranges](docs/reference/runner.md#departures)
+push and watch CI without gating or deploying.
+
+Apps supply their own build commands and can use any implementation language.
+The Delivery Kit CLI requires Node.js. Hosted CI observation uses GitHub
+Actions, and the supplied production deployment workflow targets Cloudflare.
 
 ## Documentation
 
