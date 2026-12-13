@@ -223,7 +223,10 @@ suite("status", () => {
       );
       ws.write(`ci/${"b".repeat(40)}.status`, "running\n");
       ws.write("last-push.sha", "d".repeat(40) + "\n");
-      ws.write("requests/one.json", JSON.stringify({ head: "a".repeat(40), id: "one", state: "started" }));
+      ws.write(
+        "requests/one.json",
+        JSON.stringify({ head: "a".repeat(40), id: "one", state: "started" }),
+      );
       const result = await report(ws);
       expect(result.loop_lock_held).toBe(true);
       expect(result.idle).toBe(false);
