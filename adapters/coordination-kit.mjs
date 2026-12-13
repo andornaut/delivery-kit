@@ -27,8 +27,11 @@ const NATIVE_ENV = {
   codex: "CODEX_THREAD_ID",
 };
 
-// Older companions only know stored role names. A companion with public names owns their mapping.
-const resolveAddress = registryApi.resolvePublicRole ?? registryApi.resolveRole;
+// Trusted configuration can retain stored keys across a public rename.
+function resolveConfiguredRole(registry, name) {
+  if (Object.hasOwn(registry.roles, name)) return name;
+  return (registryApi.resolvePublicRole ?? registryApi.resolveRole)(registry, name);
+}
 
 function workspace(layout) {
   const apps = Object.fromEntries(
@@ -78,7 +81,7 @@ function checkConfig(layout, appId) {
     if (registry) {
       for (const role of addressedRoles(config)) {
         try {
-          resolveAddress(registry, role);
+          resolveConfiguredRole(registry, role);
         } catch (error) {
           problems.push(`${app.configFile}: ${error.message}`);
         }
@@ -87,7 +90,7 @@ function checkConfig(layout, appId) {
       for (const [index, role] of config.reports.workerParents.entries()) {
         let id = null;
         try {
-          id = resolveConversation(registry, resolveAddress(registry, role));
+          id = resolveConversation(registry, resolveConfiguredRole(registry, role));
         } catch {
           // The addressed-role check reports unknown addresses separately.
         }
