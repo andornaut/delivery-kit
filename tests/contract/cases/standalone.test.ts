@@ -318,60 +318,55 @@ suite("standalone delivery with configured roles", () => {
   );
 });
 
-suite("app delivery authorization", () => {
+suite("trusted app delivery", () => {
   const workspace = workspaces();
-  const releaser = "ledger/releaser";
-  const denials: { caller: string; words: string[] }[] = [
-    { caller: "unbound", words: ["request", "--id", "unauthorized"] },
-    { caller: "unknown", words: ["request", "--id", "unauthorized"] },
-    { caller: "other app's owner", words: ["request", "--id", "unauthorized"] },
-    { caller: "held", words: ["request", "--id", "unauthorized"] },
-    { caller: "held", words: ["runner", "start"] },
-    { caller: "unbound", words: control("publisher") },
-    { caller: "unbound", words: control("publisher").slice(0, -2) },
-    { caller: "spoofed requester", words: control(releaser) },
-    { caller: "other app's owner", words: ["runner", "stop"] },
-  ];
-  contract.each(denials)("$caller cannot invoke $words", async ({ caller, words }) => {
-    const catalog = workspace({
+
+  function app(phase?: "held" | "source-held"): Workspace {
+    const ws = workspace({
       deliveryState: null,
       game: "catalog",
       layout: "apps",
       roles: ["publisher"],
       sharedRoles: [],
     });
-    selectCoordinationAdapter(catalog);
-    workspace({
-      alongside: catalog,
-      deliveryState: null,
-      game: "ledger",
-      roles: ["ledger/releaser"],
-    });
-    configure(catalog, "Catalog", "publisher", ["17"]);
-    catalog.writeRegistry({
-      ...catalog.registry(),
-      operations: { catalog: { busOwner: "publisher" }, ledger: { busOwner: releaser } },
+    selectCoordinationAdapter(ws);
+    configure(ws, "Fixture", "publisher", ["17"]);
+    ws.writeRegistry({
+      ...ws.registry(),
+      operations: { catalog: { busOwner: "publisher" } },
       roles: {
-        publisher: {
-          conversations: { claude: CLAUDE_OPERATOR },
-          ...(caller === "held" ? { phase: "source-held" } : {}),
-        },
-        [releaser]: { conversations: { codex: CODEX_OPERATOR }, harness: "codex" },
+        publisher: { conversations: { claude: CLAUDE_OPERATOR }, ...(phase ? { phase } : {}) },
       },
     });
-    if (caller === "other app's owner") {
-      catalog.env.CODEX_THREAD_ID = CODEX_OPERATOR;
-    } else if (caller !== "unbound") {
-      catalog.env.CLAUDE_CODE_SESSION_ID = caller === "unknown" ? REVIEWER : CLAUDE_OPERATOR;
+    return ws;
+  }
+
+  contract(
+    "uses the configured default and explicit requester without native caller proof",
+    async () => {
+      const ws = app();
+      await enable(ws, "publisher", false);
+      ws.env.CODEX_THREAD_ID = CODEX_OPERATOR;
+      await enable(ws, "maintenance");
+      const request = await cli(ws, ["request", "--id", "trusted-request"]);
+      expect(request.code, request.stderr).toBe(0);
+      expect(JSON.parse(request.stdout)).toMatchObject({ id: "trusted-request", state: "pending" });
+    },
+  );
+
+  contract.each(["held", "source-held"] as const)("preserves the %s owner state", async (phase) => {
+    const ws = app(phase);
+    const before = ws.list();
+    for (const words of [
+      control("publisher"),
+      ["request", "--id", "blocked"],
+      ["runner", "start"],
+    ]) {
+      const result = await cli(ws, words);
+      expect(result.code, result.stderr).toBe(EXIT_INVALID);
+      expect(result.stderr).toContain("authorize failed");
     }
-    // A broken lock prevents an unexpected resident from starting if authorization regresses.
-    if (words[0] === "run" || words[1] === "start") catalog.write("runner.lock/sentinel", "");
-    const before = catalog.list();
-    const result = await cli(catalog, words);
-    expect(result, result.stderr).toMatchObject({ code: EXIT_INVALID, stdout: "" });
-    expect(result.stderr).toMatch(/permission|authoriz|caller|operator|requester|bus.?owner/i);
-    expect(catalog.list()).toEqual(before);
-    expect(catalog.events()).toEqual([]);
-    expect(pushes(catalog)).toEqual([]);
+    expect(ws.list()).toEqual(before);
+    expect(ws.events()).toEqual([]);
   });
 });

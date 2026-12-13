@@ -112,8 +112,8 @@ locks are free and its runner token matches the identity and lock token.
 
 During an idle, drained replacement, initialize any missing desired record with the upgraded
 CLI and the approved state. Standalone control requires `--requester ROLE`. Coordinated
-control uses the [authenticated operator](commands.md#app-mode-authorization). An explicit
-requester must match that role.
+control defaults to the [configured bus owner](commands.md#app-mode-authorization).
+Use `--requester ROLE` to record explicit attribution.
 
 ```bash
 delivery-kit control --app APP_ID --state paused \

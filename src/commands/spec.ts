@@ -30,7 +30,7 @@ export const SPECS = {
   },
   control: {
     details:
-      "Coordinated workspaces use the authenticated operator role. Standalone control requires --requester.",
+      "Coordinated workspaces default to the configured bus owner. Standalone control requires --requester.",
     forms: [["app", "state", "reason", "requester?"]],
     options: {
       ...APP_OPTIONS,

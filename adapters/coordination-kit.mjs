@@ -13,19 +13,7 @@ import {
 
 import { DELIVERY_ADMISSION_PIN, withDeliveryAdmission } from "../dist/role-admission.js";
 
-const {
-  appLayout,
-  loadLayout,
-  readRegistry,
-  RegistryMissing,
-  resolveConversation,
-  resolveHarness,
-} = registryApi;
-
-const NATIVE_ENV = {
-  claude: "CLAUDE_CODE_SESSION_ID",
-  codex: "CODEX_THREAD_ID",
-};
+const { appLayout, loadLayout, readRegistry, RegistryMissing, resolveConversation } = registryApi;
 
 // Trusted configuration can retain stored keys across a public rename.
 function resolveConfiguredRole(registry, name) {
@@ -44,24 +32,14 @@ function workspace(layout) {
   return { schema: 1, timezone, wakeMinutes, apps };
 }
 
-function authorize(layout, appId, env) {
+function configuredOperator(layout, appId) {
   appLayout(layout, appId);
   const registry = readRegistry(layout);
   const role = registry.operations[appId]?.busOwner;
   if (role === undefined) throw new Error(`app ${appId} has no registered delivery operator`);
 
-  const matches = Object.keys(registry.roles).filter((key) => {
-    const nativeId = env[NATIVE_ENV[resolveHarness(registry, key)]];
-    return nativeId && resolveConversation(registry, key) === nativeId;
-  });
   const record = Object.hasOwn(registry.roles, role) ? registry.roles[role] : undefined;
-  if (
-    matches.length !== 1 ||
-    matches[0] !== role ||
-    record?.ownership !== "active" ||
-    record.phase === "held" ||
-    record.phase === "source-held"
-  ) {
+  if (record?.ownership !== "active" || record.phase === "held" || record.phase === "source-held") {
     throw new Error(`app ${appId} requires its active bus owner`);
   }
   return { schema: 1, appId, role };
@@ -157,7 +135,7 @@ function dispatch(workspaceRoot, args) {
     command === "authorize" &&
     (args.length === 3 || (args.length === 4 && modifier === "--supervise"))
   ) {
-    response = authorize(layout, appId, process.env);
+    response = configuredOperator(layout, appId);
   } else {
     throw new Error("unsupported adapter command");
   }

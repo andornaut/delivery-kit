@@ -229,7 +229,6 @@ export function authorizeSelectedDelivery(
   packageRoot: string,
   owner: SuccessorOwner,
   app: string,
-  env: NodeJS.ProcessEnv,
 ): Promise<void> {
   return withSelectedDelivery(workspaceRoot, packageRoot, owner, async (store, binding) => {
     if (typeof store.readRoleSuccessorRegistryV1 !== "function") {
@@ -255,28 +254,16 @@ export function authorizeSelectedDelivery(
       ? registry.operations[app]
       : undefined;
     const role = isRecord(operation) ? operation.busOwner : undefined;
-    const matches = Object.entries(registry.roles).filter(([, record]) => {
-      if (!isRecord(record)) {
-        return false;
-      }
-      const nativeId =
-        record.effectiveHarness === "codex"
-          ? env.CODEX_THREAD_ID
-          : record.effectiveHarness === "claude"
-            ? env.CLAUDE_CODE_SESSION_ID
-            : undefined;
-      return typeof nativeId === "string" && nativeId !== "" && record.conversation === nativeId;
-    });
-    const [match] = matches;
+    const record =
+      typeof role === "string" && Object.hasOwn(registry.roles, role)
+        ? registry.roles[role]
+        : undefined;
     if (
-      typeof role !== "string" ||
-      matches.length !== 1 ||
-      match?.[0] !== role ||
-      !isRecord(match[1]) ||
-      match[1].publicName !== role ||
-      match[1].ownership !== "active" ||
-      match[1].phase === "held" ||
-      match[1].phase === "source-held"
+      !isRecord(record) ||
+      record.publicName !== role ||
+      record.ownership !== "active" ||
+      record.phase === "held" ||
+      record.phase === "source-held"
     ) {
       throw new Error(`app ${app} requires its active selected bus owner`);
     }

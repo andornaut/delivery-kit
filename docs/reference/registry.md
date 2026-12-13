@@ -13,6 +13,6 @@ ownership. Use the workspace root for its worktree path (`"."`) when the session
 Seed the registry using the workspace owner's actual native project and conversation IDs.
 See the [Coordination Kit app workspace setup](https://github.com/andornaut/coordination-kit/blob/v11.0.0/docs/reference/configuration.md#start-an-app-workspace).
 
-An in-place migration preserves the existing registry keys and bus owner. `control --requester` matches the operator role returned by the adapter. See the
+An in-place migration preserves the existing registry keys and bus owner. Coordinated control defaults to that bus owner and accepts explicit requester attribution. See the
 [Coordination Kit registry reference](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md)
 and [upgrading to 5.0](../guides/upgrading.md#upgrading-to-50).

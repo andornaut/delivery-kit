@@ -43,8 +43,8 @@ and an adapter cannot select the same root.
 The optional module at `node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs`
 uses the separately installed Coordination Kit. The workspace selects it explicitly.
 The module supports Coordination Kit app workspaces and uses public registry,
-reports and review contracts. The packaged adapter authorizes the app's active
-bus owner through the registered native conversation.
+reports and review contracts. The packaged adapter verifies the app's configured
+bus owner and its active, unheld state.
 
 Delivery Kit invokes the module with the running Node binary and
 `--root WORKSPACE` before the adapter arguments. Commands print one JSON line
@@ -53,7 +53,7 @@ on success:
 | Command                            | Schema 1 reply                                         |
 | ---------------------------------- | ------------------------------------------------------ |
 | `workspace --json`                 | `timezone`, `wakeMinutes`, `apps` keyed by app ID      |
-| `authorize --app ID [--supervise]` | `appId` and the active authorized `role`               |
+| `authorize --app ID [--supervise]` | `appId` and the active configured `role`               |
 | `check-config --app ID`            | `appId` and `problems`, an array of diagnostic strings |
 
 Each app supplies `name`, `repo`, `configFile` and `busDir`. Paths are normalized
@@ -61,10 +61,10 @@ and absolute, with `configFile` at `delivery-kit.json` in the repository.
 When the coordinated workspace configuration is still present, its apps,
 paths and review schedule must match the adapter projection.
 
-The adapter checks the current operator on each mutation. `--supervise`
-also checks review and event-ingest authority on runner startup and at
-each departure. An adapter failure, malformed reply or mismatched app
-denies the mutation. The adapter forwards the existing
+The adapter checks the configured owner's state before each mutation.
+Runner startup and departure rechecks use the same contract, including the
+existing `--supervise` argument. An adapter failure, malformed reply or
+mismatched app blocks the mutation. The adapter forwards the existing
 `--version --json`, `review deliver --app ID --slot ISO_MINUTE` and
 `events ingest --app ID` subprocess contracts.
 
@@ -88,8 +88,8 @@ Each `apps.<id>` entry has a display `name`, repository `path` and a non-empty l
 exact registry role keys in `roles`. A solo repo can set `path` to `"."`. Role keys such as
 `operator` and `reports/operator` are used verbatim by the registry, the route and reports.
 
-Set the app's `operations.<id>.busOwner` in the registry and bind that role
-to the native conversation running the app's resident. See
+Set the app's `operations.<id>.busOwner` to the active role responsible
+for delivery. Bind native conversations separately for native effects. See
 [authorization](commands.md#app-mode-authorization) for command requirements.
 
 Canonical app workspaces use `.coordination-kit/apps/<id>/bus/` by default. Set

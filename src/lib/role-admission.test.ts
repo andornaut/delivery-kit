@@ -108,25 +108,20 @@ describe("selected delivery authorization", () => {
 
   it("resolves the effective bus owner under admission with a schema-2 selector", async () => {
     const { owner, packageRoot } = fixture(root);
-    await expect(
-      authorizeSelectedDelivery(root, packageRoot, owner, app, { CODEX_THREAD_ID: conversation }),
-    ).resolves.toBeUndefined();
+    await expect(authorizeSelectedDelivery(root, packageRoot, owner, app)).resolves.toBeUndefined();
   });
 
-  it("refuses a held role, the wrong native binding and a foreign owner workspace", async () => {
+  it("refuses a held role, an unknown app and a foreign owner workspace", async () => {
     const { owner, packageRoot, record } = fixture(root);
-    await expect(
-      authorizeSelectedDelivery(root, packageRoot, owner, app, {
-        CLAUDE_CODE_SESSION_ID: conversation,
-      }),
-    ).rejects.toThrow("active selected bus owner");
+    await expect(authorizeSelectedDelivery(root, packageRoot, owner, "unknown")).rejects.toThrow(
+      "active selected bus owner",
+    );
     record.phase = "source-held";
-    const env = { CODEX_THREAD_ID: conversation };
-    await expect(authorizeSelectedDelivery(root, packageRoot, owner, app, env)).rejects.toThrow(
+    await expect(authorizeSelectedDelivery(root, packageRoot, owner, app)).rejects.toThrow(
       "active selected bus owner",
     );
     owner.input.cutover.root = dirname(root);
-    await expect(authorizeSelectedDelivery(root, packageRoot, owner, app, env)).rejects.toThrow(
+    await expect(authorizeSelectedDelivery(root, packageRoot, owner, app)).rejects.toThrow(
       "owner workspace mismatch",
     );
   });

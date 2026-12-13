@@ -66,7 +66,7 @@ export async function runSelectedDeliveryResident(
   const paths = busPaths(game.busDir);
   const authorize = async (): Promise<void> => {
     currentResidentLayout(layout, options.env, game);
-    await authorizeSelectedDelivery(workspace, packageRoot, owner, game.appId, options.env);
+    await authorizeSelectedDelivery(workspace, packageRoot, owner, game.appId);
   };
   await authorize();
   await runDeliverySuccessor(workspace, packageRoot, owner, ["--version", "--json"], (result) => {

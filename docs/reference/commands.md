@@ -37,17 +37,14 @@ stop syntax and default timeout.
 
 ## App-mode authorization
 
-In an `apps` workspace, `run`, `runner start`, `runner stop`, `request` and `control`
-require an active registry binding for the caller's exact native conversation ID
-(`CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID`). Its role must match
-`operations.<appId>.busOwner`, own the app actively and be free of a role hold.
-Coordination Kit releases that check grants on review and event commands still
-need their own observer configuration.
-Coordinated `control` records the authenticated caller role. If supplied,
-`--requester ROLE` must match that role. Standalone `control` requires
-`--requester ROLE` for attribution.
+Write access to the trusted workspace authorizes ordinary delivery commands.
+In an `apps` workspace, the adapter checks that `operations.<appId>.busOwner`
+names an active role free of holds. Coordination Kit checks native bindings
+when review or event delivery actually targets a native conversation.
 
-The adapter checks authorization before mutation. In a standalone workspace the account running Delivery Kit owns operations.
+Coordinated `control` records the explicit `--requester ROLE` when supplied
+and defaults to the configured bus owner. Standalone `control` requires
+`--requester ROLE` for attribution.
 See [Configuration](configuration.md#optional-coordinated-adapter) and
 [Supervision](runner.md#supervision).
 

@@ -1,4 +1,4 @@
-// Persist desired delivery state with the authorized adapter role or standalone attribution.
+// Persist desired delivery state with explicit attribution or the configured app owner.
 import { mkdirSync } from "node:fs";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
@@ -49,10 +49,7 @@ export const control: Handler = (io, root, args) => {
   const { reason, requester, state } = input;
   try {
     const operator = deliveryOperator(resolved.layout, io.env, resolved.game.appId);
-    if (operator !== undefined && requester !== undefined && requester !== operator) {
-      throw new Error("--requester must match the active delivery operator");
-    }
-    const attributedRole = operator ?? requester;
+    const attributedRole = requester ?? operator;
     if (attributedRole === undefined) {
       io.err(`delivery-kit: standalone control requires --requester ROLE\n${USAGE}\n`);
       return EXIT_USAGE;
