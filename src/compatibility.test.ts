@@ -53,7 +53,10 @@ describe("ranges", () => {
       ["11.99.0", true, true],
       ["12.0.0", false, true],
       ["13.0.0", false, true],
-      ["14.0.0", false, false],
+      ["13.7.0", false, true],
+      ["14.0.0-rc.1", false, false],
+      ["14.0.0", false, true],
+      ["15.0.0", false, false],
     ] as const) {
       expect(satisfies(COORDINATOR_CLI_RANGE, version), version).toBe(legacy);
       expect(satisfies(APP_COORDINATOR_CLI_RANGE, version), version).toBe(app);
