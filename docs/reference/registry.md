@@ -7,11 +7,11 @@ probes. The registry lives at `.coordination-kit/registry.json` on the canonical
 
 In an app workspace, register exact keys from `apps.<id>.roles` or `sharedRoles`. Set
 `operations.<id>.busOwner` to the registered role that operates delivery for that app. For
-the [solo example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/examples/solo/config.json), set `operations.reports.busOwner` to
+the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/config.json), set `operations.reports.busOwner` to
 `operator`, with its actual native conversation under the selected harness and active
 ownership. Use the workspace root for its worktree path (`"."`) when the session runs there.
 Seed the registry using the workspace owner's actual native project and conversation IDs.
-See the [Coordination Kit app workspace setup](https://github.com/andornaut/coordination-kit/blob/v11.0.0/docs/reference/configuration.md#start-an-app-workspace).
+See the [Coordination Kit app workspace setup](https://github.com/andornaut/coordination-kit/blob/v16.0.0/docs/reference/configuration.md#start-an-app-workspace).
 
 An in-place migration preserves the existing registry keys and bus owner. Coordinated control defaults to that bus owner and accepts explicit requester attribution. See the
 [Coordination Kit registry reference](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md)

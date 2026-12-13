@@ -6,11 +6,5 @@
     "reports": { "name": "Reports", "path": ".", "roles": ["operator"] }
   },
   "kits": {},
-  "sharedRoles": [],
-  "permissions": {
-    "operator": {
-      "workspace": [],
-      "apps": { "reports": ["delivery:operate", "review:deliver", "events:ingest"] }
-    }
-  }
+  "sharedRoles": []
 }

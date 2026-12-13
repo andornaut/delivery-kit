@@ -102,7 +102,7 @@ Set `"appStateDir": "games"` when adopting app mode while keeping the `games/<id
 subdirectory. These fields select the bus path independently of the registry and route.
 See the [app-mode upgrade procedure](../guides/upgrading.md#opt-in-to-app-mode).
 
-To try the [solo example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/examples/solo/config.json),
+To try the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/config.json),
 save its workspace config as `coordination-kit.json` and its `delivery-kit.json` alongside it.
 Select an adapter as described in the [single-app setup guide](../guides/single-app.md).
 Place the example route at `.coordination-kit/route.json` and ignore `/.coordination-kit/`.
@@ -111,7 +111,7 @@ Set the GitHub repository, CI check names and gate commands for your project. Cr
 
 ### Legacy game mode
 
-The [`games` configuration](https://github.com/andornaut/delivery-kit/blob/v8.8.0/examples/config.json)
+The [`games` configuration](https://github.com/andornaut/coordination-kit/blob/v16.0.0/examples/config.json)
 requires a compatible consumer adapter. The supplied adapter accepts only `apps` workspaces.
 Each `games.<id>` entry has `name`, `path` and unqualified `roles`.
 The corresponding registry role keys are `<id>/<role>`, plus the shared role names.
@@ -120,8 +120,8 @@ The corresponding registry role keys are `<id>/<role>`, plus the shared role nam
 
 ## App `delivery-kit.json`
 
-Each app uses schema 1. See the [solo example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/examples/solo/delivery-kit.json)
-or the [game example](https://github.com/andornaut/delivery-kit/blob/v8.8.0/examples/delivery-kit.json).
+Each app uses schema 1. See the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)
+or the [game example](https://github.com/andornaut/delivery-kit/blob/main/examples/delivery-kit.json).
 
 - `git`: `main`, `remote` and `github` (the GitHub `owner/name`). Cloudflare delivery requires
   `git.main` to be `main`. `check-config` and departures that need a deployment reject other
