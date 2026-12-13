@@ -8,6 +8,8 @@ the examples.
 
 ## Delivery Kit alone
 
+[Install and pin Delivery Kit](upgrading.md#install-and-pin), or use the
+[verified archive without npm](upgrading.md#install-delivery-kit-without-npm).
 Commit `delivery-workspace.json` with the app at `.`.
 
 ```json

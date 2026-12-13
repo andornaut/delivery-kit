@@ -5,11 +5,11 @@ Installation, version-specific upgrade steps and removed command forms.
 ## Install and pin
 
 Each runner uses its app's installed Delivery Kit. Pin the release as a devDependency in the
-app checkout and commit the manifest and lockfile. For [Delivery Kit 12.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v12.0.0),
+app checkout and commit the manifest and lockfile. For [Delivery Kit 12.2.0](https://github.com/andornaut/delivery-kit/releases/tag/v12.2.0),
 use Node.js 24.21.0 or later and install the release asset.
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v12.0.0/delivery-kit-12.0.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v12.2.0/delivery-kit-12.2.0.tgz
 ```
 
 Coordination Kit is installed separately where a consumer adapter uses it.
@@ -23,6 +23,39 @@ A workspace adapter path change affects every runner using the selector.
 Drain and stop those runners before changing the path. Validate the workspace
 with `check-config`, start one runner per affected app and verify its identity,
 both singleton locks and the next normal delivery and review slots.
+
+### Install Delivery Kit without npm
+
+From a standalone app checkout, use Node.js 24.21.0 or later and keep
+`node_modules/` ignored. This example installs the [Delivery Kit 12.2.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v12.2.0)
+into a fresh package directory. Retain the version, SHA-256 and source commit
+as the install pin.
+
+```bash
+(
+  set -eu
+  dk_version=12.2.0
+  dk_sha256=4bfc1a948b526037bad860eb2f92acfced25319b564d4086433ac50007210a54
+  dk_source=24b6e6b56169ccc419b610fd58e2cee6f7de1133
+  dk_tmp=$(mktemp -d)
+  trap 'rm -r -- "$dk_tmp"' EXIT
+  dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
+  dk_package=node_modules/@andornaut/delivery-kit
+
+  curl --fail --silent --show-error --location \
+    --output "$dk_archive" \
+    "https://github.com/andornaut/delivery-kit/releases/download/v$dk_version/delivery-kit-$dk_version.tgz"
+  printf '%s  %s\n' "$dk_sha256" "$dk_archive" | sha256sum --check
+  test "$(tar -xOf "$dk_archive" package/SOURCE_COMMIT)" = "$dk_source"
+  mkdir -p "$(dirname "$dk_package")"
+  mkdir "$dk_package"
+  tar -xzf "$dk_archive" --strip-components=1 -C "$dk_package"
+  node "$dk_package/dist/cli.js" --version
+)
+```
+
+Continue with [standalone delivery setup](single-app.md#delivery-kit-alone) and
+run the configuration check before starting a runner.
 
 ## Upgrading to 12.0
 
