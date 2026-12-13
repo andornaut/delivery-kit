@@ -5,11 +5,11 @@ Installation, version-specific upgrade steps and removed command forms.
 ## Install and pin
 
 Each runner uses its app's installed Delivery Kit. Pin the release as a devDependency in the
-app checkout and commit the manifest and lockfile. For [Delivery Kit 11.6.2](https://github.com/andornaut/delivery-kit/releases/tag/v11.6.2),
+app checkout and commit the manifest and lockfile. For [Delivery Kit 11.7.0](https://github.com/andornaut/delivery-kit/releases/tag/v11.7.0),
 use Node.js 24.21.0 or later and install the release asset.
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v11.6.2/delivery-kit-11.6.2.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v11.7.0/delivery-kit-11.7.0.tgz
 ```
 
 Coordination Kit is installed separately where a consumer adapter uses it.
