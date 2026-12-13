@@ -68,8 +68,8 @@ before changing the configured owner.
 
 ## Add delivery to an existing standalone Coordination Kit project
 
-Use Coordination Kit 14.3.0 or later and a Delivery Kit build with standalone
-projection support. Keep the existing `project` configuration. Add the
+Use Coordination Kit 14.3.0 and Delivery Kit 12.1.0 or compatible later
+versions. Keep the existing `project` configuration. Add the
 coordinated adapter selector from the example above and `delivery-kit.json`
 in the same checkout. The selector exposes the existing project ID as the
 delivery app and keeps task IDs, the journal and unqualified role keys in
