@@ -68,14 +68,14 @@ before changing the configured owner.
 
 ## Add delivery to an existing standalone Coordination Kit project
 
-Use versions of both kits that support the standalone delivery projection. Keep
-the existing `project` configuration and add the coordinated adapter selector
-from the example above and `delivery-kit.json` in the same checkout. The
-selector exposes the existing project ID as the delivery app and keeps task
-IDs, the journal and the unqualified role keys in place. Set
-`operations.<project-id>.busOwner` to an active, unheld registered role and use
-that role key in `reports.recipient`. Use the project ID for `reports.project`
-if supplied.
+Use Coordination Kit 14.3.0 or later and a Delivery Kit build with standalone
+projection support. Keep the existing `project` configuration. Add the
+coordinated adapter selector from the example above and `delivery-kit.json`
+in the same checkout. The selector exposes the existing project ID as the
+delivery app and keeps task IDs, the journal and unqualified role keys in
+place. Set `operations.<project-id>.busOwner` to an active, unheld registered
+role and use that role key in `reports.recipient`. Use the project ID for
+`reports.project` if supplied.
 
 The runner uses `.coordination-kit/apps/<project-id>/bus/` for delivery events.
 Coordination Kit keeps review receipts in its own state directory and retains
