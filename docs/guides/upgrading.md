@@ -5,11 +5,11 @@ Installation, version-specific upgrade steps and removed command forms.
 ## Install and pin
 
 Each runner uses its app's installed Delivery Kit. Pin the release as a devDependency in the
-app checkout and commit the manifest and lockfile. For [Delivery Kit 11.7.0](https://github.com/andornaut/delivery-kit/releases/tag/v11.7.0),
+app checkout and commit the manifest and lockfile. For [Delivery Kit 12.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v12.0.0),
 use Node.js 24.21.0 or later and install the release asset.
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v11.7.0/delivery-kit-11.7.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v12.0.0/delivery-kit-12.0.0.tgz
 ```
 
 Coordination Kit is installed separately where a consumer adapter uses it.
@@ -17,6 +17,18 @@ For the 10.x bundle and historical ranges, see the [10.0 upgrade](#upgrading-to-
 
 Change a pin via the devDependency and lockfile, run `npm ci`, then replace the runner while idle
 and drained.
+
+## Upgrading to 12.0
+
+Delivery Kit 12 removes the packaged selected-admission entry. Upgrade any
+launcher that imports it before adopting the new archive. If a workspace
+was enrolled, preserve its historical receipts and reader and complete the
+offline retirement before switching to ordinary dispatch. The CLI and adapter
+refuse a remaining Delivery Kit admission pin.
+
+Ordinary app-mode delivery supports stable Coordination Kit 13 and 14.
+Qualify the exact launcher and companion packages together before replacing
+an idle, drained runner.
 
 ## Upgrading to 11.0
 
