@@ -102,3 +102,4 @@ keeps its independent app configuration.
 | dk-0097 | Simplify CLI dispatch and validation internals                        | [dk-0097.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0097.md) |
 | dk-0098 | Use the active bus owner as delivery authority                        | [dk-0098.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0098.md) |
 | dk-0115 | Align Delivery Kit documentation and ownership                        | [dk-0115.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0115.md) |
+| dk-0116 | Simplify delivery settings and verify hosted pins                     | [dk-0116.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0116.md) |
