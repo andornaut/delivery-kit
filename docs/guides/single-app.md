@@ -1,5 +1,9 @@
 # Single-app setup
 
+- [Delivery Kit alone](#delivery-kit-alone) for delivery from the app checkout.
+- [One app with Coordination Kit](#one-app-with-coordination-kit) for role-based reporting and scheduled reviews.
+- [An existing standalone Coordination Kit project](#add-delivery-to-an-existing-standalone-coordination-kit-project) to add delivery in the same checkout.
+
 Use the app's primary Git checkout as the Delivery Kit workspace root. Pin
 Delivery Kit in the app and add its [delivery configuration](../reference/configuration.md).
 Set the app name, gate commands, Git branch and remote, required CI checks,
@@ -49,6 +53,9 @@ Bind the operator's conversation and set that role as `operations.<app>.busOwner
 The configured owner must be active and unheld. Ordinary commands rely on
 trusted workspace write access.
 Coordination Kit uses native bindings when targeting a conversation.
+See Coordination Kit's [store settings](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#location-and-settings)
+and [work-file reference](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/work-files.md)
+to configure work tracking.
 
 Commit this `delivery-adapter.json` and keep registry and runtime files local.
 

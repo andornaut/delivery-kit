@@ -3,7 +3,8 @@
 Delivery Kit owns delivery schedules, one-off requests, runner and gate
 operation, CI observation and deployment receipts.
 
-- [Guides](guides/README.md) covers installation, standalone and coordinated setup, upgrades and releases.
+- [Get started](guides/single-app.md) to install Delivery Kit and choose standalone or coordinated delivery.
+- [Guides](guides/README.md) covers upgrades, development and releases.
 - [Reference](reference/README.md) documents commands, configuration, runtime state and APIs.
 
 ## Related kits
