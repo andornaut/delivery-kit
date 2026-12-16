@@ -18,7 +18,9 @@ qualified job names.
 | required_checks    | JSON array with workflow and jobs fields. Each workflow is a filename in .github/workflows. Defaults to AI attributions in ai-attributions.yml and Changes, Lint, and Test in test.yml. |
 
 Before building, the callable verifies that the required workflow files exist and that
-the listed job names match `ci.requiredNames` in the admitted commit's `delivery-kit.json`.
+the listed job names match the admitted commit's effective `ci.requiredNames`.
+The callable uses the Games Workspace profile defaults when the app selects
+that profile and omits the list. An explicit list takes precedence.
 It checks names against completed exact-commit runs when those runs are available and
 stable. The protected deploy validates the actual jobs and checks even if those runs
 were still pending before the build. Update both definitions together when required

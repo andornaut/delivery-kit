@@ -317,8 +317,8 @@ const configQuery = "contents/delivery-kit.json?ref=" + sha;
 const workflowSourceQuery = "contents/" + workflowPath + "?ref=" + sha;
 const firstAttemptQuery = "actions/runs/72/attempts/1/jobs?per_page=100";
 
-function requiredNamesFile(requiredNames) {
-  const config = JSON.stringify({ ci: { requiredNames } });
+function deliveryConfigFile(value) {
+  const config = JSON.stringify(value);
   return {
     type: "file",
     path: "delivery-kit.json",
@@ -326,6 +326,10 @@ function requiredNamesFile(requiredNames) {
     content: Buffer.from(config).toString("base64"),
     size: Buffer.byteLength(config),
   };
+}
+
+function requiredNamesFile(requiredNames) {
+  return deliveryConfigFile({ ci: { requiredNames } });
 }
 
 test("requires coverage of the admitted commit's exact required CI names", async () => {
@@ -337,6 +341,29 @@ test("requires coverage of the admitted commit's exact required CI names", async
     verifyRequiredCheckCoverage(get, identity.sha, [{ workflow: "test.yml", jobs: ["Test"] }]),
     /must exactly match/u,
   );
+});
+
+test("uses the profile check names unless an app explicitly overrides them", async () => {
+  const profile = { profile: "games-workspace" };
+  const required = [{ workflow: "test.yml", jobs: ["AI attributions", "Changes", "Lint", "Test"] }];
+  const cover = (config, jobs = required) =>
+    verifyRequiredCheckCoverage(
+      api(new Map([[configQuery, deliveryConfigFile(config)]])),
+      sha,
+      jobs,
+    );
+  await cover(profile);
+  await cover({ ...profile, ci: { pollSeconds: 60 } });
+  const override = { ...profile, ci: { requiredNames: ["Test"] } };
+  await cover(override, [{ workflow: "test.yml", jobs: ["Test"] }]);
+  for (const config of [
+    override,
+    { ...profile, ci: null },
+    { ...profile, ci: { requiredNames: null } },
+    {},
+  ]) {
+    await assert.rejects(cover(config), /must exactly match/u);
+  }
 });
 
 function preflightFacts(options) {

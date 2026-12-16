@@ -13,6 +13,8 @@ import { isAbsolute, join, posix } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import gamesWorkspaceProfile from "./profile.json" with { type: "json" };
+
 const callerPath = ".github/workflows/delivery-artifact.yml";
 const callablePath = ".github/workflows/cloudflare-delivery.yml";
 const callerBuildName = "Protected delivery / Build delivery artifact";
@@ -201,10 +203,18 @@ export async function verifyRequiredCheckCoverage(get, sha, checks) {
   const bytes = Buffer.from(file.content, "base64");
   invariant(bytes.length === file.size, "Incomplete delivery-kit.json");
   const config = JSON.parse(bytes.toString("utf8"));
-  const required = config?.ci?.requiredNames;
+  const ci = config?.ci;
+  const validCi = ci === undefined || (ci !== null && typeof ci === "object" && !Array.isArray(ci));
+  const usesProfile = config?.profile === gamesWorkspaceProfile.name;
+  const required =
+    usesProfile && validCi && ci?.requiredNames === undefined
+      ? gamesWorkspaceProfile.ci.requiredNames
+      : ci?.requiredNames;
   const jobs = checks.flatMap(({ jobs }) => jobs);
   invariant(
-    Array.isArray(required) &&
+    validCi &&
+      (config?.profile === undefined || usesProfile) &&
+      Array.isArray(required) &&
       required.length > 0 &&
       required.every((name) => typeof name === "string" && name.length > 0) &&
       required.length === jobs.length &&

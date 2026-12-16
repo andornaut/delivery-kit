@@ -1,5 +1,8 @@
 // A game's committed delivery-kit.json. It holds project values only: no conversation IDs,
 // absolute paths or secret material. Reports address roles by name; the registry resolves them.
+// The pinned callable uses this same profile without installing the CLI.
+// eslint-disable-next-line delivery-kit/source-layers
+import gamesWorkspaceProfile from "../../.github/cloudflare-delivery/profile.json" with { type: "json" };
 import { readJson } from "./durable.ts";
 import {
   checkArray,
@@ -223,7 +226,7 @@ function checkReports(issues: Issues, value: unknown): void {
 }
 
 const SECTIONS = ["schema", "git", "schedule", "gate", "deploy", "reports"];
-const PROFILE = "games-workspace";
+const PROFILE = gamesWorkspaceProfile.name;
 
 function applyProfile(value: Json): Json {
   const { ci, resources, ...config } = value;
@@ -232,15 +235,13 @@ function applyProfile(value: Json): Json {
     ci:
       ci === undefined || isRecord(ci)
         ? {
-            pollSeconds: 60,
-            requiredNames: ["AI attributions", "Changes", "Lint", "Test"],
-            timeoutSeconds: 1800,
+            ...gamesWorkspaceProfile.ci,
             ...ci,
           }
         : ci,
     resources:
       resources === undefined || isRecord(resources)
-        ? { cpus: 4, loadLimit: 30, memoryMiB: 4096, ...resources }
+        ? { ...gamesWorkspaceProfile.resources, ...resources }
         : resources,
   };
 }
