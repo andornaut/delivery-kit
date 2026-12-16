@@ -69,7 +69,10 @@ See [Configuration](configuration.md#optional-coordinated-adapter) and
   at startup; `config_status` is `loaded` while the file still matches, `changed` when it differs
   (the runner keeps the loaded copy until an idle restart), `unknown` when either digest is
   unavailable, and `null` without a current runner.
-  The JSON report includes `appId`.
+  The JSON report includes `appId`. The `identity` field is null when no identity record can be read
+  and otherwise contains only the PID. Use `identity_status` and the lock fields to assess whether
+  that PID is current, and `provenance` for build evidence. Control observations report their state,
+  SHA and timestamp. Instance tokens stay in the runner state and event journal for attestation.
   `observer_adoption` is `current`, `stale` or `unknown`, derived from bus/ alone: `current` when
   the latest `runner.started` carries the running token, the cursor shows that line ingested and
   the last seen coordinator CLI is in range, and `stale` when that token differs.

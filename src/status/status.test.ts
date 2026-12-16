@@ -183,14 +183,23 @@ describe("status report", () => {
         } else {
           setObservedDelivery(test.store, test.token, { state, sha: null });
         }
-        expect(statusReport(test.bus)).toMatchObject({ control: { observed_status: "current" } });
+        const report = statusReport(test.bus);
+        expect(report).toMatchObject({
+          control: { observed_status: "current" },
+          identity: { pid: 42 },
+        });
+        expect(JSON.stringify(report)).not.toContain(test.token);
+        expect(report.control).toMatchObject({
+          observed: { sha: "a".repeat(40), state },
+        });
+        expect(report.control).not.toHaveProperty("observed.runnerToken");
         test.loop.release();
         expect(statusReport(test.bus)).toMatchObject({
           identity_status: "current",
           runner_lock_held: true,
           loop_lock_held: false,
           control: {
-            observed: { state, runnerToken: test.token },
+            observed: { state },
             observed_status: "unattested",
             draining: false,
             mismatch: null,
@@ -221,7 +230,7 @@ describe("status report", () => {
       expect(statusReport(test.bus)).toMatchObject({
         control: {
           desired_state: "paused",
-          observed: { state, sha: "a".repeat(40), runnerToken: test.token },
+          observed: { state, sha: "a".repeat(40) },
           observed_status: "current",
           draining: true,
           mismatch: false,
@@ -357,9 +366,7 @@ describe("status report", () => {
       runner_lock_held: true,
       status: "running",
     });
-    expect((running.identity as { started_ns: bigint }).started_ns).toBe(
-      1_800_000_000_123_456_789n,
-    );
+    expect(running.identity).toEqual({ pid: 42 });
     lock.release();
     expect(statusReport(bus).identity_status).toBe("stale");
   });

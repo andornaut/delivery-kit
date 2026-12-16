@@ -70,7 +70,7 @@ interface ControlReport {
   readonly migration_required: boolean;
   readonly mismatch: boolean | null;
   readonly mismatch_reason: MismatchReason | null;
-  readonly observed: ControlRecord["observed"];
+  readonly observed: Omit<NonNullable<ControlRecord["observed"]>, "runnerToken"> | null;
   readonly observed_status: "current" | "stale" | "unattested" | "missing" | "invalid";
 }
 
@@ -147,11 +147,20 @@ export function controlReport(
   }
   const { desired, observed } = control;
   const common = {
-    desired,
+    desired: {
+      reason: desired.reason,
+      requester: desired.requester,
+      revision: desired.revision,
+      state: desired.state,
+      updatedAt: desired.updatedAt,
+    },
     desired_state: desired.state,
     desired_status: "valid",
     migration_required: false,
-    observed,
+    observed:
+      observed === null
+        ? null
+        : { sha: observed.sha, state: observed.state, updatedAt: observed.updatedAt },
   } as const;
   if (observed === null) {
     return {
@@ -280,7 +289,8 @@ export function statusReport(
     drained: blockers.length === 0 && reporters.length === 0,
     events: events.report,
     gate_failed: gateFailed ?? [],
-    identity,
+    identity:
+      identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null },
     identity_status: status,
     idle: blockers.length === 0,
     idle_blockers: blockers,

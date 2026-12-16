@@ -144,10 +144,8 @@ export async function runRunner(
         version: VERSION,
       });
       runnerToken = typeof identity.token === "string" ? identity.token : undefined;
-    } catch (error) {
-      context.log(
-        `bus: runner identity record unavailable; status reports it unattested (${String(error)})`,
-      );
+    } catch {
+      context.log("bus: runner identity record unavailable; status reports it unattested");
     }
     bindDeliveryRunner(context, runnerToken);
     recordPin(

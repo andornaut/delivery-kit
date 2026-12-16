@@ -28,7 +28,7 @@ interface Report {
     desired_state: string;
     desired_status: string;
     migration_required: boolean;
-    observed: { state: string; sha: string | null; runnerToken: string } | null;
+    observed: { state: string; sha: string | null; updatedAt: string } | null;
     observed_status: string;
     draining: boolean;
     mismatch: boolean | null;
@@ -148,7 +148,8 @@ suite("status", () => {
       expect(identity.started_at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
       const result = await report(ws);
       expect([result.status, result.identity_status]).toEqual(["running", "current"]);
-      expect(result.identity).toEqual(identity);
+      expect(result.identity).toEqual({ pid: runner.child.pid });
+      expect(JSON.stringify(result)).not.toContain(identity.token);
       expect(ws.read("runner.lock").trim()).toBe(identity.token);
     } finally {
       await runner.stop();
