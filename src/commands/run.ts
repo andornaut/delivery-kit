@@ -23,7 +23,6 @@ export function currentResidentLayout(
     current.mode !== "adapter" ||
     layout.mode !== "adapter" ||
     current.adapterPath !== layout.adapterPath ||
-    current.legacyWire !== layout.legacyWire ||
     app.busDir !== game.busDir ||
     app.repo !== game.repo
   ) {

@@ -57,6 +57,11 @@ as the install pin.
 Continue with [standalone delivery setup](single-app.md#delivery-kit-alone) and
 run the configuration check before starting a runner.
 
+## Upgrading to 13.0
+
+Coordinate the [one-time app layout and profile migration](domain-agnostic-migration.md)
+with the installed Coordination Kit and hosted workflow pins.
+
 ## Upgrading to 12.0
 
 Delivery Kit 12 removes the packaged selected-admission entry. Upgrade any

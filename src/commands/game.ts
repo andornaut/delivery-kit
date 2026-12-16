@@ -34,10 +34,6 @@ export function appLayout(layout: Layout, appId: string): DeliveryApp {
   return app;
 }
 
-export function usesAppAdapter(layout: Layout): boolean {
-  return layout.mode === "adapter" && !layout.legacyWire;
-}
-
 interface ResolvedGame {
   readonly layout: Layout;
   readonly game: DeliveryApp;

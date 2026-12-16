@@ -239,7 +239,6 @@ export async function startRunner(
 export function systemLifecycle(
   paths: BusPaths,
   repo: string,
-  cliRange?: string,
   requireEventIngest = true,
 ): Lifecycle {
   return {
@@ -270,7 +269,6 @@ export function systemLifecycle(
         closeSync(output);
       }
     },
-    status: () =>
-      statusReport(paths, repo, cliRange, requireEventIngest) as unknown as RunnerStatus,
+    status: () => statusReport(paths, repo, requireEventIngest) as unknown as RunnerStatus,
   };
 }

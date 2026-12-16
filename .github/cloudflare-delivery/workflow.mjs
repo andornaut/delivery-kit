@@ -13,7 +13,7 @@ import { isAbsolute, join, posix } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import gamesWorkspaceProfile from "./profile.json" with { type: "json" };
+import standardCiProfile from "./profile.json" with { type: "json" };
 
 const callerPath = ".github/workflows/delivery-artifact.yml";
 const callablePath = ".github/workflows/cloudflare-delivery.yml";
@@ -205,10 +205,10 @@ export async function verifyRequiredCheckCoverage(get, sha, checks) {
   const config = JSON.parse(bytes.toString("utf8"));
   const ci = config?.ci;
   const validCi = ci === undefined || (ci !== null && typeof ci === "object" && !Array.isArray(ci));
-  const usesProfile = config?.profile === gamesWorkspaceProfile.name;
+  const usesProfile = config?.profile === standardCiProfile.name;
   const required =
     usesProfile && validCi && ci?.requiredNames === undefined
-      ? gamesWorkspaceProfile.ci.requiredNames
+      ? standardCiProfile.ci.requiredNames
       : ci?.requiredNames;
   const jobs = checks.flatMap(({ jobs }) => jobs);
   invariant(
@@ -964,7 +964,7 @@ async function main(command, env) {
       });
       break;
     case "pack": {
-      const paths = pack(join(env.GITHUB_WORKSPACE, "game"), identity, inputs);
+      const paths = pack(join(env.GITHUB_WORKSPACE, "app"), identity, inputs);
       invariant(
         paths.every((path) => isAbsolute(path) && /^[a-zA-Z0-9_./-]+$/u.test(path)),
         "Artifact checkout paths cannot contain glob characters",

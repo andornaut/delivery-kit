@@ -93,7 +93,7 @@ function hung(root: string): { pid: number; grandchild: number } | undefined {
 }
 
 function reviewRecords(root: string): string[] {
-  const dir = join(root, "var", "games", GAME, "bus", "unblock", "review-deliver");
+  const dir = join(root, "var", "apps", GAME, "bus", "unblock", "review-deliver");
   return existsSync(dir) ? readdirSync(dir) : [];
 }
 

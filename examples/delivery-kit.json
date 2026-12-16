@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "git": { "main": "main", "remote": "origin", "github": "owner/game" },
+  "git": { "main": "main", "remote": "origin", "github": "owner/catalog" },
   "schedule": { "departures": ["00"], "timezone": "America/Toronto" },
   "gate": {
     "image": "node:24.21.0",
@@ -18,9 +18,9 @@
   },
   "deploy": { "mode": "cloudflare", "skipPattern": "\\.md$" },
   "reports": {
-    "project": "Archie",
+    "project": "Catalog",
     "scheduledTicks": true,
-    "recipient": "game-coordinator",
-    "workerParents": ["game-coordinator"]
+    "recipient": "coordinator",
+    "workerParents": ["coordinator"]
   }
 }

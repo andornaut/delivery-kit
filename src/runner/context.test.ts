@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 
 import { makeGame, testContext } from "../testing/game.ts";
 
-it("labels runner events with the coordinator game name", () => {
+it("labels runner events with the configured app name", () => {
   const test = makeGame((config) => {
     config.reports!.project = "Old display name";
   });
@@ -16,12 +16,9 @@ it("labels runner events with the coordinator game name", () => {
   expect(event.detail).toBe("Archie bus: attempt detail");
 });
 
-it("writes app identity in schema-1 rows through an app-mode context", () => {
+it("writes app identity in schema-1 rows through a coordinated context", () => {
   const test = makeGame();
-  const context = testContext(
-    { ...test, layout: { ...test.layout, mode: "app" } },
-    { events: "log" },
-  );
+  const context = testContext(test, { events: "log" });
   context.events.emit("attempt", "1", "attempt detail");
 
   const line = readFileSync(context.paths.eventsLog, "utf8");

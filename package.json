@@ -1,6 +1,6 @@
 {
   "name": "@andornaut/delivery-kit",
-  "version": "12.4.0",
+  "version": "13.0.0",
   "description": "Local scheduled Git delivery with an isolated gate, exact-commit CI watch and deployment.",
   "license": "MIT",
   "type": "module",
@@ -24,6 +24,7 @@
     "docs/README.md",
     "docs/guides/README.md",
     "docs/guides/developing.md",
+    "docs/guides/domain-agnostic-migration.md",
     "docs/guides/single-app.md",
     "docs/guides/upgrading.md",
     "docs/reference/README.md",

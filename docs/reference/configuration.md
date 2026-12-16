@@ -74,17 +74,15 @@ mismatched app blocks the mutation. The adapter forwards the existing
 
 ## Workspace configuration
 
-These settings belong to Coordination Kit. The supplied adapter requires app mode.
+These settings belong to Coordination Kit. Use the canonical `coordination-kit.json`.
 Delivery Kit validates the adapter projection against any existing coordinated configuration.
 
 Schema 1 requires `timezone` (an IANA zone), `wakeMinutes` (unique integers 0 to 59),
-`kits` (a map of kit IDs to `{path}`), `sharedRoles` (role keys) and exactly one of
-`apps` or `games`. Paths resolve relative to the workspace root. An empty `wakeMinutes`
+`kits` (a map of kit IDs to `{path}`), `sharedRoles` (role keys) and an
+`apps` map. Paths resolve relative to the workspace root. An empty `wakeMinutes`
 schedules no review.
 
-The canonical config selects ignored `.coordination-kit/` for registry and routing state.
-An existing workspace with only `config.json` still uses `var/`. To move an existing
-workspace, follow [the Coordination Kit 9 rollout](../guides/upgrading.md#move-the-workspace-reader-to-coordination-kit-9).
+The ignored `.coordination-kit/` directory holds registry and routing state.
 
 ### App mode
 
@@ -96,11 +94,9 @@ Set the app's `operations.<id>.busOwner` to the active role responsible
 for delivery. Bind native conversations separately for native effects. See
 [authorization](commands.md#app-mode-authorization) for command requirements.
 
-Canonical app workspaces use `.coordination-kit/apps/<id>/bus/` by default. Set
-`"appStateRoot": "var"` to keep an existing bus under `var/` during a layout migration.
-Set `"appStateDir": "games"` when adopting app mode while keeping the `games/<id>/bus/`
-subdirectory. These fields select the bus path independently of the registry and route.
-See the [app-mode upgrade procedure](../guides/upgrading.md#opt-in-to-app-mode).
+App workspaces use `.coordination-kit/apps/<id>/bus/` by default.
+Set `"appStateRoot": "var"` to use `var/apps/<id>/bus/` with the same registry and route paths.
+For an existing workspace, see the [coordinated migration](../guides/domain-agnostic-migration.md).
 
 To try the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/config.json),
 save its workspace config as `coordination-kit.json` and its `delivery-kit.json` alongside it.
@@ -109,19 +105,10 @@ Place the example route at `.coordination-kit/route.json` and ignore `/.coordina
 Set the GitHub repository, CI check names and gate commands for your project. Create the
 [registry binding](registry.md) and run `delivery-kit --root WORKSPACE check-config --app reports`.
 
-### Legacy game mode
-
-The [`games` configuration](https://github.com/andornaut/coordination-kit/blob/v16.0.0/examples/config.json)
-requires a compatible consumer adapter. The supplied adapter accepts only `apps` workspaces.
-Each `games.<id>` entry has `name`, `path` and unqualified `roles`.
-The corresponding registry role keys are `<id>/<role>`, plus the shared role names.
-`appStateDir` is an app-mode field. A `games` config always uses the
-`games/<id>/bus/` subdirectory. It can set `"appStateRoot": "var"` as well.
-
 ## App `delivery-kit.json`
 
 Each app uses schema 1. See the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)
-or the [game example](https://github.com/andornaut/delivery-kit/blob/main/examples/delivery-kit.json).
+or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/blob/main/examples/delivery-kit.json).
 
 - `git`: `main`, `remote` and `github` (the GitHub `owner/name`). Cloudflare delivery requires
   `git.main` to be `main`. `check-config` and departures that need a deployment reject other
@@ -139,7 +126,7 @@ or the [game example](https://github.com/andornaut/delivery-kit/blob/main/exampl
   departures omit the exact step name `build` because GitHub builds the deployment artifact.
   They require at least one remaining local check. With deployment disabled, an empty list
   gates with no steps. For a new Cloudflare app, start with a type check and a small
-  startup smoke suite in `gate.steps`. The game example expects the app to supply the
+  startup smoke suite in `gate.steps`. The coordinated example expects the app to supply the
   `typecheck` and `test:smoke` npm scripts. Use equivalent commands for other stacks
   and keep full lint, tests and the protected build in hosted CI. The resident loads
   this configuration at startup. Apply an updated array at an idle, drained runner
@@ -172,7 +159,7 @@ or the [game example](https://github.com/andornaut/delivery-kit/blob/main/exampl
 
 ### Games Workspace profile
 
-Set `"profile": "games-workspace"` in a schema 1 app config to supply these defaults:
+Set `"profile": "standard-ci"` in a schema 1 app config to supply these defaults:
 
 | Section     | Field            | Default                                      |
 | ----------- | ---------------- | -------------------------------------------- |
@@ -190,7 +177,7 @@ app settings:
 
 ```json
 {
-  "profile": "games-workspace",
+  "profile": "standard-ci",
   "ci": { "pollSeconds": 90 }
 }
 ```

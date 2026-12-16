@@ -8,7 +8,7 @@ import {
   type Registry,
 } from "../tests/contract/node_modules/@andornaut/coordination-kit/dist/registry.js";
 import {
-  gameLayout,
+  appLayout,
   loadLayout,
 } from "../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
 import { main, USAGE } from "./cli.ts";
@@ -43,7 +43,7 @@ function withRegistry(root: string): void {
 }
 
 describe("check-config", () => {
-  it("accepts config.json and every game before a registry exists", async () => {
+  it("accepts coordination-kit.json and every app before a registry exists", async () => {
     const { root } = makeFixture();
     const result = await run(root, "check-config");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
@@ -118,7 +118,7 @@ describe("check-config", () => {
     expect(result.err).toContain("no registered role named chibis-way-home/tech");
   });
 
-  it("validates var/route.json and names the exact edit for a schema 1 route", async () => {
+  it("validates .coordination-kit/route.json and names the exact edit for a schema 1 route", async () => {
     const { root } = makeFixture();
     withRegistry(root);
     const layout = loadLayout(root);
@@ -134,7 +134,7 @@ describe("check-config", () => {
     const legacy = await run(root, "check-config");
     expect(legacy.code).toBe(EXIT_INVALID);
     expect(legacy.err).toContain(
-      'var/route.json: review route schema 1 is not supported: remove "monitor" and set "schema" to 2',
+      '.coordination-kit/route.json: review route schema 1 is not supported: remove "monitor" and set "schema" to 2',
     );
     writeFixtureJson(layout.routeFile, { ...route, schema: 2, targets: ["game-coordinator"] });
     expect((await run(root, "check-config")).err).toContain(
@@ -152,19 +152,23 @@ describe("check-config", () => {
     expect(await run(root, "check-config")).toMatchObject({ code: EXIT_OK, err: "" });
   });
 
-  it.each(["config.json", "coordination-kit.json"])(
-    "names the selected workspace file %s for a mismatched reports.project",
-    async (configFile) => {
-      const { base, root } = makeFixture();
-      if (configFile !== "config.json") {
-        renameSync(join(root, "config.json"), join(root, configFile));
-      }
-      writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), projectConfig("Archie"));
-      const result = await run(root, "check-config");
-      expect(result).toMatchObject({ code: EXIT_INVALID, out: "" });
-      expect(result.err).toContain(`/reports/project must be Chibi, the name in ${configFile}`);
-    },
-  );
+  it("names the canonical workspace file for a mismatched reports.project", async () => {
+    const { base, root } = makeFixture();
+    writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), projectConfig("Archie"));
+    const result = await run(root, "check-config");
+    expect(result).toMatchObject({ code: EXIT_INVALID, out: "" });
+    expect(result.err).toContain(
+      "/reports/project must be Chibi, the name in coordination-kit.json",
+    );
+  });
+
+  it("refuses the old workspace config path", async () => {
+    const { root } = makeFixture();
+    renameSync(join(root, "coordination-kit.json"), join(root, "config.json"));
+    const result = await run(root, "check-config");
+    expect(result.code).toBe(EXIT_INVALID);
+    expect(result.err).toContain("configure coordinated delivery in coordination-kit.json");
+  });
 
   it("limits checks to the selected app", async () => {
     const { base, root } = makeFixture();
@@ -258,8 +262,8 @@ describe("app selection", () => {
       );
       expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
       expect(result.err).toContain(diagnostic);
-      for (const game of Object.keys(layout.config.games)) {
-        expect(existsSync(gameLayout(layout, game).busDir)).toBe(false);
+      for (const game of Object.keys(layout.config.apps)) {
+        expect(existsSync(appLayout(layout, game).busDir)).toBe(false);
       }
       expect(await run(root, "check-config", ...selectors)).toEqual({
         code: EXIT_USAGE,
@@ -278,7 +282,7 @@ describe("dispatcher", () => {
     expect(syntax.code).toBe(EXIT_USAGE);
     expect(syntax.err).toContain("Hint: Run delivery-kit run --help");
 
-    const { busDir } = gameLayout(loadLayout(root), "archies-dog-walks");
+    const { busDir } = appLayout(loadLayout(root), "archies-dog-walks");
     mkdirSync(join(busDir, "runner.lock"), { recursive: true });
     const failure = await run(root, ...args);
     expect(failure).toMatchObject({ code: EXIT_USAGE, out: "" });

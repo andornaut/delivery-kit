@@ -72,16 +72,13 @@ Coordination Kit CLI.
 | `events ingest --app APP_ID`              | Once per observer pass and after each appended event                   |
 | `--version --json`                        | At startup and before a call that needs a fresh CLI identity           |
 
-The table shows the subprocess contract for Coordination Kit 7.8 and later supported releases.
-An older supported CLI receives `--game ID` in a legacy workspace. The installed CLI version
-chooses the subprocess selector. Workspace settings still choose the bus path and event identity.
 The runner probes the selected adapter before each review and ingest call. A failed call
-leaves its outcome unconfirmed and never tries the other selector.
+leaves its outcome unconfirmed.
 
 `SLOT` is the slot's minute start in ISO 8601 with the workspace timezone's offset, such as
 `2026-11-18T16:30:00-05:00`, so the two daylight-saving fold slots at one wall minute differ. Each
 review or ingest call prints one JSON line on stdout with `schema` 1, its `kind`, the echoed
-app identifier (`appId` for the app call, `game` for the legacy call), `status` (`delivered`,
+app identifier `appId`, `status` (`delivered`,
 `deferred` or `skipped`), `reason`, free-text `detail` and `cli` `{version, distSha256}`. An ingest
 result has kind `events-ingest`. Its status is `delivered` when it ingested lines, `skipped`
 with `no-events` when nothing was new, and `deferred` with a reason otherwise. It may add counts, each a non-negative integer when present: `ingested`,
@@ -89,8 +86,7 @@ with `no-events` when nothing was new, and `deferred` with a reason otherwise. I
 while a torn tail is pending). The runner parses the JSON, not its key order, ignores fields it
 does not define and never parses `detail`.
 
-The reader requires the selected identity field, its exact ID, and the exact echoed `slot` for
-reviews. If both identity fields are present their values must agree.
+The reader requires the exact `appId` and, for reviews, the exact echoed `slot`.
 
 A delivered result may carry a null `reason`. Recognised reason tokens are `route-unavailable`,
 `recipient-unavailable`, `recipient-busy`, `question-pending`, `held`, `receipt-ambiguous`,
@@ -113,8 +109,7 @@ with `schema` 1, `version` and `distSha256`.
 - **Missing CLI:** while the file is missing, for example during `npm ci` at the root, reviews
   and ingests defer with reason `cli-unavailable`. The next call after the install finishes
   reaches the CLI again.
-- **Range:** legacy mode accepts the workspace CLI range `>=3.0.0 <12.0.0`. App mode accepts
-  `>=7.8.0 <18.0.0`. An unsupported CLI defers
+- **Range:** coordinated delivery accepts Coordination Kit `>=7.8.0 <18.0.0`. An unsupported CLI defers
   with reason `cli-version`, and while the last seen CLI is out of range the runner asks only for
   its version until a supported install answers. Departures continue.
 - **Identity:** the runner logs `bus: coordinator CLI VERSION (dist sha256 SHA256), inside RANGE`
@@ -146,14 +141,10 @@ The workspace CLI's `events ingest` reads it. The schema lives in `src/state/eve
 - **Lines:** one JSON object per line, terminated by `\n`. The file is opened with `O_APPEND`;
   each line is a single `write()` under 4096 bytes, then `fsync`. A `detail` that does not fit is
   cut at a character boundary and ends in `[truncated]`.
-- **Fields:** schema 1 lines use `appId` in app mode and `game` in legacy mode. The workspace
-  mode determines the log field independently of the installed CLI's subprocess selector.
-  Coordination Kit 7.8.0 accepts either field and rejects conflicting values. Other fields are
-  `schema`, `id`, `kind`, `type`, `key`, `at`, `sha`, `status`, `detail` and `work`. The
-  event ID is the sha256 hex of
-  `${appId}\n${type}\n${key}`, using the same ID value for either spelling. `sha` is the key
-  when it is a commit SHA or is set explicitly for `attempt-captured`. `at` is UTC to the
-  second. `detail` carries the operator-facing text.
+- **Fields:** schema 1 lines use `appId`, `schema`, `id`, `kind`, `type`, `key`, `at`, `sha`,
+  `status`, `detail` and `work`. The event ID is the SHA-256 hex digest of
+  `${appId}\n${type}\n${key}`. `sha` is the key when it is a commit SHA or is set explicitly
+  for `attempt-captured`. `at` is UTC to the second. `detail` carries the operator-facing text.
 - **Deduplication:** the runner rebuilds an in-memory ID set from the live log at startup and
   keeps it across rotations for the lifetime of the runner. Coordination Kit's store deduplicates
   previously ingested IDs. A failed append logs
@@ -165,7 +156,7 @@ The workspace CLI's `events ingest` reads it. The schema lives in `src/state/eve
   from the coordinator CLI probe and are null when the probe found no identity.
 - **`work`:** on a deploy event with status `ok` or `skipped`, the work IDs whose
   `docs/work/<id>.md` front matter is `status: done` at this SHA but not at the last complete SHA,
-  from `git` in the game checkout; `[]` when none, null when either commit is unknown. A commit is
+  from `git` in the app checkout; `[]` when none, null when either commit is unknown. A commit is
   complete once its push, CI and deploy events are `ok` (deploy `ok` or `skipped`); the runner
   keeps the last one in `bus/last-complete.sha`. Elsewhere `work` is null. A deploy event appended
   before an earlier commit completes can list items that commit also lists; ingest records each
@@ -243,7 +234,7 @@ checks the tail the same way before its next append.
 
 ### Unmigrated 6.0 outbox
 
-Startup refuses a game with a `bus/events` outbox before changing runner state. Use the
+Startup refuses an app with a `bus/events` outbox before changing runner state. Use the
 [6.1.2 migration bridge](../guides/upgrading.md#upgrading-to-80) to import and drain it. Previously
 imported schema-1 records remain readable, and archived `events.imported-<epoch>/` directories
 are left in place.
@@ -410,7 +401,7 @@ local inbox health do not attest a resident reporter, native bridge or scheduled
 
 ## Departures
 
-Delivery is trunk-based. Tech merges each reviewed feature branch into the game's local `main`, as
+Delivery is trunk-based. Tech merges each reviewed feature branch into the app's local `main`, as
 a real merge or a fast-forward, and never pushes. There is no queue, batch merge,
 cherry-pick, rewrite or revert. Each scheduled or requested departure, under `departure.lock`:
 
@@ -497,8 +488,8 @@ metadata when adding or removing a gate worktree and can update the remote-track
 
 ## Gate container
 
-One container per gated SHA, named `delivery-kit-gate-<game>-<short sha>` and labelled
-`delivery-kit-gate=<game>`:
+One container per gated SHA, named `delivery-kit-gate-<app-id>-<short sha>` and labelled
+`delivery-kit-gate=<app-id>`:
 
 - requires the complete approved tracked source inventory, rejecting extra ignored/untracked
   paths and unsupported filesystem entries before creating a source-mounted container;
@@ -553,7 +544,7 @@ failure or timeout. A passing gate compares Git status and the contents of the f
 with the pre-gate fingerprint. A change discards the result. The host copies out only the logs;
 build outputs stay in the container because GitHub Actions builds the deployment. If container
 removal cannot be confirmed, it retains the source stage and blocks an otherwise passing gate.
-The next gate attempts to remove leftover containers for the game.
+The next gate attempts to remove leftover containers for the app.
 
 ## Test overrides
 

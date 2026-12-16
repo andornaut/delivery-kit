@@ -25,12 +25,18 @@ function section(config: Json, key: string): Json {
 }
 
 describe("validateProjectConfig", () => {
-  it("accepts the documented game configuration", () => {
+  it("accepts the documented app configuration", () => {
     expect(validateProjectConfig(projectConfig("Archie")).gate.install).toBe("npm ci");
   });
 
-  it("fills both omitted sections for the Games Workspace profile", () => {
-    const profiled: Json = { ...projectConfig("Archie"), profile: "games-workspace" };
+  it("rejects the retired profile name even with explicit settings", () => {
+    expect(issuesFor((config) => (config.profile = "games-workspace"))).toContain(
+      "/profile: must be one of standard-ci",
+    );
+  });
+
+  it("fills both omitted sections for the standard CI profile", () => {
+    const profiled: Json = { ...projectConfig("Archie"), profile: "standard-ci" };
     delete profiled.ci;
     delete profiled.resources;
     expect(validateProjectConfig(profiled)).toMatchObject({
@@ -49,7 +55,7 @@ describe("validateProjectConfig", () => {
     const config = validateProjectConfig({
       ...projectConfig("Archie"),
       ci: { requiredNames: ["Custom"], timeoutSeconds: 240 },
-      profile: "games-workspace",
+      profile: "standard-ci",
       resources: { cpus: 2, loadLimit: 0, memoryMiB: 2048 },
     });
     expect(config.ci).toEqual({
@@ -71,7 +77,7 @@ describe("validateProjectConfig", () => {
     [{ resources: { maxWorkers: 4 } }, "/resources/maxWorkers"],
   ])("rejects invalid profile input %j", (override, pointer) => {
     const issues = issuesFor((config) =>
-      Object.assign(config, { profile: "games-workspace", ...override }),
+      Object.assign(config, { profile: "standard-ci", ...override }),
     );
     expect(issues.some((issue) => issue.startsWith(`${pointer}:`))).toBe(true);
   });

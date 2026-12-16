@@ -2,7 +2,7 @@
 // absolute paths or secret material. Reports address roles by name; the registry resolves them.
 // The pinned callable uses this same profile without installing the CLI.
 // eslint-disable-next-line delivery-kit/source-layers
-import gamesWorkspaceProfile from "../../.github/cloudflare-delivery/profile.json" with { type: "json" };
+import standardCiProfile from "../../.github/cloudflare-delivery/profile.json" with { type: "json" };
 import { readJson } from "./durable.ts";
 import {
   checkArray,
@@ -59,7 +59,7 @@ export interface ProjectConfig {
     /** Legacy display name. Reports use the coordinator's configured game name. */
     readonly project?: string;
     readonly scheduledTicks: boolean;
-    /** A registered role key, for example "game-coordinator". */
+    /** A registered role key, for example "operator". */
     readonly recipient: string;
     readonly workerParents: readonly string[];
   };
@@ -226,7 +226,7 @@ function checkReports(issues: Issues, value: unknown): void {
 }
 
 const SECTIONS = ["schema", "git", "schedule", "gate", "deploy", "reports"];
-const PROFILE = gamesWorkspaceProfile.name;
+const PROFILE = standardCiProfile.name;
 
 function applyProfile(value: Json): Json {
   const { ci, resources, ...config } = value;
@@ -235,13 +235,13 @@ function applyProfile(value: Json): Json {
     ci:
       ci === undefined || isRecord(ci)
         ? {
-            ...gamesWorkspaceProfile.ci,
+            ...standardCiProfile.ci,
             ...ci,
           }
         : ci,
     resources:
       resources === undefined || isRecord(resources)
-        ? { ...gamesWorkspaceProfile.resources, ...resources }
+        ? { ...standardCiProfile.resources, ...resources }
         : resources,
   };
 }

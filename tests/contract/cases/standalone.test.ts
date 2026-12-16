@@ -88,7 +88,7 @@ function expectDelivery(ws: Workspace, head: string, deployed: boolean): void {
     .filter((event) =>
       ["gate_passed", "push", "ci_success", deployEvent].includes(String(event.type)),
     )
-    .map((event) => [event[ws.layout === "legacy" ? "game" : "appId"], event.sha, event.type]);
+    .map((event) => [event.appId, event.sha, event.type]);
   const types = deployed
     ? ["gate_passed", "push", "ci_success", deployEvent]
     : ["gate_passed", "push", deployEvent, "ci_success"];
@@ -108,7 +108,7 @@ suite("standalone delivery with configured roles", () => {
         game: "catalog",
         layout: appMode ? layout : undefined,
         name: "Catalog",
-        roles: ["publisher"],
+        roles: [operator],
         sharedRoles: [],
       });
       configure(ws, "Catalog", operator, ["17"]);
@@ -164,7 +164,7 @@ suite("standalone delivery with configured roles", () => {
         await runner.stop();
       }
       expect(ws.events().filter((event) => event.type === "scheduled-status")).toMatchObject([
-        { [appMode ? "appId" : "game"]: ws.game, key: String(at(17)) },
+        { appId: ws.game, key: String(at(17)) },
       ]);
       expectDelivery(ws, head, true);
       if (appMode) {
@@ -366,47 +366,64 @@ suite("trusted app delivery", () => {
     },
   );
 
-  contract("projects the migrated bus path and validates report role bindings", async () => {
-    const ws = workspace({
-      deliveryState: null,
-      layout: "migrated-apps",
-      roles: ["publisher", "reviewer"],
-      sharedRoles: [],
-    });
-    selectCoordinationAdapter(ws);
-    configure(ws, "Fixture", "publisher", ["17"]);
-    const registry = {
-      ...ws.registry(),
-      roles: {
-        publisher: { conversations: { claude: CLAUDE_OPERATOR } },
-        reviewer: { conversations: { claude: REVIEWER } },
-      },
-    };
-    ws.writeRegistry(registry);
-    const projected = await invokeCoordinationAdapter(ws, ["workspace", "--json"]);
-    expect(projected.code, projected.stderr).toBe(0);
-    expect(JSON.parse(projected.stdout)).toMatchObject({
-      apps: { [ws.game]: { busDir: ws.state, configFile: ws.configFile, repo: ws.repo } },
-    });
-
-    const checkReports = async (recipient: string) => {
-      writeJson(ws.configFile, {
-        ...ws.config,
-        reports: { ...ws.config.reports, recipient, workerParents: ["reviewer"] },
+  contract(
+    "projects the configured canonical bus path and validates report role bindings",
+    async () => {
+      const ws = workspace({
+        deliveryState: null,
+        layout: "migrated-apps",
+        roles: ["publisher", "reviewer"],
+        sharedRoles: [],
       });
-      const result = await invokeCoordinationAdapter(ws, ["check-config", "--app", ws.game]);
-      expect(result.code, result.stderr).toBe(0);
-      return (JSON.parse(result.stdout) as { problems: string[] }).problems;
-    };
-    expect(await checkReports("publisher")).toEqual([]);
-    expect(await checkReports("unknown")).toEqual([expect.stringContaining("unknown")]);
-    ws.writeRegistry({
-      ...registry,
-      roles: { ...registry.roles, reviewer: { conversations: {} } },
-    });
-    expect(await checkReports("publisher")).toEqual([
-      expect.stringMatching(/workerParents\/0.*canonical conversation UUID/),
-    ]);
+      selectCoordinationAdapter(ws);
+      configure(ws, "Fixture", "publisher", ["17"]);
+      const registry = {
+        ...ws.registry(),
+        roles: {
+          publisher: { conversations: { claude: CLAUDE_OPERATOR } },
+          reviewer: { conversations: { claude: REVIEWER } },
+        },
+      };
+      ws.writeRegistry(registry);
+      const projected = await invokeCoordinationAdapter(ws, ["workspace", "--json"]);
+      expect(projected.code, projected.stderr).toBe(0);
+      expect(JSON.parse(projected.stdout)).toMatchObject({
+        apps: { [ws.game]: { busDir: ws.state, configFile: ws.configFile, repo: ws.repo } },
+      });
+
+      const checkReports = async (recipient: string) => {
+        writeJson(ws.configFile, {
+          ...ws.config,
+          reports: { ...ws.config.reports, recipient, workerParents: ["reviewer"] },
+        });
+        const result = await invokeCoordinationAdapter(ws, ["check-config", "--app", ws.game]);
+        expect(result.code, result.stderr).toBe(0);
+        return (JSON.parse(result.stdout) as { problems: string[] }).problems;
+      };
+      expect(await checkReports("publisher")).toEqual([]);
+      expect(await checkReports("unknown")).toEqual([expect.stringContaining("unknown")]);
+      ws.writeRegistry({
+        ...registry,
+        roles: { ...registry.roles, reviewer: { conversations: {} } },
+      });
+      expect(await checkReports("publisher")).toEqual([
+        expect.stringMatching(/workerParents\/0.*canonical conversation UUID/),
+      ]);
+    },
+  );
+
+  contract("refuses the retired bus path before forwarding an ingest", async () => {
+    const ws = app();
+    ws.updateCoordinatorConfig({ appStateDir: "games" });
+    for (const args of [
+      ["workspace", "--json"],
+      ["events", "ingest", "--app", ws.game],
+    ]) {
+      const result = await invokeCoordinationAdapter(ws, args);
+      expect(result.code).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("canonical apps state directory");
+    }
   });
 
   contract.each(["malformed file", "dangling symlink"] as const)(

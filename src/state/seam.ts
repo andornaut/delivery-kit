@@ -43,10 +43,7 @@ interface CoordinatorCliReport {
   readonly supported: boolean | null;
 }
 
-export function coordinatorCliReport(
-  seamFile: string,
-  range = COORDINATOR_CLI_RANGE,
-): CoordinatorCliReport {
+export function coordinatorCliReport(seamFile: string): CoordinatorCliReport {
   try {
     const value = JSON.parse(readFileSync(seamFile, "utf8")) as unknown;
     const cli = isRecord(value) && value.schema === 1 ? cliIdentity(value) : undefined;
@@ -54,7 +51,7 @@ export function coordinatorCliReport(
       return {
         ...cli,
         seenAt: value.seenAt,
-        supported: satisfies(range, cli.version),
+        supported: satisfies(COORDINATOR_CLI_RANGE, cli.version),
       };
     }
   } catch {

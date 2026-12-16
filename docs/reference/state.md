@@ -3,20 +3,16 @@
 Where delivery-kit keeps mutable state, how it writes it durably, and the persistent delivery control record.
 
 Coordination Kit owns the registry, route, review and message state. These paths live under
-the workspace's ignored `.coordination-kit/` on the canonical layout or `var/` on the legacy
-layout.
+the workspace's ignored `.coordination-kit/` directory.
 
 - `registry.json` and `registry.lock`.
-- `route.json`: the review route.
-- `handoffs/<scope>/`: checkpoints the registry references.
-- `reviews/`: review and inbox snapshots, health history, acknowledgements and retentions.
-  A `games` config or an `apps` config with `"appStateDir": "games"` uses `game-dev/`.
+- `route.json` for the review route.
+- `handoffs/<scope>/` for checkpoints the registry references.
+- `reviews/` for review and inbox snapshots, health history, acknowledgements and retentions.
 
 Standalone delivery stores the bus under `.delivery-kit/apps/<id>/bus/`. Coordinated
-delivery uses the adapter-projected bus path and shares event log and cursor formats with
-Coordination Kit. With
-`appStateRoot: "var"`, the bus stays under `var/`. A `games` config or an `apps` config
-with `appStateDir: "games"` uses `games/<id>/bus/` instead of `apps/<id>/bus/`.
+delivery uses `.coordination-kit/apps/<id>/bus/` by default and shares event log and cursor
+formats with Coordination Kit. Set `appStateRoot: "var"` to use `var/apps/<id>/bus/`.
 See [workspace configuration](configuration.md#workspace-configuration).
 
 The bus holds `runner.lock`, `loop.lock`, `departure.lock`,
@@ -117,9 +113,9 @@ Use `--requester ROLE` to record explicit attribution.
 
 ```bash
 delivery-kit control --app APP_ID --state paused \
-  --reason 'Approved initial pause' --requester game-coordinator
+  --reason 'Approved initial pause' --requester coordinator
 delivery-kit control --app OTHER_APP_ID --state enabled \
-  --reason 'Approved initial enablement' --requester game-coordinator
+  --reason 'Approved initial enablement' --requester coordinator
 ```
 
 These are explicit adoption operations, not built-in defaults. Preserve an existing upgraded

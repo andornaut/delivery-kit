@@ -50,7 +50,7 @@ function line(ws: Workspace, type: string, key: string, detail = "Fixture bus: s
   return `${JSON.stringify({
     schema: 1,
     id,
-    game: ws.game,
+    appId: ws.game,
     kind: "runner",
     type,
     key,
@@ -102,7 +102,7 @@ suite("events", () => {
     expect([event.kind, event.key, event.status, event.sha]).toEqual(["runner", token, null, null]);
     expect(JSON.parse(String(event.detail))).toEqual({
       cliSha256: ws.readJson("runner.identity.json").cli_sha256,
-      coordinationKitVersion: "3.0.0",
+      coordinationKitVersion: "11.2.1",
       deliveryKitVersion: ws.readJson("runner.identity.json").version,
       distSha256: expect.stringMatching(/^[0-9a-f]{64}$/u),
       token,
@@ -135,7 +135,7 @@ suite("events", () => {
     expect(ws.coordinatorCalls().find((call) => call.args[0] === "events")!.args).toEqual([
       "events",
       "ingest",
-      "--game",
+      "--app",
       ws.game,
     ]);
     expect(ws.ingested().map((event) => event.type)).toEqual([

@@ -6,7 +6,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 
-import { APP_COORDINATOR_CLI_RANGE, satisfies } from "../compatibility.ts";
+import { COORDINATOR_CLI_RANGE, satisfies } from "../compatibility.ts";
 import { isFile } from "../lib/files.ts";
 import { type CliIdentity, writeSeamRecord } from "../state/seam.ts";
 import {
@@ -160,7 +160,6 @@ interface CoordinatorOptions {
   /** Selected in-process transport, bound to the coordinator root by the caller. */
   readonly dispatch?: CoordinatorDispatch;
   readonly game: string;
-  readonly appMode?: boolean;
   /** The coordinator `config.json` timezone the wake slots are selected in. */
   readonly timezone: string;
   /** bus/seam.json. */
@@ -250,13 +249,13 @@ export class CoordinatorCli implements Coordinator {
 
   /** Record a CLI identity: log it when it changes and keep bus/seam.json current. */
   #note(cli: CliIdentity): boolean {
-    const supported = satisfies(APP_COORDINATOR_CLI_RANGE, cli.version);
+    const supported = satisfies(COORDINATOR_CLI_RANGE, cli.version);
     const previous = this.#identity;
     if (previous?.version !== cli.version || previous.distSha256 !== cli.distSha256) {
       this.#identity = { ...cli, supported };
       const range = supported
-        ? `, inside ${APP_COORDINATOR_CLI_RANGE}`
-        : ` is outside ${APP_COORDINATOR_CLI_RANGE}; reviews and event delivery defer`;
+        ? `, inside ${COORDINATOR_CLI_RANGE}`
+        : ` is outside ${COORDINATOR_CLI_RANGE}; reviews and event delivery defer`;
       this.#options.log(`bus: coordinator CLI ${describeIdentity(cli)}${range}`);
     }
     // One durable write per identity change, then at most one a minute for seenAt.
@@ -285,7 +284,7 @@ export class CoordinatorCli implements Coordinator {
   #outOfRange(cli: CliIdentity): SeamResult {
     return {
       claimed: true,
-      detail: `coordinator CLI ${cli.version} is outside ${APP_COORDINATOR_CLI_RANGE}`,
+      detail: `coordinator CLI ${cli.version} is outside ${COORDINATOR_CLI_RANGE}`,
       reason: CLI_VERSION,
       status: "deferred",
     };

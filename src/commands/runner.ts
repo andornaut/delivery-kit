@@ -1,5 +1,4 @@
 // Start one detached runner or stop it after draining.
-import { APP_COORDINATOR_CLI_RANGE } from "../compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
@@ -12,7 +11,7 @@ import {
   stopRunner,
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
-import { resolveGame, usesAppAdapter } from "./game.ts";
+import { resolveGame } from "./game.ts";
 import { deliveryOperator } from "./operator.ts";
 import { commandUsage, SPECS } from "./spec.ts";
 
@@ -46,12 +45,7 @@ export const runnerStop: Handler = async (io, root, args) => {
     return EXIT_INVALID;
   }
   const result = await stopRunner(
-    systemLifecycle(
-      paths,
-      game.repo,
-      usesAppAdapter(layout) ? APP_COORDINATOR_CLI_RANGE : undefined,
-      layout.mode !== "delivery",
-    ),
+    systemLifecycle(paths, game.repo, layout.mode !== "delivery"),
     { appId: game.id, paths },
     timeout,
   );
@@ -77,12 +71,7 @@ export const runnerStart: Handler = async (io, root, args) => {
     return EXIT_INVALID;
   }
   try {
-    const lifecycle = systemLifecycle(
-      paths,
-      game.repo,
-      usesAppAdapter(layout) ? APP_COORDINATOR_CLI_RANGE : undefined,
-      layout.mode !== "delivery",
-    );
+    const lifecycle = systemLifecycle(paths, game.repo, layout.mode !== "delivery");
     const result = await startRunner(lifecycle, {
       appId: game.id,
       paths,

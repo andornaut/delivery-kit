@@ -70,8 +70,8 @@ describe("recent delivery", () => {
     const bus = paths();
     mkdirSync(bus.dir, { recursive: true });
     writeFileSync(bus.lastPushSha, current);
-    const fields = { at: "2026-12-12T12:00:00Z", detail: "", game: "fixture" };
-    const disabled = formatLine(makeEvent(fields, "deploy_disabled", current), true);
+    const fields = { appId: "fixture", at: "2026-12-12T12:00:00Z", detail: "" };
+    const disabled = formatLine(makeEvent(fields, "deploy_disabled", current));
     const previousSuccess = formatLine(makeEvent(fields, "deploy_success", previous));
     const incomplete = formatLine(makeEvent(fields, "deploy_failure", current)).trimEnd();
     writeFileSync(bus.eventsLog, previousSuccess + disabled + incomplete);
@@ -139,17 +139,17 @@ describe("status report", () => {
       for (const [version, supported] of [
         ["1.2.0", false],
         ["2.0.1", false],
-        ["3.0.0", true],
-        ["3.4.2", true],
-        ["4.0.2", true],
-        ["5.0.0", true],
-        ["6.0.0", true],
-        ["7.0.0", true],
+        ["3.0.0", false],
+        ["3.4.2", false],
+        ["4.0.2", false],
+        ["5.0.0", false],
+        ["6.0.0", false],
+        ["7.0.0", false],
         ["8.0.0", true],
         ["9.0.0", true],
         ["10.0.0", true],
         ["11.0.0", true],
-        ["12.0.0", false],
+        ["12.0.0", true],
       ] as const) {
         writeFileSync(
           bus.seam,

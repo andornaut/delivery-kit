@@ -1,6 +1,6 @@
 # Protected Cloudflare delivery
 
-A game includes the [caller fixture](https://github.com/andornaut/delivery-kit/blob/v10.0.0/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
+An app includes the [caller fixture](https://github.com/andornaut/delivery-kit/blob/v10.0.0/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
 at .github/workflows/delivery-artifact.yml and replaces its placeholder pin
 with an approved full Delivery Kit commit. It calls .github/workflows/cloudflare-delivery.yml
 on main pushes. Keep the outer job name Protected delivery and the inner names
@@ -12,7 +12,7 @@ qualified job names.
 | Input              | Meaning                                                                                                                                                                                 |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes main and the admission marker.                                                                                            |
-| build_command      | Locked install and release build, run in the exact game checkout without production credentials.                                                                                        |
+| build_command      | Locked install and release build, run in the exact app checkout without production credentials.                                                                                         |
 | build_output       | Game-relative Build Output version directory that build_command writes, default .cloudflare/output/v1. Set it when the build writes elsewhere, such as under a non-root Vite root.      |
 | worker_name        | Required Worker name. The Build Output must declare exactly this name.                                                                                                                  |
 | required_checks    | JSON array with workflow and jobs fields. Each workflow is a filename in .github/workflows. Defaults to AI attributions in ai-attributions.yml and Changes, Lint, and Test in test.yml. |
@@ -113,7 +113,7 @@ and check verification before upload.
 ## Deployable data and tools
 
 The uncredentialed build job provides pinned Docker 29.10.2 and Buildx 0.39.1
-with the Docker driver for capped app builds. The game's build_command runs
+with the Docker driver for capped app builds. The app's build_command runs
 its locked install and its Vite build with `@cloudflare/vite-plugin`, which
 writes a Build Output v1 tree. The build job validates that tree and packs it.
 It does not run `cf build`, which reads only `.cloudflare/output` at the
@@ -143,14 +143,14 @@ no other top-level entries or Workers, no links, special or hard-linked files,
 and no `.env*`, `.dev.vars*`, `.cloudflare`, `.wrangler`, `.git`, `.github`,
 `.npmrc`, `node_modules` or TypeScript project files at any depth. Size and
 entry-count limits apply to the whole tree. The worker_name check refuses a
-Worker that the plugin named after the Vite root instead of the game.
+Worker that the plugin named after the Vite root instead of the app.
 
 The protected job checks out the reusable workflow's repository at
 job.workflow_sha using GitHub's job context. It installs the checked-in lock
 for `cf` 1.1.0 with lifecycle scripts disabled. It validates the downloaded
 artifact again and moves the Build Output into a new directory that contains
-only `.cloudflare/output/v1/`. No game files, `.env` files or package files
-reach that directory, and no game code runs in the protected job.
+only `.cloudflare/output/v1/`. No app files, `.env` files or package files
+reach that directory, and no app code runs in the protected job.
 
 cf runs from that directory with only PATH, a new empty HOME,
 `CF_SEND_TELEMETRY=false` and, for the upload, `CLOUDFLARE_API_TOKEN`. No other

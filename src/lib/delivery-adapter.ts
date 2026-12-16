@@ -1,6 +1,6 @@
 // Consumer-owned workspace, authorization and check-config protocol.
 import { spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 
 import { readJsonIfExists } from "./durable.ts";
@@ -23,7 +23,6 @@ interface AdapterBinding {
 export interface AdapterWorkspace extends AdapterBinding {
   readonly mode: "adapter";
   readonly configFile: string;
-  readonly legacyWire: boolean;
   readonly config: {
     readonly apps: Readonly<Record<string, DeliveryApp>>;
     readonly timezone: string;
@@ -101,31 +100,33 @@ function readApps(value: unknown): Record<string, DeliveryApp> {
   return Object.fromEntries(apps);
 }
 
-/** Verify a coordinated adapter against the existing app paths and schedule during migration. */
+/** Verify a coordinated adapter against the canonical app paths and schedule. */
 function checkProjection(
   root: string,
   apps: AdapterWorkspace["config"]["apps"],
   timezone: string,
   wakeMinutes: readonly number[],
-): { readonly configFile?: string; readonly legacyWire: boolean } {
-  const canonical = join(root, "coordination-kit.json");
-  const canonicalConfig = readJsonIfExists(canonical);
-  const configFile = canonicalConfig === undefined ? join(root, "config.json") : canonical;
-  const value = canonicalConfig ?? readJsonIfExists(configFile);
+): string | undefined {
+  const configFile = join(root, "coordination-kit.json");
+  const value = readJsonIfExists(configFile);
   if (value === undefined) {
-    return { legacyWire: false };
+    if (lstatSync(join(root, "config.json"), { throwIfNoEntry: false }) !== undefined) {
+      throw new Error("configure coordinated delivery in coordination-kit.json");
+    }
+    return undefined;
   }
-  if (!isRecord(value)) {
+  if (!isRecord(value) || value.schema !== 1) {
     throw new Error(`${configFile}: expected a coordinated workspace`);
   }
-  if (canonicalConfig !== undefined && Object.hasOwn(value, "project")) {
+  if (Object.hasOwn(value, "games") || Object.hasOwn(value, "appStateDir")) {
+    throw new Error(`${configFile}: use apps and the canonical apps state directory`);
+  }
+  if (Object.hasOwn(value, "project")) {
     const project = value.project;
     const id = isRecord(project) && typeof project.id === "string" ? project.id : undefined;
     const app = id === undefined ? undefined : apps[id];
     if (
-      value.schema !== 1 ||
       Object.hasOwn(value, "apps") ||
-      Object.hasOwn(value, "games") ||
       app === undefined ||
       Object.keys(apps).length !== 1 ||
       timezone !== "UTC" ||
@@ -136,10 +137,9 @@ function checkProjection(
     ) {
       throw new Error("adapter paths or identity differ from the standalone project");
     }
-    return { configFile, legacyWire: false };
+    return configFile;
   }
-  const legacyWire = !Object.hasOwn(value, "apps");
-  const entries = legacyWire ? value.games : value.apps;
+  const { apps: entries } = value;
   if (
     !isRecord(entries) ||
     value.timezone !== timezone ||
@@ -152,13 +152,8 @@ function checkProjection(
   if (ids.length !== Object.keys(apps).length) {
     throw new Error("adapter app inventory differs from the existing coordinated workspace");
   }
-  const stateRoot =
-    value.appStateRoot ?? (canonicalConfig === undefined ? "var" : ".coordination-kit");
-  const stateDir = legacyWire ? "games" : (value.appStateDir ?? "apps");
-  if (
-    (stateRoot !== "var" && stateRoot !== ".coordination-kit") ||
-    (stateDir !== "games" && stateDir !== "apps")
-  ) {
+  const stateRoot = value.appStateRoot ?? ".coordination-kit";
+  if (stateRoot !== "var" && stateRoot !== ".coordination-kit") {
     throw new Error("invalid coordinated workspace state path");
   }
   for (const id of ids) {
@@ -170,12 +165,12 @@ function checkProjection(
       typeof entry.path !== "string" ||
       resolve(root, entry.path) !== app.repo ||
       app.name !== entry.name ||
-      app.busDir !== join(root, stateRoot, stateDir, id, "bus")
+      app.busDir !== join(root, stateRoot, "apps", id, "bus")
     ) {
       throw new Error(`adapter paths or identity differ for ${id}`);
     }
   }
-  return { configFile, legacyWire };
+  return configFile;
 }
 
 export function readAdapterWorkspace(
@@ -222,8 +217,7 @@ export function readAdapterWorkspace(
   return {
     ...binding,
     config: { apps: entries, timezone, wakeMinutes: minutes },
-    configFile: projection.configFile ?? configFile,
-    legacyWire: projection.legacyWire,
+    configFile: projection ?? configFile,
     mode: "adapter",
   };
 }

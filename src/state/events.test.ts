@@ -75,26 +75,15 @@ describe("the event type table", () => {
 });
 
 describe("event lines", () => {
-  it("reads app identities without changing event IDs and rejects contradictory aliases", () => {
-    const original = makeEvent({ at: "x", detail: "", game: GAME }, "push", SHA);
-    const { game, ...fields } = original;
-    expect(parseLine(JSON.stringify({ ...fields, appId: game }))).toEqual({
-      ...original,
-      appId: game,
-    });
-    expect(parseLine(JSON.stringify({ ...original, appId: game }))?.id).toBe(original.id);
-    expect(parseLine(JSON.stringify({ ...original, appId: "another-app" }))).toBeUndefined();
-    expect(parseLine(JSON.stringify({ ...original, appId: null }))).toBeUndefined();
+  it("requires appId and refuses an event carrying the retired identity field", () => {
+    const event = makeEvent({ appId: GAME, at: "x", detail: "" }, "push", SHA);
+    const { appId, ...fields } = event;
+    expect(parseLine(formatLine(event))).toEqual(event);
+    expect(parseLine(JSON.stringify({ ...fields, game: appId }))).toBeUndefined();
+    expect(parseLine(JSON.stringify({ ...event, game: appId }))).toBeUndefined();
   });
 
-  it("changes only the identity field name when writing app rows", () => {
-    const event = makeEvent({ at: "x", detail: "detail", game: GAME }, "attempt", "k");
-    const legacy = `${JSON.stringify(event)}\n`;
-    expect(formatLine(event)).toBe(legacy);
-    expect(formatLine(event, true)).toBe(legacy.replace('"game":', '"appId":'));
-  });
-
-  it("derives the ID from game, type and key", () => {
+  it("derives the ID from app ID, type and key", () => {
     expect(eventId(GAME, "push", SHA)).toBe(
       createHash("sha256").update(`${GAME}\npush\n${SHA}`).digest("hex"),
     );
@@ -103,14 +92,14 @@ describe("event lines", () => {
 
   it("writes every field and sets sha only for a commit key", () => {
     const event = makeEvent(
-      { at: "2026-11-18T21:30:00Z", detail: "pushed", game: GAME },
+      { appId: GAME, at: "2026-11-18T21:30:00Z", detail: "pushed" },
       "push",
       SHA,
     );
     expect(parseLine(formatLine(event).trimEnd())).toEqual({
+      appId: GAME,
       at: "2026-11-18T21:30:00Z",
       detail: "pushed",
-      game: GAME,
       id: eventId(GAME, "push", SHA),
       key: SHA,
       kind: "push",
@@ -120,12 +109,12 @@ describe("event lines", () => {
       type: "push",
       work: null,
     });
-    const slot = makeEvent({ at: "x", detail: "", game: GAME }, "scheduled-status", "1800000000");
+    const slot = makeEvent({ appId: GAME, at: "x", detail: "" }, "scheduled-status", "1800000000");
     expect(slot.sha).toBeNull();
     expect(Object.keys(event)).toEqual([
       "schema",
       "id",
-      "game",
+      "appId",
       "kind",
       "type",
       "key",
@@ -144,9 +133,9 @@ describe("event lines", () => {
     { kind: "runner", status: null, type: "retired-kind" },
   ])("reads a historical schema-1 $type record", ({ kind, status, type }) => {
     const event = {
+      appId: GAME,
       at: "1970-01-01T00:00:00Z",
       detail: "Archie bus: imported event",
-      game: GAME,
       id: eventId(GAME, type, SHA),
       key: SHA,
       kind,
@@ -160,16 +149,16 @@ describe("event lines", () => {
   });
 
   it("keeps a short line whole and newline-terminated", () => {
-    const event = makeEvent({ at: "x", detail: "short", game: GAME }, "attempt", "k");
+    const event = makeEvent({ appId: GAME, at: "x", detail: "short" }, "attempt", "k");
     const line = formatLine(event);
     expect(line.endsWith("\n")).toBe(true);
     expect(line.slice(0, -1)).not.toContain("\n");
     expect(parseLine(line.slice(0, -1))?.detail).toBe("short");
   });
 
-  it.each([false, true])("cuts a long detail below the line limit with app mode %s", (appMode) => {
+  it("cuts a long detail below the line limit", () => {
     const detail = `${"é".repeat(3000)}${"\u{1F600}".repeat(500)}`;
-    const line = formatLine(makeEvent({ at: "x", detail, game: GAME }, "attempt", "k"), appMode);
+    const line = formatLine(makeEvent({ appId: GAME, at: "x", detail }, "attempt", "k"));
     expect(Buffer.byteLength(line, "utf8")).toBeLessThan(LINE_LIMIT);
     expect(Buffer.byteLength(line, "utf8")).toBeGreaterThan(LINE_LIMIT - 16);
     const parsed = parseLine(line.slice(0, -1));
@@ -179,7 +168,7 @@ describe("event lines", () => {
 
   it("refuses a line that cannot fit even without its detail", () => {
     const event = makeEvent(
-      { at: "x", detail: "d", game: GAME },
+      { appId: GAME, at: "x", detail: "d" },
       "attempt",
       "k".repeat(LINE_LIMIT),
     );

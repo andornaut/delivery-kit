@@ -289,7 +289,7 @@ export class Workspace {
       execFileSync("/usr/bin/git", ["-C", this.coordinator, "init", "-q", "-b", "main"], {
         env: this.baseEnv(),
       });
-      writeFileSync(join(this.coordinator, ".gitignore"), "/var/\n");
+      writeFileSync(join(this.coordinator, ".gitignore"), "/var/\n/.coordination-kit/\n");
     }
     const target = join(this.coordinator, "node_modules", "@andornaut", "coordination-kit");
     rmSync(target, { force: true, recursive: true });

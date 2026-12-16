@@ -209,7 +209,6 @@ export function controlReport(
 export function statusReport(
   paths: BusPaths,
   repo?: string,
-  cliRange?: string,
   requireEventIngest = true,
   workspace?: string,
 ): StatusReport {
@@ -275,7 +274,7 @@ export function statusReport(
   const config = status === "current" && identity !== null ? configStatus(identity) : null;
   const loopHeld = lockHeld(paths.loopLock);
   const token = status === "current" && typeof identity?.token === "string" ? identity.token : null;
-  const coordinatorCli = coordinatorCliReport(paths.seam, cliRange);
+  const coordinatorCli = coordinatorCliReport(paths.seam);
   const adoption = observerAdoption(paths, token, coordinatorCli.supported);
   return {
     config_status: config,

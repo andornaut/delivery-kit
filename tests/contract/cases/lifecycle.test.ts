@@ -104,7 +104,7 @@ suite("runner lifecycle", () => {
   );
 
   contract(
-    "uses the adapter at the old bus and refuses operator and path mismatches",
+    "uses the adapter at the canonical bus and refuses operator and path mismatches",
     async () => {
       const ws = workspace({ layout: "migrated-apps" });
       quiet(ws);

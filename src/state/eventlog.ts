@@ -41,8 +41,7 @@ const GIT_TIMEOUT_MS = 10_000;
 
 interface EventLogOptions {
   readonly paths: BusPaths;
-  readonly game: string;
-  readonly appMode?: boolean;
+  readonly appId: string;
   /** The game checkout, for the work range. */
   readonly repo: string;
   /** Epoch seconds. */
@@ -257,7 +256,7 @@ export class EventLog {
     if (this.#tailSuspect) {
       this.#repairTail();
     }
-    this.#write(formatLine(event, this.#options.appMode));
+    this.#write(formatLine(event));
     this.#ids.add(event.id);
     const completed = this.#fold(event);
     if (completed !== undefined && completed !== this.#lastComplete) {
@@ -286,12 +285,12 @@ export class EventLog {
   ): boolean {
     try {
       this.open();
-      const { game } = this.#options;
-      if (this.#ids.has(eventId(game, type, key))) {
+      const { appId } = this.#options;
+      if (this.#ids.has(eventId(appId, type, key))) {
         return false;
       }
       const event = makeEvent(
-        { at: this.#at(), detail: cleanDetail(detail), game, sha, work: this.#work(type, sha) },
+        { appId, at: this.#at(), detail: cleanDetail(detail), sha, work: this.#work(type, sha) },
         type,
         key,
       );

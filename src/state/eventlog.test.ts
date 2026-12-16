@@ -31,7 +31,7 @@ const NOW = 1_800_000_000;
 interface Harness {
   readonly test: TestGame;
   readonly lines: string[];
-  readonly log: (appMode?: boolean) => EventLog;
+  readonly log: () => EventLog;
   readonly paths: ReturnType<typeof busPaths>;
 }
 
@@ -40,10 +40,9 @@ function harness(test: TestGame = makeGame()): Harness {
   const paths = busPaths(test.game.busDir);
   return {
     lines,
-    log: (appMode) =>
+    log: () =>
       new EventLog({
-        appMode: appMode ?? false,
-        game: GAME,
+        appId: GAME,
         log: (line) => lines.push(line),
         now: () => NOW,
         paths,
@@ -98,7 +97,7 @@ describe("EventLog appends", () => {
       {
         at: "2027-01-15T08:00:00Z",
         detail: "Archie bus: pushed",
-        game: GAME,
+        appId: GAME,
         id: eventId(GAME, "push", SHA),
         key: SHA,
         kind: "push",
@@ -112,7 +111,7 @@ describe("EventLog appends", () => {
       {
         at: "2027-01-15T08:00:00Z",
         detail: "Archie bus: captured",
-        game: GAME,
+        appId: GAME,
         id: eventId(GAME, "attempt-captured", "1800000000"),
         key: "1800000000",
         kind: "attempt",
@@ -144,26 +143,28 @@ describe("EventLog appends", () => {
     ]);
   });
 
-  it("keeps the cursor and commit progress across mixed game and app rows", () => {
+  it("keeps the cursor and commit progress across app rows", () => {
     const h = harness();
     expect(h.log().append("push", SHA, "pushed")).toBe(true);
-    const legacyBytes = readFileSync(h.paths.eventsLog, "utf8");
-    writeCursor(h, Buffer.byteLength(legacyBytes));
+    const initialBytes = readFileSync(h.paths.eventsLog, "utf8");
+    writeCursor(h, Buffer.byteLength(initialBytes));
     const cursor = readFileSync(h.paths.eventsCursor, "utf8");
 
-    const app = h.log(true);
+    const app = h.log();
     expect(app.append("push", SHA, "already pushed")).toBe(false);
     expect(app.append("ci_success", SHA, "green")).toBe(true);
-    const mixed = readFileSync(h.paths.eventsLog, "utf8");
-    expect(mixed.startsWith(legacyBytes)).toBe(true);
+    const extended = readFileSync(h.paths.eventsLog, "utf8");
+    expect(extended.startsWith(initialBytes)).toBe(true);
     expect(rawLines(h)[1]).toContain(`"appId":"${GAME}"`);
     expect(rawLines(h)[1]).not.toContain('"game"');
     expect(eventLogReport(h.paths)).toMatchObject({
-      blockers: [`events_uningested:${Buffer.byteLength(mixed) - Buffer.byteLength(legacyBytes)}`],
+      blockers: [
+        `events_uningested:${Buffer.byteLength(extended) - Buffer.byteLength(initialBytes)}`,
+      ],
     });
     expect(readFileSync(h.paths.eventsCursor, "utf8")).toBe(cursor);
 
-    const restarted = h.log(true);
+    const restarted = h.log();
     expect(restarted.append("ci_success", SHA, "already green")).toBe(false);
     expect(restarted.append("deploy_success", SHA, "deployed")).toBe(true);
     expect(readFileSync(h.paths.lastCompleteSha, "utf8")).toBe(`${SHA}\n`);
@@ -196,7 +197,7 @@ describe("EventLog appends", () => {
 
 describe("EventLog rotation", () => {
   function fill(h: Harness, bytes: number): number {
-    const event = makeEvent({ at: "x", detail: "d".repeat(900), game: GAME }, "attempt", "fill");
+    const event = makeEvent({ appId: GAME, at: "x", detail: "d".repeat(900) }, "attempt", "fill");
     const line = `${JSON.stringify(event)}\n`;
     writeFileSync(h.paths.eventsLog, line.repeat(Math.ceil(bytes / line.length)));
     return readFileSync(h.paths.eventsLog).length;
@@ -220,7 +221,7 @@ describe("EventLog rotation", () => {
     const other = join(h.paths.dir, "events.1799999999.jsonl");
     writeFileSync(
       other,
-      `${JSON.stringify(makeEvent({ at: "x", detail: "", game: GAME }, "attempt", "old"))}\n`,
+      `${JSON.stringify(makeEvent({ appId: GAME, at: "x", detail: "" }, "attempt", "old"))}\n`,
     );
     writeCursor(h, size, other);
     h.log().append("push", SHA, "pushed");
@@ -248,7 +249,7 @@ describe("EventLog rotation", () => {
 describe("EventLog torn last line", () => {
   it("completes a torn line that is a whole event and keeps its ID deduplicated", () => {
     const h = harness();
-    const event = makeEvent({ at: "x", detail: "pushed", game: GAME }, "push", SHA);
+    const event = makeEvent({ appId: GAME, at: "x", detail: "pushed" }, "push", SHA);
     writeFileSync(h.paths.eventsLog, JSON.stringify(event));
     const log = h.log();
     log.open();
@@ -259,7 +260,7 @@ describe("EventLog torn last line", () => {
 
   it("terminates any other fragment so the next event starts its own line", () => {
     const h = harness();
-    const whole = makeEvent({ at: "x", detail: "attempt", game: GAME }, "attempt", "k");
+    const whole = makeEvent({ appId: GAME, at: "x", detail: "attempt" }, "attempt", "k");
     writeFileSync(h.paths.eventsLog, `${JSON.stringify(whole)}\n{"schema":1,"id":"ab`);
     const log = h.log();
     log.open();

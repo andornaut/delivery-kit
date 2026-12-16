@@ -22,7 +22,7 @@ export interface Events {
   ingest(): void;
 }
 
-/** A game's configuration with the schedule timezone resolved from config.json when omitted. */
+/** Application configuration with its resolved schedule timezone. */
 type BusConfig = ProjectConfig & {
   readonly schedule: ProjectConfig["schedule"] & { readonly timezone: string };
 };
@@ -32,7 +32,6 @@ interface DeliveryWorkspace {
   readonly root: string;
   readonly mode: "legacy" | "app" | "standalone" | "delivery" | "adapter";
   readonly adapterPath?: string;
-  readonly legacyWire?: boolean;
   readonly config: {
     readonly timezone: string;
     readonly wakeMinutes: readonly number[];
@@ -142,16 +141,11 @@ export function busContext(
     timezone: config.schedule.timezone ?? layout.config.timezone,
   };
   const clock = options.clock ?? systemClock;
-  const appMode =
-    layout.mode === "app" ||
-    layout.mode === "delivery" ||
-    (layout.mode === "adapter" && layout.legacyWire !== true);
   const coordinator =
     options.coordinator ??
     (layout.mode === "delivery"
       ? NO_COORDINATOR
       : new CoordinatorCli({
-          appMode,
           ...(layout.adapterPath === undefined ? {} : { cliPath: layout.adapterPath }),
           ...(options.coordinatorDispatch === undefined
             ? {}
@@ -173,8 +167,7 @@ export function busContext(
       options.events ??
       busEvents(
         new EventLog({
-          appMode,
-          game: game.id,
+          appId: game.id,
           log,
           now: () => clock.now(),
           paths,

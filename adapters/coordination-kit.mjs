@@ -12,10 +12,9 @@ import {
 
 const { appLayout, loadLayout, readRegistry, RegistryMissing, resolveConversation } = registryApi;
 
-// Trusted configuration can retain stored keys across a public rename.
 function resolveConfiguredRole(registry, name) {
-  if (Object.hasOwn(registry.roles, name)) return name;
-  return (registryApi.resolvePublicRole ?? registryApi.resolveRole)(registry, name);
+  if (!Object.hasOwn(registry.roles, name)) throw new Error(`no registered role named ${name}`);
+  return name;
 }
 
 function workspace(layout) {
@@ -104,23 +103,33 @@ function forwardsToCoordinationKit(args) {
   );
 }
 
-function dispatch(workspaceRoot, args) {
-  if (forwardsToCoordinationKit(args)) {
-    const cli = join(workspaceRoot, "node_modules/@andornaut/coordination-kit/dist/cli.js");
-    const result = spawnSync(process.execPath, [cli, "--root", workspaceRoot, ...args], {
-      cwd: workspaceRoot,
-      stdio: "inherit",
-    });
-    if (result.error) throw result.error;
-    return result.status ?? 1;
-  }
+function forward(workspaceRoot, args) {
+  const cli = join(workspaceRoot, "node_modules/@andornaut/coordination-kit/dist/cli.js");
+  const result = spawnSync(process.execPath, [cli, "--root", workspaceRoot, ...args], {
+    cwd: workspaceRoot,
+    stdio: "inherit",
+  });
+  if (result.error) throw result.error;
+  return result.status ?? 1;
+}
 
+function dispatch(workspaceRoot, args) {
+  const forwards = forwardsToCoordinationKit(args);
+  if (forwards && args[0] === "--version") return forward(workspaceRoot, args);
   const layout = loadLayout(workspaceRoot);
+  if (layout.configFile !== join(workspaceRoot, "coordination-kit.json")) {
+    throw new Error("configure coordinated delivery in coordination-kit.json");
+  }
+  if (Object.hasOwn(layout.config, "appStateDir")) {
+    throw new Error("use the canonical apps state directory");
+  }
   const standaloneApp =
     layout.mode === "standalone" && Object.keys(layout.config.apps).length === 1;
   if (layout.mode !== "app" && !standaloneApp) {
     throw new Error("expected a coordinated app workspace or a standalone delivery app");
   }
+  if (forwards) return forward(workspaceRoot, args);
+
   const [command, option, appId, modifier] = args;
   let response;
   if (command === "workspace" && option === "--json" && args.length === 2) {

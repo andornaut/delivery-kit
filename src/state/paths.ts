@@ -1,4 +1,4 @@
-// The bus state layout under var/games/<g>/bus/. File names and encodings are persisted game
+// The bus state layout under apps/<id>/bus/. File names and encodings are persisted app
 // state.
 import { lstatSync } from "node:fs";
 import { join } from "node:path";

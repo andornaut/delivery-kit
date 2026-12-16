@@ -1,11 +1,11 @@
 // The runner event log schema (coordination-kit 2.0): one JSON object per line in
-// var/games/<g>/bus/events.jsonl, the ingest cursor in bus/events.cursor, and the table that maps
+// var/apps/<id>/bus/events.jsonl, the ingest cursor in bus/events.cursor, and the table that maps
 // every event type the runner appends to its family and status. The runner is the only writer of
 // the log; coordination-kit's `events ingest` is the only writer of the cursor. Every schema detail
 // lives here so a contract change touches one module.
 import { createHash } from "node:crypto";
 
-import { isRecord, wireAppId } from "../lib/values.ts";
+import { isRecord } from "../lib/values.ts";
 
 const EVENT_SCHEMA = 1;
 export const EVENTS_FILE = "events.jsonl";
@@ -72,14 +72,14 @@ export function completesDeploy(family: EventFamily): boolean {
 }
 
 /** At most one event per (game, type, key). */
-export function eventId(game: string, type: string, key: string): string {
-  return createHash("sha256").update(`${game}\n${type}\n${key}`, "utf8").digest("hex");
+export function eventId(appId: string, type: string, key: string): string {
+  return createHash("sha256").update(`${appId}\n${type}\n${key}`, "utf8").digest("hex");
 }
 
 export interface RunnerEvent {
   readonly schema: typeof EVENT_SCHEMA;
   readonly id: string;
-  readonly game: string;
+  readonly appId: string;
   readonly kind: EventKind;
   readonly type: string;
   readonly key: string;
@@ -93,7 +93,7 @@ export interface RunnerEvent {
 /** Build an event, deriving `sha` from a commit key when omitted. */
 export function makeEvent(
   fields: {
-    readonly game: string;
+    readonly appId: string;
     readonly at: string;
     readonly detail: string;
     readonly sha?: string | null;
@@ -107,8 +107,8 @@ export function makeEvent(
   /* eslint-disable sort-keys */
   return {
     schema: EVENT_SCHEMA,
-    id: eventId(fields.game, type, key),
-    game: fields.game,
+    id: eventId(fields.appId, type, key),
+    appId: fields.appId,
     kind: family.kind,
     type,
     key,
@@ -131,19 +131,15 @@ export function cleanDetail(text: string): string {
  * The event as one newline-terminated line under LINE_LIMIT bytes. A detail that does not fit is
  * cut at a character boundary and marked with TRUNCATED; the other fields are never cut.
  */
-export function formatLine(event: RunnerEvent, appMode = false): string {
-  const { game, id, schema, ...rest } = event;
-  // Keep the identity in the same position in both schema-1 formats.
-  // eslint-disable-next-line sort-keys
-  const wire = appMode ? { schema, id, appId: game, ...rest } : event;
-  const line = `${JSON.stringify(wire)}\n`;
+export function formatLine(event: RunnerEvent): string {
+  const line = `${JSON.stringify(event)}\n`;
   if (Buffer.byteLength(line, "utf8") < LINE_LIMIT) {
     return line;
   }
   const characters = Array.from(event.detail);
   const fits = (count: number): string | undefined => {
     const detail = `${characters.slice(0, count).join("")}${TRUNCATED}`;
-    const candidate = `${JSON.stringify({ ...wire, detail })}\n`;
+    const candidate = `${JSON.stringify({ ...event, detail })}\n`;
     return Buffer.byteLength(candidate, "utf8") < LINE_LIMIT ? candidate : undefined;
   };
   if (fits(0) === undefined) {
@@ -180,11 +176,10 @@ export function parseLine(text: string): RunnerEvent | undefined {
   ) {
     return undefined;
   }
-  const appId = wireAppId(value);
-  if (appId === undefined) {
+  if (typeof value.appId !== "string" || Object.hasOwn(value, "game")) {
     return undefined;
   }
-  return (value.game === undefined ? { ...value, game: appId } : value) as unknown as RunnerEvent;
+  return value as unknown as RunnerEvent;
 }
 
 /** bus/events.cursor, written atomically by `events ingest` and read-only for the runner. */

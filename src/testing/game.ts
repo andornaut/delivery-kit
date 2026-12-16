@@ -14,15 +14,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import {
-  type GameLayout,
-  gameLayout,
-  type Layout,
-  loadLayout,
-} from "../../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
+import { appLayout, type Layout, loadLayout } from "../commands/game.ts";
 import type { Clock } from "../lib/clock.ts";
 import { type Exec, type ExecResult, type ExecSpec, spawnExec } from "../lib/exec.ts";
 import { type ProjectConfig, validateProjectConfig } from "../lib/project-config.ts";
+import type { DeliveryApp } from "../lib/workspace.ts";
 import { type BusContext, busContext, type Events } from "../runner/context.ts";
 import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "../runner/post-push/remote-deploy.ts";
 import type { Coordinator } from "../seam/coordinator.ts";
@@ -334,7 +330,7 @@ export function gateDocker(fake: GateFake = {}): FakeChild {
 export interface TestGame {
   readonly base: string;
   readonly layout: Layout;
-  readonly game: GameLayout;
+  readonly game: DeliveryApp;
   readonly config: ProjectConfig;
   readonly origin: string;
   /** The game checkout the bus integrates in. */
@@ -347,8 +343,8 @@ export function makeGame(
   const { base, root } = makeFixture();
   const config = projectConfig("Archie") as Record<string, Record<string, unknown>>;
   overrides(config);
-  const layout = loadLayout(root);
-  const game = gameLayout(layout, GAME);
+  const layout = loadLayout(root, {});
+  const game = appLayout(layout, GAME);
   writeFileSync(game.configFile, `${JSON.stringify(config, null, 2)}\n`);
   const origin = join(base, "origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
