@@ -32,6 +32,18 @@ function selectCoordinationAdapter(ws: Workspace): void {
   });
 }
 
+function invokeCoordinationAdapter(ws: Workspace, args: string[]) {
+  const adapter = join(
+    ws.coordinator,
+    "node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs",
+  );
+  return execute({
+    argv: [process.execPath, adapter, "--root", ws.coordinator, ...args],
+    cwd: ws.coordinator,
+    env: ws.baseEnv(),
+  });
+}
+
 function grant(ws: Workspace, role: string, permissions: string[]) {
   return { [role]: { apps: { [ws.game]: permissions }, workspace: [] } };
 }
@@ -172,19 +184,16 @@ suite("standalone delivery with configured roles", () => {
         expect(ws.readJson("seam.json")).toMatchObject({ distSha256, version });
 
         ws.updateCoordinatorConfig({ wakeMinutes: [] });
-        const adapter = join(
-          ws.coordinator,
-          "node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs",
-        );
         const cursor = ws.readJson("events.cursor");
         expect(cursor.offset).toBe(Buffer.byteLength(ws.read("events.jsonl")));
-        for (const entry of [child, adapter]) {
-          const invoke = (args: string[]) =>
-            execute({
-              argv: [process.execPath, entry, "--root", ws.coordinator, ...args],
-              cwd: ws.coordinator,
-              env: ws.baseEnv(),
-            });
+        const invokeChild = (args: string[]) =>
+          execute({
+            argv: [process.execPath, child, "--root", ws.coordinator, ...args],
+            cwd: ws.coordinator,
+            env: ws.baseEnv(),
+          });
+        const invokeAdapter = (args: string[]) => invokeCoordinationAdapter(ws, args);
+        for (const invoke of [invokeChild, invokeAdapter]) {
           const identity = await invoke(["--version", "--json"]);
           expect(identity.code, identity.stderr).toBe(0);
           expect(JSON.parse(identity.stdout)).toEqual({ distSha256, schema: 1, version });
@@ -214,11 +223,16 @@ suite("standalone delivery with configured roles", () => {
           expect(ws.readJson("events.cursor")).toEqual(cursor);
           expect(ws.exists("events.quarantine.jsonl")).toBe(false);
         }
-        const projected = await execute({
-          argv: [process.execPath, adapter, "--root", ws.coordinator, "workspace", "--json"],
-          cwd: ws.coordinator,
-          env: ws.baseEnv(),
-        });
+        for (const args of [
+          [...ingestArgs, "--native-id", CLAUDE_OPERATOR],
+          ["msg", "done", ws.game],
+        ]) {
+          const refused = await invokeAdapter(args);
+          expect(refused.code).toBe(1);
+          expect(refused.stdout).toBe("");
+          expect(refused.stderr).toContain("unsupported adapter command");
+        }
+        const projected = await invokeAdapter(["workspace", "--json"]);
         expect(projected.code, projected.stderr).toBe(0);
         expect(JSON.parse(projected.stdout)).toMatchObject({
           apps: { [ws.game]: { busDir: ws.state, repo: ws.repo } },
@@ -351,6 +365,49 @@ suite("trusted app delivery", () => {
       expect(JSON.parse(request.stdout)).toMatchObject({ id: "trusted-request", state: "pending" });
     },
   );
+
+  contract("projects the migrated bus path and validates report role bindings", async () => {
+    const ws = workspace({
+      deliveryState: null,
+      layout: "migrated-apps",
+      roles: ["publisher", "reviewer"],
+      sharedRoles: [],
+    });
+    selectCoordinationAdapter(ws);
+    configure(ws, "Fixture", "publisher", ["17"]);
+    const registry = {
+      ...ws.registry(),
+      roles: {
+        publisher: { conversations: { claude: CLAUDE_OPERATOR } },
+        reviewer: { conversations: { claude: REVIEWER } },
+      },
+    };
+    ws.writeRegistry(registry);
+    const projected = await invokeCoordinationAdapter(ws, ["workspace", "--json"]);
+    expect(projected.code, projected.stderr).toBe(0);
+    expect(JSON.parse(projected.stdout)).toMatchObject({
+      apps: { [ws.game]: { busDir: ws.state, configFile: ws.configFile, repo: ws.repo } },
+    });
+
+    const checkReports = async (recipient: string) => {
+      writeJson(ws.configFile, {
+        ...ws.config,
+        reports: { ...ws.config.reports, recipient, workerParents: ["reviewer"] },
+      });
+      const result = await invokeCoordinationAdapter(ws, ["check-config", "--app", ws.game]);
+      expect(result.code, result.stderr).toBe(0);
+      return (JSON.parse(result.stdout) as { problems: string[] }).problems;
+    };
+    expect(await checkReports("publisher")).toEqual([]);
+    expect(await checkReports("unknown")).toEqual([expect.stringContaining("unknown")]);
+    ws.writeRegistry({
+      ...registry,
+      roles: { ...registry.roles, reviewer: { conversations: {} } },
+    });
+    expect(await checkReports("publisher")).toEqual([
+      expect.stringMatching(/workerParents\/0.*canonical conversation UUID/),
+    ]);
+  });
 
   contract.each(["malformed file", "dangling symlink"] as const)(
     "refuses a retired admission pin that is a %s before dispatch",
