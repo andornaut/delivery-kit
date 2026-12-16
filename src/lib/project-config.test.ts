@@ -29,6 +29,53 @@ describe("validateProjectConfig", () => {
     expect(validateProjectConfig(projectConfig("Archie")).gate.install).toBe("npm ci");
   });
 
+  it("fills both omitted sections for the Games Workspace profile", () => {
+    const profiled: Json = { ...projectConfig("Archie"), profile: "games-workspace" };
+    delete profiled.ci;
+    delete profiled.resources;
+    expect(validateProjectConfig(profiled)).toMatchObject({
+      ci: {
+        pollSeconds: 60,
+        requiredNames: ["AI attributions", "Changes", "Lint", "Test"],
+        timeoutSeconds: 1800,
+      },
+      resources: { cpus: 4, loadLimit: 30, memoryMiB: 4096 },
+    });
+    expect(profiled).not.toHaveProperty("ci");
+    expect(profiled).not.toHaveProperty("resources");
+  });
+
+  it("preserves explicit profile overrides, including a zero load limit", () => {
+    const config = validateProjectConfig({
+      ...projectConfig("Archie"),
+      ci: { requiredNames: ["Custom"], timeoutSeconds: 240 },
+      profile: "games-workspace",
+      resources: { cpus: 2, loadLimit: 0, memoryMiB: 2048 },
+    });
+    expect(config.ci).toEqual({
+      pollSeconds: 60,
+      requiredNames: ["Custom"],
+      timeoutSeconds: 240,
+    });
+    expect(config.resources).toEqual({ cpus: 2, loadLimit: 0, memoryMiB: 2048 });
+  });
+
+  it.each([
+    [{ profile: "unknown" }, "/profile"],
+    [{ profile: null }, "/profile"],
+    [{ ci: null }, "/ci"],
+    [{ resources: [] }, "/resources"],
+    [{ ci: { requiredNames: [] } }, "/ci/requiredNames"],
+    [{ ci: { pollSeconds: 0 } }, "/ci/pollSeconds"],
+    [{ resources: { memoryMiB: null } }, "/resources/memoryMiB"],
+    [{ resources: { maxWorkers: 4 } }, "/resources/maxWorkers"],
+  ])("rejects invalid profile input %j", (override, pointer) => {
+    const issues = issuesFor((config) =>
+      Object.assign(config, { profile: "games-workspace", ...override }),
+    );
+    expect(issues.some((issue) => issue.startsWith(`${pointer}:`))).toBe(true);
+  });
+
   it("requires explicit integer memory in MiB from 6 through 8192", () => {
     for (const memoryMiB of [6, 8192]) {
       expect(issuesFor((config) => (section(config, "resources").memoryMiB = memoryMiB))).toEqual(

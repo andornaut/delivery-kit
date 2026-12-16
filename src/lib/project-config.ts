@@ -13,6 +13,7 @@ import {
   Issues,
   type Json,
 } from "./validate.ts";
+import { isRecord } from "./values.ts";
 
 export interface GateStep {
   readonly name: string;
@@ -221,11 +222,39 @@ function checkReports(issues: Issues, value: unknown): void {
   }
 }
 
-const SECTIONS = ["schema", "git", "schedule", "gate", "resources", "ci", "deploy", "reports"];
+const SECTIONS = ["schema", "git", "schedule", "gate", "deploy", "reports"];
+const PROFILE = "games-workspace";
 
-/** Every section present, no other top-level key, and schema 1. */
+function applyProfile(value: Json): Json {
+  const { ci, resources, ...config } = value;
+  return {
+    ...config,
+    ci:
+      ci === undefined || isRecord(ci)
+        ? {
+            pollSeconds: 60,
+            requiredNames: ["AI attributions", "Changes", "Lint", "Test"],
+            timeoutSeconds: 1800,
+            ...ci,
+          }
+        : ci,
+    resources:
+      resources === undefined || isRecord(resources)
+        ? { cpus: 4, loadLimit: 30, memoryMiB: 4096, ...resources }
+        : resources,
+  };
+}
+
 function checkShape(issues: Issues, value: unknown): value is Json {
-  if (!checkObject(issues, "", { required: SECTIONS }, value)) {
+  const usesProfile = isRecord(value) && value.profile === PROFILE;
+  const settings = ["ci", "resources"];
+  const shape = usesProfile
+    ? { optional: ["profile", ...settings], required: SECTIONS }
+    : { optional: ["profile"], required: [...SECTIONS, ...settings] };
+  if (isRecord(value) && Object.hasOwn(value, "profile")) {
+    checkEnum(issues, "/profile", [PROFILE], value.profile);
+  }
+  if (!checkObject(issues, "", shape, value)) {
     return false;
   }
   if (value.schema !== 1) {
@@ -240,17 +269,20 @@ export function validateProjectConfig(
   subject = "delivery-kit.json",
 ): ProjectConfig {
   const issues = new Issues();
+  let resolved = value;
   if (checkShape(issues, value)) {
-    checkGit(issues, value.git);
-    checkSchedule(issues, value.schedule);
-    checkGate(issues, value.gate);
-    checkResources(issues, value.resources);
-    checkCi(issues, value.ci);
-    checkDeploy(issues, value.deploy);
-    checkReports(issues, value.reports);
+    const config = value.profile === PROFILE ? applyProfile(value) : value;
+    resolved = config;
+    checkGit(issues, config.git);
+    checkSchedule(issues, config.schedule);
+    checkGate(issues, config.gate);
+    checkResources(issues, config.resources);
+    checkCi(issues, config.ci);
+    checkDeploy(issues, config.deploy);
+    checkReports(issues, config.reports);
   }
   issues.throwIfAny(subject);
-  return value as unknown as ProjectConfig;
+  return resolved as ProjectConfig;
 }
 
 export function loadProjectConfig(path: string): ProjectConfig {

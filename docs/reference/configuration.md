@@ -141,7 +141,7 @@ or the [game example](https://github.com/andornaut/delivery-kit/blob/main/exampl
   gates with no steps. The canonical order is `check`, `lint`, `test`, `build`, then app-specific
   steps such as `art`.
 - `resources`: `cpus` (integer 1 to 4), `memoryMiB` (integer 6 to 8192) and `loadLimit` (a
-  number 0 to 30), all required. Gate containers receive `--memory <memoryMiB>m`, in MiB. CPU and
+  number 0 to 30). Gate containers receive `--memory <memoryMiB>m`, in MiB. CPU and
   memory limits cap execution; only the one-minute load controls admission. A departure starts only below
   `loadLimit`. At or above it, the departure re-checks the one-minute load every 60 seconds and
   starts once the load is below the limit, up to 15 minutes from the scheduled slot or the start
@@ -165,3 +165,32 @@ or the [game example](https://github.com/andornaut/delivery-kit/blob/main/exampl
   requires it. When the workspace registry exists, `check-config` resolves the recipient and each
   worker parent as registry roles. Every listed worker parent must have a canonical conversation
   UUID that no other listed parent shares.
+
+### Games Workspace profile
+
+Set `"profile": "games-workspace"` in a schema 1 app config to supply these defaults:
+
+| Section     | Field            | Default                                      |
+| ----------- | ---------------- | -------------------------------------------- |
+| `ci`        | `requiredNames`  | `AI attributions`, `Changes`, `Lint`, `Test` |
+| `ci`        | `pollSeconds`    | 60                                           |
+| `ci`        | `timeoutSeconds` | 1800                                         |
+| `resources` | `cpus`           | 4                                            |
+| `resources` | `memoryMiB`      | 4096                                         |
+| `resources` | `loadLimit`      | 30                                           |
+
+Add the profile to an existing config and remove fields that match its defaults.
+Omit either section when all its fields match. For example, to keep an explicit
+90-second CI poll interval, retain these fields alongside the other required
+app settings:
+
+```json
+{
+  "profile": "games-workspace",
+  "ci": { "pollSeconds": 90 }
+}
+```
+
+Explicit fields override defaults and follow the usual validation rules. A
+`requiredNames` override replaces the entire list. Without a profile, both
+sections and all their fields are required.
