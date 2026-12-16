@@ -14,11 +14,6 @@ import { COORDINATOR_CLI, KIT_ROOT, type Workspace, writeJson } from "../lib/wor
 const CLAUDE_OPERATOR = "00000000-0000-4000-8000-000000000101";
 const CODEX_OPERATOR = "00000000-0000-4000-8000-000000000202";
 const REVIEWER = "00000000-0000-4000-8000-000000000203";
-const OPERATE = "delivery:operate";
-const REVIEW = "review:deliver";
-const INGEST = "events:ingest";
-const RUNNER_GRANTS = [OPERATE, REVIEW, INGEST];
-
 function selectCoordinationAdapter(ws: Workspace): void {
   ws.installReleasedCoordinatorCli("coordination-kit-app-fixture");
   const directory = "node_modules/@andornaut/delivery-kit";
@@ -42,10 +37,6 @@ function invokeCoordinationAdapter(ws: Workspace, args: string[]) {
     cwd: ws.coordinator,
     env: ws.baseEnv(),
   });
-}
-
-function grant(ws: Workspace, role: string, permissions: string[]) {
-  return { [role]: { apps: { [ws.game]: permissions }, workspace: [] } };
 }
 
 function configure(ws: Workspace, name: string, recipient: string, departures: string[]): void {
@@ -276,15 +267,7 @@ suite("standalone delivery with configured roles", () => {
           "ledger/reviewer": { conversations: { claude: REVIEWER } },
         },
       });
-      catalog.updateCoordinatorConfig({
-        permissions: {
-          ...grant(catalog, publisher, RUNNER_GRANTS),
-          ...grant(ledger, releaser, [OPERATE]),
-        },
-      });
-      catalog.env.CLAUDE_CODE_SESSION_ID = CLAUDE_OPERATOR;
-      ledger.env.CODEX_THREAD_ID = CODEX_OPERATOR;
-      catalog.installReleasedCoordinatorCli();
+      selectCoordinationAdapter(catalog);
       await enable(catalog, publisher);
       await enable(ledger, releaser);
       const check = await execute(impl.bare(catalog, ["check-config"]));
@@ -422,7 +405,7 @@ suite("trusted app delivery", () => {
       const result = await invokeCoordinationAdapter(ws, args);
       expect(result.code).toBe(1);
       expect(result.stdout).toBe("");
-      expect(result.stderr).toContain("canonical apps state directory");
+      expect(result.stderr).toContain("/appStateDir: unknown key");
     }
   });
 

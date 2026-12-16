@@ -5,18 +5,13 @@ import { join } from "node:path";
 
 import {
   appLayout,
-  isPermitted,
   loadLayout,
   readRegistry,
   RegistryMissing,
-  resolveConversation,
-  resolveHarness,
   resolveRole,
 } from "@andornaut/coordination-kit/build/registry";
 import { readRoleRoute, routeRecipient } from "@andornaut/coordination-kit/build/review";
 import { addressedRoles, loadReportsConfig } from "@andornaut/coordination-kit/build/shared";
-
-const nativeVariables = { claude: "CLAUDE_CODE_SESSION_ID", codex: "CODEX_THREAD_ID" };
 
 function registryIfPresent(layout) {
   try {
@@ -29,7 +24,7 @@ function registryIfPresent(layout) {
   }
 }
 
-function authorize(layout, appId, supervising) {
+function authorize(layout, appId) {
   appLayout(layout, appId);
   if (process.env.DELIVERY_FIXTURE_AUTH === "implicit") {
     const requester = process.env.DELIVERY_FIXTURE_REQUESTER;
@@ -44,20 +39,8 @@ function authorize(layout, appId, supervising) {
   if (!role) {
     throw new Error("no fixture operator");
   }
-  const nativeId = process.env[nativeVariables[resolveHarness(registry, role)]];
-  const matches = Object.keys(registry.roles).filter((key) => {
-    const id = process.env[nativeVariables[resolveHarness(registry, key)]];
-    return id !== undefined && resolveConversation(registry, key) === id;
-  });
-  const actor = { nativeId: nativeId ?? null, role };
-  if (
-    matches.length !== 1 ||
-    matches[0] !== role ||
-    !isPermitted(layout, registry, actor, "delivery:operate", appId) ||
-    (supervising &&
-      (!isPermitted(layout, registry, actor, "review:deliver", appId) ||
-        !isPermitted(layout, registry, actor, "events:ingest", appId)))
-  ) {
+  const owner = registry.roles[role];
+  if (owner?.ownership !== "active" || owner.phase === "held" || owner.phase === "source-held") {
     throw new Error("fixture operator authorization denied");
   }
   return { appId, role, schema: 1 };
@@ -103,7 +86,7 @@ function main([flag, root, ...args]) {
     return result.status ?? 1;
   }
   const layout = loadLayout(root);
-  const [command, , appId, option] = args;
+  const [command, , appId] = args;
   let result;
   if (command === "workspace") {
     const { timezone, wakeMinutes } = layout.config;
@@ -115,7 +98,7 @@ function main([flag, root, ...args]) {
     );
     result = { apps, schema: 1, timezone, wakeMinutes };
   } else if (command === "authorize") {
-    result = authorize(layout, appId, option === "--supervise");
+    result = authorize(layout, appId);
   } else if (command === "check-config") {
     result = checkConfig(layout, appId);
   } else {

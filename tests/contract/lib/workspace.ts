@@ -253,7 +253,6 @@ export class Workspace {
       wakeMinutes: [20, 50],
       appStateRoot: "var",
       apps: { [this.game]: entry },
-      permissions: {},
       kits: {},
       sharedRoles: options.sharedRoles ?? [
         "game-coordinator",

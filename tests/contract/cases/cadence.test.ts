@@ -6,6 +6,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { loadLayout } from "@andornaut/coordination-kit/build/registry";
+import { Store } from "@andornaut/coordination-kit/build/store";
 import { expect } from "vitest";
 
 import { cli, execute, impl, type Runner, startRunner, startRunnerAt } from "../lib/adapter.ts";
@@ -389,7 +391,7 @@ suite("review cadence", () => {
   );
 
   contract.skipIf(RELEASED_SUPPORTED !== true)(
-    "the released coordination-kit CLI lists one COMPLETE for a gated departure with deployment disabled",
+    "the released coordination-kit CLI records one completion for a gated departure with deployment disabled",
     async () => {
       const ws = workspace();
       cadenceGame(ws);
@@ -424,36 +426,18 @@ suite("review cadence", () => {
       expect(ws.exists("events.quarantine.jsonl") ? ws.read("events.quarantine.jsonl") : "").toBe(
         "",
       );
-      const history = await execute({
-        argv: [
-          process.execPath,
-          join(ws.coordinator, COORDINATOR_CLI),
-          "--root",
-          ws.coordinator,
-          "msg",
-          "history",
-          "--role",
-          RECIPIENT_ROLE,
-          "--include-body",
-          "--native-id",
-          RECIPIENT,
-        ],
-        cwd: ws.coordinator,
-        env: ws.baseEnv(),
-      });
-      expect(history.code, history.stderr).toBe(0);
-      const { events } = JSON.parse(history.stdout) as {
-        events: { kind: string; detail: { body?: string; to?: string } }[];
-      };
-      const bodies = events
-        .filter((event) => event.kind === "msg.sent" && event.detail.to === RECIPIENT_ROLE)
-        .map((event) => event.detail.body)
-        .filter((body) => body?.includes(`bus: COMPLETE ${sha}`));
-      expect(bodies).toEqual([
-        expect.stringContaining(
-          `bus: COMPLETE ${sha}: gate ok, push ok, ci ok, deploy deploy_disabled (skipped)`,
-        ),
-      ]);
+      const store = Store.readLayout({ env: process.env }, loadLayout(ws.coordinator));
+      expect(store).not.toBeNull();
+      try {
+        expect(store?.events({ kinds: ["bus.complete"] })).toMatchObject([
+          {
+            key: `bus.complete:${ws.game}:${sha}`,
+            payload: { appId: ws.game, messageId: null, sha, source: "derived" },
+          },
+        ]);
+      } finally {
+        store?.close();
+      }
     },
     CASE_TIMEOUT_MS,
   );

@@ -24,7 +24,6 @@ function coordinatorConfig(): Record<string, unknown> {
       },
     },
     kits: { "art-kit": { path: "../art-kit" }, "delivery-kit": { path: "../delivery-kit" } },
-    permissions: {},
     schema: 1,
     sharedRoles: ["game-coordinator", "art-kit", "delivery-kit", "game-kit"],
     timezone: "America/Toronto",

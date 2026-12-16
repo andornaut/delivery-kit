@@ -118,25 +118,24 @@ describe("check-config", () => {
     expect(result.err).toContain("no registered role named chibis-way-home/tech");
   });
 
-  it("validates .coordination-kit/route.json and names the exact edit for a schema 1 route", async () => {
+  it("validates a schema 3 review route and refuses the retired schema", async () => {
     const { root } = makeFixture();
     withRegistry(root);
     const layout = loadLayout(root);
     mkdirSync(layout.varDir, { recursive: true });
     const route = {
       host: "archies-dog-walks",
+      recipient: "game-coordinator",
       state: "active",
       targets: ["archies-dog-walks/tech"],
     };
-    writeFixtureJson(layout.routeFile, { ...route, schema: 2 });
+    writeFixtureJson(layout.routeFile, { ...route, schema: 3 });
     expect((await run(root, "check-config")).code).toBe(EXIT_OK);
     writeFixtureJson(layout.routeFile, { ...route, monitor: "game-coordinator", schema: 1 });
     const legacy = await run(root, "check-config");
     expect(legacy.code).toBe(EXIT_INVALID);
-    expect(legacy.err).toContain(
-      '.coordination-kit/route.json: review route schema 1 is not supported: remove "monitor" and set "schema" to 2',
-    );
-    writeFixtureJson(layout.routeFile, { ...route, schema: 2, targets: ["game-coordinator"] });
+    expect(legacy.err).toContain(".coordination-kit/route.json: invalid review route schema");
+    writeFixtureJson(layout.routeFile, { ...route, schema: 3, targets: ["game-coordinator"] });
     expect((await run(root, "check-config")).err).toContain(
       "active route targets must not include the recipient game-coordinator",
     );
@@ -167,7 +166,7 @@ describe("check-config", () => {
     renameSync(join(root, "coordination-kit.json"), join(root, "config.json"));
     const result = await run(root, "check-config");
     expect(result.code).toBe(EXIT_INVALID);
-    expect(result.err).toContain("configure coordinated delivery in coordination-kit.json");
+    expect(result.err).toContain("fixture-delivery-adapter.mjs: workspace failed");
   });
 
   it("limits checks to the selected app", async () => {
