@@ -18,7 +18,6 @@ import { COORDINATOR_CLI, KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
 const RECIPIENT = "00000000-0000-4000-8000-000000000002";
 const RECIPIENT_ROLE = "game-coordinator";
-const COORDINATOR_FIXTURE = "coordination-kit-app-fixture";
 const RANGE = ">=18.0.0 <19.0.0";
 /** The released coordinator CLI pinned by the contract fixture. */
 const RELEASED_SUPPORTED = (() => {
@@ -28,7 +27,8 @@ const RELEASED_SUPPORTED = (() => {
       "tests",
       "contract",
       "node_modules",
-      COORDINATOR_FIXTURE,
+      "@andornaut",
+      "coordination-kit",
       "package.json",
     );
     const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version: string };
@@ -262,7 +262,7 @@ suite("review cadence", () => {
     async () => {
       const ws = workspace();
       cadenceGame(ws);
-      ws.installReleasedCoordinatorCli(COORDINATOR_FIXTURE);
+      ws.installReleasedCoordinatorCli();
       const cliPath = join(ws.coordinator, COORDINATOR_CLI);
       const { version } = JSON.parse(
         readFileSync(join(dirname(dirname(cliPath)), "package.json"), "utf8"),
@@ -292,7 +292,7 @@ suite("review cadence", () => {
     async () => {
       const ws = workspace();
       cadenceGame(ws);
-      ws.installReleasedCoordinatorCli(COORDINATOR_FIXTURE);
+      ws.installReleasedCoordinatorCli();
       const cliPath = join(ws.coordinator, COORDINATOR_CLI);
       const { version } = JSON.parse(
         readFileSync(join(dirname(dirname(cliPath)), "package.json"), "utf8"),
@@ -397,7 +397,7 @@ suite("review cadence", () => {
       cadenceGame(ws);
       const previousDeployment = "c".repeat(40) + "\n";
       ws.write("last-deploy.sha", previousDeployment);
-      ws.installReleasedCoordinatorCli(COORDINATOR_FIXTURE);
+      ws.installReleasedCoordinatorCli();
       impl.offer(ws, ["bus/feature"]);
       const drained = (): boolean =>
         ws.exists("events.cursor") &&

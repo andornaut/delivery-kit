@@ -37,18 +37,18 @@ free of `coordination-kit.json`, legacy `config.json`, and
 
 ## One app with Coordination Kit
 
-This example uses Coordination Kit 16.0.0 and Delivery Kit 12.2.0.
+This setup uses Coordination Kit 18.0.0 and Delivery Kit 13.0.0.
 Install both packages in the same workspace using exact release archives.
 [Pin Delivery Kit](upgrading.md#install-and-pin) and select its optional
 [coordinated adapter](../reference/configuration.md#optional-coordinated-adapter).
 Workspace Kit is optional.
 
 For an app without an npm manifest, use
-[Coordination Kit's archive installer](https://github.com/andornaut/coordination-kit/blob/v16.0.0/docs/guides/getting-started.md#install-pinned-archives-in-a-checkout).
+[Coordination Kit's archive installer](https://github.com/andornaut/coordination-kit/blob/v18.0.0/docs/guides/getting-started.md#install-pinned-archives-in-a-checkout).
 Pin both kits in `tool-pins.json` and run the installer from that workspace.
 
-Use Coordination Kit's [app workspace setup](https://github.com/andornaut/coordination-kit/blob/v16.0.0/docs/reference/configuration.md#start-an-app-workspace) with the app at `.`.
-Follow the [registry seed procedure](https://github.com/andornaut/coordination-kit/blob/v16.0.0/docs/reference/configuration.md#registry-seed-example).
+Use Coordination Kit's [app workspace setup](https://github.com/andornaut/coordination-kit/blob/v18.0.0/docs/reference/configuration.md#start-an-app-workspace) with the app at `.`.
+Follow the [registry seed procedure](https://github.com/andornaut/coordination-kit/blob/v18.0.0/docs/reference/configuration.md#registry-seed-example).
 Bind the operator's conversation and set that role as `operations.<app>.busOwner`.
 The configured owner must be active and unheld. Ordinary commands rely on
 trusted workspace write access.
@@ -73,7 +73,7 @@ operator role and leave `reports.workerParents` empty for a solo operator.
 If supplied, `reports.project` must match the app name.
 
 Set `wakeMinutes` to `[]` for event ingestion without automatic reviews.
-To schedule reviews, configure a [Coordination Kit review route](https://github.com/andornaut/coordination-kit/blob/v16.0.0/docs/reference/review.md#review-route)
+To schedule reviews, configure a [Coordination Kit review route](https://github.com/andornaut/coordination-kit/blob/v18.0.0/docs/reference/review.md#review-route)
 and set the review minutes.
 
 For upgrades, follow the [runner replacement boundary](upgrading.md#install-and-pin).
@@ -82,8 +82,7 @@ before changing the configured owner.
 
 ## Add delivery to an existing standalone Coordination Kit project
 
-Use Coordination Kit 14.3.0 and Delivery Kit 12.1.0 or compatible later
-versions. Keep the existing `project` configuration. Add the
+Use Coordination Kit 18.0.0 and Delivery Kit 13.0.0. Keep the existing `project` configuration. Add the
 coordinated adapter selector from the example above and `delivery-kit.json`
 in the same checkout. The selector exposes the existing project ID as the
 delivery app and keeps task IDs, the journal and unqualified role keys in

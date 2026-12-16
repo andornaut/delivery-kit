@@ -15,7 +15,7 @@ const CLAUDE_OPERATOR = "00000000-0000-4000-8000-000000000101";
 const CODEX_OPERATOR = "00000000-0000-4000-8000-000000000202";
 const REVIEWER = "00000000-0000-4000-8000-000000000203";
 function selectCoordinationAdapter(ws: Workspace): void {
-  ws.installReleasedCoordinatorCli("coordination-kit-app-fixture");
+  ws.installReleasedCoordinatorCli();
   const directory = "node_modules/@andornaut/delivery-kit";
   const adapter = "adapters/coordination-kit.mjs";
   const target = join(ws.coordinator, directory, adapter);
