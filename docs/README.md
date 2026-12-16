@@ -1,16 +1,18 @@
 # Documentation
 
-Each app keeps `delivery-kit.json` in its repository. Select `delivery-workspace.json`
-for standalone delivery or `delivery-adapter.json` for coordinated delivery. A single app
-can use its repository as the workspace root. See [configuration](reference/configuration.md)
-for bus paths.
+Delivery Kit owns delivery schedules, one-off requests, runner and gate
+operation, CI observation and deployment receipts.
 
-[Coordination Kit](https://github.com/andornaut/coordination-kit) owns the role registry,
-durable messages and work store. Its optional Delivery Kit adapter handles operator
-authorization, scheduled reviews and [event ingestion](reference/runner.md#event-log).
+- [Guides](guides/README.md) covers installation, standalone and coordinated setup, upgrades and releases.
+- [Reference](reference/README.md) documents commands, configuration, runtime state and APIs.
 
-- [Guides](guides/README.md) covers installation, upgrades, development and releases.
-- [Reference](reference/README.md) documents the CLI, configuration, runner, state and APIs.
+## Related kits
+
+- Coordination Kit owns [role bindings](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md),
+  [work records](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/work-files.md)
+  and [scheduled review delivery](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/review.md).
+  Delivery Kit calls the selected adapter for reviews and event ingestion.
+- Workspace Kit owns registered agent session planning and startup. See [Workspace Kit](https://github.com/andornaut/workspace-kit).
 
 ## Design and work
 

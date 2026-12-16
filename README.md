@@ -5,27 +5,15 @@
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Delivery Kit runs scheduled and ad hoc trunk-based Git delivery for one or
-several apps. Run it standalone or add the optional Coordination Kit adapter
-for shared ownership, event ingestion and scheduled reviews.
-
-The runner gates the configured local branch in an isolated container and
-fast-forwards the remote to the exact checked commit. GitHub Actions builds
-and deploys admitted Cloudflare releases. The runner records the exact CI and
-deployment outcomes. Eligible [docs-only ranges](docs/reference/runner.md#departures)
-push and watch CI without gating or deploying.
-
-Apps supply their own build commands and can use any implementation language.
-The Delivery Kit CLI requires Node.js. Hosted CI observation uses GitHub
-Actions, and the supplied production deployment workflow targets Cloudflare.
+more apps. It gates an exact commit in an isolated container, pushes it by
+fast-forward and records hosted CI and deployment outcomes. The supplied
+GitHub Actions workflow deploys admitted Cloudflare releases.
 
 ## Documentation
 
-- [Single-app setup](docs/guides/single-app.md)
-- [Install and pin](docs/guides/upgrading.md#install-and-pin)
-- [Commands](docs/reference/commands.md)
-- [Configuration](docs/reference/configuration.md)
-- [Development and releases](docs/guides/developing.md)
-- [Documentation index](docs/README.md)
+- [Standalone setup](docs/guides/single-app.md#delivery-kit-alone) runs delivery from the app checkout.
+- [Coordinated setup](docs/guides/single-app.md#one-app-with-coordination-kit) adds the optional Coordination Kit adapter.
+- [Documentation index](docs/README.md) covers installation, operation and reference contracts.
 
 ## Licence
 
