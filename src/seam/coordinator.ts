@@ -6,7 +6,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 
-import { APP_COORDINATOR_CLI_RANGE, COORDINATOR_CLI_RANGE, satisfies } from "../compatibility.ts";
+import { APP_COORDINATOR_CLI_RANGE, satisfies } from "../compatibility.ts";
 import { isFile } from "../lib/files.ts";
 import { type CliIdentity, writeSeamRecord } from "../state/seam.ts";
 import {
@@ -191,7 +191,6 @@ function cliFileKey(path: string): string | undefined {
 export class CoordinatorCli implements Coordinator {
   readonly #options: CoordinatorOptions;
   readonly #cliPath: string;
-  readonly #range: string;
   readonly #stop = new AbortController();
   readonly #running = new Set<Promise<unknown>>();
   #identity: (CliIdentity & { readonly supported: boolean }) | undefined;
@@ -205,7 +204,6 @@ export class CoordinatorCli implements Coordinator {
   constructor(options: CoordinatorOptions) {
     this.#options = options;
     this.#cliPath = options.cliPath ?? join(options.root, COORDINATOR_CLI);
-    this.#range = options.appMode === true ? APP_COORDINATOR_CLI_RANGE : COORDINATOR_CLI_RANGE;
   }
 
   #execute<T>(
@@ -252,13 +250,13 @@ export class CoordinatorCli implements Coordinator {
 
   /** Record a CLI identity: log it when it changes and keep bus/seam.json current. */
   #note(cli: CliIdentity): boolean {
-    const supported = satisfies(this.#range, cli.version);
+    const supported = satisfies(APP_COORDINATOR_CLI_RANGE, cli.version);
     const previous = this.#identity;
     if (previous?.version !== cli.version || previous.distSha256 !== cli.distSha256) {
       this.#identity = { ...cli, supported };
       const range = supported
-        ? `, inside ${this.#range}`
-        : ` is outside ${this.#range}; reviews and event delivery defer`;
+        ? `, inside ${APP_COORDINATOR_CLI_RANGE}`
+        : ` is outside ${APP_COORDINATOR_CLI_RANGE}; reviews and event delivery defer`;
       this.#options.log(`bus: coordinator CLI ${describeIdentity(cli)}${range}`);
     }
     // One durable write per identity change, then at most one a minute for seenAt.
@@ -287,7 +285,7 @@ export class CoordinatorCli implements Coordinator {
   #outOfRange(cli: CliIdentity): SeamResult {
     return {
       claimed: true,
-      detail: `coordinator CLI ${cli.version} is outside ${this.#range}`,
+      detail: `coordinator CLI ${cli.version} is outside ${APP_COORDINATOR_CLI_RANGE}`,
       reason: CLI_VERSION,
       status: "deferred",
     };
@@ -303,10 +301,8 @@ export class CoordinatorCli implements Coordinator {
     const file = this.#options.dispatch === undefined ? cliFileKey(this.#cliPath) : undefined;
     const prior = this.#identity;
     // An adapter can forward to a CLI that changes independently of its own file. Probe it
-    // fresh, as in app mode. Direct legacy CLI calls can reuse an unchanged identity.
-    let identity: CliIdentity;
+    // fresh. Direct CLI calls can reuse an unchanged identity.
     if (
-      this.#options.appMode === true ||
       this.#options.cliPath !== undefined ||
       prior?.supported !== true ||
       file === undefined ||
@@ -316,22 +312,15 @@ export class CoordinatorCli implements Coordinator {
       if ("claimed" in probed) {
         return probed;
       }
-      identity = probed;
-    } else {
-      identity = prior;
     }
-    const app = satisfies(APP_COORDINATOR_CLI_RANGE, identity.version);
-    const flag = app ? "--app" : "--game";
     const args =
       expected.kind === "review-deliver"
-        ? ["review", "deliver", flag, expected.game, "--slot", expected.slot]
-        : ["events", "ingest", flag, expected.game];
-    return this.#execute(args, signal, (spawned) =>
-      this.#reviewOrIngestResult(expected, app, spawned),
-    );
+        ? ["review", "deliver", "--app", expected.appId, "--slot", expected.slot]
+        : ["events", "ingest", "--app", expected.appId];
+    return this.#execute(args, signal, (spawned) => this.#reviewOrIngestResult(expected, spawned));
   }
 
-  #reviewOrIngestResult(expected: Expected, app: boolean, spawned: Spawned): SeamOutcome {
+  #reviewOrIngestResult(expected: Expected, spawned: Spawned): SeamOutcome {
     if (spawned.kind === "missing") {
       return this.#unavailable();
     }
@@ -345,7 +334,7 @@ export class CoordinatorCli implements Coordinator {
         why: `exit ${spawned.code}${stderr === "" ? "" : `: ${stderr}`}`,
       };
     }
-    const result = parseResult(expected, app ? "appId" : "game", spawned.stdout);
+    const result = parseResult(expected, spawned.stdout);
     if (!result.claimed || result.cli === undefined) {
       return result;
     }
@@ -384,8 +373,8 @@ export class CoordinatorCli implements Coordinator {
 
   review(slot: number, signal?: AbortSignal): Promise<SeamOutcome> {
     const iso = slotIso(this.#options.timezone, slot);
-    const { game } = this.#options;
-    return this.#call({ game, kind: "review-deliver", slot: iso }, signal);
+    const { game: appId } = this.#options;
+    return this.#call({ appId, kind: "review-deliver", slot: iso }, signal);
   }
 
   async probe(signal?: AbortSignal): Promise<CliIdentity | undefined> {
@@ -421,7 +410,7 @@ export class CoordinatorCli implements Coordinator {
         // Each ingest follows the previous one; a request meanwhile runs exactly one more.
         // eslint-disable-next-line no-await-in-loop
         const outcome = await this.#call({
-          game: this.#options.game,
+          appId: this.#options.game,
           kind: "events-ingest",
         });
         this.#logIngest(outcome);

@@ -27,19 +27,17 @@ afterEach(() => {
 function fixture(
   control?: Record<string, unknown>,
   timeoutMs?: number,
-  appMode = false,
   dispatch?: CoordinatorDispatch,
 ) {
   const root = mkdtempSync(join(tmpdir(), "seam-"));
   roots.push(root);
   if (control !== undefined) {
-    installCoordinator(root, { distSha256: SHA, ...control });
+    installCoordinator(root, { distSha256: SHA, selector: "--app", version: "7.8.0", ...control });
   }
   const lines: string[] = [];
   const seamFile = join(root, "seam.json");
   let now = SLOT;
   const cli = new CoordinatorCli({
-    appMode,
     game: GAME,
     log: (line) => lines.push(line),
     now: () => now,
@@ -58,6 +56,10 @@ function fixture(
     root,
     seamFile,
   };
+}
+
+function scriptAppCoordinator(root: string, control: Record<string, unknown>): void {
+  scriptCoordinator(root, { selector: "--app", version: "7.8.0", ...control });
 }
 
 async function until(condition: () => boolean, ms = 10_000): Promise<void> {
@@ -96,7 +98,7 @@ function reviewRecords(root: string): string[] {
 }
 
 describe("selected coordinator dispatch", () => {
-  const identity = { distSha256: SHA, version: "3.0.0" };
+  const identity = { distSha256: SHA, version: "7.8.0" };
   const reviewIdentity = { ...identity, distSha256: "d".repeat(64) };
   const version = { code: 0, stderr: "", stdout: JSON.stringify({ ...identity, schema: 1 }) };
 
@@ -107,7 +109,7 @@ describe("selected coordinator dispatch", () => {
       stdout: JSON.stringify({
         cli: reviewIdentity,
         detail: "review delivered",
-        game: GAME,
+        appId: GAME,
         kind: "review-deliver",
         reason: null,
         schema: 1,
@@ -119,43 +121,33 @@ describe("selected coordinator dispatch", () => {
 
   it("validates the version and review and writes each identity within admission", async () => {
     const calls: (readonly string[])[] = [];
-    const { cli, seamFile } = fixture(
-      undefined,
-      undefined,
-      false,
-      async (args, _signal, consume) => {
-        calls.push(args);
-        const probe = args[0] === "--version";
-        const result = consume(probe ? version : reviewResult());
-        expect(JSON.parse(readFileSync(seamFile, "utf8"))).toMatchObject(
-          probe ? identity : reviewIdentity,
-        );
-        return result;
-      },
-    );
+    const { cli, seamFile } = fixture(undefined, undefined, async (args, _signal, consume) => {
+      calls.push(args);
+      const probe = args[0] === "--version";
+      const result = consume(probe ? version : reviewResult());
+      expect(JSON.parse(readFileSync(seamFile, "utf8"))).toMatchObject(
+        probe ? identity : reviewIdentity,
+      );
+      return result;
+    });
 
     expect(await cli.review(SLOT)).toMatchObject({ cli: reviewIdentity, status: "delivered" });
     expect(calls).toEqual([
       ["--version", "--json"],
-      ["review", "deliver", "--game", GAME, "--slot", ISO],
+      ["review", "deliver", "--app", GAME, "--slot", ISO],
     ]);
   });
 
   it("rejects bad review output and dispatcher failures without using an installed CLI", async () => {
-    const { cli, root, seamFile } = fixture(
-      {},
-      undefined,
-      false,
-      async (args, _signal, consume) => {
-        if (args[0] === "--version") {
-          return consume(version);
-        }
-        if (args.includes(ISO)) {
-          return consume(reviewResult("wrong slot"));
-        }
-        throw new Error("entry refused");
-      },
-    );
+    const { cli, root, seamFile } = fixture({}, undefined, async (args, _signal, consume) => {
+      if (args[0] === "--version") {
+        return consume(version);
+      }
+      if (args.includes(ISO)) {
+        return consume(reviewResult("wrong slot"));
+      }
+      throw new Error("entry refused");
+    });
 
     expect(await cli.review(SLOT)).toEqual({
       claimed: false,
@@ -174,7 +166,7 @@ describe("selected coordinator dispatch", () => {
     const release = Promise.withResolvers<void>();
     const consumed = Promise.withResolvers<void>();
     const settle = Promise.withResolvers<void>();
-    const { cli } = fixture(undefined, undefined, false, async (args, signal, consume) => {
+    const { cli } = fixture(undefined, undefined, async (args, signal, consume) => {
       if (args[0] === "--version") {
         return consume(version);
       }
@@ -212,7 +204,7 @@ describe("review deliver", () => {
     });
     expect(await cli.review(SLOT)).toEqual({
       claimed: true,
-      cli: { distSha256: SHA, version: "3.0.0" },
+      cli: { distSha256: SHA, version: "7.8.0" },
       detail: "brief r-1 sent to game-coordinator",
       reason: null,
       status: "delivered",
@@ -220,20 +212,20 @@ describe("review deliver", () => {
     expect(coordinatorCalls(root)).toEqual([
       { args: ["--version", "--json"], cwd: root, execPath: process.execPath, root },
       {
-        args: ["review", "deliver", "--game", GAME, "--slot", ISO],
+        args: ["review", "deliver", "--app", GAME, "--slot", ISO],
         cwd: root,
         execPath: process.execPath,
         root,
       },
     ]);
     expect(lines).toEqual([
-      `bus: coordinator CLI 3.0.0 (dist sha256 ${SHA}), inside >=3.0.0 <12.0.0`,
+      `bus: coordinator CLI 7.8.0 (dist sha256 ${SHA}), inside >=7.8.0 <18.0.0`,
     ]);
     expect(JSON.parse(readFileSync(seamFile, "utf8"))).toEqual({
       distSha256: SHA,
       schema: 1,
       seenAt: SEEN,
-      version: "3.0.0",
+      version: "7.8.0",
     });
     // A repeat call is the CLI's no-op: it returns the recorded outcome.
     expect(await cli.review(SLOT)).toMatchObject({ status: "delivered" });
@@ -268,21 +260,21 @@ describe("review deliver", () => {
     [{ stdout: '{"schema":1}\n{"schema":1}' }, "stdout holds more than one line"],
     [{ override: { schema: 2 } }, "malformed result: schema is not 1"],
     [{ override: { kind: "events-ingest" } }, "malformed result: kind is not review-deliver"],
-    [{ override: { game: "other-game" } }, "malformed result: game differs"],
+    [{ override: { appId: "other-app" } }, "malformed result: app ID differs"],
     // The same instant in another form is not the slot that was sent.
     [{ override: { slot: "2026-11-04T03:20:00Z" } }, "malformed result: slot differs"],
     [{ override: { status: "blocked" } }, "malformed result: status"],
     [{ override: { reason: "Not A Token" } }, "malformed result: reason"],
     [{ override: { reason: null, status: "deferred" } }, "malformed result: reason is null"],
     [{ override: { detail: 1 } }, "malformed result: detail"],
-    [{ override: { cli: { version: "3.0.0" } } }, "malformed result: cli"],
+    [{ override: { cli: { version: "7.8.0" } } }, "malformed result: cli"],
   ])("claims no delivery for %j", async (review, why) => {
     const { cli, lines, seamFile } = fixture({ review });
     const outcome = await cli.review(SLOT);
     expect(outcome.claimed).toBe(false);
     expect(outcome.claimed ? "" : outcome.why).toContain(why);
     expect(lines).toEqual([
-      `bus: coordinator CLI 3.0.0 (dist sha256 ${SHA}), inside >=3.0.0 <12.0.0`,
+      `bus: coordinator CLI 7.8.0 (dist sha256 ${SHA}), inside >=7.8.0 <18.0.0`,
     ]);
     expect(coordinatorCliReport(seamFile).distSha256).toBe(SHA);
   });
@@ -290,9 +282,15 @@ describe("review deliver", () => {
   it("asks again after lock contention, which the CLI does not record", async () => {
     const { cli, root } = fixture({ review: { reason: "recipient-busy", status: "deferred" } });
     expect(await cli.review(SLOT)).toMatchObject({ reason: "recipient-busy", status: "deferred" });
-    scriptCoordinator(root, { distSha256: SHA, review: { detail: "sent", status: "delivered" } });
+    scriptAppCoordinator(root, {
+      distSha256: SHA,
+      review: { detail: "sent", status: "delivered" },
+    });
     expect(await cli.review(SLOT)).toMatchObject({ detail: "sent", status: "delivered" });
-    scriptCoordinator(root, { distSha256: SHA, review: { detail: "again", status: "delivered" } });
+    scriptAppCoordinator(root, {
+      distSha256: SHA,
+      review: { detail: "again", status: "delivered" },
+    });
     expect(await cli.review(SLOT)).toMatchObject({ detail: "sent", status: "delivered" });
     expect(reviewRecords(root)).toEqual([`${SLOT}.json`]);
   });
@@ -346,12 +344,12 @@ describe("review deliver", () => {
     });
     expect(await cli.review(SLOT)).toEqual({
       claimed: true,
-      detail: "coordinator CLI 2.0.1 is outside >=3.0.0 <12.0.0",
+      detail: "coordinator CLI 2.0.1 is outside >=7.8.0 <18.0.0",
       reason: "cli-version",
       status: "deferred",
     });
     expect(lines).toEqual([
-      `bus: coordinator CLI 2.0.1 (dist sha256 ${SHA}) is outside >=3.0.0 <12.0.0; reviews and event delivery defer`,
+      `bus: coordinator CLI 2.0.1 (dist sha256 ${SHA}) is outside >=7.8.0 <18.0.0; reviews and event delivery defer`,
     ]);
     expect(coordinatorCliReport(seamFile)).toEqual({
       distSha256: SHA,
@@ -366,10 +364,10 @@ describe("review deliver", () => {
       ["--version", "--json"],
     ]);
     // A supported install is probed, logged and then asked.
-    scriptCoordinator(root, { distSha256: SHA, review: { status: "delivered" }, version: "3.0.0" });
+    scriptAppCoordinator(root, { distSha256: SHA, review: { status: "delivered" } });
     expect(await cli.review(SLOT + 3600)).toMatchObject({ status: "delivered" });
     expect(lines.at(-1)).toBe(
-      `bus: coordinator CLI 3.0.0 (dist sha256 ${SHA}), inside >=3.0.0 <12.0.0`,
+      `bus: coordinator CLI 7.8.0 (dist sha256 ${SHA}), inside >=7.8.0 <18.0.0`,
     );
     expect(coordinatorCalls(root).map((call) => call.args.slice(0, 2))).toEqual([
       ["--version", "--json"],
@@ -390,22 +388,22 @@ describe("review deliver", () => {
     await cli.review(SLOT + 120);
     expect(coordinatorCliReport(seamFile).seenAt).toBe("2026-11-04T03:21:00Z");
     const other = "d".repeat(64);
-    scriptCoordinator(root, { distSha256: other, review: { status: "delivered" } });
+    scriptAppCoordinator(root, { distSha256: other, review: { status: "delivered" } });
     await cli.review(SLOT + 180);
     expect(lines).toEqual([
-      `bus: coordinator CLI 3.0.0 (dist sha256 ${SHA}), inside >=3.0.0 <12.0.0`,
-      `bus: coordinator CLI 3.0.0 (dist sha256 ${other}), inside >=3.0.0 <12.0.0`,
+      `bus: coordinator CLI 7.8.0 (dist sha256 ${SHA}), inside >=7.8.0 <18.0.0`,
+      `bus: coordinator CLI 7.8.0 (dist sha256 ${other}), inside >=7.8.0 <18.0.0`,
     ]);
     expect(coordinatorCliReport(seamFile)).toEqual({
       distSha256: other,
       seenAt: "2026-11-04T03:21:00Z",
       supported: true,
-      version: "3.0.0",
+      version: "7.8.0",
     });
   });
 
-  it("re-negotiates the selector on replacement in a legacy workspace", async () => {
-    const { cli, root } = fixture({ review: { status: "delivered" }, version: "3.0.0" });
+  it("reprobes a replaced CLI and keeps using the app selector", async () => {
+    const { cli, root } = fixture({ review: { status: "delivered" }, version: "7.8.0" });
     expect(await cli.review(SLOT)).toMatchObject({ claimed: true, status: "delivered" });
     installCoordinator(root, {
       distSha256: SHA,
@@ -421,7 +419,7 @@ describe("review deliver", () => {
     await cli.drain();
     expect(coordinatorCalls(root).map((call) => call.args.slice(0, 4))).toEqual([
       ["--version", "--json"],
-      ["review", "deliver", "--game", GAME],
+      ["review", "deliver", "--app", GAME],
       ["--version", "--json"],
       ["review", "deliver", "--app", GAME],
       ["events", "ingest", "--app", GAME],
@@ -429,9 +427,9 @@ describe("review deliver", () => {
   });
 });
 
-describe("app-mode calls", () => {
+describe("app seam calls", () => {
   it.each(["7.7.9", "18.0.0"])("only probes an installed CLI at %s", async (version) => {
-    const { cli, lines, root } = fixture({ version }, undefined, true);
+    const { cli, lines, root } = fixture({ version });
     expect(await cli.review(SLOT)).toMatchObject({
       detail: `coordinator CLI ${version} is outside >=7.8.0 <18.0.0`,
       reason: "cli-version",
@@ -447,7 +445,7 @@ describe("app-mode calls", () => {
   });
 
   it("does not submit a review after an unusable version probe", async () => {
-    const { cli, root } = fixture({ probe: { stdout: "broken" } }, undefined, true);
+    const { cli, root } = fixture({ probe: { stdout: "broken" } });
     expect(await cli.probe()).toBeUndefined();
     expect(await cli.review(SLOT)).toEqual({
       claimed: false,
@@ -461,7 +459,7 @@ describe("app-mode calls", () => {
 
   it("uses the app flag at the minimum supported release until a downgrade", async () => {
     const version = "7.8.0";
-    const { cli, lines, root } = fixture({}, undefined, true);
+    const { cli, lines, root } = fixture({});
     const calls = join(root, "app-calls.jsonl");
     writeFileSync(
       join(root, COORDINATOR_CLI),
@@ -496,7 +494,6 @@ if (args[0] === "--version") {
     ).toEqual([
       ["--version", "--json"],
       ["review", "deliver", "--app", GAME, "--slot", ISO],
-      ["--version", "--json"],
       ["events", "ingest", "--app", GAME],
     ]);
 
@@ -506,7 +503,7 @@ if (args[0] === "--version") {
   });
 
   it("does not retry a failed app command with the game flag", async () => {
-    const { cli, root } = fixture({ version: "7.8.0" }, undefined, true);
+    const { cli, root } = fixture({ review: { exit: 2 }, version: "7.8.0" });
     expect(await cli.review(SLOT)).toMatchObject({
       claimed: false,
       why: expect.stringContaining("exit 2"),
@@ -521,9 +518,9 @@ if (args[0] === "--version") {
 describe("probe", () => {
   it("logs the identity early, a missing CLI and an unusable probe", async () => {
     const present = fixture({});
-    expect(await present.cli.probe()).toEqual({ distSha256: SHA, version: "3.0.0" });
+    expect(await present.cli.probe()).toEqual({ distSha256: SHA, version: "7.8.0" });
     expect(present.lines).toEqual([
-      `bus: coordinator CLI 3.0.0 (dist sha256 ${SHA}), inside >=3.0.0 <12.0.0`,
+      `bus: coordinator CLI 7.8.0 (dist sha256 ${SHA}), inside >=7.8.0 <18.0.0`,
     ]);
     const missing = fixture();
     expect(await missing.cli.probe()).toBeUndefined();
@@ -547,8 +544,8 @@ describe("events ingest", () => {
     await cli.drain();
     expect(coordinatorCalls(root).map((call) => call.args)).toEqual([
       ["--version", "--json"],
-      ["events", "ingest", "--game", GAME],
-      ["events", "ingest", "--game", GAME],
+      ["events", "ingest", "--app", GAME],
+      ["events", "ingest", "--app", GAME],
     ]);
     expect(lines.filter((line) => line.includes("ingest"))).toEqual([]);
   });
@@ -562,13 +559,13 @@ describe("events ingest", () => {
       // eslint-disable-next-line no-await-in-loop
       await cli.drain();
     }
-    scriptCoordinator(root, { distSha256: SHA, ingest: { exit: 1, stderr: "boom" } });
+    scriptAppCoordinator(root, { distSha256: SHA, ingest: { exit: 1, stderr: "boom" } });
     cli.ingest();
     await cli.drain();
-    scriptCoordinator(root, { distSha256: SHA, ingest: { status: "skipped" } });
+    scriptAppCoordinator(root, { distSha256: SHA, ingest: { status: "skipped" } });
     cli.ingest();
     await cli.drain();
-    scriptCoordinator(root, { distSha256: SHA, ingest: { exit: 1, stderr: "boom" } });
+    scriptAppCoordinator(root, { distSha256: SHA, ingest: { exit: 1, stderr: "boom" } });
     cli.ingest();
     await cli.drain();
     expect(lines.filter((line) => line.includes("ingest"))).toEqual([

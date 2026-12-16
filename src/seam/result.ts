@@ -2,7 +2,7 @@
 // validation of a review-deliver, events-ingest or version result line. Pure; the spawn is in
 // coordinator.ts.
 import { zonedParts } from "../lib/time.ts";
-import { isRecord, wireAppId } from "../lib/values.ts";
+import { isRecord } from "../lib/values.ts";
 import { type CliIdentity, cliIdentity } from "../state/seam.ts";
 
 /** The runner log prefix of a deferred review, on its own line and on stderr. */
@@ -104,15 +104,11 @@ function resultLine(stdout: string): Record<string, unknown> | string {
 
 /** The expected fields of a review-deliver or events-ingest result. */
 export type Expected =
-  | { readonly kind: "review-deliver"; readonly game: string; readonly slot: string }
-  | { readonly kind: "events-ingest"; readonly game: string };
+  | { readonly kind: "review-deliver"; readonly appId: string; readonly slot: string }
+  | { readonly kind: "events-ingest"; readonly appId: string };
 
 /** Validate one result; an unknown reason token turns any status into a deferral. */
-export function parseResult(
-  expected: Expected,
-  field: "appId" | "game",
-  stdout: string,
-): SeamOutcome {
+export function parseResult(expected: Expected, stdout: string): SeamOutcome {
   const value = resultLine(stdout);
   if (typeof value === "string") {
     return { claimed: false, why: value };
@@ -127,8 +123,11 @@ export function parseResult(
   if (value.kind !== expected.kind) {
     return mismatch(`kind is not ${expected.kind}`);
   }
-  if (value[field] !== expected.game || wireAppId(value) !== expected.game) {
-    return mismatch(field === "appId" ? "app ID differs" : "game differs");
+  if (value.appId !== expected.appId) {
+    return mismatch("app ID differs");
+  }
+  if (Object.hasOwn(value, "game")) {
+    return mismatch("unexpected game field");
   }
   if (expected.kind === "review-deliver" && value.slot !== expected.slot) {
     return mismatch("slot differs");

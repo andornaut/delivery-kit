@@ -16,9 +16,9 @@ import { COORDINATOR_CLI, KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
 const RECIPIENT = "00000000-0000-4000-8000-000000000002";
 const RECIPIENT_ROLE = "game-coordinator";
-const RANGE = ">=3.0.0 <12.0.0";
+const RANGE = ">=7.8.0 <18.0.0";
 /** The released coordinator CLI pinned by the contract fixture. */
-const RELEASED_MAJOR = (() => {
+const RELEASED_SUPPORTED = (() => {
   try {
     const manifest = join(
       KIT_ROOT,
@@ -30,14 +30,14 @@ const RELEASED_MAJOR = (() => {
       "package.json",
     );
     const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version: string };
-    const match = /^(0|[1-9]\d*)\.\d+\.\d+$/u.exec(version);
-    return match === null ? undefined : Number(match[1]);
+    const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.exec(version);
+    if (match === null) return undefined;
+    const major = Number(match[1]);
+    return (major > 7 || (major === 7 && Number(match[2]) >= 8)) && major < 18;
   } catch {
     return undefined;
   }
 })();
-const RELEASED_IN_RANGE =
-  RELEASED_MAJOR !== undefined && RELEASED_MAJOR >= 3 && RELEASED_MAJOR < 11;
 
 /** A game with the observer at minutes 20 and 50 and departures at 00 and 10. */
 function cadenceGame(
@@ -183,40 +183,25 @@ suite("review cadence", () => {
     },
   );
 
-  contract.each([
-    { selector: "--game", version: "7.7.9" },
-    { gameAlias: true, selector: "--app", version: "7.8.0" },
-    { selector: "--app", version: "9.0.0" },
-  ])(
-    "the legacy runner probes the coordinator root's $version CLI before using $selector",
-    async ({ gameAlias, selector, version }) => {
+  contract.each(["7.8.0", "17.0.0"])(
+    "the runner probes the coordinator root's %s CLI before using --app",
+    async (version) => {
       const ws = workspace();
       cadenceGame(ws);
-      ws.scriptCoordinator({
-        gameAlias,
-        review: { detail: "brief r-1 sent", status: "delivered" },
-        selector,
-        version,
-      });
+      ws.scriptCoordinator({ review: { detail: "brief r-1 sent", status: "delivered" }, version });
       const result = await tick(ws, at(20));
       expect(result.review).toEqual([{ slot: at(20), text: "brief r-1 sent" }]);
       const calls = ws.coordinatorCalls();
       expect(calls[0]!.args).toEqual(["--version", "--json"]);
       const review = calls.find((call) => call.args[0] === "review")!;
       expect(review).toEqual({
-        args: ["review", "deliver", selector, ws.game, "--slot", iso(at(20))],
+        args: ["review", "deliver", "--app", ws.game, "--slot", iso(at(20))],
         cwd: ws.coordinator,
         execPath: process.execPath,
         root: ws.coordinator,
       });
-      expect(calls.map((call) => call.args)).toContainEqual([
-        "events",
-        "ingest",
-        selector,
-        ws.game,
-      ]);
-      const otherSelector = selector === "--app" ? "--game" : "--app";
-      expect(calls.flatMap((call) => call.args)).not.toContain(otherSelector);
+      expect(calls.map((call) => call.args)).toContainEqual(["events", "ingest", "--app", ws.game]);
+      expect(calls.flatMap((call) => call.args)).not.toContain("--game");
       const distSha256 = createHash("sha256")
         .update(readFileSync(join(ws.coordinator, COORDINATOR_CLI)))
         .digest("hex");
@@ -241,7 +226,7 @@ suite("review cadence", () => {
   );
 
   contract.each(["nonzero exit", "game-only identity"])(
-    "the legacy runner gives up a modern seam invocation after %s without using --game",
+    "the runner leaves the seam invocation unclaimed after %s",
     async (failure) => {
       const ws = workspace();
       cadenceGame(ws);
@@ -252,7 +237,6 @@ suite("review cadence", () => {
       ws.scriptCoordinator({
         ingest: { ...behaviour, consume: false },
         review: behaviour,
-        selector: "--app",
         version: "9.0.0",
       });
       const result = await tick(ws, at(20), {
@@ -274,8 +258,8 @@ suite("review cadence", () => {
     CASE_TIMEOUT_MS,
   );
 
-  contract.skipIf(RELEASED_MAJOR === undefined || RELEASED_MAJOR >= 3)(
-    "a released coordination-kit CLI before 3.0 defers with cli-version, and the runner still starts",
+  contract.skipIf(RELEASED_SUPPORTED !== false)(
+    "a released coordination-kit CLI outside the supported range defers with cli-version, and the runner still starts",
     async () => {
       const ws = workspace();
       cadenceGame(ws);
@@ -304,8 +288,8 @@ suite("review cadence", () => {
     CASE_TIMEOUT_MS,
   );
 
-  contract.skipIf(!RELEASED_IN_RANGE)(
-    "the released coordination-kit CLI receives the negotiated selector in the legacy workspace",
+  contract.skipIf(RELEASED_SUPPORTED !== true)(
+    "the released coordination-kit CLI receives --app for review and event ingest",
     async () => {
       const ws = workspace();
       cadenceGame(ws);
@@ -315,12 +299,8 @@ suite("review cadence", () => {
         readFileSync(join(dirname(dirname(cliPath)), "package.json"), "utf8"),
       ) as { version: string };
       const distSha256 = createHash("sha256").update(readFileSync(cliPath)).digest("hex");
-      const [major = 0, minor = 0] = version.split(".").map(Number);
-      const modern = major >= 8 || (major === 7 && minor >= 8);
-      const field = modern ? "appId" : "game";
-      const selector = modern ? "--app" : "--game";
-      const review = ["review", "deliver", selector, ws.game, "--slot", iso(at(20))];
-      const ingest = ["events", "ingest", selector, ws.game];
+      const review = ["review", "deliver", "--app", ws.game, "--slot", iso(at(20))];
+      const ingest = ["events", "ingest", "--app", ws.game];
       const trace = new URL("../lib/trace-coordination-kit.mjs", import.meta.url);
       ws.env.NODE_OPTIONS = [ws.baseEnv().NODE_OPTIONS, `--import=${trace.href}`]
         .filter(Boolean)
@@ -341,7 +321,7 @@ suite("review cadence", () => {
       );
       // Stopping the runner may abort an ingest in flight; any other failure or deferral fails.
       expect(output).not.toMatch(
-        /unavailable \(|is outside|malformed result|event ingest (deferred|failed: (?!aborted;))/,
+        /unavailable \(|is outside|malformed result|event ingest (deferred|failed: (?!(version probe )?aborted;))/,
       );
       expect(result.review).toEqual([
         { slot: at(20), text: expect.stringMatching(/^skipped nothing-due: /) },
@@ -352,8 +332,7 @@ suite("review cadence", () => {
       expect(ws.exists("events.quarantine.jsonl") ? ws.read("events.quarantine.jsonl") : "").toBe(
         "",
       );
-      expect(ws.events().map((event) => event.game)).toEqual([ws.game]);
-      expect(ws.events()[0]).not.toHaveProperty("appId");
+      expect(ws.events().map((event) => event.appId)).toEqual([ws.game]);
       const status = JSON.parse((await cli(ws, ["status"])).stdout) as Record<
         string,
         Record<string, unknown>
@@ -379,7 +358,7 @@ suite("review cadence", () => {
       const identity = { distSha256, version };
       // A repeated slot prints the result recorded for the runner's call.
       expect(await seam(review)).toEqual({
-        [field]: ws.game,
+        appId: ws.game,
         cli: identity,
         detail: expect.any(String),
         kind: "review-deliver",
@@ -389,7 +368,7 @@ suite("review cadence", () => {
         status: "skipped",
       });
       expect(await seam(ingest)).toEqual({
-        [field]: ws.game,
+        appId: ws.game,
         cli: identity,
         completed: 0,
         delivered: 0,
@@ -412,7 +391,7 @@ suite("review cadence", () => {
     CASE_TIMEOUT_MS,
   );
 
-  contract.skipIf(!RELEASED_IN_RANGE)(
+  contract.skipIf(RELEASED_SUPPORTED !== true)(
     "the released coordination-kit CLI lists one COMPLETE for a gated departure with deployment disabled",
     async () => {
       const ws = workspace();
@@ -530,7 +509,7 @@ suite("review cadence", () => {
     CASE_TIMEOUT_MS,
   );
 
-  contract.each(["2.0.1", "12.0.0"])(
+  contract.each(["7.7.9", "18.0.0"])(
     "out-of-range coordinator CLI %s defers with cli-version, and the runner still departs",
     async (version) => {
       const ws = workspace();

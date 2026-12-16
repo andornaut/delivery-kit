@@ -14,41 +14,31 @@ describe("parsing", () => {
   const ingest = {
     cli,
     detail: "ingested 2",
-    game: GAME,
+    appId: GAME,
     kind: "events-ingest",
     reason: null,
     schema: 1,
     status: "delivered",
   };
 
-  it("requires the exact app and slot even when the reply uses a neutral identity", () => {
-    const expected = { game: GAME, kind: "review-deliver", slot: ISO } as const;
-    const { game, ...fields } = ingest;
-    const neutral = { ...fields, appId: game, kind: expected.kind, slot: ISO };
-    expect(parseResult(expected, "appId", JSON.stringify(neutral))).toMatchObject({
-      claimed: true,
-    });
-    expect(parseResult(expected, "game", JSON.stringify(neutral))).toEqual({
+  it("requires an app-only identity and the exact slot", () => {
+    const expected = { appId: GAME, kind: "review-deliver", slot: ISO } as const;
+    const review = { ...ingest, ...expected };
+    expect(parseResult(expected, JSON.stringify(review))).toMatchObject({ claimed: true });
+    for (const invalid of [
+      { ...review, appId: undefined, game: GAME },
+      { ...review, appId: "other-app" },
+    ]) {
+      expect(parseResult(expected, JSON.stringify(invalid))).toEqual({
+        claimed: false,
+        why: "malformed result: app ID differs",
+      });
+    }
+    expect(parseResult(expected, JSON.stringify({ ...review, game: GAME }))).toEqual({
       claimed: false,
-      why: "malformed result: game differs",
+      why: "malformed result: unexpected game field",
     });
-    expect(
-      parseResult(
-        expected,
-        "appId",
-        JSON.stringify({ ...fields, game, kind: expected.kind, slot: ISO }),
-      ),
-    ).toEqual({ claimed: false, why: "malformed result: app ID differs" });
-    expect(parseResult(expected, "appId", JSON.stringify({ ...neutral, game }))).toMatchObject({
-      claimed: true,
-    });
-    expect(
-      parseResult(expected, "appId", JSON.stringify({ ...neutral, game: "other-app" })),
-    ).toEqual({
-      claimed: false,
-      why: "malformed result: app ID differs",
-    });
-    expect(parseResult(expected, "appId", JSON.stringify({ ...neutral, slot: "later" }))).toEqual({
+    expect(parseResult(expected, JSON.stringify({ ...review, slot: "later" }))).toEqual({
       claimed: false,
       why: "malformed result: slot differs",
     });
@@ -56,7 +46,7 @@ describe("parsing", () => {
 
   it("reads an events-ingest result with its counts and ignores fields it does not define", () => {
     const line = `${JSON.stringify(ingest)}\n`;
-    expect(parseResult({ game: GAME, kind: "events-ingest" }, "game", line)).toEqual({
+    expect(parseResult({ appId: GAME, kind: "events-ingest" }, line)).toEqual({
       claimed: true,
       cli,
       detail: "ingested 2",
@@ -72,9 +62,7 @@ describe("parsing", () => {
       quarantined: 1,
       unknownField: "ignored",
     };
-    expect(
-      parseResult({ game: GAME, kind: "events-ingest" }, "game", JSON.stringify(counted)),
-    ).toEqual({
+    expect(parseResult({ appId: GAME, kind: "events-ingest" }, JSON.stringify(counted))).toEqual({
       claimed: true,
       cli,
       counts: { completed: 1, delivered: 3, held: 1, ingested: 2, quarantined: 1 },
@@ -84,15 +72,11 @@ describe("parsing", () => {
     });
     for (const bad of [{ held: -1 }, { delivered: 1.5 }, { completed: "1" }]) {
       expect(
-        parseResult(
-          { game: GAME, kind: "events-ingest" },
-          "game",
-          JSON.stringify({ ...ingest, ...bad }),
-        ),
+        parseResult({ appId: GAME, kind: "events-ingest" }, JSON.stringify({ ...ingest, ...bad })),
       ).toEqual({ claimed: false, why: `malformed result: ${Object.keys(bad)[0]}` });
     }
     const skipped = JSON.stringify({ ...ingest, reason: "no-events", status: "skipped" });
-    expect(parseResult({ game: GAME, kind: "events-ingest" }, "game", skipped)).toMatchObject({
+    expect(parseResult({ appId: GAME, kind: "events-ingest" }, skipped)).toMatchObject({
       reason: "no-events",
       status: "skipped",
     });
