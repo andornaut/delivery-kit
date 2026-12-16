@@ -108,7 +108,7 @@ suite("runner lifecycle", () => {
     async () => {
       const ws = workspace({ layout: "migrated-apps" });
       quiet(ws);
-      ws.scriptCoordinator({ selector: "--app", version: "11.2.0" });
+      ws.scriptCoordinator({ selector: "--app", version: "18.0.0" });
       const adapter = join(ws.coordinator, "fixture-adapter.mjs");
       const app = ws.game;
       const projection = {

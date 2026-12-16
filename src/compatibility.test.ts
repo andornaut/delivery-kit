@@ -16,44 +16,16 @@ describe("satisfies", () => {
 });
 
 describe("ranges", () => {
-  it("accepts plain Coordination Kit releases from 7.8 through 17.x", () => {
+  it("accepts plain Coordination Kit 18 releases", () => {
     for (const [version, supported] of [
-      ["2.0.0", false],
-      ["2.0.1", false],
-      ["3.0.0", false],
-      ["3.0.0-rc.1", false],
-      ["4.0.2", false],
-      ["4.99.0", false],
-      ["5.0.0-rc.1", false],
-      ["5.0.0", false],
-      ["5.99.0", false],
-      ["6.0.0-rc.1", false],
-      ["6.0.0", false],
-      ["6.99.0", false],
-      ["7.0.0-rc.1", false],
-      ["7.0.0", false],
-      ["7.7.9", false],
-      ["7.8.0", true],
-      ["7.99.0", true],
-      ["8.0.0-rc.1", false],
-      ["8.0.0", true],
-      ["9.0.0", true],
-      ["9.0.0-rc.1", false],
-      ["10.0.0-rc.1", false],
-      ["10.0.0", true],
-      ["10.99.0", true],
-      ["11.0.0-rc.1", false],
-      ["11.0.0", true],
-      ["11.99.0", true],
-      ["12.0.0", true],
-      ["13.0.0", true],
-      ["13.7.0", true],
-      ["14.0.0-rc.1", false],
-      ["14.0.0", true],
-      ["15.0.0", true],
-      ["16.0.0", true],
-      ["17.0.0", true],
-      ["18.0.0", false],
+      ["7.8.0", false],
+      ["17.0.2", false],
+      ["17.99.0", false],
+      ["18.0.0-rc.1", false],
+      ["18.0.0", true],
+      ["18.1.2", true],
+      ["18.99.0", true],
+      ["19.0.0", false],
     ] as const) {
       expect(satisfies(COORDINATOR_CLI_RANGE, version), version).toBe(supported);
     }

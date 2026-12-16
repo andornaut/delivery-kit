@@ -26,7 +26,7 @@ function bus(): BusPaths {
 function startedLine(token: string | null, key = token ?? "1:2"): string {
   const detail = startedDetail({
     cliSha256: "c".repeat(64),
-    coordinationKitVersion: "11.2.1",
+    coordinationKitVersion: "18.0.0",
     deliveryKitVersion: "7.0.0",
     distSha256: DIST,
     token,
@@ -118,7 +118,7 @@ describe("observerAdoption", () => {
   it("is stale when the latest runner.started carries another token", () => {
     const paths = bus();
     append(paths.eventsLog, startedLine(TOKEN) + otherLine("1") + startedLine(OTHER));
-    seen(paths, "11.2.1");
+    seen(paths, "18.0.0");
     cursorAt(paths, paths.eventsLog);
     expect(observerAdoption(paths, TOKEN)).toEqual({ reason: "token_differs", status: "stale" });
     expect(observerAdoption(paths, OTHER)).toEqual({ reason: null, status: "current" });
@@ -155,11 +155,11 @@ describe("observerAdoption", () => {
       reason: "cli_out_of_range",
       status: "unknown",
     });
-    seen(paths, "18.0.0");
+    seen(paths, "19.0.0");
     expect(observerAdoption(paths, TOKEN).reason).toBe("cli_out_of_range");
-    seen(paths, "10.0.0");
+    seen(paths, "18.1.0");
     expect(observerAdoption(paths, TOKEN).reason).toBe("not_ingested");
-    seen(paths, "11.2.1");
+    seen(paths, "18.0.0");
     expect(observerAdoption(paths, TOKEN)).toEqual({ reason: "not_ingested", status: "unknown" });
     // A cursor short of the line's end has not ingested it.
     const size = statSync(paths.eventsLog).size;
@@ -181,7 +181,7 @@ describe("observerAdoption", () => {
     writeFileSync(older, startedLine(OTHER));
     writeFileSync(newest, otherLine("1") + startedLine(TOKEN) + otherLine("2"));
     writeFileSync(paths.eventsLog, otherLine("3"));
-    seen(paths, "11.2.1");
+    seen(paths, "18.0.0");
     expect(latestStart(paths)).toEqual({
       end: Buffer.byteLength(otherLine("1") + startedLine(TOKEN)),
       file: newest,
@@ -218,7 +218,7 @@ describe("observerAdoption", () => {
         observer_adoption_reason: "no_runner_started",
       });
       append(paths.eventsLog, startedLine(token));
-      seen(paths, "11.2.1");
+      seen(paths, "18.0.0");
       cursorAt(paths, paths.eventsLog);
       expect(statusReport(paths)).toMatchObject({
         observer_adoption: "current",

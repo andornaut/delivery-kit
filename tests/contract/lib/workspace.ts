@@ -278,7 +278,7 @@ export class Workspace {
     writeJson(join(dirname(dirname(cli)), "package.json"), {
       name: "@andornaut/coordination-kit",
       type: "module",
-      version: "11.2.1",
+      version: "18.0.0",
     });
   }
 

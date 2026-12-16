@@ -17,7 +17,7 @@ import { COORDINATOR_CLI, KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 const RECIPIENT = "00000000-0000-4000-8000-000000000002";
 const RECIPIENT_ROLE = "game-coordinator";
 const COORDINATOR_FIXTURE = "coordination-kit-app-fixture";
-const RANGE = ">=7.8.0 <18.0.0";
+const RANGE = ">=18.0.0 <19.0.0";
 /** The released coordinator CLI pinned by the contract fixture. */
 const RELEASED_SUPPORTED = (() => {
   try {
@@ -30,10 +30,7 @@ const RELEASED_SUPPORTED = (() => {
       "package.json",
     );
     const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version: string };
-    const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.exec(version);
-    if (match === null) return undefined;
-    const major = Number(match[1]);
-    return (major > 7 || (major === 7 && Number(match[2]) >= 8)) && major < 18;
+    return /^18\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(version);
   } catch {
     return undefined;
   }
@@ -183,7 +180,7 @@ suite("review cadence", () => {
     },
   );
 
-  contract.each(["7.8.0", "17.0.0"])(
+  contract.each(["18.0.0", "18.1.0"])(
     "the runner probes the coordinator root's %s CLI before using --app",
     async (version) => {
       const ws = workspace();
@@ -237,7 +234,7 @@ suite("review cadence", () => {
       ws.scriptCoordinator({
         ingest: { ...behaviour, consume: false },
         review: behaviour,
-        version: "9.0.0",
+        version: "18.0.0",
       });
       const result = await tick(ws, at(20), {
         done: ({ stdout }) =>
@@ -509,7 +506,7 @@ suite("review cadence", () => {
     CASE_TIMEOUT_MS,
   );
 
-  contract.each(["7.7.9", "18.0.0"])(
+  contract.each(["17.0.2", "19.0.0"])(
     "out-of-range coordinator CLI %s defers with cli-version, and the runner still departs",
     async (version) => {
       const ws = workspace();

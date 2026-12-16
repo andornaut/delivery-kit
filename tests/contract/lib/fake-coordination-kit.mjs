@@ -62,7 +62,7 @@ const control = readJson(join(dir, "control.json"), {});
 const cli = {
   distSha256:
     control.distSha256 ?? createHash("sha256").update(readFileSync(process.argv[1])).digest("hex"),
-  version: control.version ?? "11.2.1",
+  version: control.version ?? "18.0.0",
 };
 
 function option(name) {
