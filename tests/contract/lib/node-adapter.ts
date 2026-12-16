@@ -1,5 +1,5 @@
 // Node 1.0 adapter shape: `node dist/cli.js <command> --app <g>` with game-coordinator as the working
-// directory. The CLI resolves config.json, the game's delivery-kit.json and var/ itself.
+// directory. The CLI resolves coordination-kit.json, the app's delivery-kit.json and bus paths.
 // Cases are skipped until dist/cli.js exists.
 //
 // Test hooks the Node implementation must honour (environment overrides, never configuration):
@@ -175,6 +175,7 @@ function registerUsedConversations(ws: Workspace, words: string[]): void {
 function command(ws: Workspace, words: string[]): Command {
   writeJson(ws.configFile, nodeConfig(ws));
   installPackage(ws);
+  // The default fixture seeds implicit roles for cases that do not exercise operator authorization.
   if (ws.layout === "legacy") {
     ensureRecipient(ws);
     ensureRouteRoles(ws);

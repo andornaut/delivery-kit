@@ -80,12 +80,13 @@ export interface Registry {
 }
 
 export interface GameOptions {
-  /** Key in the existing coordinator `config.json` games map. */
+  /** Key in the coordinator `coordination-kit.json` apps map. */
   game?: string;
+  /** Compatibility labels for explicit fixture authorization. Both use the canonical layout. */
   layout?: "apps" | "migrated-apps";
   name?: string;
   roles?: string[];
-  /** Shared role keys for a new coordinator; omit for the legacy game fixtures. */
+  /** Shared role keys for a new coordinator; omit to use the default shared roles. */
   sharedRoles?: string[];
   /** Add an app to this fixture's coordinator, keeping a separate checkout and fake tools. */
   alongside?: Workspace;
@@ -196,8 +197,7 @@ export class Workspace {
     this.game = options.game ?? "fixture-game";
     this.layout = options.alongside?.layout ?? options.layout ?? "legacy";
     this.repo = join(this.root, this.game);
-    const stateDir = this.layout === "apps" ? "apps" : "games";
-    this.state = join(this.coordinator, "var", stateDir, this.game, "bus");
+    this.state = join(this.coordinator, "var", "apps", this.game, "bus");
     this.config = options.config ?? defaultConfig();
     this.realGit = options.realGit ?? false;
     this.hostLoad = options.hostLoad ?? "ignore";
@@ -230,30 +230,30 @@ export class Workspace {
   private writeCoordinator(options: GameOptions): void {
     writeFileSync(
       join(this.coordinator, "fixture-delivery-adapter.mjs"),
-      `import ${JSON.stringify(join(HERE, "delivery-fixture.mjs"))};\n`,
+      `process.env.DELIVERY_FIXTURE_AUTH = ${JSON.stringify(this.layout === "legacy" ? "implicit" : "explicit")};\n` +
+        `await import(${JSON.stringify(join(HERE, "delivery-fixture.mjs"))});\n`,
     );
     writeJson(join(this.coordinator, "delivery-adapter.json"), {
       path: "fixture-delivery-adapter.mjs",
       schema: 1,
     });
-    const appMap = this.layout === "legacy" ? "games" : "apps";
     const entry = {
       name: options.name ?? "Fixture",
       path: relative(this.coordinator, this.repo),
       roles: options.roles ?? ["art", "gameplay", "tech"],
     };
     if (options.alongside !== undefined) {
-      const entries = this.coordinatorConfig()[appMap] as Record<string, unknown>;
-      this.updateCoordinatorConfig({ [appMap]: { ...entries, [this.game]: entry } });
+      const entries = this.coordinatorConfig().apps as Record<string, unknown>;
+      this.updateCoordinatorConfig({ apps: { ...entries, [this.game]: entry } });
       return;
     }
-    writeJson(join(this.coordinator, "config.json"), {
+    writeJson(join(this.coordinator, "coordination-kit.json"), {
       schema: 1,
       timezone: "America/Toronto",
       wakeMinutes: [20, 50],
-      [appMap]: { [this.game]: entry },
-      ...(this.layout === "migrated-apps" ? { appStateDir: "games" } : {}),
-      ...(this.layout === "legacy" ? {} : { permissions: {} }),
+      appStateRoot: "var",
+      apps: { [this.game]: entry },
+      permissions: {},
       kits: {},
       sharedRoles: options.sharedRoles ?? [
         "game-coordinator",
@@ -278,7 +278,7 @@ export class Workspace {
     writeJson(join(dirname(dirname(cli)), "package.json"), {
       name: "@andornaut/coordination-kit",
       type: "module",
-      version: "3.0.0",
+      version: "11.2.1",
     });
   }
 
@@ -317,19 +317,19 @@ export class Workspace {
       .map((line) => JSON.parse(line) as CoordinatorCall);
   }
 
-  /** Update game-coordinator `config.json` fields (for example `wakeMinutes`). */
+  /** Update coordinator `coordination-kit.json` fields (for example `wakeMinutes`). */
   updateCoordinatorConfig(change: Record<string, unknown>): void {
-    const path = join(this.coordinator, "config.json");
+    const path = join(this.coordinator, "coordination-kit.json");
     writeJson(path, { ...JSON.parse(readFileSync(path, "utf8")), ...change });
   }
 
   coordinatorConfig(): Record<string, unknown> {
-    return JSON.parse(readFileSync(join(this.coordinator, "config.json"), "utf8"));
+    return JSON.parse(readFileSync(join(this.coordinator, "coordination-kit.json"), "utf8"));
   }
 
   /**
-   * Write var/registry.json, completing the 1.0 schema fields a case leaves out. Role keys
-   * without a game prefix are registered as shared roles in config.json, as the skills do.
+   * Write .coordination-kit/registry.json, completing the 1.0 schema fields a case leaves out. Role keys
+   * without a game prefix are registered as shared roles in coordination-kit.json, as the skills do.
    */
   writeRegistry(registry: Registry): void {
     const roles = Object.fromEntries(
@@ -346,23 +346,28 @@ export class Workspace {
       ...registry,
       roles,
     };
-    writeJson(join(this.coordinator, "var", "registry.json"), complete);
+    writeJson(join(this.coordinator, ".coordination-kit", "registry.json"), complete);
     if (this.layout !== "legacy") return;
     const config = this.coordinatorConfig();
     const shared = new Set(config.sharedRoles as string[]);
     for (const key of Object.keys(roles)) if (!key.includes("/")) shared.add(key);
-    writeJson(join(this.coordinator, "config.json"), { ...config, sharedRoles: [...shared] });
+    writeJson(join(this.coordinator, "coordination-kit.json"), {
+      ...config,
+      sharedRoles: [...shared],
+    });
   }
 
   registry(): Registry {
-    return JSON.parse(readFileSync(join(this.coordinator, "var", "registry.json"), "utf8"));
+    return JSON.parse(
+      readFileSync(join(this.coordinator, ".coordination-kit", "registry.json"), "utf8"),
+    );
   }
 
   get routeFile(): string {
-    return join(this.coordinator, "var", "route.json");
+    return join(this.coordinator, ".coordination-kit", "route.json");
   }
 
-  /** Write var/route.json: a schema 1 role-name route, or raw text for a malformed one. */
+  /** Write .coordination-kit/route.json: a schema 1 role-name route, or raw text for a malformed one. */
   writeRoute(route: unknown): void {
     writeFileSync(this.routeFile, typeof route === "string" ? route : JSON.stringify(route));
   }

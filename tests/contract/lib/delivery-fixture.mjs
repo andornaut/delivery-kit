@@ -1,4 +1,4 @@
-// A test-only consumer adapter for historical and app-mode fixtures. The built Delivery Kit
+// A test-only consumer adapter for coordinated workspace fixtures. The built Delivery Kit
 // never imports this module or its Coordination Kit SDK.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -31,7 +31,7 @@ function registryIfPresent(layout) {
 
 function authorize(layout, appId, supervising) {
   appLayout(layout, appId);
-  if (layout.mode !== "app") {
+  if (process.env.DELIVERY_FIXTURE_AUTH === "implicit") {
     const requester = process.env.DELIVERY_FIXTURE_REQUESTER;
     const role =
       requester === undefined
