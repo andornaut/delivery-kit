@@ -138,8 +138,12 @@ or the [game example](https://github.com/andornaut/delivery-kit/blob/main/exampl
   `_`, `.` or `-`). Steps run in list order and the first failure stops the gate. Cloudflare
   departures omit the exact step name `build` because GitHub builds the deployment artifact.
   They require at least one remaining local check. With deployment disabled, an empty list
-  gates with no steps. The canonical order is `check`, `lint`, `test`, `build`, then app-specific
-  steps such as `art`.
+  gates with no steps. For a new Cloudflare app, start with a type check and a small
+  startup smoke suite in `gate.steps`. The game example expects the app to supply the
+  `typecheck` and `test:smoke` npm scripts. Use equivalent commands for other stacks
+  and keep full lint, tests and the protected build in hosted CI. The resident loads
+  this configuration at startup. Apply an updated array at an idle, drained runner
+  replacement boundary and verify `config_status` reports `loaded`.
 - `resources`: `cpus` (integer 1 to 4), `memoryMiB` (integer 6 to 8192) and `loadLimit` (a
   number 0 to 30). Gate containers receive `--memory <memoryMiB>m`, in MiB. CPU and
   memory limits cap execution; only the one-minute load controls admission. A departure starts only below

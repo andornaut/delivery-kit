@@ -6,15 +6,13 @@
     "image": "node:24.21.0",
     "install": "npm ci",
     "steps": [
-      { "name": "check", "run": "npm run check" },
-      { "name": "lint", "run": "npm run lint" },
-      { "name": "test", "run": "npm test -- --maxWorkers=4" },
-      { "name": "build", "run": "npm run build" }
+      { "name": "typecheck", "run": "npm run typecheck" },
+      { "name": "startup-smoke", "run": "npm run test:smoke" }
     ]
   },
   "resources": { "cpus": 4, "loadLimit": 24, "memoryMiB": 4096 },
   "ci": {
-    "requiredNames": ["AI attributions", "Lint", "Test"],
+    "requiredNames": ["AI attributions", "Changes", "Lint", "Test"],
     "pollSeconds": 60,
     "timeoutSeconds": 1800
   },
