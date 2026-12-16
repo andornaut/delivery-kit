@@ -26,6 +26,9 @@ apply.
 
 `check-config` reads the selected [workspace configuration](configuration.md#workspace-configuration)
 and validates its registry and route when those files are present.
+It also compares Delivery Kit reusable workflow and action calls within
+`.github/workflows/` to the installed package's `SOURCE_COMMIT`. Use the same
+full commit SHA in each hosted call.
 
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition or an unavailable
 read, 2 for a usage error or an unexpected failure, and 3 for a refused `run` (held singleton locks or an

@@ -7,6 +7,7 @@ import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts"
 import { errorMessage } from "../lib/values.ts";
 import { hostedBranchProblem } from "../runner/post-push/hosted-config.ts";
 import { appLayout, type Layout, loadLayout, parseAppOptions } from "./game.ts";
+import { hostedPinProblems } from "./hosted-pins.ts";
 import { SPECS } from "./spec.ts";
 
 function checkGame(layout: Layout, game: string, env: NodeJS.ProcessEnv): string[] {
@@ -26,6 +27,11 @@ function checkGame(layout: Layout, game: string, env: NodeJS.ProcessEnv): string
     problems.push(
       `${entry.configFile}: /reports/project must be ${entry.name}, the name in ${basename(layout.configFile)}`,
     );
+  }
+  try {
+    problems.push(...hostedPinProblems(layout.root, entry.repo));
+  } catch (error) {
+    problems.push(errorMessage(error));
   }
   if (layout.mode === "adapter") {
     try {

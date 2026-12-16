@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -50,6 +50,36 @@ describe("check-config", () => {
     expect(result.out).toContain(
       "archies-dog-walks, chibis-way-home; coordinated delivery adapter",
     );
+  });
+
+  it("checks hosted Delivery Kit workflow and action pins against the installed source", async () => {
+    const { base, root } = makeFixture();
+    const app = join(base, "chibis-way-home");
+    const workflow = join(app, ".github/workflows/test.yml");
+    const installed = join(app, "node_modules/@andornaut/delivery-kit");
+    mkdirSync(join(app, ".github/workflows"), { recursive: true });
+    mkdirSync(installed, { recursive: true });
+    const source = "a".repeat(40);
+    writeFileSync(join(installed, "SOURCE_COMMIT"), source);
+    const configure = (action: string) =>
+      writeFileSync(
+        workflow,
+        [
+          "jobs:",
+          "  delivery:",
+          `    uses: andornaut/delivery-kit/.github/workflows/cloudflare-delivery.yml@${source}`,
+          "  test:",
+          "    steps:",
+          `      - uses: 'andornaut/delivery-kit/.github/actions/delivery-admission@${action}'`,
+          "      # uses: andornaut/delivery-kit/.github/actions/delivery-admission@ignored",
+        ].join("\n"),
+      );
+    configure("v12.2.0");
+    const refused = await run(root, "check-config", "--app", "chibis-way-home");
+    expect(refused.code).toBe(EXIT_INVALID);
+    expect(refused.err).toContain(`v12.2.0 must match installed source ${source}`);
+    configure(source);
+    expect((await run(root, "check-config", "--app", "chibis-way-home")).code).toBe(EXIT_OK);
   });
 
   it("rejects a non-main Cloudflare branch and supports it when deployment is disabled", async () => {
