@@ -33,21 +33,21 @@ free of `coordination-kit.json`, legacy `config.json`, and
 
 ## One app with Coordination Kit
 
-This example uses Coordination Kit 14.1.0 and Delivery Kit 12.0.0.
+This example uses Coordination Kit 16.0.0 and Delivery Kit 12.2.0.
 Install both packages in the same workspace using exact release archives.
 [Pin Delivery Kit](upgrading.md#install-and-pin) and select its optional
 [coordinated adapter](../reference/configuration.md#optional-coordinated-adapter).
 Workspace Kit is optional.
 
 For an app without an npm manifest, use
-[Coordination Kit's archive installer](https://github.com/andornaut/coordination-kit/blob/v14.1.0/docs/guides/getting-started.md#install-pinned-archives-in-a-checkout).
+[Coordination Kit's archive installer](https://github.com/andornaut/coordination-kit/blob/v16.0.0/docs/guides/getting-started.md#install-pinned-archives-in-a-checkout).
 Pin both kits in `tool-pins.json` and run the installer from that workspace.
 
-Use Coordination Kit's app configuration with the app at `.` and follow the
-[registry seed procedure](https://github.com/andornaut/coordination-kit/blob/v14.1.0/docs/reference/configuration.md#registry-seed-example).
-Bind the operator's conversation, set that role as `operations.<app>.busOwner`,
-and use its role key in `reports.recipient`. The configured owner must be
-active and unheld. Ordinary commands rely on trusted workspace write access.
+Use Coordination Kit's [app workspace setup](https://github.com/andornaut/coordination-kit/blob/v16.0.0/docs/reference/configuration.md#start-an-app-workspace) with the app at `.`.
+Follow the [registry seed procedure](https://github.com/andornaut/coordination-kit/blob/v16.0.0/docs/reference/configuration.md#registry-seed-example).
+Bind the operator's conversation and set that role as `operations.<app>.busOwner`.
+The configured owner must be active and unheld. Ordinary commands rely on
+trusted workspace write access.
 Coordination Kit uses native bindings when targeting a conversation.
 
 Commit this `delivery-adapter.json` and keep registry and runtime files local.
@@ -59,10 +59,15 @@ Commit this `delivery-adapter.json` and keep registry and runtime files local.
 }
 ```
 
-The [pinned single-app example](https://github.com/andornaut/games-workspace/blob/83b8f8d13d047a57a5f87f554c4a43ecb2d165ac/docs/guides/single-app.md#coordination-kit-and-delivery-kit-in-one-checkout)
-shows the configuration and registry steps. Set `wakeMinutes` to `[]`
-for event ingestion without automatic reviews. To enable scheduled reviews,
-configure a Coordination Kit review route and review minutes.
+Add [`delivery-kit.json`](../reference/configuration.md#app-delivery-kitjson)
+at the checkout root with the branch, remote, gate steps, schedule, CI checks
+and deployment mode for your app. Set `reports.recipient` to the bound
+operator role and leave `reports.workerParents` empty for a solo operator.
+If supplied, `reports.project` must match the app name.
+
+Set `wakeMinutes` to `[]` for event ingestion without automatic reviews.
+To schedule reviews, configure a [Coordination Kit review route](https://github.com/andornaut/coordination-kit/blob/v16.0.0/docs/reference/review.md#review-route)
+and set the review minutes.
 
 For upgrades, follow the [runner replacement boundary](upgrading.md#install-and-pin).
 Preserve existing bus paths and verify any planned transfer of delivery ownership
