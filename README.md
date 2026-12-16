@@ -13,6 +13,8 @@ GitHub Actions workflow deploys admitted Cloudflare releases.
 
 - [Standalone setup](docs/guides/single-app.md#delivery-kit-alone) runs delivery from the app checkout.
 - [Coordinated setup](docs/guides/single-app.md#one-app-with-coordination-kit) adds the optional Coordination Kit adapter.
+- [Install and pin](docs/guides/upgrading.md#install-and-pin) covers npm and standalone archives.
+- [Runner reference](docs/reference/runner.md) covers departures, gates and supervision.
 - [Documentation index](docs/README.md) covers installation, operation and reference contracts.
 
 ## Licence
