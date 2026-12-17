@@ -116,6 +116,9 @@ describe("persistent delivery control", () => {
     const path = join(context.dir, "delivery-control.json");
     writeFileSync(path, contents);
     expect(() => readDeliveryControl(context)).toThrow(ControlInvalid);
+    expect(() => readDeliveryControl(context)).toThrow(
+      `${path}: delivery control is invalid or unreadable (invalid JSON)`,
+    );
     expect(() => setDesiredDelivery(context, { state: "enabled", reason: "adopt" })).toThrow(
       ControlInvalid,
     );

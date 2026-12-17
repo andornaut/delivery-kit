@@ -5,6 +5,7 @@ import { loadavg, uptime } from "node:os";
 
 import { GATE_LABEL } from "../../gate/gate.ts";
 import { zonedParts } from "../../lib/time.ts";
+import { errorMessage } from "../../lib/values.ts";
 import type { BusContext } from "../context.ts";
 
 /** `%Y-%m-%d %H:%M:%S %Z` in `timezone`. */
@@ -24,7 +25,10 @@ export function uptimeLine(seconds: number, loads: readonly number[]): string {
 }
 
 async function resourceReport(
-  context: Pick<BusContext, "clock" | "config" | "exec" | "game" | "loadAverage" | "timezone">,
+  context: Pick<
+    BusContext,
+    "clock" | "config" | "exec" | "game" | "loadAverage" | "log" | "timezone"
+  >,
 ): Promise<string> {
   const lines = [
     clockLine(context.timezone, context.clock.now()),
@@ -42,8 +46,14 @@ async function resourceReport(
       ],
       command: "docker",
     })
-    .catch(() => undefined);
-  if (containers?.status === 0) {
+    .catch((error: unknown) => errorMessage(error));
+  if (typeof containers === "string" || containers.status !== 0) {
+    const cause =
+      typeof containers === "string"
+        ? containers
+        : containers.stderr.trim().split("\n")[0] || `exit ${String(containers.status)}`;
+    context.log(`bus: resource sample lists no gate containers: docker ps failed (${cause})`);
+  } else {
     lines.push(...containers.stdout.split("\n").filter((line) => line !== ""));
   }
   return `${lines.join("\n")}\n`;

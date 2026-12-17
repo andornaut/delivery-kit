@@ -1,7 +1,7 @@
 // Desired control and token-bound runner activities share one short atomic update lock.
 import { readJsonIfExists, writeJsonDurable } from "../lib/durable.ts";
 import { withLock } from "../lib/lock.ts";
-import { isRecord } from "../lib/values.ts";
+import { errorMessage, isRecord } from "../lib/values.ts";
 import { busPaths } from "./paths.ts";
 
 type DesiredDeliveryState = "enabled" | "paused";
@@ -62,8 +62,11 @@ export class ControlMissing extends Error {
 export class ControlInvalid extends Error {
   readonly path: string;
 
-  constructor(path: string) {
-    super(`${path}: delivery control is invalid or unreadable`);
+  /** `cause` is the read or parse failure, when there was one. */
+  constructor(path: string, options?: { readonly cause: unknown }) {
+    const reason =
+      options === undefined ? "" : ` (${errorMessage(options.cause).replace(`${path}: `, "")})`;
+    super(`${path}: delivery control is invalid or unreadable${reason}`, options);
     this.name = "ControlInvalid";
     this.path = path;
   }
@@ -178,8 +181,8 @@ export function readDeliveryControl(store: ControlStore): DeliveryControl {
   let value: unknown;
   try {
     value = readJsonIfExists(path);
-  } catch {
-    throw new ControlInvalid(path);
+  } catch (error) {
+    throw new ControlInvalid(path, { cause: error });
   }
   if (value === undefined) {
     throw new ControlMissing(path);

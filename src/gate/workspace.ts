@@ -130,7 +130,12 @@ export async function verifyGateSource(
     : `gate source identity validation failed: ${diagnostic(verified)}`;
 }
 
-/** Copy the step logs out of the gate container. */
-export async function copyGateLogs(exec: Exec, name: string, logs: string): Promise<void> {
-  await docker(exec, ["cp", "--quiet", `${name}:${GATE_LOGS}/.`, logs]);
+/** Copy the step logs out of the gate container; the cause when the copy failed. */
+export async function copyGateLogs(
+  exec: Exec,
+  name: string,
+  logs: string,
+): Promise<string | undefined> {
+  const copied = await docker(exec, ["cp", "--quiet", `${name}:${GATE_LOGS}/.`, logs]);
+  return copied.status === 0 ? undefined : diagnostic(copied);
 }

@@ -439,7 +439,10 @@ export async function runGate(
       }
     }
     // Logs are copied out whatever the outcome.
-    await copyGateLogs(context.exec, name, input.logs);
+    const copyProblem = await copyGateLogs(context.exec, name, input.logs);
+    if (copyProblem !== undefined) {
+      context.log(`gate logs not copied to ${input.logs}: ${copyProblem}`);
+    }
   } catch (error) {
     if (error instanceof Interrupted) {
       throw error;

@@ -33,10 +33,12 @@ function ref(name, target, type = "commit") {
 async function classify(overrides, responses) {
   const reads = [];
   const delays = [];
+  const lines = [];
   let requests = 0;
   const state = await admissionState(
     { ...env, ...overrides },
     {
+      log: (line) => lines.push(line),
       request: async (url, options) => {
         reads.push([url, options]);
         const response = responses[requests++];
@@ -48,7 +50,14 @@ async function classify(overrides, responses) {
       wait: async (duration) => delays.push(duration),
     },
   );
+  causes.push(...lines);
   return { delays, reads, state };
+}
+
+/** Every logged line of the classifications since the last take. */
+const causes = [];
+function takeCauses() {
+  return causes.splice(0);
 }
 
 test("composite metadata exposes the caller interface and CLI writes the output", (t) => {
@@ -136,6 +145,7 @@ test("a wrong actor, wrong present ref, annotated tag or different SHA cannot su
 });
 
 test("API and visibility errors produce indeterminate without leaking error text", async () => {
+  takeCauses();
   for (const response of [
     { ok: false, status: 403 },
     { ok: false, status: 429 },
@@ -153,15 +163,29 @@ test("API and visibility errors produce indeterminate without leaking error text
     assert.deepEqual(delays, []);
     assert.equal(reads.length, 1);
   }
+  const prefix = "Delivery admission indeterminate: ";
+  assert.deepEqual(takeCauses(), [
+    prefix + "the admission ref read returned HTTP 403.",
+    prefix + "the admission ref read returned HTTP 429.",
+    prefix + "the admission ref read returned HTTP 500.",
+    prefix + "the admission API read failed (Error).",
+    prefix + "the admission API read failed (Error).",
+  ]);
 
   const missing = { ok: false, status: 404 };
   for (const mainResponse of [missing, ref("heads/unexpected", sha), ref(main, sha, "tag")]) {
     const { state } = await classify({ GITHUB_ACTOR_ID: "19" }, [missing, mainResponse]);
     assert.equal(state, "indeterminate");
   }
+  assert.deepEqual(takeCauses(), [
+    prefix + "the main ref read returned HTTP 404.",
+    prefix + "the main ref read returned no main commit.",
+    prefix + "the main ref read returned no main commit.",
+  ]);
 });
 
 test("missing or malformed identity and API configuration fail before any request", async () => {
+  takeCauses();
   for (const input of [
     { ADMISSION_ACTOR_ID: "" },
     { GH_TOKEN: "" },
@@ -174,4 +198,8 @@ test("missing or malformed identity and API configuration fail before any reques
   ]) {
     assert.deepEqual(await classify(input, []), { delays: [], reads: [], state: "indeterminate" });
   }
+  const logged = takeCauses();
+  assert.equal(logged.length, 8);
+  assert.ok(logged.every((line) => !line.includes("fixture-token") && !line.includes("password")));
+  assert.equal(logged[1], "Delivery admission indeterminate: missing or malformed GH_TOKEN.");
 });

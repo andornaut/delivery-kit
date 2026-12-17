@@ -19,10 +19,21 @@ function commitRef(value, ref) {
   );
 }
 
-/** A non-admitted result always leaves the required local build eligible to run. */
-export async function admissionState(env, { request = globalThis.fetch, wait = pause } = {}) {
-  if (!env.GITHUB_EVENT_NAME || !env.GITHUB_REF) {
+/**
+ * A non-admitted result always leaves the required local build eligible to run. Each
+ * indeterminate result logs its cause: names, HTTP statuses and error classes, never values or
+ * error text.
+ */
+export async function admissionState(
+  env,
+  { log = (line) => console.log(line), request = globalThis.fetch, wait = pause } = {},
+) {
+  const indeterminate = (cause) => {
+    log("Delivery admission indeterminate: " + cause + ".");
     return "indeterminate";
+  };
+  if (!env.GITHUB_EVENT_NAME || !env.GITHUB_REF) {
+    return indeterminate("GITHUB_EVENT_NAME or GITHUB_REF is unset");
   }
   if (env.GITHUB_EVENT_NAME !== "push" || env.GITHUB_REF !== mainRef) {
     return "absent";
@@ -32,20 +43,23 @@ export async function admissionState(env, { request = globalThis.fetch, wait = p
   const repo = env.GITHUB_REPOSITORY;
   const actor = env.GITHUB_ACTOR_ID;
   const expectedActor = env.ADMISSION_ACTOR_ID;
-  if (
-    !shaPattern.test(sha ?? "") ||
-    !repositoryPattern.test(repo ?? "") ||
-    !idPattern.test(actor ?? "") ||
-    !idPattern.test(expectedActor ?? "") ||
-    !env.GH_TOKEN
-  ) {
-    return "indeterminate";
+  const invalid = [
+    ["GITHUB_SHA", shaPattern.test(sha ?? "")],
+    ["GITHUB_REPOSITORY", repositoryPattern.test(repo ?? "")],
+    ["GITHUB_ACTOR_ID", idPattern.test(actor ?? "")],
+    ["ADMISSION_ACTOR_ID", idPattern.test(expectedActor ?? "")],
+    ["GH_TOKEN", Boolean(env.GH_TOKEN)],
+  ]
+    .filter(([, valid]) => !valid)
+    .map(([name]) => name);
+  if (invalid.length > 0) {
+    return indeterminate("missing or malformed " + invalid.join(", "));
   }
 
   try {
     const api = new URL(env.GITHUB_API_URL);
     if (api.protocol !== "https:" || api.username || api.password || api.search || api.hash) {
-      return "indeterminate";
+      return indeterminate("GITHUB_API_URL is not a plain https URL");
     }
     const base = api.href.replace(/\/$/u, "") + "/repos/" + repo + "/git/ref/";
     const marker = "tags/delivery-kit-admitted/" + sha;
@@ -65,12 +79,15 @@ export async function admissionState(env, { request = globalThis.fetch, wait = p
       const response = await get(marker);
       if (response.ok) {
         const tag = await response.json();
-        return authorized && commitRef(tag, "refs/" + marker) && tag.object.sha === sha
+        if (!authorized) {
+          return indeterminate("the push actor is not the admission actor");
+        }
+        return commitRef(tag, "refs/" + marker) && tag.object.sha === sha
           ? "admitted"
-          : "indeterminate";
+          : indeterminate("the admission ref does not name the pushed commit");
       }
       if (response.status !== 404) {
-        return "indeterminate";
+        return indeterminate("the admission ref read returned HTTP " + response.status);
       }
       if (attempt < attempts) {
         // The push event can be delivered before the REST ref read sees the atomic tag.
@@ -79,9 +96,15 @@ export async function admissionState(env, { request = globalThis.fetch, wait = p
     }
     // A successful main read distinguishes a missing tag from a token that sees no refs.
     const main = await get("heads/main");
-    return main.ok && commitRef(await main.json(), mainRef) ? "absent" : "indeterminate";
-  } catch {
-    return "indeterminate";
+    if (!main.ok) {
+      return indeterminate("the main ref read returned HTTP " + main.status);
+    }
+    return commitRef(await main.json(), mainRef)
+      ? "absent"
+      : indeterminate("the main ref read returned no main commit");
+  } catch (error) {
+    const kind = error instanceof Error ? error.name : typeof error;
+    return indeterminate("the admission API read failed (" + kind + ")");
   }
 }
 

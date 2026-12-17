@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { ExecResult } from "../lib/exec.ts";
+import type { Exec, ExecResult } from "../lib/exec.ts";
 import {
   assertContainerRules,
   commitFile,
@@ -115,6 +115,19 @@ describe("runGate", () => {
   const NAME = "delivery-kit-gate-archies-dog-walks-departure-1";
   const verbs = (exec: { calls: { args: readonly string[] }[] }) =>
     exec.calls.map((call) => call.args[0]);
+
+  it("logs why the step logs were not copied out and keeps the outcome", async () => {
+    const { context, input, logs } = setup({});
+    const exec: Exec = (spec) =>
+      spec.args[0] === "cp" && spec.args.includes(`${NAME}:/tmp/gate-logs/.`)
+        ? Promise.resolve({ status: 1, stderr: "Error: no such path\n", stdout: "" })
+        : context.exec(spec);
+    expect(await runGate({ ...context, exec }, noVerification, input)).toEqual({
+      ok: true,
+      output: "lint ok\ntest ok\n",
+    });
+    expect(context.lines).toContain(`gate logs not copied to ${logs}: Error: no such path`);
+  });
 
   it("copies the exact commit in and only the logs out, and removes the container", async () => {
     const { context, exec, input, logs, test } = setup({}, "", 2305);
