@@ -91,4 +91,4 @@ that imports `build/source-identity` keeps a library-only pin. See
 | dk-0118 | Qualify Coordination Kit 17 for delivery                              | [dk-0118.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0118.md) |
 | dk-0119 | Release Delivery Kit 14 without Coordination Kit calls                | [dk-0119.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0119.md) |
 | dk-0120 | Send delivery messages through the Coordination Kit CLI               | [dk-0120.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0120.md) |
-| dk-0122 | Take the app display name from Coordination Kit                       | [dk-0122.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0122.md) |
+| dk-0122 | Take the app name and Git settings from their sources                 | [dk-0122.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0122.md) |
