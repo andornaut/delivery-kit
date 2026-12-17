@@ -8,7 +8,7 @@ import { readDeliveryControl } from "../state/control.ts";
 import { fixtureApp, makeFixture } from "../testing/fixtures.ts";
 import { controlReason, DEFAULT_RESUME_REASON } from "./control.ts";
 
-const GAME = "archies-dog-walks";
+const APP = "archies-dog-walks";
 
 async function run(root: string, ...argv: string[]) {
   let out = "";
@@ -27,7 +27,7 @@ async function run(root: string, ...argv: string[]) {
 
 function fixture() {
   const { repos, root } = makeFixture();
-  const store = { dir: fixtureApp(root, repos[GAME]).busDir };
+  const store = { dir: fixtureApp(root, repos[APP]).busDir };
   return { file: join(store.dir, "delivery-control.json"), root, store };
 }
 
@@ -35,7 +35,7 @@ describe("pause and resume", () => {
   it("explicitly adopts missing control and prints only validated desired JSON", async () => {
     const test = fixture();
     expect(existsSync(test.file)).toBe(false);
-    const result = await run(test.root, "pause", GAME, "--reason", "operator request");
+    const result = await run(test.root, "pause", APP, "--reason", "operator request");
     expect(result).toMatchObject({ code: 0, err: "" });
     const record = readDeliveryControl(test.store);
     expect(JSON.parse(result.out)).toEqual(record.desired);
@@ -53,48 +53,48 @@ describe("pause and resume", () => {
 
   it("requires a pause reason, takes an optional resume reason and rejects the removed forms", async () => {
     const test = fixture();
-    const missing = await run(test.root, "pause", GAME);
+    const missing = await run(test.root, "pause", APP);
     expect(missing).toMatchObject({ code: 2, out: "" });
     expect(missing.err).toContain("pause requires --reason");
-    expect((await run(test.root, "pause", GAME, "--reason", " ")).code).toBe(2);
+    expect((await run(test.root, "pause", APP, "--reason", " ")).code).toBe(2);
     expect((await run(test.root, "pause", "--reason", "no app")).code).toBe(2);
     const removed = [
-      ["control", "--app", GAME, "--state", "paused", "--reason", "r", "--requester", "x"],
-      ["pause", GAME, "--reason", "r", "--requester", "x"],
-      ["pause", "--app", GAME, "--reason", "r"],
+      ["control", "--app", APP, "--state", "paused", "--reason", "r", "--requester", "x"],
+      ["pause", APP, "--reason", "r", "--requester", "x"],
+      ["pause", "--app", APP, "--reason", "r"],
     ];
     for (const argv of removed) {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(test.root, ...argv), argv.join(" ")).toMatchObject({ code: 2, out: "" });
     }
     expect(existsSync(test.file)).toBe(false);
-    expect((await run(test.root, "resume", GAME)).code).toBe(0);
+    expect((await run(test.root, "resume", APP)).code).toBe(0);
     expect(readDeliveryControl(test.store).desired).toMatchObject({
       reason: DEFAULT_RESUME_REASON,
       state: "enabled",
     });
-    expect((await run(test.root, "resume", GAME, "--reason", "window open")).code).toBe(0);
+    expect((await run(test.root, "resume", APP, "--reason", "window open")).code).toBe(0);
     expect(readDeliveryControl(test.store).desired.reason).toBe("window open");
   });
 
   it("writes control in the root's .delivery-kit/apps/<id>/bus and nothing in the checkout", async () => {
     const { repos, root } = makeFixture();
-    const bus = join(root, ".delivery-kit", "apps", GAME, "bus");
-    expect((await run(root, "pause", GAME)).code).toBe(2);
+    const bus = join(root, ".delivery-kit", "apps", APP, "bus");
+    expect((await run(root, "pause", APP)).code).toBe(2);
     expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
-    expect((await run(root, "pause", GAME, "--reason", "hold")).code).toBe(0);
+    expect((await run(root, "pause", APP, "--reason", "hold")).code).toBe(0);
     expect(readDeliveryControl({ dir: bus }).desired).toMatchObject({
       requester: null,
       state: "paused",
     });
-    expect(readdirSync(repos[GAME])).toEqual(["delivery-kit.json"]);
+    expect(readdirSync(repos[APP])).toEqual(["delivery-kit.json"]);
   });
 
   it("increments revisions on explicit updates and refuses to overwrite a corrupt pause", async () => {
     const test = fixture();
-    await run(test.root, "pause", GAME, "--reason", "hold");
+    await run(test.root, "pause", APP, "--reason", "hold");
     const paused = readDeliveryControl(test.store);
-    const enabled = await run(test.root, "resume", GAME);
+    const enabled = await run(test.root, "resume", APP);
     expect(enabled.code).toBe(0);
     expect(JSON.parse(enabled.out)).toMatchObject({
       state: "enabled",
@@ -102,7 +102,7 @@ describe("pause and resume", () => {
     });
     const corrupt = '{"desired":{"state":"paused"}}\n';
     writeFileSync(test.file, corrupt);
-    expect(await run(test.root, "resume", GAME)).toMatchObject({ code: 1, out: "" });
+    expect(await run(test.root, "resume", APP)).toMatchObject({ code: 1, out: "" });
     expect(readFileSync(test.file, "utf8")).toBe(corrupt);
   });
 });

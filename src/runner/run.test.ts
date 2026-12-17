@@ -11,13 +11,13 @@ import { receiptStem } from "../state/request-receipts.ts";
 import {
   fakeExec,
   gateDocker,
-  makeGame,
+  makeApp,
   manualClock,
   mergeFastForward,
   recordingEvents,
+  type TestApp,
   testContext,
-  type TestGame,
-} from "../testing/game.ts";
+} from "../testing/app.ts";
 import { scheduledStep } from "./departure/loop.ts";
 import { captureRequest, requestStore } from "./departure/requests.ts";
 import { RunnerRefused, runRunner } from "./run.ts";
@@ -38,7 +38,7 @@ function holdWithBash(path: string): Promise<() => void> {
   });
 }
 
-function cliFile(test: TestGame): string {
+function cliFile(test: TestApp): string {
   const path = join(test.base, "cli.js");
   writeFileSync(path, "loaded build");
   return path;
@@ -83,7 +83,7 @@ function steppedClock(start: number) {
 
 describe("runRunner", () => {
   it("refuses a second runner and leaves the holder's token intact", async () => {
-    const test = makeGame();
+    const test = makeApp();
     const context = testContext(test);
     const control = readFileSync(join(context.paths.dir, "delivery-control.json"), "utf8");
     const release = await holdWithBash(context.paths.runnerLock);
@@ -99,7 +99,7 @@ describe("runRunner", () => {
   });
 
   it("records identity and pin, serves a request and stops on abort", async () => {
-    const test = makeGame((config) => {
+    const test = makeApp((config) => {
       (config.deploy as Record<string, unknown>).mode = "none";
     });
     mergeFastForward(test, "feature");
@@ -161,7 +161,7 @@ describe("scheduled-slot reports", () => {
   it("reports the slot's own departure when it is active as the observer reports the slot", async () => {
     // 22:20 EST: a departure slot.
     const slot = Date.UTC(2026, 10, 4, 3, 20, 0) / 1000;
-    const test = makeGame((config) => {
+    const test = makeApp((config) => {
       (config.deploy as Record<string, unknown>).mode = "none";
       (config.reports as Record<string, unknown>).scheduledTicks = true;
       (config.schedule as Record<string, unknown>).minutes = ["20"];

@@ -27,7 +27,7 @@ export function uptimeLine(seconds: number, loads: readonly number[]): string {
 async function resourceReport(
   context: Pick<
     BusContext,
-    "clock" | "config" | "exec" | "game" | "loadAverage" | "log" | "timezone"
+    "app" | "clock" | "config" | "exec" | "loadAverage" | "log" | "timezone"
   >,
 ): Promise<string> {
   const lines = [
@@ -40,7 +40,7 @@ async function resourceReport(
       args: [
         "ps",
         "--filter",
-        `label=${GATE_LABEL}=${context.game.id}`,
+        `label=${GATE_LABEL}=${context.app.id}`,
         "--format",
         "{{.Names}} {{.Status}}",
       ],

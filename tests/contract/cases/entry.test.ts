@@ -80,7 +80,7 @@ suite("entry", () => {
     expect(ws.calls()).toEqual([]);
   });
 
-  contract("the built CLI accepts a game configuration without reports", async () => {
+  contract("the built CLI accepts an app configuration without reports", async () => {
     const ws = workspace();
     minimal(ws);
     delete ws.config.reports;
@@ -110,7 +110,7 @@ suite("entry", () => {
     expect(result.code).toBe(EXIT_INVALID);
     expect(result.stderr).toContain(renamed);
     expect(JSON.parse(result.stdout)).toMatchObject({
-      apps: [{ appId: ws.game, problems: [expect.stringContaining(renamed)] }],
+      apps: [{ appId: ws.app, problems: [expect.stringContaining(renamed)] }],
       ok: false,
       problems: [],
       schema: 1,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { makeGame, manualClock, recordingEvents, testContext } from "../../testing/game.ts";
+import { makeApp, manualClock, recordingEvents, testContext } from "../../testing/app.ts";
 import { observer } from "./observer.ts";
 
 // 22:20 EST.
@@ -11,7 +11,7 @@ describe("observer", () => {
     const fifty = TWENTY + 30 * 60;
     const clock = manualClock(TWENTY - 60);
     const events = recordingEvents();
-    const test = makeGame((config) => {
+    const test = makeApp((config) => {
       (config.schedule as Record<string, unknown>).minutes = ["20", "50"];
     });
     const context = testContext(test, { clock, events });
@@ -38,7 +38,7 @@ describe("observer", () => {
     const clock = manualClock(TWENTY + 60);
     const order: string[] = [];
     const events = recordingEvents();
-    const test = makeGame((config) => {
+    const test = makeApp((config) => {
       (config.schedule as Record<string, unknown>).minutes = ["20"];
     });
     const context = testContext(test, { clock, events });
@@ -63,7 +63,7 @@ describe("observer", () => {
   it("emits no slot report when scheduled ticks are off", async () => {
     const clock = manualClock(TWENTY - 60);
     const events = recordingEvents();
-    const test = makeGame((config) => {
+    const test = makeApp((config) => {
       (config.schedule as Record<string, unknown>).minutes = ["20"];
       (config.reports as Record<string, unknown>).scheduledTicks = false;
     });

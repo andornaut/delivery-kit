@@ -96,7 +96,7 @@ suite("departure", () => {
     expect(ws.readJson(`${GATE_ATTEMPTS}/${attempts[0]!}`)).toMatchObject({
       association: { scheduledAt: expect.any(Number) },
       nextBoundary: "closed",
-      owner: { appId: ws.game, kind: "runner" },
+      owner: { appId: ws.app, kind: "runner" },
       payload: null,
       sha: SHA,
       status: "passed",

@@ -15,7 +15,7 @@ import { setDesiredDelivery } from "../state/control.ts";
 import type { RunnerStarted } from "../state/events.ts";
 import { fixtureApp, makeFixture, projectConfig } from "./fixtures.ts";
 
-export const GAME = "archies-dog-walks";
+export const APP = "archies-dog-walks";
 
 /** A Coordination Kit for contexts that never send: they have no send loop. */
 export const TEST_KIT = { cli: "/nonexistent/cli.js", root: "/nonexistent", version: "20.0.0" };
@@ -300,48 +300,48 @@ export function gateDocker(fake: GateFake = {}): FakeChild {
   };
 }
 
-export interface TestGame {
+export interface TestApp {
   readonly base: string;
-  /** The Coordination Kit root, listing the game. */
+  /** The Coordination Kit root, listing the app. */
   readonly root: string;
-  readonly game: DeliveryApp;
+  readonly app: DeliveryApp;
   readonly config: ProjectConfig;
   readonly origin: string;
-  /** The game checkout the bus integrates in. */
+  /** The app checkout the bus integrates in. */
   readonly repo: string;
 }
 
-export function makeGame(
+export function makeApp(
   overrides: (config: Record<string, Record<string, unknown>>) => void = () => undefined,
-): TestGame {
+): TestApp {
   const { base, repos, root } = makeFixture();
   const config = projectConfig() as Record<string, Record<string, unknown>>;
   overrides(config);
-  const game = fixtureApp(root, repos[GAME]);
-  writeFileSync(game.configFile, `${JSON.stringify(config, null, 2)}\n`);
+  const app = fixtureApp(root, repos[APP]);
+  writeFileSync(app.configFile, `${JSON.stringify(config, null, 2)}\n`);
   const origin = join(base, "origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
-  gitSync(game.repo, "init", "-q", "-b", "main");
-  gitSync(game.repo, "add", "--", "delivery-kit.json");
+  gitSync(app.repo, "init", "-q", "-b", "main");
+  gitSync(app.repo, "add", "--", "delivery-kit.json");
   if (config.deploy?.mode === "cloudflare") {
-    const workflows = join(game.repo, ".github/workflows");
+    const workflows = join(app.repo, ".github/workflows");
     mkdirSync(workflows, { recursive: true });
     writeFileSync(join(workflows, "delivery-artifact.yml"), "name: Fixture producer\n");
-    gitSync(game.repo, "add", "--", ".github/workflows/delivery-artifact.yml");
+    gitSync(app.repo, "add", "--", ".github/workflows/delivery-artifact.yml");
   }
-  commitFile(game.repo, "README.md", "game\n", "initial");
-  gitSync(game.repo, "remote", "add", "origin", origin);
-  gitSync(game.repo, "push", "-q", "origin", "main");
-  gitSync(game.repo, "fetch", "-q", "origin");
-  mkdirSync(game.busDir, { recursive: true });
+  commitFile(app.repo, "README.md", "game\n", "initial");
+  gitSync(app.repo, "remote", "add", "origin", origin);
+  gitSync(app.repo, "push", "-q", "origin", "main");
+  gitSync(app.repo, "fetch", "-q", "origin");
+  mkdirSync(app.busDir, { recursive: true });
   setDesiredDelivery(
-    { dir: game.busDir },
+    { dir: app.busDir },
     {
       reason: "explicit test fixture adoption",
       state: "enabled",
     },
   );
-  return { base, config: validateProjectConfig(config), game, origin, repo: game.repo, root };
+  return { app, base, config: validateProjectConfig(config), origin, repo: app.repo, root };
 }
 
 export interface ContextParts {
@@ -355,7 +355,7 @@ export interface ContextParts {
 }
 
 export function testContext(
-  test: TestGame,
+  test: TestApp,
   parts: ContextParts = {},
 ): BusContext & { lines: string[] } {
   const lines: string[] = [];
@@ -372,7 +372,7 @@ export function testContext(
       timezone: "America/Toronto",
     },
     { kit: TEST_KIT, notify: [] },
-    test.game,
+    test.app,
     test.config,
   );
   return Object.assign(context, { lines });
@@ -380,7 +380,7 @@ export function testContext(
 
 /** Tech's merge: a feature branch with one commit, fast-forwarded into local main. */
 export function mergeFastForward(
-  test: TestGame,
+  test: TestApp,
   name: string,
   file = `${name.replace(/\W/g, "-")}.txt`,
 ): string {
@@ -392,7 +392,7 @@ export function mergeFastForward(
 }
 
 /** Tech's merge: a feature branch merged into a main that moved meanwhile, as a merge commit. */
-export function mergeWithCommit(test: TestGame, name: string): string {
+export function mergeWithCommit(test: TestApp, name: string): string {
   gitSync(test.repo, "checkout", "-q", "-b", name, "main");
   commitFile(test.repo, `${name.replace(/\W/g, "-")}.txt`, `${name}\n`);
   gitSync(test.repo, "checkout", "-q", "main");

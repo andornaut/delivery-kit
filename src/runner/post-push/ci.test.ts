@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { holdLock } from "../../lib/lock.ts";
-import { makeGame, manualClock, recordingEvents, testContext } from "../../testing/game.ts";
+import { makeApp, manualClock, recordingEvents, testContext } from "../../testing/app.ts";
 import {
   type CheckRun,
   ciOutcomeDetail,
@@ -26,7 +26,7 @@ function run(id: number, name: string, status: string, conclusion: string | null
 function setup() {
   const clock = manualClock(1_800_000_000);
   const events = recordingEvents();
-  const context = testContext(makeGame(), { clock, events });
+  const context = testContext(makeApp(), { clock, events });
   return {
     clock,
     context,
@@ -141,7 +141,7 @@ describe("watchCi", () => {
 
   it("restarts a timed-out or unauthenticated watch and leaves the others", () => {
     const started: string[] = [];
-    const context = testContext(makeGame(), { startCi: (sha) => started.push(sha) });
+    const context = testContext(makeApp(), { startCi: (sha) => started.push(sha) });
     mkdirSync(context.paths.ciDir, { recursive: true });
     const shas = ["a", "b", "c", "d"].map((letter) => letter.repeat(40));
     ["timeout", "unauthenticated", "failure", "running"].forEach((value, index) =>

@@ -16,7 +16,7 @@ import { at } from "../lib/time.ts";
 import { type Workspace, writeJson } from "../lib/workspace.ts";
 
 function configure(ws: Workspace, minutes: string[]): void {
-  ws.config.git = { main: "main", remote: "origin", github: `fixture/${ws.game}` };
+  ws.config.git = { main: "main", remote: "origin", github: `fixture/${ws.app}` };
   ws.config.schedule = { minutes };
   ws.config.deploy = { mode: "none" };
   ws.config.reports = { scheduledTicks: true };
@@ -61,14 +61,14 @@ function expectDelivery(ws: Workspace, head: string, deployed: boolean): void {
   const types = deployed
     ? ["gate_passed", "push", "ci_success", deployEvent]
     : ["gate_passed", "push", deployEvent, "ci_success"];
-  expect(outcomes).toEqual(types.map((type) => [ws.game, head, type]));
+  expect(outcomes).toEqual(types.map((type) => [ws.app, head, type]));
 }
 
 suite("apps", () => {
   const workspace = workspaces();
 
   contract("an operator resumes delivery at the configured minute", async () => {
-    const ws = workspace({ deliveryState: null, game: "catalog" });
+    const ws = workspace({ deliveryState: null, app: "catalog" });
     expect(ws.state).toBe(join(ws.coordinationRoot, ".delivery-kit", "apps", "catalog", "bus"));
     configure(ws, ["17"]);
     ws.config.deploy = { mode: "cloudflare" };
@@ -108,7 +108,7 @@ suite("apps", () => {
       await runner.stop();
     }
     expect(ws.events().filter((event) => event.type === "scheduled-delivery-status")).toMatchObject(
-      [{ appId: ws.game, key: String(at(17)) }],
+      [{ appId: ws.app, key: String(at(17)) }],
     );
     expectDelivery(ws, head, true);
   });
@@ -164,13 +164,13 @@ suite("apps", () => {
       const plain = join(ws.root, "plain");
       mkdirSync(plain);
       writeJson(join(second, "delivery-kit.json"), { ...nodeConfig(ws), app: "second" });
-      ws.listApps({ [ws.game]: ws.repo, plain, second });
-      const shared = `schedule minute 00 is used by ${ws.game}, second`;
+      ws.listApps({ [ws.app]: ws.repo, plain, second });
+      const shared = `schedule minute 00 is used by ${ws.app}, second`;
       const check = await execute(impl.bare(ws, ["check"]));
       expect(check.code).toBe(EXIT_INVALID);
       expect(JSON.parse(check.stdout)).toMatchObject({
         apps: [
-          { appId: ws.game, problems: [] },
+          { appId: ws.app, problems: [] },
           { appId: "second", problems: [] },
         ],
         ok: false,
@@ -183,7 +183,7 @@ suite("apps", () => {
       try {
         await runner.armed();
         expect(readFileSync(rootLog, "utf8")).toMatch(
-          new RegExp(`delivery apps: ${ws.game}, second\n.*bus: second: not started: `, "su"),
+          new RegExp(`delivery apps: ${ws.app}, second\n.*bus: second: not started: `, "su"),
         );
         const report = await execute(impl.bare(ws, ["status"]));
         expect(report.code, report.stderr).toBe(0);
@@ -193,13 +193,13 @@ suite("apps", () => {
         };
         expect(root).toMatchObject({ runner_lock_held: true, state: ws.rootState });
         expect(apps).toMatchObject([
-          { appId: ws.game, problems: [], runner_lock_held: true },
+          { appId: ws.app, problems: [], runner_lock_held: true },
           { appId: "second", problems: [expect.stringContaining("delivery-kit.json is invalid")] },
         ]);
       } finally {
         await runner.stop();
       }
-      expect(readFileSync(rootLog, "utf8")).toContain(`bus: ${ws.game}: stopped`);
+      expect(readFileSync(rootLog, "utf8")).toContain(`bus: ${ws.app}: stopped`);
     },
     CASE_TIMEOUT_MS,
   );
@@ -207,10 +207,10 @@ suite("apps", () => {
   contract(
     "a Delivery Kit 14 bus moved to <root>/.delivery-kit/apps/<id>/bus is used",
     async () => {
-      const ws = workspace({ deliveryState: null, game: "catalog" });
+      const ws = workspace({ deliveryState: null, app: "catalog" });
       configure(ws, ["42"]);
       // A Delivery Kit 14 workspace kept this app's bus in var/apps/<id>/bus.
-      const old = join(ws.coordinationRoot, "var", "apps", ws.game, "bus");
+      const old = join(ws.coordinationRoot, "var", "apps", ws.app, "bus");
       rmSync(ws.state, { force: true, recursive: true });
       mkdirSync(join(old, "npm-cache"), { recursive: true });
       const updatedAt = "2026-11-09T20:00:00.000Z";
@@ -226,7 +226,7 @@ suite("apps", () => {
       const head = ws.git("rev-parse", "main");
       const receipt = `${createHash("sha256").update(key).digest("hex")}.json`;
       writeJson(join(old, "requests", receipt), { head, key, state: "pending" });
-      const earlier = `${"e".repeat(64)}:${ws.game}`;
+      const earlier = `${"e".repeat(64)}:${ws.app}`;
       writeJson(join(old, "outbox", `${earlier}.json`), { type: "push" });
       writeFileSync(join(old, "events.jsonl"), '{"type":"push"}\n');
       mkdirSync(dirname(ws.state), { recursive: true });
@@ -249,7 +249,7 @@ suite("apps", () => {
       }
       expect(ws.readJson("requests", receipt)).toMatchObject({ head, key, state: "finished" });
       expect(ws.events().filter((event) => event.type === "attempt")).toMatchObject([
-        { appId: ws.game, key: `request-${key}` },
+        { appId: ws.app, key: `request-${key}` },
       ]);
       expectDelivery(ws, head, false);
       expect(ws.read("events.jsonl")).toBe(before);
@@ -263,9 +263,9 @@ suite("apps", () => {
     const before = ws.list();
     for (const words of [
       ["deliver"],
-      ["start", ws.game],
-      ["stop", ws.game],
-      ["status", ws.game, "--repo", "."],
+      ["start", ws.app],
+      ["stop", ws.app],
+      ["status", ws.app, "--repo", "."],
     ]) {
       const result = await execute(impl.bare(ws, words));
       expect(result, words.join(" ")).toMatchObject({ code: 2, stdout: "" });

@@ -30,8 +30,8 @@ export const run: Handler = async (io, root, args) => {
       { signal: controller.signal },
       busPaths(kitStateDir(listing)),
       deliveryApps(listing),
-      (game, config, startCi, signal) =>
-        busContext({ ...testOptions(io.env), env: io.env, signal, startCi }, routing, game, config),
+      (app, config, startCi, signal) =>
+        busContext({ ...testOptions(io.env), env: io.env, signal, startCi }, routing, app, config),
     );
   } catch (error) {
     if (error instanceof RunnerRefused) {

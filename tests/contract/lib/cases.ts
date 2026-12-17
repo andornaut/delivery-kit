@@ -2,7 +2,7 @@
 import { afterEach, describe, it } from "vitest";
 
 import { impl } from "./adapter.ts";
-import { type GameOptions, Workspace } from "./workspace.ts";
+import { type AppOptions, Workspace } from "./workspace.ts";
 
 const skipped = impl.available !== true;
 
@@ -26,7 +26,7 @@ export const EXIT_INVALID = 1;
 export const EXIT_REFUSED = 3;
 
 /** A fresh workspace per case, removed afterwards. */
-export function workspaces(): (options?: GameOptions) => Workspace {
+export function workspaces(): (options?: AppOptions) => Workspace {
   const created: Workspace[] = [];
   afterEach(() => {
     for (const ws of created.splice(0)) ws.cleanup();

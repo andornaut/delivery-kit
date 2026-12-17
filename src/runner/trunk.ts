@@ -82,8 +82,8 @@ export function skipReason(paths: BusPaths, head: string): Skip | undefined {
 }
 
 export async function removeWorktree(
-  context: Pick<BusContext, "exec" | "game">,
+  context: Pick<BusContext, "app" | "exec">,
   work: string,
 ): Promise<void> {
-  await gitOk(context.exec, context.game.repo, ["worktree", "remove", "--force", work]);
+  await gitOk(context.exec, context.app.repo, ["worktree", "remove", "--force", work]);
 }

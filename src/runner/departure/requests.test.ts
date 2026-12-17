@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { spawnExec } from "../../lib/exec.ts";
 import { busPaths } from "../../state/paths.ts";
 import { receiptStem, type RequestRecord } from "../../state/request-receipts.ts";
-import { makeGame, mergeFastForward, type TestGame } from "../../testing/game.ts";
+import { makeApp, mergeFastForward, type TestApp } from "../../testing/app.ts";
 import {
   captureRequest,
   claimRequest,
@@ -20,9 +20,9 @@ import {
   validateRequest,
 } from "./requests.ts";
 
-function store(): RequestStore & { file: (key: string) => string; test: TestGame } {
-  const test = makeGame();
-  const paths = busPaths(test.game.busDir);
+function store(): RequestStore & { file: (key: string) => string; test: TestApp } {
+  const test = makeApp();
+  const paths = busPaths(test.app.busDir);
   return {
     exec: spawnExec,
     file: (key) => join(paths.requestsDir, `${receiptStem(key)}.json`),

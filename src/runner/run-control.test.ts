@@ -12,13 +12,13 @@ import {
   gateDocker,
   githubDeployment,
   gitSync,
-  makeGame,
+  makeApp,
   manualClock,
   mergeFastForward,
   ok,
   recordingEvents,
   testContext,
-} from "../testing/game.ts";
+} from "../testing/app.ts";
 import { depart } from "./departure/depart.ts";
 import { captureRequest, claimRequest, requestStore } from "./departure/requests.ts";
 import { watchCi } from "./post-push/ci.ts";
@@ -61,19 +61,19 @@ function runnerFile(base: string): string {
 
 describe("delivery admission", () => {
   it("blocks a direct paused departure before retry, remote reads or gate work", async () => {
-    const test = makeGame();
+    const test = makeApp();
     const head = mergeFastForward(test, "feature");
     const context = testContext(test, { exec: vi.fn(() => Promise.resolve(ok())) });
-    desired(test.game.busDir, "paused");
+    desired(test.app.busDir, "paused");
     writeFileSync(context.paths.deployPending, `${head}\n/retained\n`);
     expect(await depart(context)).toBe(1);
     expect(context.exec).not.toHaveBeenCalled();
-    expect(readDeliveryControl({ dir: test.game.busDir }).desired.state).toBe("paused");
+    expect(readDeliveryControl({ dir: test.app.busDir }).desired.state).toBe("paused");
   });
 
   it.each(["invalid"])("blocks %s control without enabling it", async (kind) => {
-    const test = makeGame();
-    const path = join(test.game.busDir, "delivery-control.json");
+    const test = makeApp();
+    const path = join(test.app.busDir, "delivery-control.json");
     if (kind === "missing") {
       unlinkSync(path);
     } else {
@@ -82,11 +82,11 @@ describe("delivery admission", () => {
     const context = testContext(test, { exec: vi.fn(() => Promise.resolve(ok())) });
     expect(await depart(context)).toBe(1);
     expect(context.exec).not.toHaveBeenCalled();
-    expect(() => readDeliveryControl({ dir: test.game.busDir })).toThrow();
+    expect(() => readDeliveryControl({ dir: test.app.busDir })).toThrow();
   });
 
   it("finishes an admitted gate and push after pause, then blocks the next departure", async () => {
-    const test = makeGame((config) => {
+    const test = makeApp((config) => {
       config.deploy!.mode = "none";
     });
     const head = mergeFastForward(test, "feature");
@@ -94,7 +94,7 @@ describe("delivery admission", () => {
     let paused = false;
     const exec = fakeExec((spec) => {
       if (spec.command === "docker" && spec.args[0] === "create") {
-        desired(test.game.busDir, "paused");
+        desired(test.app.busDir, "paused");
         paused = true;
       }
       return docker(spec);
@@ -112,7 +112,7 @@ describe("delivery admission", () => {
 
 describe("paused resident runner", () => {
   it("records a fatal loop failure and stops backgrounds before releasing singleton locks", async () => {
-    const test = makeGame();
+    const test = makeApp();
     const context = testContext(test);
     mkdirSync(context.paths.requestsDir, { recursive: true });
     writeFileSync(join(context.paths.requestsDir, "broken.json"), "invalid\n");
@@ -125,22 +125,22 @@ describe("paused resident runner", () => {
         () => context,
       ),
     ).rejects.toThrow(SyntaxError);
-    expect(readDeliveryControl({ dir: test.game.busDir }).observed?.state).toBe("failed");
+    expect(readDeliveryControl({ dir: test.app.busDir }).observed?.state).toBe("failed");
     expect(lockIsFree(context.paths.runnerLock)).toBe(true);
     expect(lockIsFree(context.paths.loopLock)).toBe(true);
   });
 
   it("honours a reservation when pause occurs before the request is claimed", async () => {
-    const test = makeGame((config) => {
+    const test = makeApp((config) => {
       config.deploy!.mode = "none";
     });
     const head = mergeFastForward(test, "feature");
     const context = testContext(test, { exec: fakeExec(gateDocker()) });
     await captureRequest(requestStore(context), "race");
     vi.mocked(claimRequest).mockImplementationOnce(async (store) => {
-      const record = readDeliveryControl({ dir: test.game.busDir });
+      const record = readDeliveryControl({ dir: test.app.busDir });
       expect(Object.keys(record.activities)).toHaveLength(1);
-      desired(test.game.busDir, "paused");
+      desired(test.app.busDir, "paused");
       const actual =
         await vi.importActual<typeof import("./departure/requests.ts")>("./departure/requests.ts");
       return actual.claimRequest(store);
@@ -158,7 +158,7 @@ describe("paused resident runner", () => {
         ).includes('"finished"'),
       );
       expect(gitSync(test.origin, "rev-parse", "main")).toBe(head);
-      expect(readDeliveryControl({ dir: test.game.busDir }).desired.state).toBe("paused");
+      expect(readDeliveryControl({ dir: test.app.busDir }).desired.state).toBe("paused");
     } finally {
       stop.abort();
       await running;
@@ -166,11 +166,11 @@ describe("paused resident runner", () => {
   });
 
   it("keeps requests pending across scheduled slots and restart, then serves them on resume", async () => {
-    const test = makeGame((config) => {
+    const test = makeApp((config) => {
       config.deploy!.mode = "none";
     });
     const head = mergeFastForward(test, "feature");
-    desired(test.game.busDir, "paused");
+    desired(test.app.busDir, "paused");
     const clock = manualClock(Date.UTC(2026, 10, 9, 21, 19, 55) / 1000);
     const exec = fakeExec(gateDocker());
     const events = recordingEvents();
@@ -195,11 +195,11 @@ describe("paused resident runner", () => {
         // eslint-disable-next-line no-await-in-loop
         await running;
       }
-      expect(readDeliveryControl({ dir: test.game.busDir }).observed?.state).toBe("stopped");
+      expect(readDeliveryControl({ dir: test.app.busDir }).observed?.state).toBe("stopped");
     }
     // Observation continues while paused.
     expect(events.list.some(([type]) => type === "scheduled-delivery-status")).toBe(true);
-    desired(test.game.busDir, "enabled");
+    desired(test.app.busDir, "enabled");
     const stop = new AbortController();
     const running = runRunner({ cliPath, signal: stop.signal }, () => context);
     try {
@@ -214,12 +214,12 @@ describe("paused resident runner", () => {
   it.each(["failure"] as const)(
     "resumes recorded CI while paused and records %s with its exact SHA",
     async (result) => {
-      const test = makeGame();
+      const test = makeApp();
       const head = gitSync(test.repo, "rev-parse", "main");
       const context = testContext(test);
       mkdirSync(context.paths.ciDir, { recursive: true });
       writeFileSync(join(context.paths.ciDir, `${head}.status`), "running\n");
-      desired(test.game.busDir, "paused");
+      desired(test.app.busDir, "paused");
       vi.mocked(watchCi).mockResolvedValueOnce(result);
       const stop = new AbortController();
       const running = runRunner(
@@ -228,9 +228,9 @@ describe("paused resident runner", () => {
       );
       try {
         await until(
-          () => readDeliveryControl({ dir: test.game.busDir }).observed?.state === "failed",
+          () => readDeliveryControl({ dir: test.app.busDir }).observed?.state === "failed",
         );
-        expect(readDeliveryControl({ dir: test.game.busDir }).observed?.sha).toBe(head);
+        expect(readDeliveryControl({ dir: test.app.busDir }).observed?.sha).toBe(head);
       } finally {
         stop.abort();
         await running;
@@ -239,7 +239,7 @@ describe("paused resident runner", () => {
   );
 
   it("keeps another CI activity current when an older watch fails", async () => {
-    const test = makeGame();
+    const test = makeApp();
     const first = gitSync(test.repo, "rev-parse", "main");
     const second = mergeFastForward(test, "feature");
     const context = testContext(test);
@@ -247,7 +247,7 @@ describe("paused resident runner", () => {
     for (const sha of [first, second]) {
       writeFileSync(join(context.paths.ciDir, `${sha}.status`), "running\n");
     }
-    desired(test.game.busDir, "paused");
+    desired(test.app.busDir, "paused");
     let finishFirst: (value: "failure") => void = () => undefined;
     let finishSecond: (value: "success") => void = () => undefined;
     const older = new Promise<"failure">((resolve) => {
@@ -266,17 +266,17 @@ describe("paused resident runner", () => {
       await until(() => vi.mocked(watchCi).mock.calls.length === 2);
       finishFirst("failure");
       await until(
-        () => Object.keys(readDeliveryControl({ dir: test.game.busDir }).activities).length === 1,
+        () => Object.keys(readDeliveryControl({ dir: test.app.busDir }).activities).length === 1,
       );
-      expect(readDeliveryControl({ dir: test.game.busDir }).observed).toMatchObject({
+      expect(readDeliveryControl({ dir: test.app.busDir }).observed).toMatchObject({
         sha: second,
         state: "checking",
       });
       finishSecond("success");
       await until(
-        () => Object.keys(readDeliveryControl({ dir: test.game.busDir }).activities).length === 0,
+        () => Object.keys(readDeliveryControl({ dir: test.app.busDir }).activities).length === 0,
       );
-      expect(readDeliveryControl({ dir: test.game.busDir }).observed).toMatchObject({
+      expect(readDeliveryControl({ dir: test.app.busDir }).observed).toMatchObject({
         sha: first,
         state: "failed",
       });
@@ -290,7 +290,7 @@ describe("paused resident runner", () => {
   });
 
   it("finishes a pushed pending deployment after CI while paused", async () => {
-    const test = makeGame((config) => {
+    const test = makeApp((config) => {
       delete config.deploy!.skipPattern;
     });
     const head = mergeFastForward(test, "feature");
@@ -300,11 +300,11 @@ describe("paused resident runner", () => {
     );
     const context = testContext(test, { exec });
     expect(await depart(context)).toBe(0);
-    desired(test.game.busDir, "paused");
+    desired(test.app.busDir, "paused");
     mkdirSync(context.paths.ciDir, { recursive: true });
     writeFileSync(ciStatusFile(context.paths, head), "success\n");
     expect(await deployAfterCi(context, head)).toBe(true);
     expect(readFileSync(context.paths.lastDeploySha, "utf8")).toBe(`${head}\n`);
-    expect(readDeliveryControl({ dir: test.game.busDir }).observed?.state).toBe("idle");
+    expect(readDeliveryControl({ dir: test.app.busDir }).observed?.state).toBe("idle");
   });
 });

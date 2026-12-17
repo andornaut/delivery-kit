@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import { readPending } from "../../state/deployment-receipts.ts";
 import { ciStatusFile } from "../../state/paths.ts";
-import { makeGame, manualClock, ok, recordingEvents, testContext } from "../../testing/game.ts";
+import { makeApp, manualClock, ok, recordingEvents, testContext } from "../../testing/app.ts";
 import { CiTasks } from "./ci-tasks.ts";
 import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "./remote-deploy.ts";
 
@@ -28,7 +28,7 @@ function job(name: string, conclusion: string, id: number, attempt = 1) {
 }
 
 function setup() {
-  const test = makeGame();
+  const test = makeApp();
   const clock = manualClock(1_800_000_000);
   const events = recordingEvents();
   const tasks = new CiTasks(new AbortController().signal);

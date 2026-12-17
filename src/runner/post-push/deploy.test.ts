@@ -10,7 +10,7 @@ import { readDeliveryControl } from "../../state/control.ts";
 import { readPending } from "../../state/deployment-receipts.ts";
 import { ciStatusFile } from "../../state/paths.ts";
 import { lockHeld } from "../../status/locks.ts";
-import { gitSync, makeGame, ok, recordingEvents, testContext } from "../../testing/game.ts";
+import { gitSync, makeApp, ok, recordingEvents, testContext } from "../../testing/app.ts";
 import { withDeliveryRunner } from "../session.ts";
 import {
   deployAfterCi,
@@ -25,7 +25,7 @@ const failed: ExecResult = { status: 1, stderr: "temporarily unavailable", stdou
 const NO_RUN = ok(JSON.stringify({ total_count: 0, workflow_runs: [] }));
 
 function setup(observe: () => ExecResult | Promise<ExecResult> = () => NO_RUN) {
-  const test = makeGame();
+  const test = makeApp();
   const sha = gitSync(test.repo, "rev-parse", "main");
   const events = recordingEvents();
   const observations: string[] = [];
@@ -174,7 +174,7 @@ describe("legacy local upload records", () => {
     async (form) => {
       const { context, events, observations, pending, spawned } = setup();
       const work = join(context.paths.dir, `gate-${pending.sha}`);
-      gitSync(context.game.repo, "worktree", "add", "-q", "--detach", work, pending.sha);
+      gitSync(context.app.repo, "worktree", "add", "-q", "--detach", work, pending.sha);
       const payload = join(context.paths.deployDir, "payloads", "a".repeat(64));
       mkdirSync(payload, { recursive: true });
       writeLines(context.paths.deployPending, legacy(pending.sha, work)[form]);

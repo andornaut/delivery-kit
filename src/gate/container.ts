@@ -31,9 +31,9 @@ export function bindMount(source: string, target: string): string[] {
   return ["--mount", `type=bind,src=${source},dst=${target},readonly`];
 }
 
-/** The per-game named volume holding the gate's npm cache. */
-export function npmVolume(game: string): string {
-  return `delivery-kit-npm-${game}`;
+/** The per-app named volume holding the gate's npm cache. */
+export function npmVolume(app: string): string {
+  return `delivery-kit-npm-${app}`;
 }
 
 /** Mount a named volume at /var/tmp and point npm's cache inside it. */

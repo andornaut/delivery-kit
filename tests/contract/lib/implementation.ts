@@ -18,7 +18,7 @@ export interface Implementation {
   readonly available: true | string;
   /** `--help` or `help` without any configuration or state. */
   help(ws: Workspace, word: string): Command;
-  /** A command with the game's configuration and state context. */
+  /** A command with the app's configuration and state context. */
   command(ws: Workspace, words: string[]): Command;
   /** A command line without configuration or state context. */
   bare(ws: Workspace, words: string[]): Command;

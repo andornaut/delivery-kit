@@ -21,11 +21,11 @@ import {
   fakeExec,
   gateDocker,
   gitSync,
-  makeGame,
+  makeApp,
   mergeWithCommit,
   ok,
   testContext,
-} from "../testing/game.ts";
+} from "../testing/app.ts";
 import { bindMount } from "./container.ts";
 import { gateScript, installOutcome, noVerification, runGate, stepLogName } from "./gate.ts";
 import { platformScript } from "./optional-packages.ts";
@@ -96,7 +96,7 @@ describe("installOutcome", () => {
 
 describe("runGate", () => {
   function setup(fake: Parameters<typeof gateDocker>[0], leftovers = "", memoryMiB = 4096) {
-    const test = makeGame((config) => {
+    const test = makeApp((config) => {
       config.resources!.memoryMiB = memoryMiB;
     });
     const exec = fakeExec((spec) =>
@@ -366,7 +366,7 @@ describe("runGate", () => {
   });
 
   it("rejects a corrupted binary metadata transfer before extraction and install", async () => {
-    const test = makeGame();
+    const test = makeApp();
     const exec = fakeExec((spec) => {
       if (spec.args[0] === "cp" && spec.args[3]?.endsWith(":/tmp/gate-source-identity.tar")) {
         const archive = spec.args[2]!;
@@ -392,7 +392,7 @@ describe("runGate", () => {
   });
 
   it("retains the existing image tool contract without requiring Node for identity transfer", async () => {
-    const test = makeGame();
+    const test = makeApp();
     const exec = fakeExec((spec) =>
       spec.args.at(-1)?.includes("for tool in git tar ls tail")
         ? { status: 3, stdout: "git\n", stderr: "" }
@@ -416,7 +416,7 @@ describe("runGate", () => {
   it.each(["identity-archive", "identity-verification"])(
     "stops before install on %s transfer failure and removes the container",
     async (stage) => {
-      const test = makeGame();
+      const test = makeApp();
       const exec = fakeExec((spec) => {
         if (
           (stage === "identity-archive" &&
@@ -448,7 +448,7 @@ describe("runGate", () => {
   );
 
   it("removes the container when the copied tree is not the departure commit", async () => {
-    const test = makeGame();
+    const test = makeApp();
     const exec = fakeExec((spec) =>
       spec.args.some((arg) => arg.startsWith("EXPECTED_TREE="))
         ? { status: 4, stderr: "", stdout: "" }
@@ -490,7 +490,7 @@ describe("runGate", () => {
   ];
   it("reports a failed docker create, start or network detach as an infrastructure failure", async () => {
     for (const [verb, result, reason] of DOCKER_FAILURES) {
-      const test = makeGame();
+      const test = makeApp();
       const exec = fakeExec((spec) => (spec.args[0] === verb ? result : gateDocker()(spec)));
       const context = testContext(test, { exec });
       // eslint-disable-next-line no-await-in-loop
@@ -555,7 +555,7 @@ describe("runGate", () => {
   });
 
   it("mounts source-only staging and verifies the tree while the staging exists", async () => {
-    const test = makeGame();
+    const test = makeApp();
     let stage = "";
     const transport = gateDocker();
     const exec = fakeExec((spec) => {
@@ -589,7 +589,7 @@ describe("runGate", () => {
   });
 
   it("retains approved staging if container removal fails instead of deleting a live mount", async () => {
-    const test = makeGame();
+    const test = makeApp();
     let stage = "";
     const exec = fakeExec((spec) => {
       if (spec.args[0] === "create") {
@@ -641,7 +641,7 @@ describe("runGate", () => {
   });
 
   it("refuses to run the steps while the container still has a network interface", async () => {
-    const test = makeGame();
+    const test = makeApp();
     const exec = fakeExec((spec) =>
       spec.args.at(-1)?.includes("/sys/class/net") === true
         ? { status: 1, stderr: "", stdout: "" }
@@ -698,9 +698,9 @@ describe("runGate optional package check", () => {
   };
   const PLATFORM = '{"cpu":"x64","libc":"glibc","node":"24.11.1","npm":"11.6.2","os":"linux"}\n';
 
-  /** A game whose HEAD commits `lock`, gated by a docker that reports `probe` and `present`. */
+  /** An app whose HEAD commits `lock`, gated by a docker that reports `probe` and `present`. */
   async function gateWithLock(lock: unknown, probe: ExecResult, present: string, install?: string) {
-    const test = makeGame((config) => {
+    const test = makeApp((config) => {
       if (install !== undefined) {
         config.gate!.install = install;
       }

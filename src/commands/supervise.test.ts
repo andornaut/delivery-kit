@@ -8,7 +8,7 @@ import { EXIT_INVALID, EXIT_REFUSED, EXIT_USAGE } from "../lib/cli.ts";
 import { holdLock } from "../lib/lock.ts";
 import { busPaths } from "../state/paths.ts";
 import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
-import { GAME, makeGame } from "../testing/game.ts";
+import { APP, makeApp } from "../testing/app.ts";
 import { runArguments, stopTimeout } from "./supervise.ts";
 
 async function cli(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
@@ -22,23 +22,23 @@ async function cli(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
 }
 
 it.each([
-  ["runner", "unit", "--app", GAME],
-  ["runner", "start", "--app", GAME],
-  ["runner", "stop", "--app", GAME],
-  ["run", "--app", GAME],
-  ["start", "--app", GAME],
-  ["run", GAME],
-  ["start", GAME],
-  ["stop", GAME],
+  ["runner", "unit", "--app", APP],
+  ["runner", "start", "--app", APP],
+  ["runner", "stop", "--app", APP],
+  ["run", "--app", APP],
+  ["start", "--app", APP],
+  ["run", APP],
+  ["start", APP],
+  ["stop", APP],
 ])("rejects the removed or malformed form %j", async (...argv) => {
-  const test = makeGame();
+  const test = makeApp();
   const result = await cli({}, test.root, ...argv);
   expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
 });
 
 describe("run refusal", () => {
   it("exits with the distinct refusal status while another runner holds the lock", async () => {
-    const test = makeGame();
+    const test = makeApp();
     const state = join(test.root, ".delivery-kit");
     mkdirSync(state, { recursive: true });
     const holder = holdLock(busPaths(state).runnerLock);

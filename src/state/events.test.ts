@@ -19,7 +19,7 @@ import {
   workStatus,
 } from "./events.ts";
 
-const GAME = "archies-dog-walks";
+const APP = "archies-dog-walks";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 
@@ -80,23 +80,23 @@ function parse(line: string): RunnerEvent {
 
 describe("message bodies", () => {
   it("derives the ID from app ID, type and key", () => {
-    expect(eventId(GAME, "push", SHA)).toBe(
-      createHash("sha256").update(`${GAME}\npush\n${SHA}`).digest("hex"),
+    expect(eventId(APP, "push", SHA)).toBe(
+      createHash("sha256").update(`${APP}\npush\n${SHA}`).digest("hex"),
     );
-    expect(eventId(GAME, "push", SHA)).not.toBe(eventId(GAME, "ci_success", SHA));
+    expect(eventId(APP, "push", SHA)).not.toBe(eventId(APP, "ci_success", SHA));
   });
 
   it("writes every field and sets sha only for a commit key", () => {
     const event = makeEvent(
-      { appId: GAME, at: "2026-11-18T21:30:00Z", detail: "pushed" },
+      { appId: APP, at: "2026-11-18T21:30:00Z", detail: "pushed" },
       "push",
       SHA,
     );
     expect(parse(formatLine(event))).toEqual({
-      appId: GAME,
+      appId: APP,
       at: "2026-11-18T21:30:00Z",
       detail: "pushed",
-      id: eventId(GAME, "push", SHA),
+      id: eventId(APP, "push", SHA),
       key: SHA,
       kind: "push",
       schema: 1,
@@ -106,7 +106,7 @@ describe("message bodies", () => {
       work: null,
     });
     const slot = makeEvent(
-      { appId: GAME, at: "x", detail: "" },
+      { appId: APP, at: "x", detail: "" },
       "scheduled-delivery-status",
       "1800000000",
     );
@@ -127,7 +127,7 @@ describe("message bodies", () => {
   });
 
   it("keeps a short line whole and newline-terminated", () => {
-    const event = makeEvent({ appId: GAME, at: "x", detail: "short" }, "attempt", "k");
+    const event = makeEvent({ appId: APP, at: "x", detail: "short" }, "attempt", "k");
     const line = formatLine(event);
     expect(line.endsWith("\n")).toBe(true);
     expect(line.slice(0, -1)).not.toContain("\n");
@@ -136,7 +136,7 @@ describe("message bodies", () => {
 
   it("cuts a long detail below the line limit", () => {
     const detail = `${"é".repeat(3000)}${"\u{1F600}".repeat(500)}`;
-    const line = formatLine(makeEvent({ appId: GAME, at: "x", detail }, "attempt", "k"));
+    const line = formatLine(makeEvent({ appId: APP, at: "x", detail }, "attempt", "k"));
     expect(Buffer.byteLength(line, "utf8")).toBeLessThan(LINE_LIMIT);
     expect(Buffer.byteLength(line, "utf8")).toBeGreaterThan(LINE_LIMIT - 16);
     const parsed = parse(line);
@@ -146,7 +146,7 @@ describe("message bodies", () => {
 
   it("refuses a line that cannot fit even without its detail", () => {
     const event = makeEvent(
-      { appId: GAME, at: "x", detail: "d" },
+      { appId: APP, at: "x", detail: "d" },
       "attempt",
       "k".repeat(LINE_LIMIT),
     );
@@ -155,12 +155,12 @@ describe("message bodies", () => {
 });
 
 describe("message keys", () => {
-  const id = eventId(GAME, "push", SHA);
+  const id = eventId(APP, "push", SHA);
 
   it("gives each recipient its own key within the Coordination Kit key charset", () => {
-    const app = messageKey(id, GAME);
+    const app = messageKey(id, APP);
     const role = messageKey(id, "games-workspace/game-coordinator");
-    expect(app).toBe(`${id}:${GAME}`);
+    expect(app).toBe(`${id}:${APP}`);
     expect(role).toBe(`${id}:games-workspace.game-coordinator`);
     for (const key of [app, role, messageKey(id, `${"a".repeat(64)}/${"b".repeat(64)}`)]) {
       expect(key).toMatch(/^[A-Za-z0-9._:-]{1,256}$/u);
@@ -168,7 +168,7 @@ describe("message keys", () => {
   });
 
   it("reads the recipient back from a key and rejects any other name", () => {
-    expect(messageAddress(messageKey(id, GAME))).toBe(GAME);
+    expect(messageAddress(messageKey(id, APP))).toBe(APP);
     expect(messageAddress(messageKey(id, "games-workspace/game-coordinator"))).toBe(
       "games-workspace/game-coordinator",
     );

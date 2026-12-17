@@ -95,7 +95,7 @@ export async function runRunner(
     try {
       const identity = recordIdentity(context.paths, {
         cliSha256: loaded.cliSha256,
-        config: context.game.configFile,
+        config: context.app.configFile,
         pid: process.pid,
         sourceCommit: loaded.sourceCommit,
         toolRoot,

@@ -40,7 +40,7 @@ interface RootOptions {
 
 /** Each app runner's context, built from its loaded configuration. */
 export type AppContext = (
-  game: DeliveryApp,
+  app: DeliveryApp,
   config: ProjectConfig,
   startCi: (sha: string) => void,
   signal: AbortSignal,

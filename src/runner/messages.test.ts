@@ -25,7 +25,7 @@ import {
   pendingMessages,
 } from "../state/outbox.ts";
 import { busPaths } from "../state/paths.ts";
-import { GAME, makeGame, manualClock } from "../testing/game.ts";
+import { APP, makeApp, manualClock } from "../testing/app.ts";
 import {
   cliSend,
   DeliveryMessages,
@@ -243,11 +243,11 @@ interface Harness {
 }
 
 function harness(notify: readonly string[] = ["games-workspace"]): Harness {
-  const test = makeGame();
+  const test = makeApp();
   const lines: string[] = [];
   const sent: PendingMessage[] = [];
   const outcomes: (SendOutcome | Promise<SendOutcome>)[] = [];
-  const paths = busPaths(test.game.busDir);
+  const paths = busPaths(test.app.busDir);
   const clock = manualClock(1_800_000_000);
   const send: Send = async (message) => {
     sent.push(message);
@@ -258,7 +258,7 @@ function harness(notify: readonly string[] = ["games-workspace"]): Harness {
     lines,
     messages: (options = {}) =>
       new DeliveryMessages({
-        appId: GAME,
+        appId: APP,
         clock,
         env: {},
         log: (line) => lines.push(line),
@@ -289,7 +289,7 @@ async function until(predicate: () => boolean): Promise<void> {
 
 describe("DeliveryMessages", () => {
   it("records one message per recipient and sends each from the outbox", async () => {
-    const h = harness(["games-workspace", GAME, "games-workspace/game-coordinator"]);
+    const h = harness(["games-workspace", APP, "games-workspace/game-coordinator"]);
     const stop = new AbortController();
     const messages = h.messages({ signal: stop.signal });
     messages.open();
@@ -298,16 +298,16 @@ describe("DeliveryMessages", () => {
     await until(() => h.sent.length === 3 && pendingMessages(h.paths).length === 0);
     stop.abort();
     await messages.delivering;
-    const id = eventId(GAME, "push", SHA);
+    const id = eventId(APP, "push", SHA);
     expect(h.sent.map(({ key, to }) => [key, to])).toEqual([
-      [messageKey(id, GAME), GAME],
+      [messageKey(id, APP), APP],
       [messageKey(id, "games-workspace"), "games-workspace"],
       [messageKey(id, "games-workspace/game-coordinator"), "games-workspace/game-coordinator"],
     ]);
-    const recipients = `${GAME}, games-workspace, games-workspace/game-coordinator`;
+    const recipients = `${APP}, games-workspace, games-workspace/game-coordinator`;
     expect(h.lines[0]).toBe(`bus: Coordination Kit 20.0.0 messaging on; recipients ${recipients}`);
     expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(1);
-    expect(h.lines).toContain(`bus: message ${messageKey(id, GAME)} to ${GAME} sent`);
+    expect(h.lines).toContain(`bus: message ${messageKey(id, APP)} to ${APP} sent`);
   });
 
   it("retries a failed send with bounded backoff and treats a duplicate as stored", async () => {
@@ -319,13 +319,13 @@ describe("DeliveryMessages", () => {
     await until(() => h.sent.length === 3 && pendingMessages(h.paths).length === 0);
     stop.abort();
     await messages.delivering;
-    const key = messageKey(eventId(GAME, "ci_success", SHA), GAME);
+    const key = messageKey(eventId(APP, "ci_success", SHA), APP);
     expect(h.sent.map((message) => message.key)).toEqual([key, key, key]);
     expect(h.lines).toEqual(
       expect.arrayContaining([
-        `bus: message ${key} to ${GAME} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS)} s`,
-        `bus: message ${key} to ${GAME} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS * 2)} s`,
-        `bus: message ${key} to ${GAME} already stored`,
+        `bus: message ${key} to ${APP} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS)} s`,
+        `bus: message ${key} to ${APP} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS * 2)} s`,
+        `bus: message ${key} to ${APP} already stored`,
       ]),
     );
     expect(h.clock.time).toBeGreaterThanOrEqual(1_800_000_000 + RETRY_MIN_SECONDS * 3);
@@ -333,8 +333,8 @@ describe("DeliveryMessages", () => {
 
   it("parks a refused message once and keeps delivering the others", async () => {
     const h = harness(["games-workspace/missing", "games-workspace"]);
-    const id = eventId(GAME, "push", SHA);
-    const keys = [GAME, "games-workspace/missing", "games-workspace"].map((to) =>
+    const id = eventId(APP, "push", SHA);
+    const keys = [APP, "games-workspace/missing", "games-workspace"].map((to) =>
       messageKey(id, to),
     );
     const [delivered, refused, usage] = keys as [string, string, string];
@@ -371,7 +371,7 @@ describe("DeliveryMessages", () => {
     });
     expect(h.lines).toEqual(
       expect.arrayContaining([
-        `bus: message ${delivered} to ${GAME} sent`,
+        `bus: message ${delivered} to ${APP} sent`,
         `bus: message ${refused} to games-workspace/missing parked: recipient-unregistered`,
         `bus: message ${usage} to games-workspace parked: exit 2`,
       ]),
@@ -408,12 +408,12 @@ describe("DeliveryMessages", () => {
     expect(messages.emit("push", SHA, "pushed")).toBe(false);
     rmSync(h.paths.outboxDir);
     expect(messages.emit("push", SHA, "pushed")).toBe(true);
-    const id = eventId(GAME, "push", SHA);
+    const id = eventId(APP, "push", SHA);
     expect(
       pendingMessages(h.paths)
         .map((message) => message.key)
         .sort(),
-    ).toEqual([messageKey(id, GAME), messageKey(id, "games-workspace")].sort());
+    ).toEqual([messageKey(id, APP), messageKey(id, "games-workspace")].sort());
     expect(messages.emit("push", SHA, "pushed")).toBe(false);
   });
 
@@ -421,7 +421,7 @@ describe("DeliveryMessages", () => {
     const h = harness([]);
     // A runner without a send loop stops between writing the outbox and sending.
     h.messages().emit("push", SHA, "pushed");
-    const key = messageKey(eventId(GAME, "push", SHA), GAME);
+    const key = messageKey(eventId(APP, "push", SHA), APP);
     expect(pendingMessages(h.paths).map((message) => message.key)).toEqual([key]);
     const body = readFileSync(pendingMessages(h.paths)[0]?.file ?? "", "utf8");
     const stop = new AbortController();
@@ -431,7 +431,7 @@ describe("DeliveryMessages", () => {
     stop.abort();
     await restarted.delivering;
     expect(h.sent.map((message) => message.key)).toEqual([key]);
-    expect(JSON.parse(body)).toMatchObject({ appId: GAME, sha: SHA, type: "push" });
+    expect(JSON.parse(body)).toMatchObject({ appId: APP, sha: SHA, type: "push" });
   });
 
   it("stops at shutdown during a send and keeps the message pending", async () => {

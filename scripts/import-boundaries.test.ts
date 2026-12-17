@@ -64,7 +64,7 @@ it("applies source layer boundaries to nested paths and type-only re-exports", a
       'export type { BusPaths } from "../../state/paths.ts";',
       'export type { StopResult } from "../../supervision/stop.ts";',
       'export { run } from "../../state/../commands/run.ts";',
-      'export { gameFixture } from "../../testing/game.ts";',
+      'export { appFixture } from "../../testing/app.ts";',
     ].join("\n"),
     { filePath: join(root, "src/runner/nested/example.ts") },
   );

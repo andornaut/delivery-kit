@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import type { AppLocation } from "../lib/app.ts";
 import { busPaths } from "../state/paths.ts";
 import { lockHeld } from "../status/locks.ts";
-import { makeGame, manualClock, testContext } from "../testing/game.ts";
+import { makeApp, manualClock, testContext } from "../testing/app.ts";
 import { RootStopped, runRoot } from "./root.ts";
 
 async function until(condition: () => boolean): Promise<void> {
@@ -19,15 +19,15 @@ async function until(condition: () => boolean): Promise<void> {
 }
 
 it("hosts each loadable app, logs one that is not, and refuses a second root runner", async () => {
-  const test = makeGame();
+  const test = makeApp();
   const cliPath = join(test.base, "cli.js");
   writeFileSync(cliPath, "loaded build");
   const paths = busPaths(join(test.root, ".delivery-kit"));
   const good: AppLocation = {
-    config: test.game.configFile,
-    id: test.game.id,
+    config: test.app.configFile,
+    id: test.app.id,
     repo: test.repo,
-    state: test.game.busDir,
+    state: test.app.busDir,
   };
   const brokenRepo = join(test.base, "broken");
   mkdirSync(brokenRepo);
@@ -45,7 +45,7 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
   const running = runRoot({ cliPath, log, signal: controller.signal }, paths, [good, broken], () =>
     testContext(test, { clock }),
   );
-  const app = busPaths(test.game.busDir);
+  const app = busPaths(test.app.busDir);
   await until(() => lockHeld(app.loopLock));
   expect([lockHeld(paths.runnerLock), lockHeld(paths.loopLock), lockHeld(app.runnerLock)]).toEqual([
     true,
@@ -59,7 +59,7 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
   });
   expect(lines[0]).toBe(
     `bus: root runner ${JSON.parse(readFileSync(paths.runnerJson, "utf8")).version} started; ` +
-      `delivery apps: ${test.game.id}, broken`,
+      `delivery apps: ${test.app.id}, broken`,
   );
   expect(lines[1]).toMatch(/^bus: broken: not started: .*delivery-kit\.json is invalid/u);
   await expect(
@@ -67,12 +67,12 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
   ).rejects.toThrow("a runner is already active for this Coordination Kit root");
   controller.abort();
   await running;
-  expect(lines.at(-1)).toBe(`bus: ${test.game.id}: stopped`);
+  expect(lines.at(-1)).toBe(`bus: ${test.app.id}: stopped`);
   expect([lockHeld(paths.runnerLock), lockHeld(app.runnerLock)]).toEqual([false, false]);
 });
 
 it("stops with every app's cause once no app runner is left", async () => {
-  const test = makeGame();
+  const test = makeApp();
   const paths = busPaths(join(test.root, ".delivery-kit"));
   const missing: AppLocation = {
     config: join(test.base, "missing", "delivery-kit.json"),

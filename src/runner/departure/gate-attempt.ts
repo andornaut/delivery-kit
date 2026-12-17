@@ -28,7 +28,7 @@ export function openGateAttempt(context: BusContext, association: GateAssociatio
       JSON.stringify({
         association: requestKey === undefined ? { scheduledAt: slot } : { requestKey },
         nextBoundary,
-        owner: { appId: context.game.id, kind: "runner" },
+        owner: { appId: context.app.id, kind: "runner" },
         payload,
         schema: 1,
         sha,

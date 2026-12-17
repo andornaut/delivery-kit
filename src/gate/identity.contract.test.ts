@@ -179,12 +179,12 @@ function dockerFilesystem(root: string) {
 function fixture() {
   const appFixture = makeFixture();
   roots.push(appFixture.base);
-  const game = fixtureApp(appFixture.root, appFixture.repos["archies-dog-walks"]);
-  git(game.repo, ["init", "--template=", "--initial-branch=main"]);
-  writeFileSync(join(game.repo, ".gitignore"), "dist/\nnode_modules/\n");
-  writeFileSync(join(game.repo, "source.txt"), "first source\n");
+  const app = fixtureApp(appFixture.root, appFixture.repos["archies-dog-walks"]);
+  git(app.repo, ["init", "--template=", "--initial-branch=main"]);
+  writeFileSync(join(app.repo, ".gitignore"), "dist/\nnode_modules/\n");
+  writeFileSync(join(app.repo, "source.txt"), "first source\n");
   writeFileSync(
-    join(game.repo, "check.mjs"),
+    join(app.repo, "check.mjs"),
     `import {execFileSync,spawnSync} from 'node:child_process';
 const git = args => execFileSync('git',args,{encoding:'utf8'}).trim();
 const commit = git(['rev-parse','HEAD']);
@@ -201,13 +201,13 @@ if (!qualified) {
 process.stdout.write(JSON.stringify({commit,tree,detached,commits,workingTreeMatches}));
 `,
   );
-  git(game.repo, ["add", "."]);
-  git(game.repo, ["-c", "core.hooksPath=/dev/null", "commit", "-qm", "Initial fixture source"]);
-  writeFileSync(join(game.repo, "source.txt"), "current source\n");
-  git(game.repo, ["add", "."]);
-  git(game.repo, ["-c", "core.hooksPath=/dev/null", "commit", "-qm", "Current fixture source"]);
-  const commit = git(game.repo, ["rev-parse", "HEAD"]);
-  const tree = git(game.repo, ["rev-parse", "HEAD^{tree}"]);
+  git(app.repo, ["add", "."]);
+  git(app.repo, ["-c", "core.hooksPath=/dev/null", "commit", "-qm", "Initial fixture source"]);
+  writeFileSync(join(app.repo, "source.txt"), "current source\n");
+  git(app.repo, ["add", "."]);
+  git(app.repo, ["-c", "core.hooksPath=/dev/null", "commit", "-qm", "Current fixture source"]);
+  const commit = git(app.repo, ["rev-parse", "HEAD"]);
+  const tree = git(app.repo, ["rev-parse", "HEAD^{tree}"]);
   const config = validateProjectConfig({
     ...projectConfig(),
     gate: {
@@ -222,25 +222,25 @@ process.stdout.write(JSON.stringify({commit,tree,detached,commits,workingTreeMat
   const context = busContext(
     { exec: docker.exec, log: () => {} },
     { kit: { cli: "/nonexistent/cli.js", root: "/nonexistent", version: "20.0.0" }, notify: [] },
-    game,
+    app,
     config,
   );
   const logs = join(root, "logs");
   mkdirSync(logs);
   return {
-    game,
+    app,
     commit,
     tree,
     docker,
     context,
-    input: { work: game.repo, sha: commit, logs, departure: commit.slice(0, 12) },
+    input: { work: app.repo, sha: commit, logs, departure: commit.slice(0, 12) },
   };
 }
 
 describe("stock gate genuine source identity", () => {
   it("runs the real gate script with the exact detached commit and tree", async () => {
     const test = fixture();
-    const before = readFileSync(join(test.game.repo, "source.txt"));
+    const before = readFileSync(join(test.app.repo, "source.txt"));
     const result = await runGate(test.context, noVerification, test.input);
     expect(result, result.ok ? undefined : result.reason).toMatchObject({ ok: true });
     const proof = join(test.input.logs, "01-identity.log");
@@ -251,8 +251,8 @@ describe("stock gate genuine source identity", () => {
       commits: 1,
       workingTreeMatches: true,
     });
-    expect(readFileSync(join(test.game.repo, "source.txt"))).toEqual(before);
-    expect(git(test.game.repo, ["status", "--porcelain=v1", "--untracked-files=all"])).toBe("");
+    expect(readFileSync(join(test.app.repo, "source.txt"))).toEqual(before);
+    expect(git(test.app.repo, ["status", "--porcelain=v1", "--untracked-files=all"])).toBe("");
     expect(test.docker.calls.at(-1)?.slice(0, 2)).toEqual(["rm", "--force"]);
   });
 
@@ -261,19 +261,19 @@ describe("stock gate genuine source identity", () => {
     async (fault) => {
       const test = fixture();
       if (fault === "missing") {
-        rmSync(join(test.game.repo, ".git"), { recursive: true });
+        rmSync(join(test.app.repo, ".git"), { recursive: true });
       } else {
-        mkdirSync(join(test.game.repo, "node_modules"));
+        mkdirSync(join(test.app.repo, "node_modules"));
         writeFileSync(
-          join(test.game.repo, "node_modules", "fixture.txt"),
+          join(test.app.repo, "node_modules", "fixture.txt"),
           "ignored fixture cache\n",
         );
       }
-      const before = readFileSync(join(test.game.repo, "source.txt"));
+      const before = readFileSync(join(test.app.repo, "source.txt"));
       const result = await runGate(test.context, noVerification, test.input);
       expect(result).toMatchObject({ ok: false, failure: "infrastructure" });
       expect(existsSync(join(test.input.logs, "01-identity.log"))).toBe(false);
-      expect(readFileSync(join(test.game.repo, "source.txt"))).toEqual(before);
+      expect(readFileSync(join(test.app.repo, "source.txt"))).toEqual(before);
       expect(test.docker.calls.some((args) => args[0] === "create")).toBe(false);
       expect(test.docker.calls.some((args) => args[0] === "exec")).toBe(false);
     },

@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { makeGame } from "../testing/game.ts";
+import { makeApp } from "../testing/app.ts";
 import { eventId, messageKey } from "./events.ts";
 import {
   enqueueMessage,
@@ -21,7 +21,7 @@ const ID = eventId("app", "push", "a".repeat(40));
 
 describe("the message outbox", () => {
   it("writes each key once, keeping the first body, without temporary files", () => {
-    const paths = busPaths(makeGame().game.busDir);
+    const paths = busPaths(makeApp().app.busDir);
     expect(pendingCount(paths)).toBe(0);
     const key = messageKey(ID, "games-workspace/game-coordinator");
     expect(enqueueMessage(paths, key, "first\n")).toBe(true);
@@ -35,7 +35,7 @@ describe("the message outbox", () => {
   });
 
   it("lists pending messages oldest first and ignores other names", () => {
-    const paths = busPaths(makeGame().game.busDir);
+    const paths = busPaths(makeApp().app.busDir);
     const newer = messageKey(ID, "app");
     const older = messageKey(ID, "games-workspace");
     enqueueMessage(paths, newer, "{}\n");
@@ -50,7 +50,7 @@ describe("the message outbox", () => {
   });
 
   it("parks a refused message unchanged beside its cause and never queues its key again", () => {
-    const paths = busPaths(makeGame().game.busDir);
+    const paths = busPaths(makeApp().app.busDir);
     expect(parkedCount(paths)).toBe(0);
     const refused = messageKey(ID, "games-workspace/missing");
     const usage = messageKey(ID, "games-workspace");

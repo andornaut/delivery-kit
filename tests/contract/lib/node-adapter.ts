@@ -28,7 +28,7 @@ const CLI = join(KIT_ROOT, "dist", "cli.js");
 export function nodeConfig(ws: Workspace): Record<string, unknown> {
   const c = structuredClone(ws.config) as Record<string, Record<string, unknown>>;
   const identity = c as Record<string, unknown>;
-  identity.app ??= ws.game;
+  identity.app ??= ws.app;
   identity.name ??= "Fixture";
   const fill = (section: string, defaults: Record<string, unknown>) => {
     c[section] = { ...defaults, ...(c[section] ?? {}) };
@@ -57,7 +57,7 @@ function command(ws: Workspace, words: string[]): Command {
   writeJson(ws.configFile, nodeConfig(ws));
   const [verb = "", ...rest] = words;
   const runner = verb === "run" || verb === "start" ? ws.runnerOptions : [];
-  const app = APP_COMMANDS.has(verb) ? [ws.game] : [];
+  const app = APP_COMMANDS.has(verb) ? [ws.app] : [];
   return {
     argv: [process.execPath, CLI, verb, ...app, ...rest, ...runner],
     cwd: ws.coordinationRoot,

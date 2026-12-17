@@ -74,7 +74,7 @@ function rethrowInterrupted(error: unknown): void {
 /** What clears each block: the call site names it, so the report states its own remedy. */
 const REMEDY = {
   fix: "a fix merged on main is required",
-  merge: "Tech merges the remote main into local main",
+  merge: "merging the remote main into local main is required",
   operator: "an operator fix is required",
   retry: "the next delivery retries it",
 } as const;
@@ -158,7 +158,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
   }
   let head: string;
   try {
-    head = await mainHead(context.exec, context.game.repo, config.git.main);
+    head = await mainHead(context.exec, context.app.repo, config.git.main);
   } catch (error) {
     rethrowInterrupted(error);
     return blocked(
@@ -187,7 +187,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
   try {
     remote = await remoteMain(
       context.exec,
-      context.game.repo,
+      context.app.repo,
       config.git.remote,
       config.git.main,
       attempt.signal ?? context.signal,
@@ -243,7 +243,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
     const ancestor = assertNotInterrupted(
       "git merge-base",
       await context.exec({
-        args: ["-C", context.game.repo, "merge-base", "--is-ancestor", remote, head],
+        args: ["-C", context.app.repo, "merge-base", "--is-ancestor", remote, head],
         command: "git",
       }),
     );
@@ -253,7 +253,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
       return nonFastForward(context, attempt, head, remote);
     }
   }
-  const changed = await changedPaths(context.exec, context.game.repo, remote, head);
+  const changed = await changedPaths(context.exec, context.app.repo, remote, head);
   // A pending deployment of an earlier push is superseded by a gated push of this range.
   if (docsOnly(changed) && !deployPendingExists(context.paths)) {
     return pushDocs(context, attempt, head);
@@ -322,13 +322,13 @@ async function pushHead(
   head: string,
   admit = false,
 ): Promise<number | undefined> {
-  const { config, game } = context;
+  const { app, config } = context;
   const push = assertNotInterrupted(
     "git push",
     await context.exec({
       args: [
         "-C",
-        game.repo,
+        app.repo,
         "push",
         "--porcelain",
         ...(admit ? ["--atomic", "--no-follow-tags"] : []),
@@ -391,7 +391,7 @@ async function gateAndPush(
   head: string,
   changed: readonly string[] | undefined,
 ): Promise<number> {
-  const { config, game, paths } = context;
+  const { app, config, paths } = context;
   const needed = deployNeeded(config.deploy.skipPattern, changed);
   const branchProblem = hostedBranchProblem(config);
   if (needed && branchProblem !== undefined) {
@@ -401,7 +401,7 @@ async function gateAndPush(
   const work = join(paths.dir, `gate-${head}`);
   // A worktree left by an interrupted departure is replaced.
   await removeWorktree(context, work);
-  await git(context.exec, game.repo, ["worktree", "add", "-q", "--detach", work, head]);
+  await git(context.exec, app.repo, ["worktree", "add", "-q", "--detach", work, head]);
   const gateAttempt = openGateAttempt(context, { ...attempt, sha: head });
   const { logs } = gateAttempt;
   context.log(`${attempt.when} bus delivers main ${head}; gate logs: ${logs}`);

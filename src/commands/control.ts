@@ -35,8 +35,8 @@ function setState(state: "enabled" | "paused"): Handler {
       return EXIT_USAGE;
     }
     try {
-      mkdirSync(resolved.game.busDir, { recursive: true });
-      const record = setDesiredDelivery({ dir: resolved.game.busDir }, { reason, state });
+      mkdirSync(resolved.deliveryApp.busDir, { recursive: true });
+      const record = setDesiredDelivery({ dir: resolved.deliveryApp.busDir }, { reason, state });
       io.out(`${dumpsJson(record.desired)}\n`);
       return EXIT_OK;
     } catch (error) {

@@ -122,7 +122,7 @@ export interface ResolvedApp extends OpenRoot {
   readonly app: string;
   readonly values: Values;
   readonly location: AppLocation;
-  readonly game: DeliveryApp;
+  readonly deliveryApp: DeliveryApp;
   readonly config: ProjectConfig;
 }
 
@@ -145,8 +145,8 @@ export function resolveApp(
     return resolutionFailure(io, app, error);
   }
   try {
-    const { app: game, config } = loadApp(location);
-    return { ...opened, app, config, game, location };
+    const { app: deliveryApp, config } = loadApp(location);
+    return { ...opened, app, config, deliveryApp, location };
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;

@@ -15,12 +15,12 @@ import { eventId, messageKey } from "../state/events.ts";
 import { recordIdentity } from "../state/identity.ts";
 import { enqueueMessage, parkMessage } from "../state/outbox.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
-import { makeGame } from "../testing/game.ts";
+import { makeApp } from "../testing/app.ts";
 import { deliverySummary } from "./delivery.ts";
 import { controlReport, identityStatus, statusReport } from "./status.ts";
 
 function paths() {
-  return busPaths(makeGame().game.busDir);
+  return busPaths(makeApp().app.busDir);
 }
 
 describe("recent delivery", () => {

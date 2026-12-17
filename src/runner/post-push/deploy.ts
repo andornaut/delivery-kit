@@ -100,7 +100,7 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<bo
   try {
     current = await remoteMain(
       context.exec,
-      context.game.repo,
+      context.app.repo,
       config.git.remote,
       config.git.main,
       context.signal,
@@ -337,7 +337,7 @@ export async function prepareDeploy(
     if (previous !== undefined) {
       const current = await remoteMain(
         context.exec,
-        context.game.repo,
+        context.app.repo,
         config.git.remote,
         config.git.main,
         context.signal,
@@ -384,7 +384,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
   try {
     const current = await remoteMain(
       context.exec,
-      context.game.repo,
+      context.app.repo,
       config.git.remote,
       config.git.main,
       context.signal,
@@ -393,7 +393,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
       return undefined;
     }
     const ref = admissionRef(prepared.sha);
-    const actual = await git(context.exec, context.game.repo, [
+    const actual = await git(context.exec, context.app.repo, [
       "ls-remote",
       "--refs",
       config.git.remote,

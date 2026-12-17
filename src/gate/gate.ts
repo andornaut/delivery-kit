@@ -1,6 +1,6 @@
 // The isolated gate for one integrated tree.
 //
-// One container per departure, named deterministically and labelled with its game, runs as uid
+// One container per departure, named deterministically and labelled with its app, runs as uid
 // 19001 in the checkout's group. The scratch worktree, checked out at the local main HEAD SHA
 // the departure gates, is bound read-only; the container copies it into its own /tmp/work and
 // verifies that the copy's tree is the commit's tree, so the gate never writes the checkout and
@@ -10,7 +10,7 @@
 // (optional-packages.ts). The container is then disconnected from every network, and the gate
 // steps run. The host copies the gate logs out with docker cp; build outputs stay in the
 // container, since production deploys are built in CI. The container is removed, also after a
-// failure or timeout. The npm cache lives in the game's named volume.
+// failure or timeout. The npm cache lives in the app's named volume.
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -51,11 +51,11 @@ import {
   verifyGateSource,
 } from "./workspace.ts";
 
-/** What a gate needs from the runner: its child processes, log, game and gate settings. */
+/** What a gate needs from the runner: its child processes, log, app and gate settings. */
 interface GateContext {
   readonly exec: Exec;
   readonly log: (line: string) => void;
-  readonly game: { readonly id: string };
+  readonly app: { readonly id: string };
   readonly config: Pick<ProjectConfig, "gate" | "resources">;
 }
 
@@ -133,8 +133,8 @@ export async function treeFingerprint(exec: Exec, work: string): Promise<string>
 }
 
 /** The deterministic container name of one departure's gate, keyed by its short HEAD SHA. */
-function gateContainerName(game: string, departure: string): string {
-  return `delivery-kit-gate-${game}-${departure}`;
+function gateContainerName(app: string, departure: string): string {
+  return `delivery-kit-gate-${app}-${departure}`;
 }
 
 function createArgs(
@@ -143,13 +143,13 @@ function createArgs(
   input: GateInput,
   identity: GateIdentity,
 ): string[] {
-  const { config, game } = context;
+  const { app, config } = context;
   return [
     "create",
     "--name",
     name,
     "--label",
-    `${GATE_LABEL}=${game.id}`,
+    `${GATE_LABEL}=${app.id}`,
     "--cpus",
     String(config.resources.cpus),
     "--memory",
@@ -158,7 +158,7 @@ function createArgs(
     ...checkoutMount(identity.copied, GATE_SOURCE),
     "-e",
     `WORKERS_CI_COMMIT_SHA=${input.sha}`,
-    ...npmCacheArgs(npmVolume(game.id)),
+    ...npmCacheArgs(npmVolume(app.id)),
     config.gate.image,
     "sleep",
     "infinity",
@@ -166,15 +166,15 @@ function createArgs(
 }
 
 /**
- * Remove every gate container left for this game, for example by a stopped runner. Called
- * under departure.lock, so no gate of this game is running.
+ * Remove every gate container left for this app, for example by a stopped runner. Called
+ * under departure.lock, so no gate of this app is running.
  */
 async function removeLeftoverGates(context: GateContext): Promise<string[]> {
   const listed = await docker(context.exec, [
     "ps",
     "--all",
     "--filter",
-    `label=${GATE_LABEL}=${context.game.id}`,
+    `label=${GATE_LABEL}=${context.app.id}`,
     "--format",
     "{{.Names}}",
   ]);
@@ -424,7 +424,7 @@ export async function runGate(
   input: GateInput,
 ): Promise<GateOutcome> {
   await removeLeftoverGates(context);
-  const name = gateContainerName(context.game.id, input.departure);
+  const name = gateContainerName(context.app.id, input.departure);
   let outcome: GateOutcome = blockedGate("gate did not start");
   let identity: GateIdentity | undefined;
   try {

@@ -23,8 +23,8 @@ export const deliver: Handler = async (io, root, args) => {
     const store = {
       exec: spawnExec,
       main: resolved.config.git.main,
-      paths: busPaths(resolved.game.busDir),
-      repo: resolved.game.repo,
+      paths: busPaths(resolved.deliveryApp.busDir),
+      repo: resolved.deliveryApp.repo,
     };
     io.out(await captureRequest(store, key));
     return EXIT_OK;

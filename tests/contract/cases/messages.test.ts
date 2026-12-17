@@ -16,7 +16,7 @@ import { contract, EXIT_INVALID, EXIT_REFUSED, suite, workspaces } from "../lib/
 import { at } from "../lib/time.ts";
 import { type Workspace, writeJson } from "../lib/workspace.ts";
 
-/** A game whose only departure (minute 05) is never reached. */
+/** An app whose only departure (minute 05) is never reached. */
 function idle(ws: Workspace): void {
   ws.config.schedule = { minutes: ["05"] };
   ws.config.git = { main: "main", remote: "origin", github: "" };
@@ -32,7 +32,7 @@ function start(ws: Workspace, speed = 30): Resident {
 }
 
 function eventId(ws: Workspace, type: string, key: string): string {
-  return createHash("sha256").update(`${ws.game}\n${type}\n${key}`).digest("hex");
+  return createHash("sha256").update(`${ws.app}\n${type}\n${key}`).digest("hex");
 }
 
 /** The key the runner sends an event to `address` under. */
@@ -70,7 +70,7 @@ suite("messages", () => {
     const event = ws.events().find((row) => row.type === "runner.started")!;
     const identity = ws.readJson("runner.identity.json");
     expect([event.appId, event.kind, event.key, event.status, event.sha]).toEqual([
-      ws.game,
+      ws.app,
       "runner",
       identity.token,
       null,
@@ -90,10 +90,10 @@ suite("messages", () => {
     ws.config.reports = { scheduledTicks: true };
     impl.offer(ws, []);
     // The app's own ID and a repeated address add no second send.
-    ws.notify(["games-workspace", ws.game, "games-workspace/game-coordinator", "games-workspace"]);
+    ws.notify(["games-workspace", ws.app, "games-workspace/game-coordinator", "games-workspace"]);
     ws.installCoordinationKit();
     ws.env = { ...ws.env, CLAUDE_CODE_SESSION_ID: "session", CODEX_THREAD_ID: "thread" };
-    const recipients = [ws.game, "games-workspace", "games-workspace/game-coordinator"];
+    const recipients = [ws.app, "games-workspace", "games-workspace/game-coordinator"];
     const runner = await startRunnerAt(ws, at(59, 58), 30);
     let expected: string[] = [];
     try {
@@ -137,7 +137,7 @@ suite("messages", () => {
     );
     const defaultRole = tickSends.filter((call) => call.args.includes("--default-role"));
     expect(defaultRole.map((call) => option(call.args, "--to")).sort()).toEqual(
-      [ws.game, "games-workspace"].sort(),
+      [ws.app, "games-workspace"].sort(),
     );
     for (const call of tickSends) {
       const to = option(call.args, "--to")!;
@@ -165,12 +165,12 @@ suite("messages", () => {
     ws.installCoordinationKit({ fail: 3 });
     // An earlier runner stopped after writing two messages: one Coordination Kit already
     // stored before the runner could remove it, and one it never sent.
-    const stored = key(eventId(ws, "push", "a".repeat(40)), ws.game);
-    const unsent = key(eventId(ws, "ci_success", "a".repeat(40)), ws.game);
+    const stored = key(eventId(ws, "push", "a".repeat(40)), ws.app);
+    const unsent = key(eventId(ws, "ci_success", "a".repeat(40)), ws.app);
     ws.write(`outbox/${stored}.json`, '{"type":"push"}\n');
     ws.write(`outbox/${unsent}.json`, '{"type":"ci_success"}\n');
     writeJson(join(ws.fakeDir, "coordination-kit-store.json"), {
-      [stored]: { from: "delivery-kit", to: ws.game },
+      [stored]: { from: "delivery-kit", to: ws.app },
     });
     expect((await status(ws)).outbox_pending).toBe(2);
     const runner = start(ws);
@@ -179,7 +179,7 @@ suite("messages", () => {
       await runner.until(() => types(ws).includes("runner.started"));
       started = key(
         String(ws.events().find((event) => event.type === "runner.started")!.id),
-        ws.game,
+        ws.app,
       );
       await runner.until(
         () => ws.list("outbox").length === 0 && started in ws.coordinationKitStore(),
@@ -192,8 +192,8 @@ suite("messages", () => {
     expect(output).toMatch(
       /not sent \(exit 1: fake coordination-kit: store busy\); retrying in 5 s/u,
     );
-    expect(output).toContain(`bus: message ${stored} to ${ws.game} already stored`);
-    expect(output).toContain(`bus: message ${unsent} to ${ws.game} sent`);
+    expect(output).toContain(`bus: message ${stored} to ${ws.app} already stored`);
+    expect(output).toContain(`bus: message ${unsent} to ${ws.app} sent`);
     expect(
       sends(ws)
         .filter((call) => option(call.args, "--key") === unsent)
@@ -215,7 +215,7 @@ suite("messages", () => {
       try {
         await runner.until(() => types(ws).includes("runner.started"));
         const id = String(ws.events().find((event) => event.type === "runner.started")!.id);
-        delivered = key(id, ws.game);
+        delivered = key(id, ws.app);
         refused = key(id, missing);
         await runner.until(
           () =>
@@ -240,7 +240,7 @@ suite("messages", () => {
         to: missing,
       });
       const output = runner.output().stdout;
-      expect(output).toContain(`bus: message ${delivered} to ${ws.game} sent`);
+      expect(output).toContain(`bus: message ${delivered} to ${ws.app} sent`);
       expect(
         output.split(`bus: message ${refused} to ${missing} parked: recipient-unregistered`),
       ).toHaveLength(2);
@@ -281,7 +281,7 @@ suite("messages", () => {
     },
     {
       case: "for an app without a path",
-      setup: (ws: Workspace) => ws.listApps({ [ws.game]: null }),
+      setup: (ws: Workspace) => ws.listApps({ [ws.app]: null }),
       code: EXIT_REFUSED,
       stderr: '"error": "app-path-missing"}',
     },
@@ -378,7 +378,7 @@ suite("messages", () => {
       // The detached runners received --root and --notify from start.
       expect(Object.keys(ws.coordinationKitStore()).sort()).toEqual(
         started
-          .flatMap((event) => [ws.game, "games-workspace"].map((to) => key(String(event.id), to)))
+          .flatMap((event) => [ws.app, "games-workspace"].map((to) => key(String(event.id), to)))
           .sort(),
       );
       for (const call of ws.coordinationKitCalls()) {
@@ -401,7 +401,7 @@ suite("messages", () => {
     const run = await execute(impl.run(ws));
     const start = await cli(ws, ["start"]);
     expect(run).toMatchObject({ code: EXIT_REFUSED, stdout: "" });
-    expect(run.stderr).toContain(`no delivery app is running: ${ws.game}: `);
+    expect(run.stderr).toContain(`no delivery app is running: ${ws.app}: `);
     // The detached root runner stops the same way; start names its output.
     expect(start).toMatchObject({ code: EXIT_INVALID, stdout: "" });
     expect(start.stderr).toContain("the runner exited during startup");

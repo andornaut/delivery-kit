@@ -1,4 +1,4 @@
-// Everything a bus mechanism needs: the resolved game, its configuration, its state paths
+// Everything a bus mechanism needs: the resolved app, its configuration, its state paths
 // and the injectable process, clock, event and log dependencies.
 import { appendFileSync } from "node:fs";
 import { loadavg } from "node:os";
@@ -29,7 +29,7 @@ export interface MessageRouting {
 }
 
 export interface BusContext {
-  readonly game: DeliveryApp;
+  readonly app: DeliveryApp;
   readonly config: ProjectConfig;
   readonly paths: BusPaths;
   readonly exec: Exec;
@@ -51,12 +51,12 @@ export interface BusContext {
 
 /**
  * Events sent as Coordination Kit messages. A failure is logged
- * and never stops a departure. The detail keeps the operator-facing `<game name> bus: ` prefix.
+ * and never stops a departure. The detail keeps the operator-facing `<app name> bus: ` prefix.
  */
-function busEvents(messages: DeliveryMessages, gameName: string): Events {
+function busEvents(messages: DeliveryMessages, appName: string): Events {
   return {
     emit(type, key, message, sha) {
-      messages.emit(type, key, `${gameName} bus: ${message}`, sha);
+      messages.emit(type, key, `${appName} bus: ${message}`, sha);
     },
     open() {
       messages.open();
@@ -87,13 +87,14 @@ interface ContextOptions {
 export function busContext(
   options: ContextOptions,
   routing: MessageRouting,
-  game: DeliveryApp,
+  app: DeliveryApp,
   config: ProjectConfig,
 ): BusContext {
-  const paths = busPaths(game.busDir);
+  const paths = busPaths(app.busDir);
   const log = options.log ?? fileLog(paths.runnerLog);
   const clock = options.clock ?? systemClock;
   return {
+    app,
     base: `${config.git.remote}/${config.git.main}`,
     clock,
     config,
@@ -101,20 +102,19 @@ export function busContext(
       options.events ??
       busEvents(
         new DeliveryMessages({
-          appId: game.id,
+          appId: app.id,
           clock,
           env: options.env ?? process.env,
           kit: routing.kit,
           log,
           notify: routing.notify,
           paths,
-          repo: game.repo,
+          repo: app.repo,
           ...(options.signal === undefined ? {} : { signal: options.signal }),
         }),
-        game.name,
+        app.name,
       ),
     exec: options.exec ?? spawnExec,
-    game,
     loadAverage: options.loadAverage ?? defaultLoad,
     log,
     paths,

@@ -30,7 +30,7 @@ class RequestError extends Error {
 export interface RequestStore {
   readonly exec: Exec;
   readonly paths: BusPaths;
-  /** The canonical game checkout whose main HEAD is captured. */
+  /** The canonical app checkout whose main HEAD is captured. */
   readonly repo: string;
   readonly main: string;
 }
@@ -40,7 +40,7 @@ export function requestStore(context: BusContext): RequestStore {
     exec: context.exec,
     main: context.config.git.main,
     paths: context.paths,
-    repo: context.game.repo,
+    repo: context.app.repo,
   };
 }
 

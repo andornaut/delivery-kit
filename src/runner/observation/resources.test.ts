@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import type { ExecResult } from "../../lib/exec.ts";
-import { fakeExec, makeGame, testContext } from "../../testing/game.ts";
+import { fakeExec, makeApp, testContext } from "../../testing/app.ts";
 import { clockLine, sampleResources, uptimeLine } from "./resources.ts";
 
 describe("resource report lines", () => {
@@ -38,7 +38,7 @@ describe("sampleResources", () => {
     ],
   ])("logs the cause of %s and still records the sample", async (_name, result, cause) => {
     const stop = new AbortController();
-    const context = testContext(makeGame(), {
+    const context = testContext(makeApp(), {
       exec: fakeExec(() => {
         stop.abort();
         return result();
