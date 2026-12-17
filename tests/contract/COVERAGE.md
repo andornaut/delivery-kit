@@ -2,32 +2,23 @@
 
 Every case under `cases/` runs against the built bundle.
 
-Fixture defaults: the fake `gh` reports the default required check (`Test`) completed and successful unless a case scripts it, because a departure deploys only after CI passes. A case that names no report recipient gets a registered `game-coordinator` role with a fixture conversation, because a recipient must resolve through the registry. The adapter installs the built bundle as the game's pinned package and replays `runner.log` as resident output. The fake `docker` allows only the gate logs to be copied out of a gate container. Every coordinator root holds the fake coordination-kit CLI (`lib/fake-coordination-kit.mjs`) at `node_modules/@andornaut/coordination-kit/dist/cli.js`; unscripted, it skips every review with `nothing-due`, ingests the event log per the cursor contract (rotated logs first, a torn last line left in place, a malformed line quarantined), and it records each call and each ingested event.
+Fixture defaults: the fake `gh` reports the default required check (`Test`) completed and successful unless a case scripts it, because a departure deploys only after CI passes. The workspace root holds `delivery-workspace.json`; a fixture app lives beside it under the `var` state root, or at the root with the default `.delivery-kit` state root. The adapter installs the built bundle as the game's pinned package and replays `runner.log` as resident output. The fake `docker` allows only the gate logs to be copied out of a gate container. No fixture installs Coordination Kit.
 
-Review delivery and event delivery are coordination-kit's contract (3.0.0 and later). They cover the route, brief, store, receipts, deduplication, COMPLETE projection, guards and route fallback. The runner cases assert one initial `review deliver` call per due wall minute with the ISO slot start, no replay of a missed slot, stderr deferrals, the spawn's root and Node binary, CLI identity, and one `events ingest` call per virtual minute. Observer unit cases cover typed outcome formatting and a review that spans a wake minute. A missing or out-of-range legacy CLI defers reviews and event delivery while departures continue, including the fake 2.0.1 and 12.0.0 releases. The cases also check `runner.started`, events from load-blocked and gate-failed departures, deferred ingest, drained status, rotation, torn-line repair, historical JSONL ingestion and startup refusal with an unmigrated 6.0 outbox.
-
-The built runner uses scripted typed results to exercise compaction reservation retries. Cases step
-the resident clock, verify fresh-slot priority and at most one older retry per pass, then lift the
-reservation and check one delivery per original slot. Ambiguous and malformed results exercise
-clearing a pending retry. The observer unit cases cover the retry predicate for other outcomes.
-The reservation case also checks one ingest request per pass and that ingest advances the cursor
-after release.
+The runner writes its event log for external consumers and never starts Coordination Kit. The event cases check `runner.started`, a resident that runs scheduled slots without invoking a Coordination Kit package or PATH entry, rotation after a consumer cursor reaches the end of a log over 1 MiB, torn-line repair, historical JSONL and startup refusal with an unmigrated 6.0 outbox. Cases write the consumer cursor themselves.
 
 Decisions the cases assert:
 
 - CI poll interval: `ci.pollSeconds` must be at least 1; cases poll every second under the test clock.
 - Resource caps: `resources.maxWorkers` is an unknown key.
 - Invalid configuration: `check-config` exits 1 (`EXIT_INVALID`); usage errors exit 2.
-- Coordination Kit range. The status report includes the supported Coordination Kit CLI range, `>=18.0.0 <19.0.0`.
-- Coordinator CLI. The runner probes the installed CLI before dispatch, uses only `--app`, and requires `appId` in results. `status` reports the last observed identity and whether it is supported. A failed call or a malformed result leaves the outcome unconfirmed.
-- Installed CLI. A test-only preload records actual subprocess arguments. An in-range package receives `--app` for review and ingest and drains the app event log without quarantine. An out-of-range CLI defers before dispatch with `cli-version`.
-- COMPLETE projection. A gated departure with `deploy.mode` `none` ingests `gate_passed`, `push`, `ci_success` and `deploy_disabled`. The read-only Coordination Kit projection contains exactly one derived `bus.complete` record for the app and pushed SHA.
-- Observer adoption: `status` reports `observer_adoption` `current` once an in-range CLI has ingested the running runner's `runner.started`, and `unknown` with `cli_out_of_range` while the last seen CLI is 2.0.1; the stale, rotated-file, other-file cursor and unreadable cases are unit cases.
+- Control attribution: `control` without `--requester` exits 2 and writes nothing.
+- Event consumption: unconsumed events, rotated logs awaiting a consumer and an absent cursor never hold back `drained` or `runner stop`; `status` reports consumer progress as `events.drained` and has no Coordination Kit fields.
+- Delivery workspaces: the default and `var` state roots both deliver at the configured slot, and sibling apps keep distinct control, request receipts and events for identical request IDs.
 - Runner lifecycle: `runner start` spawns one detached runner and reports its PID, a second start exits 1 and starts nothing, `runner stop` signals the runner once it is idle and drained and reports both locks free, and a stop with no runner reports method `none`; desired control is unchanged. The timeout and recycled PID refusal are unit cases.
 - Refused runner start: `run` exits 3 (`EXIT_REFUSED`) while another runner holds `runner.lock` or `loop.lock`, or when the 6.0 outbox is present. `runner start` exits 1 for an unmigrated outbox.
 - CI decision: only the runs named in `ci.requiredNames` decide a watch.
-- Gated departures: the installed-CLI COMPLETE case expects one `gate_passed` (gate, ok) for the pushed SHA before `push`. Failed full gates and installs check their blocked event, with no push or deploy.
-- Docs-only departures: departure "a range under docs/ pushes without a gate container, watches CI and never deploys" expects one push, no gate container, no deployment and the COMPLETE inputs: `gate_skipped` (gate, skipped), `push` (ok), `deploy_skipped` (skipped) and `ci_success` (ok), with no `gate_passed` or `complete` line.
+- Gated departures: one `gate_passed` (gate, ok) for the pushed SHA before `push`. Failed full gates and installs check their blocked event, with no push or deploy.
+- Docs-only departures: departure "a range under docs/ pushes without a gate container, watches CI and never deploys" expects one push, no gate container, no deployment and the completion inputs: `gate_skipped` (gate, skipped), `push` (ok), `deploy_skipped` (skipped) and `ci_success` (ok), with no `gate_passed` or `complete` line.
 - Legacy deployment records: departure "a retained %s local upload record fails closed and stays for the operator to clear" seeds a sealed or worktree pending record from an earlier release and expects one `deploy_failure` (deploy, failed) that tells the operator to clear it, the record and its inputs unchanged, no deployment and no GitHub observation.
 
 fsync calls themselves are not observable from outside the process without syscall tracing (the offline image has no `strace`). The durable-write cases assert the observable half of the durable primitive: replacement by rename (a new inode) and no leftover temporary files.

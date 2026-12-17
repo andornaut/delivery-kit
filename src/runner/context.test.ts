@@ -4,10 +4,8 @@ import { expect, it } from "vitest";
 
 import { makeGame, testContext } from "../testing/game.ts";
 
-it("labels runner events with the configured app name", () => {
-  const test = makeGame((config) => {
-    config.reports!.project = "Old display name";
-  });
+it("labels runner events with the workspace app name", () => {
+  const test = makeGame();
   const context = testContext(test, { events: "log" });
   context.events.open();
   context.events.emit("attempt", "1", "attempt detail");
@@ -16,7 +14,7 @@ it("labels runner events with the configured app name", () => {
   expect(event.detail).toBe("Archie bus: attempt detail");
 });
 
-it("writes app identity in schema-1 rows through a coordinated context", () => {
+it("writes app identity in schema-1 rows through the bus context", () => {
   const test = makeGame();
   const context = testContext(test, { events: "log" });
   context.events.emit("attempt", "1", "attempt detail");

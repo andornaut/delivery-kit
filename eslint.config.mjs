@@ -19,16 +19,14 @@ const MODULE_FILES = [...KIT_FILES, "scripts/**/*.{ts,mts,mjs}", "tests/**/*.{ts
 const TEST_FILES = ["src/**/*.test.ts", "scripts/**/*.test.ts"];
 
 // Production imports only Node builtins and local Delivery Kit modules.
-const COORDINATION_KIT = "@andornaut/coordination-kit/build/";
 const OUTSIDE_NODE = {
   message: "Delivery Kit source imports only Node builtins and its own relative modules.",
   regex: `^(?!node:|\\.{1,2}/)`,
 };
-// coordination-kit 3.0 removes the work protocol; nothing here, tests and tooling included, reads it.
-const NO_PROTOCOL = {
-  message:
-    "delivery-kit reads no work protocol state; coordination-kit 3.0 removes build/protocol.",
-  regex: `^${COORDINATION_KIT}protocol(?:/|$)`,
+// Delivery Kit never invokes Coordination Kit; nothing here, tests and tooling included, imports it.
+const NO_COORDINATION_KIT = {
+  message: "Delivery Kit does not depend on Coordination Kit.",
+  regex: "^@andornaut/coordination-kit(?:/|$)",
 };
 // The layers of src/, lowest first. Each entry is a group: a folder of src/ or a module directly in
 // it. A shipped module imports only its own group and the groups of lower layers, type-only imports
@@ -37,7 +35,7 @@ const NO_PROTOCOL = {
 const LAYERS = [
   ["lib", "compatibility.ts", "source-identity.ts"],
   ["state"],
-  ["status", "seam", "gate"],
+  ["status", "gate"],
   ["runner", "supervision"],
   ["commands"],
   ["cli.ts"],
@@ -123,13 +121,13 @@ export default defineConfig(
   },
   {
     files: ["**/*.ts", "**/*.mts", "**/*.js", "**/*.mjs"],
-    rules: { "no-restricted-imports": ["error", { patterns: [NO_PROTOCOL] }] },
+    rules: { "no-restricted-imports": ["error", { patterns: [NO_COORDINATION_KIT] }] },
   },
   {
     files: KIT_FILES,
     ignores: [...TEST_FILES, `src/${SUPPORT_FOLDER}/**/*.ts`],
     rules: {
-      "no-restricted-imports": ["error", { patterns: [NO_PROTOCOL, OUTSIDE_NODE] }],
+      "no-restricted-imports": ["error", { patterns: [NO_COORDINATION_KIT, OUTSIDE_NODE] }],
     },
   },
   {

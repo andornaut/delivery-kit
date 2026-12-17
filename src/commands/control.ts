@@ -52,10 +52,7 @@ export const control: Handler = (io, root, args) => {
   }
   try {
     mkdirSync(resolved.game.busDir, { recursive: true });
-    const record = setDesiredDelivery(
-      { dir: resolved.game.busDir },
-      { reason, requester, state },
-    );
+    const record = setDesiredDelivery({ dir: resolved.game.busDir }, { reason, requester, state });
     io.out(`${dumpsJson(record.desired)}\n`);
     return EXIT_OK;
   } catch (error) {

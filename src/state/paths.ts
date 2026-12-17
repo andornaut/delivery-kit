@@ -27,7 +27,7 @@ export interface BusPaths {
   readonly requestsLock: string;
   /** The runner event log; the runner is its only writer. */
   readonly eventsLog: string;
-  /** The ingest cursor, written only by `coordination-kit events ingest`. */
+  /** The external consumer cursor; the runner only reads it. */
   readonly eventsCursor: string;
   /** The unmigrated 6.0 event outbox. Its presence blocks startup. */
   readonly legacyOutbox: string;
@@ -36,8 +36,6 @@ export interface BusPaths {
   readonly gateLogsDir: string;
   readonly identity: string;
   readonly runnerJson: string;
-  /** The last coordinator CLI identity a seam result carried; see seam.ts. */
-  readonly seam: string;
   readonly resourcesLog: string;
   readonly runnerLog: string;
   /** The stdout and stderr of a runner `runner start` spawned without a unit. */
@@ -74,7 +72,6 @@ export function busPaths(dir: string): BusPaths {
     runnerLock: at("runner.lock"),
     runnerLog: at("runner.log"),
     runnerOut: at("runner.out"),
-    seam: at("seam.json"),
   };
 }
 

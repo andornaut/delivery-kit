@@ -12,7 +12,7 @@ use Node.js 24.21.0 or later and install the release asset.
 npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v13.0.0/delivery-kit-13.0.0.tgz
 ```
 
-Coordination Kit is installed separately where a consumer adapter uses it.
+Coordination Kit is installed separately where it consumes delivery events.
 For the 10.x bundle and historical ranges, see the [10.0 upgrade](#upgrading-to-100).
 
 For an app-local package upgrade, change that app's pin and lockfile, run
@@ -83,6 +83,11 @@ integration. The installation examples above pin the published 13.0.0 archive.
 6. Use `control --app ID --state STATE --reason TEXT --requester ROLE` for
    approved control changes. Use the resident's normal schedule or an approved
    `request --app ID --id SAFE_ID` for one-offs. Do not perform manual departures.
+
+DK14 never starts Coordination Kit. `status` drops `coordination_kit`,
+`coordinator_cli`, `observer_adoption` and `observer_adoption_reason`, and the
+`runner.started` detail drops `coordinationKitVersion` and `distSha256`.
+Unconsumed events no longer hold back drain or `runner stop`.
 
 ## Upgrading to 13.0
 

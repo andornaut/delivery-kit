@@ -58,7 +58,7 @@ export type HostLoad = "ignore" | "real";
 export interface GameOptions {
   game?: string;
   sameRoot?: boolean;
-  /** Add an app to this fixture's coordinator, keeping a separate checkout and fake tools. */
+  /** Add an app to this fixture's workspace, keeping a separate checkout and fake tools. */
   alongside?: Workspace;
   config?: GameConfig;
   /** Use native Git for remote/history operations too, instead of scripting those operations. */
@@ -121,7 +121,7 @@ export class Workspace {
   readonly root: string;
   readonly home: string;
   readonly xdgState: string;
-  readonly coordinator: string;
+  readonly workspaceRoot: string;
   readonly fakeDir: string;
   readonly fakeBin: string;
   readonly game: string;
@@ -143,12 +143,24 @@ export class Workspace {
     this.root = mkdtempSync(join(tmpdir(), "dk-"));
     this.home = join(this.root, "home");
     this.xdgState = join(this.home, ".local", "state");
-    this.coordinator = options.alongside?.coordinator ?? (options.sameRoot ? this.root : join(this.root, "workspace"));
+    this.workspaceRoot =
+      options.alongside?.workspaceRoot ??
+      (options.sameRoot ? this.root : join(this.root, "workspace"));
     this.fakeDir = join(this.root, "fakes");
     this.fakeBin = join(this.fakeDir, "bin");
     this.game = options.game ?? "fixture-game";
-    this.repo = options.sameRoot ? this.root : join(this.root, this.game);
-    this.state = join(this.coordinator, options.sameRoot ? ".delivery-kit" : "var", "apps", this.game, "bus");
+    // An app added alongside another keeps its checkout beside the first app's, under the shared
+    // workspace's parent.
+    this.repo = options.sameRoot
+      ? this.root
+      : join(options.alongside?.root ?? this.root, this.game);
+    this.state = join(
+      this.workspaceRoot,
+      options.sameRoot ? ".delivery-kit" : "var",
+      "apps",
+      this.game,
+      "bus",
+    );
     this.config = options.config ?? defaultConfig();
     this.realGit = options.realGit ?? false;
     this.hostLoad = options.hostLoad ?? "ignore";
@@ -179,11 +191,19 @@ export class Workspace {
   }
 
   private writeWorkspace(options: GameOptions): void {
-    const path = join(this.coordinator, "delivery-workspace.json");
+    const path = join(this.workspaceRoot, "delivery-workspace.json");
     const catalog = options.alongside
       ? JSON.parse(readFileSync(path, "utf8"))
-      : { schema: 1, timezone: "America/Toronto", ...(options.sameRoot ? {} : { appStateRoot: "var" }) , apps: {} };
-    catalog.apps[this.game] = { name: "Fixture", path: relative(this.coordinator, this.repo) || "." };
+      : {
+          schema: 1,
+          timezone: "America/Toronto",
+          ...(options.sameRoot ? {} : { appStateRoot: "var" }),
+          apps: {},
+        };
+    catalog.apps[this.game] = {
+      name: "Fixture",
+      path: relative(this.workspaceRoot, this.repo) || ".",
+    };
     writeJson(path, catalog);
   }
 

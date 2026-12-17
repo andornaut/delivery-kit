@@ -1,8 +1,7 @@
 // The resident runner for one game: singleton locks, identity, the serialized scheduled and
 // requested departure loop, the 60 s observer, the 1800 s resource sampler and the
-// in-runner CI watches. Events are appended to bus/events.jsonl (state/eventlog.ts); scheduled
-// reviews and event ingest go through the coordinator CLI seam (seam/coordinator.ts). No timer
-// outlives the process.
+// in-runner CI watches. Events are appended to bus/events.jsonl (state/eventlog.ts) for external
+// consumers. No timer outlives the process.
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -129,7 +128,6 @@ export async function runRunner(
   let failed = false;
   let residentActive = true;
   let observing = false;
-  let probing = true;
   try {
     // Before any append: torn-tail repair and dedupe rebuild.
     context.events.open();
@@ -178,32 +176,19 @@ export async function runRunner(
         assertCurrent,
         installation: loaded,
         pid: process.pid,
-        settled: () => !observing && !probing && tasks.idle,
+        settled: () => !observing && tasks.idle,
         stateDir: context.paths.dir,
         token,
       });
     }
     const guard = pinGuard(context, loaded);
     tasks.resume(context);
-    // The seam never delays startup or a departure: the probe logs the CLI identity early, and
-    // runner.started carries it once the probe settles.
-    signal.addEventListener("abort", () => context.coordinator.stop(), { once: true });
-    const startedKey = runnerToken ?? `${process.pid}:${context.clock.now()}`;
+    context.events.started(runnerToken ?? `${process.pid}:${context.clock.now()}`, {
+      cliSha256: loaded.cliSha256,
+      deliveryKitVersion: VERSION,
+      token: runnerToken ?? null,
+    });
     const background = [
-      context.coordinator
-        .probe(signal)
-        .then((cli) =>
-          context.events.started(startedKey, {
-            cliSha256: loaded.cliSha256,
-            coordinationKitVersion: cli?.version ?? null,
-            deliveryKitVersion: VERSION,
-            distSha256: cli?.distSha256 ?? null,
-            token: runnerToken ?? null,
-          }),
-        )
-        .finally(() => {
-          probing = false;
-        }),
       sampleResources(context, signal),
       observer(
         context,
@@ -241,12 +226,7 @@ export async function runRunner(
       );
     } finally {
       stop.abort();
-      context.coordinator.stop();
-      const drained = await Promise.allSettled([
-        ...background,
-        tasks.drain(),
-        context.coordinator.drain(),
-      ]);
+      const drained = await Promise.allSettled([...background, tasks.drain()]);
       backgroundFailure = drained.find((result) => result.status === "rejected");
     }
     if (backgroundFailure !== undefined) {

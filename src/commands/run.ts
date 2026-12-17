@@ -1,7 +1,6 @@
 // run --app ID: the resident delivery runner for one game.
 import { EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
 import { testOptions } from "../lib/overrides.ts";
-import { errorMessage } from "../lib/values.ts";
 import { busContext } from "../runner/context.ts";
 import { RunnerRefused, runRunner } from "../runner/run.ts";
 import { appLayout, loadLayout, resolveGame } from "./game.ts";

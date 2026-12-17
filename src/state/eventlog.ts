@@ -1,7 +1,7 @@
 // The runner's append-only event log, bus/events.jsonl: O_APPEND single-write lines with fsync,
-// at most once per (type, key), rotation after ingest and torn-tail repair at startup. The runner
-// process is the only writer. A failed append is logged and never stops a departure. The schema
-// is src/state/events.ts.
+// at most once per (type, key), rotation after external consumption and torn-tail repair at
+// startup. The runner process is the only writer. A failed append is logged and never stops a
+// departure. The schema is src/state/events.ts.
 import { spawnSync } from "node:child_process";
 import {
   closeSync,

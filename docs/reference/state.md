@@ -18,11 +18,12 @@ The bus holds `runner.lock`, `loop.lock`, `departure.lock`,
 `active-departure` (the running departure's start epoch, empty when none), `gate-failed/`,
 disposable detached `gate-<sha>` worktrees, `gate-logs/`, `ci/`, `deploy/`,
 `deploy-pending`, `last-push*`, `last-deploy*`,
-`events.jsonl` (the runner's event log), `events.cursor` (the ingest cursor, written only by
-`coordination-kit events ingest`, naming its file by first line ID, inode and device), `events.quarantine.jsonl` (malformed lines ingest set aside),
-`events.<epoch>.jsonl` (rotated logs awaiting ingest), `events.imported-<epoch>/` (a retained
-6.0 outbox archive with its `<sha>.state` files), `last-complete.sha` (the last commit the
-runner saw complete), `requests/` (receipts and `requests.lock`), `unblock/` (Coordination Kit delivery state),
+`events.jsonl` (the runner's event log), `events.cursor` (an external consumer's cursor, which
+the runner only reads, naming its file by first line ID, inode and device),
+`events.quarantine.jsonl` (malformed lines a consumer set aside), `events.<epoch>.jsonl` (rotated
+logs awaiting the consumer), `events.imported-<epoch>/` (a retained 6.0 outbox archive with its
+`<sha>.state` files), `last-complete.sha` (the last commit the runner saw complete), `requests/`
+(receipts and `requests.lock`), `unblock/` (Coordination Kit delivery state),
 `runner.json`, `runner.identity.json`,
 `resources.log`,
 `runner.log`, `runner.out` (the output of a runner `runner start` spawned without a unit), `codex-bus.pid` (the runner's PID), `delivery-control.json` and `control.lock`.

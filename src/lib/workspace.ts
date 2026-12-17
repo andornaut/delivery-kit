@@ -24,8 +24,7 @@ export interface DeliveryApp {
   readonly busDir: string;
 }
 
-export interface StandaloneWorkspace {
-  readonly mode: "delivery";
+export interface DeliveryWorkspace {
   readonly root: string;
   readonly configFile: string;
   readonly config: {
@@ -41,7 +40,12 @@ function checkPath(issues: Issues, at: string, value: unknown): value is string 
   );
 }
 
-function appEntries(issues: Issues, value: Json, root: string, stateRoot: string): Record<string, DeliveryApp> {
+function appEntries(
+  issues: Issues,
+  value: Json,
+  root: string,
+  stateRoot: string,
+): Record<string, DeliveryApp> {
   const entries: [string, DeliveryApp][] = [];
   const repos = new Set<string>();
   for (const [id, raw] of Object.entries(value)) {
@@ -77,7 +81,7 @@ function appEntries(issues: Issues, value: Json, root: string, stateRoot: string
   return Object.fromEntries(entries);
 }
 
-export function readStandaloneWorkspace(root: string): StandaloneWorkspace | undefined {
+export function readDeliveryWorkspace(root: string): DeliveryWorkspace | undefined {
   const workspace = resolve(root);
   const configFile = join(workspace, WORKSPACE_FILE);
   const value = readJsonIfExists(configFile);
@@ -88,10 +92,20 @@ export function readStandaloneWorkspace(root: string): StandaloneWorkspace | und
   let timezone = "UTC";
   let stateRoot = ".delivery-kit";
   let apps: Record<string, DeliveryApp> = {};
-  if (checkObject(issues, "", { optional: ["appStateRoot"], required: ["schema", "timezone", "apps"] }, value)) {
+  if (
+    checkObject(
+      issues,
+      "",
+      { optional: ["appStateRoot"], required: ["schema", "timezone", "apps"] },
+      value,
+    )
+  ) {
     if (value.appStateRoot !== undefined) {
-      if (value.appStateRoot === "var") stateRoot = "var";
-      else issues.add("/appStateRoot", 'must be "var" when provided');
+      if (value.appStateRoot === "var") {
+        stateRoot = "var";
+      } else {
+        issues.add("/appStateRoot", 'must be "var" when provided');
+      }
     }
     if (value.schema !== 1) {
       issues.add("/schema", "must be 1");
@@ -111,7 +125,6 @@ export function readStandaloneWorkspace(root: string): StandaloneWorkspace | und
   return {
     config: { apps, timezone },
     configFile,
-    mode: "delivery",
     root: workspace,
   };
 }

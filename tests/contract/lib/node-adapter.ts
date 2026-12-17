@@ -1,3 +1,15 @@
+// Node adapter: `node dist/cli.js <command> --app <id>` from the delivery workspace root, which
+// holds delivery-workspace.json. Cases are skipped until dist/cli.js exists.
+//
+// Test hooks the Node implementation honours (environment overrides, never configuration):
+// - DELIVERY_KIT_TEST_CLOCK: JSON file {epoch, realStartMs, speed}, plus optional
+//   `clock-offsets` lines in the same directory; virtual seconds = epoch + sum(offsets) +
+//   (Date.now() - realStartMs) * speed / 1000. Timers scale by the same speed.
+// - PATH supplies fake git, docker, gh and claude.
+// - DELIVERY_KIT_TEST_LOADAVG: a decimal load reading. ws.hostLoad "ignore" sets it to 0;
+//   "real" leaves it unset, so the host's load applies.
+// - The built package is installed into the game's node_modules with a package-lock entry, so
+//   the pin guard sees the installed identity equal to the loaded one.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +31,7 @@ export function nodeConfig(ws: Workspace): Record<string, unknown> {
       if (c[section]![key] === undefined) delete c[section]![key];
   };
   fill("ci", { requiredNames: ["Test"], pollSeconds: 60, timeoutSeconds: 1800 });
+  fill("reports", { scheduledTicks: false });
   // Cases spell "no exclusions" as an empty pattern; the configuration omits the field.
   if (c.deploy?.skipPattern === "") delete c.deploy.skipPattern;
   // A slug is required and CI is always watched; an empty slug becomes the fixture slug.
@@ -54,7 +67,7 @@ function installPackage(ws: Workspace): void {
 }
 
 function env(ws: Workspace): Record<string, string> {
-  const base: Record<string, string> = { ...ws.baseEnv(), DELIVERY_KIT_ROOT: ws.coordinator };
+  const base: Record<string, string> = { ...ws.baseEnv(), DELIVERY_KIT_ROOT: ws.workspaceRoot };
   if (ws.hostLoad === "ignore") base.DELIVERY_KIT_TEST_LOADAVG = "0";
   return base;
 }
@@ -68,7 +81,7 @@ function command(ws: Workspace, words: string[]): Command {
   const rest = words.slice(width);
   return {
     argv: [process.execPath, CLI, ...verb, "--app", ws.game, ...rest],
-    cwd: ws.coordinator,
+    cwd: ws.workspaceRoot,
     env: env(ws),
   };
 }
@@ -78,13 +91,13 @@ export const nodeImplementation: Implementation = {
   available: existsSync(CLI) ? true : "dist/cli.js is not built; Node cases are pending",
   help: (ws, word) => ({
     argv: [process.execPath, CLI, word],
-    cwd: ws.coordinator,
+    cwd: ws.workspaceRoot,
     env: ws.baseEnv(),
   }),
   command,
   bare: (ws, words) => ({
     argv: [process.execPath, CLI, ...words],
-    cwd: ws.coordinator,
+    cwd: ws.workspaceRoot,
     env: ws.baseEnv(),
   }),
   offer: (ws, branches) =>

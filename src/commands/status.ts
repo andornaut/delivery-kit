@@ -16,7 +16,7 @@ export const status: Handler = (io, root, args) => {
   }
   const { game, layout } = resolved;
   const paths = busPaths(game.busDir);
-  const report = statusReport(paths, game.repo, false, layout.root);
+  const report = statusReport(paths, game.repo, layout.root);
   io.out(`${dumpsJson({ ...report, appId: game.id, delivery: deliverySummary(paths) })}\n`);
   return EXIT_OK;
 };

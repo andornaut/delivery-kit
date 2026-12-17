@@ -1,8 +1,8 @@
 # Review
 
-Coordination Kit owns review routes, briefs, inbox inventory and native delivery.
-The runner observer delegates due workspace review slots and event ingestion through
-the selected adapter. Standalone delivery keeps its event log locally.
+Coordination Kit owns review routes, briefs, inbox inventory and native delivery, and runs
+independently. Delivery Kit never invokes it: the runner keeps its event log locally for any
+external consumer.
 
 Reference: [review](../reference/review.md), [coordination-kit review](https://github.com/andornaut/coordination-kit/blob/main/docs/design/review.md).
 

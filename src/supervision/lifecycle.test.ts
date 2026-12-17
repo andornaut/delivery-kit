@@ -20,15 +20,8 @@ import {
 
 const GAME = "archies-dog-walks";
 const PID = 4242;
-const CLI = {
-  distSha256: "a".repeat(64),
-  seenAt: "2026-11-19T12:00:00Z",
-  supported: true,
-  version: "3.0.0",
-};
 
 const STOPPED: RunnerStatus = {
-  coordinator_cli: CLI,
   deployment_receipt_blockers: [],
   drained: true,
   identity: null,
@@ -40,7 +33,6 @@ const STOPPED: RunnerStatus = {
 
 function runningStatus(fields: Partial<RunnerStatus> = {}): RunnerStatus {
   return {
-    coordinator_cli: CLI,
     deployment_receipt_blockers: [],
     drained: true,
     identity: { pid: PID, token: "t" },
@@ -207,10 +199,10 @@ function startTarget(t = target()) {
     ...t,
     spawn: {
       cliPath: "/game/node_modules/@andornaut/delivery-kit/dist/cli.js",
-      coordinatorRoot: "/coordinator",
       cwd: "/game",
       env: {},
       node: "/usr/bin/node",
+      workspaceRoot: "/workspace",
     },
   };
 }
@@ -336,7 +328,7 @@ describe("runner start", () => {
       method: "spawn",
       pid: PID,
       schema: 1,
-      status: { coordinator_cli: CLI, idle: true, running: true },
+      status: { idle: true, running: true },
     });
     expect(lifecycle.calls).toEqual([`spawn /usr/bin/node ${t.spawn.cliPath} ${GAME} /game`]);
   });

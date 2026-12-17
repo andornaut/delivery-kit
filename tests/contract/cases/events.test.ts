@@ -1,38 +1,23 @@
-// Runner-side bus events: the lines a departure appends to bus/events.jsonl, the ingest the resident
-// observer requests from the coordinator CLI, the cursor that makes status drained, rotation,
-// torn-line repair and refusal of an unmigrated 6.0 outbox. Ingest deduplication, quarantine and
-// the COMPLETE projection are coordination-kit's contract. The fake CLI consumes lines per the
-// cursor contract so these cases exercise both sides of the file seam.
+// Runner-side bus events: the lines the resident appends to bus/events.jsonl, the runner.started
+// identity, rotation after an external consumer's cursor reaches the end, torn-line repair, status
+// that never waits for a consumer, refusal of an unmigrated 6.0 outbox, and a resident that never
+// starts Coordination Kit. Consumption belongs to the external consumer; these cases write the
+// cursor as that consumer would.
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { expect } from "vitest";
 
 import { cli, execute, impl, type Resident, startRunner } from "../lib/adapter.ts";
 import { contract, EXIT_INVALID, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
-import { at, sleep } from "../lib/time.ts";
-import type { Workspace } from "../lib/workspace.ts";
+import { at } from "../lib/time.ts";
+import { type Workspace, writeJson } from "../lib/workspace.ts";
 
-const RECIPIENT = "00000000-0000-4000-8000-000000000001";
-const EVERY_MINUTE = Array.from({ length: 60 }, (_, m) => String(m).padStart(2, "0"));
-
-function bus(ws: Workspace, options: { github?: string } = {}): void {
-  ws.config.schedule = { departures: EVERY_MINUTE, timezone: "America/Toronto" };
-  ws.config.git = { main: "main", remote: "origin", github: options.github ?? "" };
-  ws.writeRegistry({
-    schema: 1,
-    revision: 1,
-    harness: "codex",
-    roles: { "game-coordinator": { conversations: { codex: RECIPIENT } } },
-  });
-  ws.config.reports = { project: "Fixture", recipient: "game-coordinator" };
-}
-
-/** A game whose only departure (minute 05) is never reached and with no review slot. */
+/** A game whose only departure (minute 05) is never reached. */
 function idle(ws: Workspace): void {
-  bus(ws);
   ws.config.schedule = { departures: ["05"], timezone: "America/Toronto" };
-  ws.updateCoordinatorConfig({ wakeMinutes: [] });
+  ws.config.git = { main: "main", remote: "origin", github: "" };
 }
 
 function types(ws: Workspace): string[] {
@@ -62,21 +47,25 @@ function line(ws: Workspace, type: string, key: string, detail = "Fixture bus: s
   })}\n`;
 }
 
-function size(ws: Workspace, name: string): number {
-  return ws.exists(name) ? statSync(ws.path(name)).size : 0;
-}
-
-/** Ingest has consumed every complete line of events.jsonl and no rotated log remains. */
-function drained(ws: Workspace): boolean {
-  return (
-    ws.exists("events.cursor") &&
-    Number(ws.readJson("events.cursor").offset) === size(ws, "events.jsonl") &&
-    !ws.list().some((name) => /^events\.\d+\.jsonl$/u.test(name))
+/** Record a cursor at the end of events.jsonl, as an external consumer writes it. */
+function consumeAll(ws: Workspace): void {
+  const text = ws.read("events.jsonl");
+  const lines = text.split("\n").slice(0, -1);
+  const { dev, ino } = statSync(ws.path("events.jsonl"));
+  ws.write(
+    "events.cursor",
+    JSON.stringify({
+      schema: 1,
+      file: "events.jsonl",
+      offset: Buffer.byteLength(text),
+      lines: lines.length,
+      lastId: (JSON.parse(lines.at(-1)!) as { id: string }).id,
+      firstId: (JSON.parse(lines[0]!) as { id: string }).id,
+      inode: ino,
+      dev,
+      at: "2026-11-18T21:30:00Z",
+    }),
   );
-}
-
-function ingestCalls(ws: Workspace): number {
-  return ws.coordinatorCalls().filter((call) => call.args[0] === "events").length;
 }
 
 async function status(ws: Workspace): Promise<Record<string, unknown>> {
@@ -85,10 +74,31 @@ async function status(ws: Workspace): Promise<Record<string, unknown>> {
   return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
+/** Install Coordination Kit entry points a resident could find: the workspace package and PATH. */
+function trapCoordinationKit(ws: Workspace): string {
+  const marker = join(ws.root, "coordination-kit-called");
+  const entry = join(ws.workspaceRoot, "node_modules/@andornaut/coordination-kit/dist/cli.js");
+  mkdirSync(dirname(entry), { recursive: true });
+  writeJson(join(dirname(dirname(entry)), "package.json"), {
+    name: "@andornaut/coordination-kit",
+    type: "module",
+    version: "18.0.0",
+  });
+  writeFileSync(
+    entry,
+    `import { appendFileSync } from "node:fs";\n` +
+      `appendFileSync(${JSON.stringify(marker)}, JSON.stringify(process.argv.slice(2)) + "\\n");\n`,
+  );
+  const bin = join(ws.fakeBin, "coordination-kit");
+  writeFileSync(bin, `#!/bin/sh\necho "$@" >> '${marker}'\n`);
+  chmodSync(bin, 0o755);
+  return marker;
+}
+
 suite("events", () => {
   const workspace = workspaces();
 
-  contract("runner.started carries the runner token and both CLI identities", async () => {
+  contract("runner.started carries the runner token and the Delivery Kit identity", async () => {
     const ws = workspace();
     idle(ws);
     const runner = start(ws);
@@ -98,109 +108,81 @@ suite("events", () => {
       await runner.stop();
     }
     const event = ws.events().find((row) => row.type === "runner.started")!;
-    const token = ws.readJson("runner.identity.json").token;
-    expect([event.kind, event.key, event.status, event.sha]).toEqual(["runner", token, null, null]);
-    expect(JSON.parse(String(event.detail))).toEqual({
-      cliSha256: ws.readJson("runner.identity.json").cli_sha256,
-      coordinationKitVersion: "18.0.0",
-      deliveryKitVersion: ws.readJson("runner.identity.json").version,
-      distSha256: expect.stringMatching(/^[0-9a-f]{64}$/u),
-      token,
-    });
-  });
-
-  contract("the observer asks the coordinator CLI to ingest once a minute", async () => {
-    const ws = workspace();
-    idle(ws);
-    // The runner starts at minute 00 at wall speed.
-    ws.updateControl((c) => (c.maxRealSleep = 0.2));
-    ws.setClock(at(0, 0, -1), 1);
-    const runner = startRunner(ws);
-    try {
-      await runner.armed();
-      await runner.until(() => types(ws).includes("runner.started") && drained(ws));
-      await sleep(1_000);
-      const before = ingestCalls(ws);
-      // A line appended outside an append request waits for the next observer pass.
-      ws.write("events.jsonl", ws.read("events.jsonl") + line(ws, "scheduled-status", "seeded"));
-      await sleep(1_500);
-      expect(ingestCalls(ws)).toBe(before);
-      expect(drained(ws)).toBe(false);
-      ws.advanceClock(60);
-      await runner.until(() => drained(ws));
-      expect(ingestCalls(ws)).toBe(before + 1);
-    } finally {
-      await runner.stop();
-    }
-    expect(ws.coordinatorCalls().find((call) => call.args[0] === "events")!.args).toEqual([
-      "events",
-      "ingest",
-      "--app",
+    const identity = ws.readJson("runner.identity.json");
+    expect([event.appId, event.kind, event.key, event.status, event.sha]).toEqual([
       ws.game,
+      "runner",
+      identity.token,
+      null,
+      null,
     ]);
-    expect(ws.ingested().map((event) => event.type)).toEqual([
-      "runner.started",
-      "scheduled-status",
-    ]);
+    expect(JSON.parse(String(event.detail))).toEqual({
+      cliSha256: identity.cli_sha256,
+      deliveryKitVersion: identity.version,
+      token: identity.token,
+    });
   });
 
-  contract("a deferred ingest is logged once and moves no cursor", async () => {
+  contract("the resident never starts Coordination Kit and drain needs no consumer", async () => {
     const ws = workspace();
     idle(ws);
-    ws.scriptCoordinator({
-      ingest: { consume: false, detail: "store busy", reason: "cli-error", status: "deferred" },
-    });
-    const logged = "bus: event ingest deferred: cli-error: store busy";
+    ws.config.schedule = { departures: ["00", "01"], timezone: "America/Toronto" };
+    ws.config.reports = { scheduledTicks: true };
+    impl.offer(ws, []);
+    writeJson(join(ws.workspaceRoot, "coordination-kit.json"), { schema: 1, review: "on" });
+    const marker = trapCoordinationKit(ws);
     const runner = start(ws);
     try {
-      await runner.until(() => ingestCalls(ws) >= 3);
+      await runner.until(
+        () => ws.events().filter((event) => event.type === "scheduled-status").length >= 2,
+      );
     } finally {
       await runner.stop();
     }
-    expect(runner.output().stdout.split(logged).length - 1).toBe(1);
+    expect(existsSync(marker)).toBe(false);
+    expect(runner.output().stdout).not.toMatch(/coordinator CLI|scheduled review|event ingest/u);
     expect(ws.exists("events.cursor")).toBe(false);
     const report = await status(ws);
-    expect(report.drained).toBe(false);
-    expect(report.reporter_blockers).toEqual([`events_uningested:${size(ws, "events.jsonl")}`]);
+    expect(report).toMatchObject({
+      drained: true,
+      events: { cursorOffset: null, drained: false, size: statSync(ws.path("events.jsonl")).size },
+      reporter_blockers: [],
+    });
+    for (const field of ["coordination_kit", "coordinator_cli", "observer_adoption"]) {
+      expect(report).not.toHaveProperty(field);
+    }
   });
 
-  contract("an ingested log over 1 MiB rotates and ingest deletes the rotated file", async () => {
+  contract("a consumed log over 1 MiB rotates before the next append", async () => {
     const ws = workspace();
     idle(ws);
-    ws.config.schedule = { departures: ["01"], timezone: "America/Toronto" };
-    ws.config.reports = { ...ws.config.reports, scheduledTicks: true };
-    impl.offer(ws, []);
     const filler = "x".repeat(900);
     let seeded = "";
     for (let index = 0; seeded.length <= 1024 * 1024; index += 1) {
       seeded += line(ws, "attempt", `seed-${index}`, filler);
     }
     ws.write("events.jsonl", seeded);
-    // The clock holds until runner.started is ingested with the seed; the minute-01 report then
-    // finds the log fully ingested and rotates it.
-    ws.holdClock(at(0, 30));
-    const runner = startRunner(ws);
+    consumeAll(ws);
+    const runner = start(ws);
     try {
-      await runner.armed();
-      await runner.until(() => types(ws).includes("runner.started") && drained(ws));
-      ws.setClock(at(0, 30), 30);
-      await runner.until(() => types(ws).includes("scheduled-status") && drained(ws));
+      await runner.until(() => types(ws).includes("runner.started"));
     } finally {
       await runner.stop();
     }
     expect(runner.output().stdout).toMatch(
       /bus: rotated events\.jsonl \(\d+ bytes, ingested\) to events\.\d+\.jsonl/u,
     );
-    expect(types(ws)).toEqual(["scheduled-status"]);
-    const ingested = ws.ingested().map((event) => event.type);
-    expect(ingested.filter((type) => type === "runner.started")).toHaveLength(1);
-    expect(ingested.length).toBe(seeded.split("\n").length - 1 + 2);
+    expect(types(ws)).toEqual(["runner.started"]);
+    const rotated = ws.list().filter((name) => /^events\.\d+\.jsonl$/u.test(name));
+    expect(rotated).toHaveLength(1);
+    expect(ws.read(rotated[0]!)).toBe(seeded);
+    // The rotated log awaits its consumer without holding back local drain.
     const report = await status(ws);
     expect(report.drained).toBe(true);
-    expect(report.events).toMatchObject({ drained: true, rotated: [], torn: false });
+    expect(report.events).toMatchObject({ drained: false, rotated });
   });
 
-  contract("ingest keeps historical JSONL and quarantines a repaired torn tail", async () => {
+  contract("startup terminates a torn tail and keeps historical JSONL", async () => {
     const ws = workspace();
     idle(ws);
     const whole = line(ws, "resident-identity-changed", "before-crash");
@@ -208,18 +190,16 @@ suite("events", () => {
     ws.write("events.jsonl", `${whole}{"schema":1,"id":"ab`);
     const runner = start(ws);
     try {
-      await runner.until(() => types(ws).includes("runner.started") && drained(ws));
+      await runner.until(() => types(ws).includes("runner.started"));
     } finally {
       await runner.stop();
     }
     expect(runner.output().stdout).toContain(
       "bus: terminated a torn last line in events.jsonl; ingest quarantines it",
     );
-    expect(ws.read("events.quarantine.jsonl")).toBe('{"schema":1,"id":"ab\n');
-    expect(ws.ingested().map((event) => event.type)).toEqual([
-      "resident-identity-changed",
-      "runner.started",
-    ]);
+    expect(ws.read("events.jsonl").startsWith(`${whole}{"schema":1,"id":"ab\n`)).toBe(true);
+    expect(types(ws)).toEqual(["resident-identity-changed", "runner.started"]);
+    expect(ws.exists("events.quarantine.jsonl")).toBe(false);
     expect((await status(ws)).drained).toBe(true);
     expect(ws.read("events.imported-1800000000/archived.json")).toBe("{}\n");
   });

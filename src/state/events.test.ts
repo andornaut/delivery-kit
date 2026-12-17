@@ -231,23 +231,11 @@ describe("the cursor and work files", () => {
     expect(workStatus("status: done\n")).toBeUndefined();
   });
 
-  it("serializes runner.started with the five identity fields", () => {
+  it("serializes runner.started with the three Delivery Kit identity fields", () => {
     expect(
       JSON.parse(
-        startedDetail({
-          cliSha256: "c".repeat(64),
-          coordinationKitVersion: "2.0.0",
-          deliveryKitVersion: "6.1.0",
-          distSha256: null,
-          token: "1:2:3",
-        }),
+        startedDetail({ cliSha256: "c".repeat(64), deliveryKitVersion: "6.1.0", token: "1:2:3" }),
       ),
-    ).toEqual({
-      cliSha256: "c".repeat(64),
-      coordinationKitVersion: "2.0.0",
-      deliveryKitVersion: "6.1.0",
-      distSha256: null,
-      token: "1:2:3",
-    });
+    ).toEqual({ cliSha256: "c".repeat(64), deliveryKitVersion: "6.1.0", token: "1:2:3" });
   });
 });

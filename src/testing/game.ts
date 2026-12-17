@@ -1,4 +1,4 @@
-// Test fixtures for the bus: a scratch game-coordinator tree whose game is a real Git checkout with a
+// Test fixtures for the bus: a scratch delivery workspace whose game is a real Git checkout with a
 // bare origin, fake docker and gh children, recorded events and a manual clock.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -21,11 +21,9 @@ import { type ProjectConfig, validateProjectConfig } from "../lib/project-config
 import type { DeliveryApp } from "../lib/workspace.ts";
 import { type BusContext, busContext, type Events } from "../runner/context.ts";
 import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "../runner/post-push/remote-deploy.ts";
-import type { Coordinator } from "../seam/coordinator.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import type { RunnerEvent, RunnerStarted } from "../state/events.ts";
 import { busPaths } from "../state/paths.ts";
-import { recordingCoordinator } from "./coordinator.ts";
 import { makeFixture, projectConfig } from "./fixtures.ts";
 
 export const GAME = "archies-dog-walks";
@@ -62,7 +60,6 @@ export function commitFile(
 interface RecordedEvents extends Events {
   readonly list: [string, string, string, string?][];
   readonly starts: [string, RunnerStarted][];
-  ingests: number;
   opens: number;
 }
 
@@ -73,10 +70,6 @@ export function recordingEvents(): RecordedEvents {
     emit(type: string, key: string, message: string, sha?: string) {
       list.push(sha === undefined ? [type, key, message] : [type, key, message, sha]);
     },
-    ingest() {
-      events.ingests += 1;
-    },
-    ingests: 0,
     list,
     open() {
       events.opens += 1;
@@ -341,9 +334,9 @@ export function makeGame(
   overrides: (config: Record<string, Record<string, unknown>>) => void = () => undefined,
 ): TestGame {
   const { base, root } = makeFixture();
-  const config = projectConfig("Archie") as Record<string, Record<string, unknown>>;
+  const config = projectConfig() as Record<string, Record<string, unknown>>;
   overrides(config);
-  const layout = loadLayout(root, {});
+  const layout = loadLayout(root);
   const game = appLayout(layout, GAME);
   writeFileSync(game.configFile, `${JSON.stringify(config, null, 2)}\n`);
   const origin = join(base, "origin.git");
@@ -377,8 +370,6 @@ export interface ContextParts {
   readonly clock?: Clock;
   /** Defaults to recording events; "log" appends to the real bus/events.jsonl. */
   readonly events?: Events | "log";
-  /** Defaults to a recording coordinator that delivers every review. */
-  readonly coordinator?: Coordinator;
   /** A fixed one-minute load, or a source read at every load check. */
   readonly load?: number | (() => number);
   readonly startCi?: (sha: string) => void;
@@ -393,7 +384,6 @@ export function testContext(
   const context = busContext(
     {
       clock: parts.clock ?? manualClock(1_800_000_000),
-      coordinator: parts.coordinator ?? recordingCoordinator(),
       ...(parts.events === "log" ? {} : { events: parts.events ?? recordingEvents() }),
       exec: parts.exec ?? fakeExec(() => ok()),
       loadAverage: typeof load === "function" ? load : () => load,

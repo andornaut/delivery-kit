@@ -4,11 +4,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  gameLayout,
-  loadLayout,
-} from "../../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
 import { main } from "../cli.ts";
+import { appLayout, loadLayout } from "../commands/game.ts";
 import { PACKAGE } from "../compatibility.ts";
 import { holdLock } from "../lib/lock.ts";
 import {
@@ -39,7 +36,7 @@ function install(repo: string, version = "3.0.1", cli = "build A", source = SOUR
 
 function fixture() {
   const { root } = makeFixture();
-  const game = gameLayout(loadLayout(root), "archies-dog-walks");
+  const game = appLayout(loadLayout(root), "archies-dog-walks");
   const bus = busPaths(game.busDir);
   mkdirSync(bus.dir, { recursive: true });
   const cli = install(game.repo);
@@ -148,12 +145,13 @@ describe("status provenance", () => {
       claimDeliveryRunner(store, token);
       beginDeliveryActivity(store, token, { id: "batch", state: "checking", sha: SOURCE });
       writeFileSync(test.bus.activeDeparture, "1\n");
-      writeFileSync(test.bus.eventsLog, '{"schema":1}\n');
+      // A torn last line is a reporter blocker; unconsumed bytes are not.
+      writeFileSync(test.bus.eventsLog, '{"schema":1}\n{"schema"');
       expect(test.report()).toMatchObject({
         idle: false,
         drained: false,
         idle_blockers: ["active_departure"],
-        reporter_blockers: ["events_uningested:13"],
+        reporter_blockers: ["events_torn"],
         control: { observed: { state: "checking" }, observed_status: "current" },
         provenance: { resident_status: "attested", comparison: { cli_sha256: "match" } },
       });

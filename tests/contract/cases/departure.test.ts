@@ -16,7 +16,8 @@ import {
 import { at, LOAD_WAIT_SECONDS, sleep } from "../lib/time.ts";
 import { SHA, type Workspace } from "../lib/workspace.ts";
 
-
+const EVERY_MINUTE = Array.from({ length: 60 }, (_, m) => String(m).padStart(2, "0"));
+const GATE_ATTEMPTS = `gate-logs/gate-${SHA.slice(0, 12)}`;
 
 /** The gate outputs 1.0 copies out of its container with docker cp. */
 function copiedOut(ws: Workspace): string[] {
@@ -28,16 +29,12 @@ function copiedOut(ws: Workspace): string[] {
 }
 
 /** Keep reports local and default to a departure every virtual minute. */
-function bus(
-  ws: Workspace,
-  options: { departures?: string[]; github?: string; } = {},
-): void {
+function bus(ws: Workspace, options: { departures?: string[]; github?: string } = {}): void {
   ws.config.schedule = {
     departures: options.departures ?? EVERY_MINUTE,
     timezone: "America/Toronto",
   };
   ws.config.git = { main: "main", remote: "origin", github: options.github ?? "fixture/project" };
-
 }
 
 function pushCalls(ws: Workspace) {
@@ -122,7 +119,7 @@ suite("departure", () => {
       expect(containers(ws)).toEqual([]);
       expect(ws.exists("deploy-pending")).toBe(false);
       expect(ws.read("last-deploy-skipped.sha").trim()).toBe(sha);
-      // The inputs of coordination-kit's COMPLETE projection: gate skipped, push, CI, deployment.
+      // The completion inputs for an external consumer: gate skipped, push, CI, deployment.
       const outcome = (type: string) => {
         const event = ws.events().find((row) => row.type === type);
         return [event?.kind, event?.status, event?.sha];

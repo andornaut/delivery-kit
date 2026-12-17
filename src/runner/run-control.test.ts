@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { lockIsFree } from "../lib/lock.ts";
 import { readDeliveryControl, setDesiredDelivery } from "../state/control.ts";
 import { ciStatusFile } from "../state/paths.ts";
-import { recordingCoordinator } from "../testing/coordinator.ts";
 import {
   fakeExec,
   gateDocker,
@@ -16,6 +15,7 @@ import {
   manualClock,
   mergeFastForward,
   ok,
+  recordingEvents,
   testContext,
 } from "../testing/game.ts";
 import { depart } from "./departure/depart.ts";
@@ -169,8 +169,8 @@ describe("paused resident runner", () => {
     desired(test.game.busDir, "paused");
     const clock = manualClock(Date.UTC(2026, 10, 9, 21, 19, 55) / 1000);
     const exec = fakeExec(gateDocker());
-    const coordinator = recordingCoordinator();
-    const context = testContext(test, { clock, coordinator, exec });
+    const events = recordingEvents();
+    const context = testContext(test, { clock, events, exec });
     await captureRequest(requestStore(context), "pending");
     const path = join(context.paths.requestsDir, "pending.json");
     const initial = readFileSync(path, "utf8");
@@ -193,7 +193,8 @@ describe("paused resident runner", () => {
       }
       expect(readDeliveryControl({ dir: test.game.busDir }).observed?.state).toBe("stopped");
     }
-    expect(coordinator.reviews.length).toBeGreaterThan(0);
+    // Observation continues while paused.
+    expect(events.list.some(([type]) => type === "scheduled-status")).toBe(true);
     desired(test.game.busDir, "enabled");
     const stop = new AbortController();
     const running = runRunner({ cliPath, signal: stop.signal }, () => context);

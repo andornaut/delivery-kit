@@ -66,10 +66,6 @@ async function started(ws: Workspace): Promise<Resident> {
   return runner;
 }
 
-function types(ws: Workspace): string[] {
-  return ws.exists("events.jsonl") ? ws.events().map((event) => String(event.type)) : [];
-}
-
 suite("status", () => {
   const workspace = workspaces();
 

@@ -93,14 +93,10 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   sides of a rename). A push whose every changed path matches it skips deployment. A range that
   changes only `docs/` paths skips the gate and deployment when there is no pending deployment.
   This shortcut applies independently of `skipPattern` ([Departures](runner.md#departures)).
-- `reports`: set `scheduledTicks` to emit a local `scheduled-status` event
-  at each departure slot. The display name comes from `apps.<id>.name`.
-  Configure recipients and worker parents in Coordination Kit when using it
-  as an external consumer.
-
-- `reports`: set `scheduledTicks` to emit a local `scheduled-status` event
-  at each departure slot. The app display name comes from `apps.<id>.name`.
-  Configure event recipients and worker parents in Coordination Kit.
+- `reports`: `scheduledTicks` (a boolean) emits a local `scheduled-status` event at each
+  departure slot. The display name comes from `apps.<id>.name`. The removed `project`,
+  `recipient` and `workerParents` keys are rejected as unknown. Configure event recipients and
+  worker parents in Coordination Kit when it consumes the events.
 
 ### Games Workspace profile
 

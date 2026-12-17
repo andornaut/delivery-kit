@@ -14,7 +14,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { COORDINATOR_CLI_RANGE } from "../src/compatibility.ts";
 import { isMain, node, run } from "./check.ts";
 
 interface CheckContext {
@@ -95,8 +94,8 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
   mkdirSync(extracted);
   run(root, "tar", ["-xzf", archive, "-C", extracted]);
   const pkg = join(extracted, "package");
-  if (!existsSync(join(pkg, "adapters/coordination-kit.mjs"))) {
-    throw new Error("package is missing the optional Coordination Kit adapter");
+  if (existsSync(join(pkg, "adapters"))) {
+    throw new Error("package must not ship a Coordination Kit adapter");
   }
   const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")) as {
     version: string;
@@ -131,11 +130,13 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
   ) {
     throw new Error("package source identity export target differs");
   }
-  const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")) as {
-    packages: Record<string, unknown>;
-  };
-  if (Object.keys(lock.packages).some((path) => path.endsWith("/@andornaut/coordination-kit"))) {
-    throw new Error("Coordination Kit belongs only in the contract fixture lockfile");
+  for (const lockfile of ["package-lock.json", "tests/contract/package-lock.json"]) {
+    const lock = JSON.parse(readFileSync(join(root, lockfile), "utf8")) as {
+      packages: Record<string, unknown>;
+    };
+    if (Object.keys(lock.packages).some((path) => path.endsWith("/@andornaut/coordination-kit"))) {
+      throw new Error(`${lockfile}: Delivery Kit must not depend on Coordination Kit`);
+    }
   }
   const imports = Object.fromEntries(
     BUNDLES.map((bundle) => [bundle, nodeImports(join(pkg, bundle))]),
@@ -189,7 +190,6 @@ export { commit, dirty, snapshotSourceIdentity, restoreSourceIdentity, SourceIde
     archive: metadata.filename,
     archiveSha256: createHash("sha256").update(readFileSync(archive)).digest("hex"),
     cliVersion: version.stdout.trim(),
-    coordinatorCli: { supported: COORDINATOR_CLI_RANGE },
     bundleImports: imports,
     nodeNextExports: {
       source: "extracted-package",

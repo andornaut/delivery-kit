@@ -3,7 +3,6 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { COORDINATOR_CLI_RANGE } from "../compatibility.ts";
 import { errnoCode, fileSha256, readText, readTrimmed } from "../lib/files.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
 import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/control.ts";
@@ -12,8 +11,6 @@ import { eventLogReport } from "../state/eventlog-read.ts";
 import { readIdentity } from "../state/identity.ts";
 import { type BusPaths, ciStatusFile, legacyOutboxIssue } from "../state/paths.ts";
 import { parseRequestReceipt } from "../state/request-receipts.ts";
-import { coordinatorCliReport } from "../state/seam.ts";
-import { observerAdoption } from "./adoption.ts";
 import { lockHeld } from "./locks.ts";
 import { type ProvenanceReport, provenanceReport } from "./provenance.ts";
 
@@ -203,15 +200,22 @@ export function controlReport(
 }
 
 /**
+ * Event log blockers that only measure external consumer progress: bytes not yet consumed, rotated
+ * logs awaiting the consumer and a cursor still naming a rotated log. They never block drain.
+ */
+function consumerProgress(blocker: string): boolean {
+  return (
+    blocker.startsWith("events_uningested:") ||
+    blocker.startsWith("events_rotated:") ||
+    blocker === "events_cursor_rotated"
+  );
+}
+
+/**
  * The status report, read only from bus/. The last push needs a CI record, because every 1.x game
  * watches CI.
  */
-export function statusReport(
-  paths: BusPaths,
-  repo?: string,
-  requireEventIngest = true,
-  workspace?: string,
-): StatusReport {
+export function statusReport(paths: BusPaths, repo?: string, workspace?: string): StatusReport {
   const running = lockHeld(paths.runnerLock);
   const read = readIdentity(paths);
   const identity = read === "unreadable" ? null : read;
@@ -257,12 +261,7 @@ export function statusReport(
     }
   }
   const events = eventLogReport(paths);
-  const reporters = requireEventIngest
-    ? [...events.blockers]
-    : events.blockers.filter(
-        (blocker) =>
-          !blocker.startsWith("events_uningested:") && !blocker.startsWith("events_rotated:"),
-      );
+  const reporters = events.blockers.filter((blocker) => !consumerProgress(blocker));
   const legacy = legacyOutboxIssue(paths);
   if (legacy !== undefined) {
     reporters.push(legacy.blocker);
@@ -273,17 +272,12 @@ export function statusReport(
   }
   const config = status === "current" && identity !== null ? configStatus(identity) : null;
   const loopHeld = lockHeld(paths.loopLock);
-  const token = status === "current" && typeof identity?.token === "string" ? identity.token : null;
-  const coordinatorCli = coordinatorCliReport(paths.seam);
-  const adoption = observerAdoption(paths, token, coordinatorCli.supported);
   return {
     config_status: config,
     control: controlReport(
       { identity, identityStatus: status, lockToken, loopHeld, running },
       readControl(paths),
     ),
-    coordination_kit: { supported: COORDINATOR_CLI_RANGE },
-    coordinator_cli: coordinatorCli,
     deployment_receipt_blockers: deployment.blockers,
     drained: blockers.length === 0 && reporters.length === 0,
     events: events.report,
@@ -294,8 +288,6 @@ export function statusReport(
     idle: blockers.length === 0,
     idle_blockers: blockers,
     loop_lock_held: loopHeld,
-    observer_adoption: adoption.status,
-    observer_adoption_reason: adoption.reason,
     provenance: provenanceReport(repo, { identity, identityStatus: status, loopHeld }, workspace),
     reporter_blockers: reporters,
     runner_lock_held: running,

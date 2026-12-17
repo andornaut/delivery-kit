@@ -7,7 +7,7 @@ import { ValidationError } from "./validate.ts";
 type Json = Record<string, unknown>;
 
 function issuesFor(mutate: (config: Json) => void): readonly string[] {
-  const config = projectConfig("Archie");
+  const config = projectConfig();
   mutate(config);
   try {
     validateProjectConfig(config);
@@ -26,7 +26,7 @@ function section(config: Json, key: string): Json {
 
 describe("validateProjectConfig", () => {
   it("accepts the documented app configuration", () => {
-    expect(validateProjectConfig(projectConfig("Archie")).gate.install).toBe("npm ci");
+    expect(validateProjectConfig(projectConfig()).gate.install).toBe("npm ci");
   });
 
   it("rejects the retired profile name even with explicit settings", () => {
@@ -36,7 +36,7 @@ describe("validateProjectConfig", () => {
   });
 
   it("fills both omitted sections for the standard CI profile", () => {
-    const profiled: Json = { ...projectConfig("Archie"), profile: "standard-ci" };
+    const profiled: Json = { ...projectConfig(), profile: "standard-ci" };
     delete profiled.ci;
     delete profiled.resources;
     expect(validateProjectConfig(profiled)).toMatchObject({
@@ -53,7 +53,7 @@ describe("validateProjectConfig", () => {
 
   it("preserves explicit profile overrides, including a zero load limit", () => {
     const config = validateProjectConfig({
-      ...projectConfig("Archie"),
+      ...projectConfig(),
       ci: { requiredNames: ["Custom"], timeoutSeconds: 240 },
       profile: "standard-ci",
       resources: { cpus: 2, loadLimit: 0, memoryMiB: 2048 },
@@ -107,9 +107,19 @@ describe("validateProjectConfig", () => {
   it("rejects each invalid field at its JSON pointer", () => {
     const rows: [string, (c: Json) => unknown, string][] = [
       [
-        "conversation IDs",
-        (c: Json) => (section(c, "reports").recipient = "00000000-0000-4000-8000-000000000001"),
+        "the removed reports.project key",
+        (c: Json) => (section(c, "reports").project = "Archie"),
+        "/reports/project",
+      ],
+      [
+        "the removed reports.recipient key",
+        (c: Json) => (section(c, "reports").recipient = "game-coordinator"),
         "/reports/recipient",
+      ],
+      [
+        "the removed reports.workerParents key",
+        (c: Json) => (section(c, "reports").workerParents = ["game-coordinator"]),
+        "/reports/workerParents",
       ],
       ["absolute paths", (c: Json) => (section(c, "git").remote = "/srv/remote"), "/git/remote"],
       ["secret-like keys", (c: Json) => (section(c, "deploy").apiToken = "x"), "/deploy/apiToken"],

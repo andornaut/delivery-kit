@@ -114,57 +114,18 @@ function controlledRunner() {
 }
 
 describe("status report", () => {
-  it("reports the supported range and an absent bundle", () => {
+  it("reports no Coordination Kit fields", () => {
     const { bus, lock } = controlledRunner();
     try {
-      expect(statusReport(bus).coordination_kit).toEqual({
-        supported: ">=18.0.0 <19.0.0",
-      });
-    } finally {
-      lock.release();
-    }
-  });
-
-  it("reports the last coordinator CLI identity the runner recorded, read-only", () => {
-    const { bus, lock } = controlledRunner();
-    try {
-      expect(statusReport(bus).coordinator_cli).toEqual({
-        distSha256: null,
-        seenAt: null,
-        supported: null,
-        version: null,
-      });
-      const distSha256 = "e".repeat(64);
-      for (const [version, supported] of [
-        ["1.2.0", false],
-        ["2.0.1", false],
-        ["3.0.0", false],
-        ["3.4.2", false],
-        ["4.0.2", false],
-        ["5.0.0", false],
-        ["6.0.0", false],
-        ["7.0.0", false],
-        ["8.0.0", false],
-        ["9.0.0", false],
-        ["10.0.0", false],
-        ["11.0.0", false],
-        ["12.0.0", false],
-        ["18.0.0", true],
-        ["19.0.0", false],
-      ] as const) {
-        writeFileSync(
-          bus.seam,
-          JSON.stringify({ distSha256, schema: 1, seenAt: "2026-11-18T12:00:00Z", version }),
-        );
-        expect(statusReport(bus).coordinator_cli).toEqual({
-          distSha256,
-          seenAt: "2026-11-18T12:00:00Z",
-          supported,
-          version,
-        });
+      const report = statusReport(bus);
+      for (const field of [
+        "coordination_kit",
+        "coordinator_cli",
+        "observer_adoption",
+        "observer_adoption_reason",
+      ]) {
+        expect(report).not.toHaveProperty(field);
       }
-      writeFileSync(bus.seam, "{");
-      expect(statusReport(bus).coordinator_cli).toMatchObject({ version: null });
     } finally {
       lock.release();
     }
@@ -414,13 +375,18 @@ describe("status report", () => {
         "request_unreadable:r2",
       ],
       gate_failed: ["c".repeat(40)],
-      reporter_blockers: ["events_uningested:13", "events_legacy_outbox"],
+      reporter_blockers: ["events_legacy_outbox"],
     });
   });
 
-  it("reports the event log read-only, drained once ingest reaches its end", () => {
+  it("reports consumer progress without letting unconsumed events block drain", () => {
     const bus = paths();
     writeFileSync(bus.eventsLog, '{"schema":1}\n');
+    expect(statusReport(bus)).toMatchObject({
+      drained: true,
+      events: { cursorOffset: null, drained: false, size: 13 },
+      reporter_blockers: [],
+    });
     // The line has no ID, so the cursor names the file by inode and device.
     const { dev, ino } = statSync(bus.eventsLog);
     const cursor = { at: "2026-11-18T21:30:00Z", file: "events.jsonl", lastId: null, lines: 1 };
@@ -442,9 +408,14 @@ describe("status report", () => {
     });
     writeFileSync(join(bus.dir, "events.1800000000.jsonl"), "");
     expect(statusReport(bus)).toMatchObject({
-      drained: false,
+      drained: true,
       events: { drained: false, rotated: ["events.1800000000.jsonl"] },
-      reporter_blockers: ["events_rotated:1"],
+      reporter_blockers: [],
+    });
+    writeFileSync(bus.eventsCursor, "{");
+    expect(statusReport(bus)).toMatchObject({
+      drained: false,
+      reporter_blockers: ["events_cursor_invalid"],
     });
   });
 

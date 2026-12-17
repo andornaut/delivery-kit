@@ -101,6 +101,4 @@ suite("entry", () => {
     expect(result.code, result.stderr).toBe(0);
     expect(ws.calls()).toEqual([]);
   });
-
-
 });

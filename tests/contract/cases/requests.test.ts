@@ -8,8 +8,6 @@ import { contract, suite, workspaces } from "../lib/cases.ts";
 
 import type { Workspace } from "../lib/workspace.ts";
 
-
-
 function setup(
   ws: Workspace,
   options: { mode?: "none" | "cloudflare"; remote?: string } = {},
@@ -23,7 +21,6 @@ function setup(
     deploy: { mode: options.mode ?? "none", skipPattern: "" },
     reports: {},
   };
-
 }
 
 async function capture(ws: Workspace, id: string) {

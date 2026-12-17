@@ -1,5 +1,5 @@
 // A game's committed delivery-kit.json. It holds project values only: no conversation IDs,
-// absolute paths or secret material. Reports address roles by name; the registry resolves them.
+// absolute paths or secret material.
 // The pinned callable uses this same profile without installing the CLI.
 // eslint-disable-next-line delivery-kit/source-layers
 import standardCiProfile from "../../.github/cloudflare-delivery/profile.json" with { type: "json" };

@@ -20,9 +20,8 @@ and runs the native npm checks.
 Native npm commands run directly wherever they are invoked. Local prerequisites are the
 pinned Node version and the root and contract dependencies.
 Install dependencies with `npm ci` and `npm --prefix tests/contract ci`.
-Only the compatibility fixtures install Coordination Kit, in the contract
-test directory. The Delivery Kit build and package checks use the root
-lockfile alone.
+Neither lockfile installs Coordination Kit. The Delivery Kit build and package
+checks use the root lockfile alone.
 
 WORKAROUND: the root override keeps `markdownlint-cli2` on patched KaTeX for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
@@ -79,7 +78,7 @@ and `delivery-kit.json`.
 
 A release is three files from `pack`:
 
-- `delivery-kit-VERSION.tgz`, the npm package (`dist/`, `adapters/coordination-kit.mjs`, `README.md`, [guides, reference and design docs](../README.md), `LICENSE` and `SOURCE_COMMIT`);
+- `delivery-kit-VERSION.tgz`, the npm package (`dist/`, `README.md`, [guides, reference and design docs](../README.md), `LICENSE` and `SOURCE_COMMIT`);
 - `SOURCE_COMMIT`, the exact commit it was built from, also inside the archive;
 - `SHA256SUMS`, covering the archive and `SOURCE_COMMIT`.
 

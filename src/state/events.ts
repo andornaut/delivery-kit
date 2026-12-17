@@ -1,8 +1,8 @@
-// The runner event log schema (coordination-kit 2.0): one JSON object per line in
-// var/apps/<id>/bus/events.jsonl, the ingest cursor in bus/events.cursor, and the table that maps
-// every event type the runner appends to its family and status. The runner is the only writer of
-// the log; coordination-kit's `events ingest` is the only writer of the cursor. Every schema detail
-// lives here so a contract change touches one module.
+// The runner event log schema 1: one JSON object per line in bus/events.jsonl, the external
+// consumer cursor in bus/events.cursor, and the table that maps every event type the runner
+// appends to its family and status. The runner is the only writer of the log; an external
+// consumer is the only writer of the cursor. Every schema detail lives here so a contract change
+// touches one module.
 import { createHash } from "node:crypto";
 
 import { isRecord } from "../lib/values.ts";
@@ -12,9 +12,9 @@ export const EVENTS_FILE = "events.jsonl";
 export const CURSOR_FILE = "events.cursor";
 /** Each line, its newline included, is one write() of fewer than this many bytes. */
 export const LINE_LIMIT = 4096;
-/** The runner rotates a fully ingested log larger than this. */
+/** The runner rotates a fully consumed log larger than this. */
 export const ROTATE_BYTES = 1024 * 1024;
-/** A rotated log: `events.<epoch seconds>.jsonl`. Ingest deletes it; the runner never does. */
+/** A rotated log: `events.<epoch seconds>.jsonl`. The consumer deletes it; the runner never does. */
 export const ROTATED_FILE = /^events\.(\d+)\.jsonl$/u;
 export const TRUNCATED = " [truncated]";
 
@@ -182,11 +182,11 @@ export function parseLine(text: string): RunnerEvent | undefined {
   return value as unknown as RunnerEvent;
 }
 
-/** bus/events.cursor, written atomically by `events ingest` and read-only for the runner. */
+/** bus/events.cursor, written atomically by an external consumer and read-only for the runner. */
 export interface EventCursor {
   readonly schema: typeof EVENT_SCHEMA;
   readonly file: typeof EVENTS_FILE;
-  /** Bytes of the cursor's file ingest has consumed; always at a line boundary. */
+  /** Bytes of the cursor's file the consumer has read; always at a line boundary. */
   readonly offset: number;
   readonly lines: number;
   readonly lastId: string | null;
@@ -255,17 +255,12 @@ export interface RunnerStarted {
   readonly token: string | null;
   readonly deliveryKitVersion: string;
   readonly cliSha256: string | null;
-  /** The coordinator-installed coordination-kit CLI, from the startup probe; null when unknown. */
-  readonly coordinationKitVersion: string | null;
-  readonly distSha256: string | null;
 }
 
 export function startedDetail(started: RunnerStarted): string {
   return JSON.stringify({
     cliSha256: started.cliSha256,
-    coordinationKitVersion: started.coordinationKitVersion,
     deliveryKitVersion: started.deliveryKitVersion,
-    distSha256: started.distSha256,
     token: started.token,
   });
 }

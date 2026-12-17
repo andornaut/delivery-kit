@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  currentMinuteSlot,
-  latestScheduledSlot,
-  minuteSlots,
-  untilMinuteAfter,
-  untilNext,
-} from "./time.ts";
+import { latestScheduledSlot, minuteSlots, untilMinuteAfter, untilNext } from "./time.ts";
 
 const TZ = "America/Toronto";
 // 2026-11-04 03:00:00 UTC is 22:00:00 EST on 2026-11-03.
@@ -26,11 +20,8 @@ describe("schedule arithmetic", () => {
     expect(latestScheduledSlot(TZ, ["00", "30"], TEN_PM + 45 * 60)).toBe(TEN_PM + 30 * 60);
   });
 
-  it("selects whole-minute slots and never replays a missed review minute", () => {
+  it("selects whole-minute slots", () => {
     expect(minuteSlots(TZ, [0, 1], TEN_PM - 1, TEN_PM + 90)).toEqual([TEN_PM, TEN_PM + 60]);
-    expect(currentMinuteSlot(TZ, [20], TEN_PM, TEN_PM + 20 * 60 + 5)).toBe(TEN_PM + 20 * 60);
-    expect(currentMinuteSlot(TZ, [20], TEN_PM + 20 * 60, TEN_PM + 20 * 60 + 30)).toBeUndefined();
-    expect(currentMinuteSlot(TZ, [19], TEN_PM, TEN_PM + 20 * 60 + 5)).toBeUndefined();
   });
 
   it("wakes at the minute after a reading, at once when that minute has begun", () => {

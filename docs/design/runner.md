@@ -2,23 +2,17 @@
 
 One resident runner per game runs from that game's own `node_modules`. It holds `runner.lock`
 and `loop.lock`, so a second runner is refused. Runner state and gate worktrees live under its
-bus directory. The departure loop, the per-minute observer (scheduled reviews, slot reports
-and event ingests), the
-resource sampler and the CI watches run in-process. Coordinated reviews and event ingestion
-use the selected adapter with a typed result, a 45 s deadline and a process-group kill. A failed
-call claims no delivery and never holds a departure. A missed slot
-is never replayed. The runner is the only writer of its append-only event log; the coordinated ingest
-cursor is the only coordination state it reads back, so `status` reports drain without the store. Every start
-appends `runner.started` with its identity token, and `status` derives observer adoption from
-that line, the cursor and the last seen CLI, reading no store or work protocol.
+bus directory. The departure loop, the per-minute observer (slot reports), the resource sampler
+and the CI watches run in-process. A missed slot is never replayed. The runner is the only writer
+of its append-only event log and never starts Coordination Kit or another consumer. It reads an
+external consumer's cursor back only to rotate a fully consumed log; unconsumed events never hold
+back drain. Every start appends `runner.started` with its identity token.
 
-Delivery Kit delegates coordinated workspace and operator resolution to a
-consumer adapter. The runner logs incompatible external CLI versions and
-reports the observed identity in `status`.
+Delivery Kit reads only `delivery-workspace.json` and each app's `delivery-kit.json`.
 
 Gate orchestration lives in `src/gate/gate.ts`. The workspace module stages and verifies
 source and copies out the logs. The container module owns Docker invocation and diagnostics.
-Status and observer adoption use `src/state/eventlog-read.ts` for cursor and log queries.
+Status uses `src/state/eventlog-read.ts` for cursor and log queries.
 The event log writer owns append, recovery and rotation and reuses those queries.
 
 Reference: [runner](../reference/runner.md), [configuration](../reference/configuration.md), [state](../reference/state.md).

@@ -1,4 +1,4 @@
-// Small structural validation helpers shared by the config, layout and registry schemas.
+// Small structural validation helpers shared by the workspace and app configuration schemas.
 // Each check records a JSON-pointer-style issue and returns whether the value passed.
 import { CANONICAL_UUID, isRecord } from "./values.ts";
 

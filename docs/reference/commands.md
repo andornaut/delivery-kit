@@ -13,17 +13,17 @@ Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, 
 - `run`, `runner start`, `runner stop`, `control`, and `request` require
   `--app ID` even when the workspace contains one app. Omission is a usage error (exit 2).
 
-| Command                                                                     | Purpose                                                                                                                         |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `run --app ID`                                       | The resident runner for one app.                                                                                                |
-| `runner stop --app ID [--timeout SECONDS]`                                  | Wait until the app's runner is idle and drained, then stop it by signal.                                                        |
-| `runner start --app ID`                                                     | Start one detached resident runner for the app.                                                                                 |
-| `status [--app ID]`                                           | Read-only runner identity, singleton, idle and drain report as one JSON line. |
-| `control --app ID --state enabled\|paused --reason TEXT --requester ROLE` | Persist desired delivery control with its reason and requesting role.                                                           |
-| `check-config [--app ID]`                                                   | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity.       |
-| `request --app ID --id SAFE_ID`                                             | Record an operator-authorized one-off departure of the current local `main` HEAD. The runner performs it.                       |
-| `help`, `--help`, `--version`                                               | Usage and version.                                                                                                              |
-| `COMMAND --help`                                                            | Show the syntax and purpose of one command, including a runner verb.                                                            |
+| Command                                                                   | Purpose                                                                                                                   |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `run --app ID`                                                            | The resident runner for one app.                                                                                          |
+| `runner stop --app ID [--timeout SECONDS]`                                | Wait until the app's runner is idle and drained, then stop it by signal.                                                  |
+| `runner start --app ID`                                                   | Start one detached resident runner for the app.                                                                           |
+| `status [--app ID]`                                                       | Read-only runner identity, singleton, idle and drain report as one JSON line.                                             |
+| `control --app ID --state enabled\|paused --reason TEXT --requester ROLE` | Persist desired delivery control with its reason and requesting role.                                                     |
+| `check-config [--app ID]`                                                 | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity. |
+| `request --app ID --id SAFE_ID`                                           | Record an operator-authorized one-off departure of the current local `main` HEAD. The runner performs it.                 |
+| `help`, `--help`, `--version`                                             | Usage and version.                                                                                                        |
+| `COMMAND --help`                                                          | Show the syntax and purpose of one command, including a runner verb.                                                      |
 
 `check-config` reads the selected [workspace configuration](configuration.md#workspace-configuration)
 and the selected app configurations.

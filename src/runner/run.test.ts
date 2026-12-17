@@ -7,8 +7,6 @@ import { describe, expect, it } from "vitest";
 
 import type { Exec } from "../lib/exec.ts";
 import { readTrimmed } from "../lib/files.ts";
-import { zonedParts } from "../lib/time.ts";
-import { recordingCoordinator } from "../testing/coordinator.ts";
 import {
   fakeExec,
   gateDocker,
@@ -54,15 +52,19 @@ async function until(condition: () => boolean): Promise<void> {
   }
 }
 
-/** A clock that moves only when the test sets `time`; each sleep waits for it or for an abort. */
+/**
+ * A clock that moves only when the test sets `time`; each sleep waits for it or for an abort.
+ * `hold` keeps a due sleeper of the given requested length asleep while it returns true.
+ */
 function steppedClock(start: number) {
   const clock = {
+    hold: (() => false) as (seconds: number) => boolean,
     now: () => clock.time,
     async sleep(seconds: number, signal?: AbortSignal) {
       const wake = clock.time + seconds;
       clock.sleeping.push(seconds);
       try {
-        while (clock.time < wake && signal?.aborted !== true) {
+        while ((clock.time < wake || clock.hold(seconds)) && signal?.aborted !== true) {
           // eslint-disable-next-line no-await-in-loop
           await new Promise((resolve) => {
             setTimeout(resolve, 1);
@@ -95,7 +97,7 @@ describe("runRunner", () => {
     }
   });
 
-  it("records identity and pin, serves a request, runs the review and stops on abort", async () => {
+  it("records identity and pin, serves a request and stops on abort", async () => {
     const test = makeGame((config) => {
       (config.deploy as Record<string, unknown>).mode = "none";
     });
@@ -104,10 +106,8 @@ describe("runRunner", () => {
     const clock = manualClock(Date.UTC(2026, 10, 4, 3, 15, 0) / 1000);
     const controller = new AbortController();
     const started: string[] = [];
-    const coordinator = recordingCoordinator();
     const context = testContext(test, {
       clock,
-      coordinator,
       events,
       exec: fakeExec(gateDocker()),
       startCi: (sha) => started.push(sha),
@@ -115,9 +115,7 @@ describe("runRunner", () => {
     await captureRequest(requestStore(context), "r1");
     const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
     const request = join(context.paths.requestsDir, "r1.json");
-    await until(
-      () => readTrimmed(request)?.includes('"finished"') === true && coordinator.reviews.length > 0,
-    );
+    await until(() => readTrimmed(request)?.includes('"finished"') === true);
     controller.abort();
     await running;
     expect(JSON.parse(readFileSync(request, "utf8")), context.lines.join("\n")).toMatchObject({
@@ -125,7 +123,6 @@ describe("runRunner", () => {
       state: "finished",
     });
     expect(started).toHaveLength(1);
-    expect(context.lines).toContainEqual(expect.stringMatching(/scheduled review \d+: delivered/u));
     expect(JSON.parse(readFileSync(context.paths.identity, "utf8"))).toMatchObject({
       cli_sha256: createHash("sha256").update("loaded build").digest("hex"),
       coordination_kit_version: null,
@@ -141,7 +138,6 @@ describe("runRunner", () => {
     });
     expect(readFileSync(context.paths.activeDeparture, "utf8")).toBe("");
     expect(readFileSync(context.paths.resourcesLog, "utf8")).toContain("load average");
-    expect(coordinator.probes).toBe(1);
     expect(events.opens).toBe(1);
     const token = JSON.parse(readFileSync(context.paths.identity, "utf8")).token as string;
     expect(events.starts).toEqual([
@@ -149,33 +145,28 @@ describe("runRunner", () => {
         token,
         {
           cliSha256: createHash("sha256").update("loaded build").digest("hex"),
-          coordinationKitVersion: "3.0.0",
           deliveryKitVersion: expect.any(String),
-          distSha256: "a".repeat(64),
           token,
         },
       ],
     ]);
     // Deployment mode none reports the pushed SHA as deployment disabled.
     expect(events.list.map(([type]) => type)).toContain("deploy_disabled");
-    const slot = coordinator.reviews[0] ?? 0;
-    expect(slot % 60).toBe(0);
-    expect([20, 50]).toContain(zonedParts("America/Toronto", slot).minute);
+    expect(context.lines.join("\n")).not.toMatch(/coordinator CLI|scheduled review|event ingest/u);
   });
 });
 
 describe("scheduled-slot reports", () => {
   it("reports the slot's own departure when it is active as the observer reports the slot", async () => {
-    // 22:20 EST: a departure slot and, in the fixture, a review wake minute.
+    // 22:20 EST: a departure slot.
     const slot = Date.UTC(2026, 10, 4, 3, 20, 0) / 1000;
     const test = makeGame((config) => {
       (config.deploy as Record<string, unknown>).mode = "none";
       (config.reports as Record<string, unknown>).scheduledTicks = true;
       (config.schedule as Record<string, unknown>).departures = ["20"];
     });
-    const clock = steppedClock(slot - 1);
+    const clock = steppedClock(slot - 30);
     const events = recordingEvents();
-    const coordinator = recordingCoordinator();
     const controller = new AbortController();
     const slotReports = () => events.list.filter(([type]) => type === "scheduled-status");
     const inner = fakeExec(gateDocker());
@@ -186,23 +177,22 @@ describe("scheduled-slot reports", () => {
       }
       return inner(spec);
     };
-    const context = testContext(test, { clock, coordinator, events, exec });
-    const delivered = coordinator.outcome;
-    // The review call holds the observer's pass until the departure loop records its start.
-    coordinator.outcome = async (wake) => {
-      await until(() => readTrimmed(context.paths.activeDeparture) === String(slot));
-      return delivered(wake);
-    };
+    const context = testContext(test, { clock, events, exec });
     const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
-    // The departure loop and the observer both sleep toward the slot before it begins.
-    await until(() => clock.sleeping.filter((seconds) => seconds === 1).length >= 2);
+    // The departure loop sleeps at most 5 s at a time; the observer sleeps to the next minute.
+    await until(() => clock.sleeping.includes(5) && clock.sleeping.includes(30));
     // The test is the only writer of the stepped clock's time.
+    // eslint-disable-next-line require-atomic-updates
+    clock.time = slot - 2;
+    await until(() => clock.sleeping.includes(2));
+    // The observer's pass waits until the departure loop records this slot's start.
+    clock.hold = (seconds) =>
+      seconds === 30 && readTrimmed(context.paths.activeDeparture) !== String(slot);
     // eslint-disable-next-line require-atomic-updates
     clock.time = slot;
     await until(() => slotReports().length >= 2);
     controller.abort();
     await running;
-    expect(coordinator.reviews).toEqual([slot]);
     expect(slotReports(), context.lines.join("\n")).toEqual([
       [
         "scheduled-status",

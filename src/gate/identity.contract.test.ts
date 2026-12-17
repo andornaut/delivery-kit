@@ -15,10 +15,7 @@ import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  gameLayout,
-  loadLayout,
-} from "../../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
+import { appLayout, loadLayout } from "../commands/game.ts";
 import type { Exec, ExecResult, ExecSpec } from "../lib/exec.ts";
 import { validateProjectConfig } from "../lib/project-config.ts";
 import { busContext } from "../runner/context.ts";
@@ -184,7 +181,7 @@ function fixture() {
   const layoutFixture = makeFixture();
   roots.push(layoutFixture.base);
   const layout = loadLayout(layoutFixture.root);
-  const game = gameLayout(layout, "archies-dog-walks");
+  const game = appLayout(layout, "archies-dog-walks");
   git(game.repo, ["init", "--template=", "--initial-branch=main"]);
   writeFileSync(join(game.repo, ".gitignore"), "dist/\nnode_modules/\n");
   writeFileSync(join(game.repo, "source.txt"), "first source\n");
@@ -214,7 +211,7 @@ process.stdout.write(JSON.stringify({commit,tree,detached,commits,workingTreeMat
   const commit = git(game.repo, ["rev-parse", "HEAD"]);
   const tree = git(game.repo, ["rev-parse", "HEAD^{tree}"]);
   const config = validateProjectConfig({
-    ...projectConfig("Archie"),
+    ...projectConfig(),
     gate: {
       image: "stock-node-fixture",
       install: "",

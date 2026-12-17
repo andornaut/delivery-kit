@@ -1,25 +1,22 @@
 // Everything a bus mechanism needs: the resolved game, its configuration, its state paths
-// and the injectable process, clock, event, coordinator seam and log dependencies.
+// and the injectable process, clock, event and log dependencies.
 import { appendFileSync } from "node:fs";
 import { loadavg } from "node:os";
 
 import { type Clock, systemClock } from "../lib/clock.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
-import { type Coordinator, CoordinatorCli, type CoordinatorDispatch } from "../seam/coordinator.ts";
 import { EventLog } from "../state/eventlog.ts";
 import { type EventType, type RunnerStarted, startedDetail } from "../state/events.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";
 
 export interface Events {
-  /** Prepare the log at runner start: torn-tail repair, dedupe rebuild, legacy outbox import. */
+  /** Prepare the log at runner start: torn-tail repair and dedupe rebuild. */
   open(): void;
-  /** Append one event at most once per (type, key) and request an ingest. */
+  /** Append one event at most once per (type, key). */
   emit(type: EventType, key: string, message: string, sha?: string): void;
   /** Append `runner.started` for this start, keyed by the runner token. */
   started(key: string, started: RunnerStarted): void;
-  /** Request a `coordination-kit events ingest`. */
-  ingest(): void;
 }
 
 /** Application configuration with its resolved schedule timezone. */
@@ -30,12 +27,7 @@ type BusConfig = ProjectConfig & {
 /** Resolved workspace inputs consumed by the delivery runner. */
 interface DeliveryWorkspace {
   readonly root: string;
-  readonly mode: "legacy" | "app" | "standalone" | "delivery" | "adapter";
-  readonly adapterPath?: string;
-  readonly config: {
-    readonly timezone: string;
-    readonly wakeMinutes: readonly number[];
-  };
+  readonly config: { readonly timezone: string };
 }
 
 /** Resolved application paths and display identity consumed by delivery. */
@@ -55,8 +47,6 @@ export interface BusContext {
   readonly exec: Exec;
   readonly clock: Clock;
   readonly events: Events;
-  /** The coordinator-installed coordination-kit CLI: scheduled reviews and event delivery. */
-  readonly coordinator: Coordinator;
   /** One runner log line; the runner appends it to bus/runner.log. */
   readonly log: (line: string) => void;
   /** `<remote>/<main>`, the integration base. */
@@ -70,30 +60,19 @@ export interface BusContext {
 }
 
 /**
- * Events appended to bus/events.jsonl and ingested by the coordinator CLI. A failed append is
- * logged and never stops a departure; every appended event requests an ingest. The detail keeps
- * the operator-facing `<game name> bus: ` prefix.
+ * Events appended to bus/events.jsonl for external consumers. A failed append is logged and
+ * never stops a departure. The detail keeps the operator-facing `<game name> bus: ` prefix.
  */
-function busEvents(
-  log: EventLog,
-  options: { readonly coordinator: Coordinator; readonly gameName: string },
-): Events {
+function busEvents(log: EventLog, gameName: string): Events {
   return {
     emit(type, key, message, sha) {
-      if (log.append(type, key, `${options.gameName} bus: ${message}`, sha)) {
-        this.ingest();
-      }
-    },
-    ingest() {
-      options.coordinator.ingest();
+      log.append(type, key, `${gameName} bus: ${message}`, sha);
     },
     open() {
       log.open();
     },
     started(key, started) {
-      if (log.append("runner.started", key, startedDetail(started))) {
-        this.ingest();
-      }
+      log.append("runner.started", key, startedDetail(started));
     },
   };
 }
@@ -102,26 +81,10 @@ function fileLog(path: string): (line: string) => void {
   return (line) => appendFileSync(path, `${line}\n`, { mode: 0o600 });
 }
 
-const NO_COORDINATOR: Coordinator = {
-  async drain() {},
-  ingest() {},
-  async probe() {
-    return undefined;
-  },
-  async review() {
-    return { claimed: false, why: "no coordinator configured" };
-  },
-  stop() {},
-};
-
 interface ContextOptions {
   readonly exec?: Exec;
   readonly clock?: Clock;
   readonly events?: Events;
-  readonly coordinator?: Coordinator;
-  readonly coordinatorDispatch?: CoordinatorDispatch;
-  /** The seam's spawn deadline; tests shorten it. */
-  readonly seamTimeoutMs?: number;
   readonly log?: (line: string) => void;
   readonly loadAverage?: () => number;
   readonly startCi?: (sha: string) => void;
@@ -141,28 +104,10 @@ export function busContext(
     timezone: config.schedule.timezone ?? layout.config.timezone,
   };
   const clock = options.clock ?? systemClock;
-  const coordinator =
-    options.coordinator ??
-    (layout.mode === "delivery"
-      ? NO_COORDINATOR
-      : new CoordinatorCli({
-          ...(layout.adapterPath === undefined ? {} : { cliPath: layout.adapterPath }),
-          ...(options.coordinatorDispatch === undefined
-            ? {}
-            : { dispatch: options.coordinatorDispatch }),
-          game: game.id,
-          log,
-          now: () => clock.now(),
-          root: layout.root,
-          seamFile: paths.seam,
-          timezone: layout.config.timezone,
-          ...(options.seamTimeoutMs === undefined ? {} : { timeoutMs: options.seamTimeoutMs }),
-        }));
   return {
     base: `${config.git.remote}/${config.git.main}`,
     clock,
     config: { ...config, schedule },
-    coordinator,
     events:
       options.events ??
       busEvents(
@@ -173,7 +118,7 @@ export function busContext(
           paths,
           repo: game.repo,
         }),
-        { coordinator, gameName: game.name },
+        game.name,
       ),
     exec: options.exec ?? spawnExec,
     game,

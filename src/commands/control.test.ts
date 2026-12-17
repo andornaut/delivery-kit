@@ -3,23 +3,11 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  createRegistry,
-  type Registry,
-} from "../../tests/contract/node_modules/@andornaut/coordination-kit/dist/registry.js";
-import {
-  gameLayout,
-  loadLayout,
-} from "../../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
 import { main } from "../cli.ts";
 import { readDeliveryControl } from "../state/control.ts";
-import {
-  CLAUDE_COORDINATOR,
-  makeFixture,
-  registryInput,
-  writeFixtureJson,
-} from "../testing/fixtures.ts";
+import { makeFixture, writeFixtureJson } from "../testing/fixtures.ts";
 import { controlInput } from "./control.ts";
+import { appLayout, loadLayout } from "./game.ts";
 
 const GAME = "archies-dog-walks";
 
@@ -29,11 +17,7 @@ async function run(root: string, ...argv: string[]) {
   const code = await main(
     {
       cwd: "/nonexistent",
-      env: {
-        DELIVERY_FIXTURE_REQUESTER: argv.includes("--requester")
-          ? argv[argv.indexOf("--requester") + 1]
-          : undefined,
-      },
+      env: {},
       err: (text) => (err += text),
       out: (text) => (out += text),
     },
@@ -44,13 +28,7 @@ async function run(root: string, ...argv: string[]) {
 
 function fixture() {
   const { root } = makeFixture();
-  const layout = loadLayout(root);
-  createRegistry(
-    () => new Date("2026-11-26T00:00:00Z"),
-    layout,
-    registryInput() as unknown as Omit<Registry, "revision" | "updatedAt">,
-  );
-  const store = { dir: gameLayout(layout, GAME).busDir };
+  const store = { dir: appLayout(loadLayout(root), GAME).busDir };
   return { file: join(store.dir, "delivery-control.json"), root, store };
 }
 
@@ -69,7 +47,7 @@ function args(state = "paused", requester = "game-coordinator"): string[] {
 }
 
 describe("control command", () => {
-  it("explicitly adopts missing control, resolves the role and prints only validated desired JSON", async () => {
+  it("explicitly adopts missing control and prints only validated desired JSON", async () => {
     const test = fixture();
     expect(existsSync(test.file)).toBe(false);
     const result = await run(test.root, ...args());
@@ -88,33 +66,30 @@ describe("control command", () => {
     expect(result.out.trim().split("\n")).toHaveLength(1);
   });
 
-  it("requires a registered requester role and rejects conversation identifiers", async () => {
+  it("requires an explicit requester and records it as given", async () => {
     const test = fixture();
-    for (const requester of ["missing-role", "monitor", CLAUDE_COORDINATOR]) {
-      // eslint-disable-next-line no-await-in-loop
-      const result = await run(test.root, ...args("paused", requester));
-      expect(result).toMatchObject({ code: 1, out: "" });
-      expect(result.err).toContain("authorize failed");
-    }
+    const missing = await run(test.root, ...args().slice(0, -2));
+    expect(missing).toMatchObject({ code: 2, out: "" });
+    expect(missing.err).toContain("control requires --requester");
+    expect((await run(test.root, ...args("paused", " "))).code).toBe(2);
     expect(existsSync(test.file)).toBe(false);
-    const { root } = makeFixture();
-    expect((await run(root, ...args())).code).toBe(1);
     expect((await run(test.root, ...args("enabled", "archies-dog-walks/tech"))).code).toBe(0);
     expect(readDeliveryControl(test.store).desired.requester).toBe("archies-dog-walks/tech");
   });
 
-  it("requires explicit requester attribution for standalone control", async () => {
+  it("writes single-app control under the default state root", async () => {
     const root = join(makeFixture().base, GAME);
     writeFixtureJson(join(root, "delivery-workspace.json"), {
       schema: 1,
       timezone: "UTC",
       apps: { [GAME]: { name: "Archie", path: "." } },
     });
-    const result = await run(root, ...args().slice(0, -2));
-    expect(result).toMatchObject({ code: 2, out: "" });
-    expect(result.err).toContain("standalone control requires --requester");
+    expect((await run(root, ...args().slice(0, -2))).code).toBe(2);
     expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
     expect((await run(root, ...args("paused", "owner"))).code).toBe(0);
+    expect(
+      readDeliveryControl({ dir: join(root, ".delivery-kit", "apps", GAME, "bus") }).desired,
+    ).toMatchObject({ requester: "owner", state: "paused" });
   });
 
   it("increments revisions on explicit updates and refuses to overwrite a corrupt pause", async () => {

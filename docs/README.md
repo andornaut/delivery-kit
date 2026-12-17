@@ -12,7 +12,7 @@ operation, CI observation and deployment receipts.
 - Coordination Kit owns [role bindings](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md),
   [work records](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/work-files.md)
   and [scheduled review delivery](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/review.md).
-  Delivery Kit calls the selected adapter for reviews and event ingestion.
+  Delivery Kit never invokes it; Coordination Kit reads the delivery event log independently.
 - Workspace Kit owns registered agent session planning and startup. See [Workspace Kit](https://github.com/andornaut/workspace-kit).
 
 ## Design and work

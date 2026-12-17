@@ -3,17 +3,10 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  createRegistry,
-  type Registry,
-} from "../tests/contract/node_modules/@andornaut/coordination-kit/dist/registry.js";
-import {
-  appLayout,
-  loadLayout,
-} from "../tests/contract/node_modules/@andornaut/coordination-kit/dist/shared.js";
 import { main, USAGE } from "./cli.ts";
+import { appLayout, loadLayout } from "./commands/game.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "./lib/cli.ts";
-import { makeFixture, projectConfig, registryInput, writeFixtureJson } from "./testing/fixtures.ts";
+import { makeFixture, projectConfig, writeFixtureJson } from "./testing/fixtures.ts";
 
 const CHECK_CONFIG_HINT = "Hint: Run delivery-kit check-config --help for accepted syntax.\n";
 
@@ -34,22 +27,16 @@ async function invoke(...argv: string[]) {
   return { code, err, out };
 }
 
-function withRegistry(root: string): void {
-  createRegistry(
-    () => new Date("2026-11-26T00:00:00Z"),
-    loadLayout(root),
-    registryInput() as unknown as Omit<Registry, "revision" | "updatedAt">,
-  );
-}
-
 describe("check-config", () => {
-  it("accepts coordination-kit.json and every app before a registry exists", async () => {
+  it("accepts delivery-workspace.json and every app without reading coordination-kit.json", async () => {
     const { root } = makeFixture();
+    writeFileSync(join(root, "coordination-kit.json"), "not JSON\n");
     const result = await run(root, "check-config");
-    expect(result).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(result.out).toContain(
-      "archies-dog-walks, chibis-way-home; coordinated delivery adapter",
-    );
+    expect(result).toEqual({
+      code: EXIT_OK,
+      err: "",
+      out: "delivery-kit: configuration accepted (archies-dog-walks, chibis-way-home)\n",
+    });
   });
 
   it("checks hosted Delivery Kit workflow and action pins against the installed source", async () => {
@@ -86,7 +73,7 @@ describe("check-config", () => {
     const { base, root } = makeFixture();
     const path = join(base, "chibis-way-home/delivery-kit.json");
     const config = {
-      ...projectConfig("Chibi"),
+      ...projectConfig(),
       git: { github: "owner/game", main: "release", remote: "origin" },
     };
     writeFixtureJson(path, config);
@@ -103,75 +90,37 @@ describe("check-config", () => {
     });
   });
 
-  it("resolves addressed role names against the registry", async () => {
-    const { base, root } = makeFixture();
-    withRegistry(root);
-    expect((await run(root, "check-config")).out).toContain("coordinated delivery adapter");
-    const config = projectConfig("Chibi");
-    (config.reports as Record<string, unknown>).workerParents = [
-      "game-coordinator",
-      "chibis-way-home/tech",
-    ];
-    writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), config);
-    const result = await run(root, "check-config");
-    expect(result.code).toBe(EXIT_INVALID);
-    expect(result.err).toContain("no registered role named chibis-way-home/tech");
-  });
+  it.each(["project", "recipient", "workerParents"])(
+    "rejects the removed reports.%s key",
+    async (key) => {
+      const { base, root } = makeFixture();
+      const config = projectConfig();
+      (config.reports as Record<string, unknown>)[key] = key === "workerParents" ? [] : "Chibi";
+      writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), config);
+      const result = await run(root, "check-config");
+      expect(result).toMatchObject({ code: EXIT_INVALID, out: "" });
+      expect(result.err).toContain(`/reports/${key}`);
+    },
+  );
 
-  it("validates a schema 3 review route and refuses the retired schema", async () => {
+  it("requires delivery-workspace.json", async () => {
     const { root } = makeFixture();
-    withRegistry(root);
-    const layout = loadLayout(root);
-    mkdirSync(layout.varDir, { recursive: true });
-    const route = {
-      host: "archies-dog-walks",
-      recipient: "game-coordinator",
-      state: "active",
-      targets: ["archies-dog-walks/tech"],
-    };
-    writeFixtureJson(layout.routeFile, { ...route, schema: 3 });
-    expect((await run(root, "check-config")).code).toBe(EXIT_OK);
-    writeFixtureJson(layout.routeFile, { ...route, monitor: "game-coordinator", schema: 1 });
-    const legacy = await run(root, "check-config");
-    expect(legacy.code).toBe(EXIT_INVALID);
-    expect(legacy.err).toContain(".coordination-kit/route.json: invalid review route schema");
-    writeFixtureJson(layout.routeFile, { ...route, schema: 3, targets: ["game-coordinator"] });
-    expect((await run(root, "check-config")).err).toContain(
-      "active route targets must not include the recipient game-coordinator",
-    );
-  });
-
-  it("accepts a game config without reports.project", async () => {
-    const { base, root } = makeFixture();
-    withRegistry(root);
-    const config = projectConfig("Chibi");
-    const reports = config.reports as Record<string, unknown>;
-    delete reports.project;
-    writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), config);
-    expect(await run(root, "check-config")).toMatchObject({ code: EXIT_OK, err: "" });
-  });
-
-  it("names the canonical workspace file for a mismatched reports.project", async () => {
-    const { base, root } = makeFixture();
-    writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), projectConfig("Archie"));
+    renameSync(join(root, "delivery-workspace.json"), join(root, "coordination-kit.json"));
     const result = await run(root, "check-config");
-    expect(result).toMatchObject({ code: EXIT_INVALID, out: "" });
-    expect(result.err).toContain(
-      "/reports/project must be Chibi, the name in coordination-kit.json",
-    );
-  });
-
-  it("refuses the old workspace config path", async () => {
-    const { root } = makeFixture();
-    renameSync(join(root, "coordination-kit.json"), join(root, "config.json"));
-    const result = await run(root, "check-config");
-    expect(result.code).toBe(EXIT_INVALID);
-    expect(result.err).toContain("fixture-delivery-adapter.mjs: workspace failed");
+    expect(result).toEqual({
+      code: EXIT_INVALID,
+      err: "delivery-kit: configure delivery-workspace.json\n",
+      out: "",
+    });
   });
 
   it("limits checks to the selected app", async () => {
     const { base, root } = makeFixture();
-    writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), projectConfig("Archie"));
+    writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), {
+      ...projectConfig(),
+      reports: { scheduledTicks: "yes" },
+    });
+    expect((await run(root, "check-config")).code).toBe(EXIT_INVALID);
     expect(await run(root, "check-config", "--app=archies-dog-walks")).toMatchObject({
       code: EXIT_OK,
       err: "",
@@ -237,7 +186,6 @@ describe("app selection", () => {
     "rejects ambiguous selectors without creating delivery state ($diagnostic)",
     async ({ diagnostic, selectors }) => {
       const { root } = makeFixture();
-      withRegistry(root);
       const layout = loadLayout(root);
       const result = await run(
         root,
@@ -290,7 +238,7 @@ describe("dispatcher", () => {
       code: EXIT_OK,
       err: "",
       out: expect.stringContaining(
-        "validate the workspace configuration, optional registry and route",
+        "validate the workspace configuration and each delivery-kit.json",
       ),
     });
     expect(await invoke("runner", "stop", "--help")).toEqual({

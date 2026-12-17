@@ -38,7 +38,7 @@ export const runnerStop: Handler = async (io, root, args) => {
   }
   const paths = busPaths(game.busDir);
   const result = await stopRunner(
-    systemLifecycle(paths, game.repo, false),
+    systemLifecycle(paths, game.repo),
     { appId: game.id, paths },
     timeout,
   );
@@ -63,16 +63,16 @@ export const runnerStart: Handler = async (io, root, args) => {
     return EXIT_INVALID;
   }
   try {
-    const lifecycle = systemLifecycle(paths, game.repo, false);
+    const lifecycle = systemLifecycle(paths, game.repo);
     const result = await startRunner(lifecycle, {
       appId: game.id,
       paths,
       spawn: {
         cliPath,
-        coordinatorRoot: layout.root,
         cwd: game.repo,
         env: io.env,
         node: process.execPath,
+        workspaceRoot: layout.root,
       },
     });
     io.out(`${dumpsJson(result)}\n`);

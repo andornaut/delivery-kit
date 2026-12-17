@@ -1,4 +1,4 @@
-// App selection for commands backed by the coordinator layout and committed delivery-kit.json.
+// App selection from delivery-workspace.json and the committed delivery-kit.json.
 import { parseArgs, type ParseArgsConfig } from "node:util";
 
 import { EXIT_INVALID, EXIT_USAGE, type Io } from "../lib/cli.ts";
@@ -6,14 +6,14 @@ import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts"
 import { errorMessage } from "../lib/values.ts";
 import {
   type DeliveryApp,
-  readStandaloneWorkspace,
-  type StandaloneWorkspace,
+  type DeliveryWorkspace,
+  readDeliveryWorkspace,
 } from "../lib/workspace.ts";
 
-export type Layout = StandaloneWorkspace;
+export type Layout = DeliveryWorkspace;
 
 export function loadLayout(root: string): Layout {
-  const layout = readStandaloneWorkspace(root);
+  const layout = readDeliveryWorkspace(root);
   if (layout === undefined) {
     throw new Error("configure delivery-workspace.json");
   }

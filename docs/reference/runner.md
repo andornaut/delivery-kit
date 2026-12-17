@@ -8,13 +8,15 @@ authorized one-off against exact local main. The resident executes departures.
 
 ## Coordinator CLI seam
 
-DK14 uses its local event log as the external integration boundary.
-See [Events](review.md#events) for independent consumption.
+Delivery Kit never invokes Coordination Kit. The local event log is the
+external integration boundary. See [Events](review.md#events) for independent
+consumption.
 
 ## Event log
 
 The runner alone appends to its [resolved bus](state.md) at `bus/events.jsonl`.
-An external Coordination Kit consumer can read it. The schema lives in `src/state/events.ts`.
+An external consumer, such as Coordination Kit, can read it. The schema lives in
+`src/state/events.ts`.
 
 - **Lines:** one JSON object per line, terminated by `\n`. The file is opened with `O_APPEND`;
   each line is a single `write()` under 4096 bytes, then `fsync`. A `detail` that does not fit is
@@ -24,8 +26,8 @@ An external Coordination Kit consumer can read it. The schema lives in `src/stat
   `${appId}\n${type}\n${key}`. `sha` is the key when it is a commit SHA or is set explicitly
   for `attempt-captured`. `at` is UTC to the second. `detail` carries the operator-facing text.
 - **Deduplication:** the runner rebuilds an in-memory ID set from the live log at startup and
-  keeps it across rotations for the lifetime of the runner. Coordination Kit's store deduplicates
-  previously ingested IDs. A failed append logs
+  keeps it across rotations for the lifetime of the runner. The consumer deduplicates IDs it
+  has already read. A failed append logs
   `bus: event TYPE KEY not appended to events.jsonl (...); operator review required` to
   `runner.log` and stderr and never stops a departure.
 - **`runner.started`:** appended at each start with the
@@ -36,15 +38,15 @@ An external Coordination Kit consumer can read it. The schema lives in `src/stat
   from `git` in the app checkout; `[]` when none, null when either commit is unknown. A commit is
   complete once its push, CI and deploy events are `ok` (deploy `ok` or `skipped`); the runner
   keeps the last one in `bus/last-complete.sha`. Elsewhere `work` is null. A deploy event appended
-  before an earlier commit completes can list items that commit also lists; ingest records each
-  item once.
+  before an earlier commit completes can list items that commit also lists; the consumer records
+  each item once.
 - **Capture evidence:** `attempt` identifies the candidate before load and source checks.
   `attempt-captured` retains its attempt key and records the full SHA after the gate verifies the
   immutable source snapshot, before executing a gate. A docs-only departure records the SHA
   selected for the pinned push after preflight, identified as docs-only in the event detail.
   Idle slots, stale requests and failures before capture have no capture event. Gate, push, CI
   and deploy outcomes retain their own evidence.
-- **COMPLETE:** a coordination-kit projection with a unique `(app ID, complete, sha)` key, formed
+- **COMPLETE:** a consumer projection with a unique `(app ID, complete, sha)` key, formed
   when the gate passes (`gate_passed`) or a docs-only range skips it (`gate_skipped`), push and CI
   succeed and the deploy status is `ok` or `skipped`. The runner appends no `complete` event.
 
@@ -74,7 +76,8 @@ An external Coordination Kit consumer can read it. The schema lives in `src/stat
 
 ### Cursor and drain
 
-`events ingest` writes `bus/events.cursor` atomically, and the runner and `status` only read it:
+The external consumer writes `bus/events.cursor` atomically, and the runner and `status` only
+read it:
 `{"schema":1,"file":"events.jsonl","offset":BYTES,"lines":N,"lastId":ID|null,"firstId":ID|null,
 "inode":N,"dev":N,"at":ISO}`. `firstId` is the ID of the first complete line of the file the
 cursor names, null when it has none; `inode` and `dev` identify that file. A cursor names a file
@@ -82,28 +85,31 @@ when `firstId` equals that file's first line ID or, when `firstId` is null, when
 first line ID and its inode and device match. The offset counts only for the file the cursor
 names; the runner and `status` parse every field strictly.
 
-External ingest has caught up when the cursor names the live file, its
-offset equals the file size and no rotated file or torn line is pending.
-Unconsumed bytes and rotated files alone do not prevent local delivery drain.
+The consumer has caught up when the cursor names the live file, its offset equals the file size
+and no rotated file or torn line is pending; `status` reports this as `events.drained`.
+Unconsumed bytes, rotated files awaiting the consumer and a cursor still naming a rotated log never
+block local drain, `runner stop` or startup. The remaining event log problems are
+`reporter_blockers`: `events_unreadable`, `events_dir_unreadable`, `events_cursor_invalid`,
+`events_cursor_ahead`, `events_cursor_unmatched` (the cursor names no file present) and
+`events_torn`.
 
-A cursor naming a rotated log adds `events_cursor_rotated`, and one naming no file present
-`events_cursor_unmatched`. Ingest finds the file the cursor names, finishes it from `offset` and
-reads newer files from 0, or every file from 0 when none matches; it never consumes a torn line
-and moves a malformed complete line to `events.quarantine.jsonl`.
+A consumer finds the file the cursor names, finishes it from `offset` and reads newer files from
+0, or every file from 0 when none matches. It never consumes a torn line and can move a malformed
+complete line to `events.quarantine.jsonl`.
 
 ### Rotation
 
 Before an append, when the cursor names the live file, its offset equals the file size and the
 size exceeds 1 MiB, the runner renames the file to `events.<epochSeconds>.jsonl` and starts a new
-one. It never deletes a
-rotated file; ingest consumes and deletes it.
+one. Without a consumer cursor the log is never rotated. The runner never deletes a rotated file;
+the consumer reads and deletes it.
 
 ### Torn last line
 
 A last line without its newline can only come from a runner that stopped mid-append. At startup,
 holding `runner.lock`, the runner writes a newline after it. A fragment that is valid JSON is the
 whole event without its newline and becomes a normal line, deduplicated with the rest. Any other
-fragment becomes a malformed complete line that ingest quarantines. Leaving it unterminated would
+fragment becomes a malformed complete line that a consumer can quarantine. Leaving it unterminated would
 merge the next append into it and lose that event to quarantine. After a failed append the runner
 checks the tail the same way before its next append.
 
@@ -116,14 +122,12 @@ are left in place.
 
 ## Supervision
 
-`runner start` inherits the active bus owner's environment. In app mode that
-environment must carry the registered native ID in `CODEX_THREAD_ID` or
-`CLAUDE_CODE_SESSION_ID` for the selected harness. Git push and `gh`
-authentication must work in the resident's environment.
+`runner start` inherits the caller's environment. Git push and `gh` authentication must work
+in the resident's environment.
 
 - `runner stop --app APP_ID [--timeout SECONDS]` polls `status` (default timeout 900 s) until
   the runner is idle and drained: no active departure, deploy retry, CI watch or pending
-  request. Coordinated delivery also waits for event ingestion. It then sends `SIGTERM` to the PID in `bus/runner.json`, but only while `runner.lock` holds the token `runner.identity.json`
+  request. It never waits for an external event consumer. It then sends `SIGTERM` to the PID in `bus/runner.json`, but only while `runner.lock` holds the token `runner.identity.json`
   records for that PID, so a recycled PID is never signalled. It waits up to 150 s for both locks
   to be free and prints one JSON line `{schema, appId, pid, method, stopped, locksFree}`, `method`
   being `signal` or `none`. It exits 0 when the runner stopped with both locks free,
@@ -135,10 +139,10 @@ authentication must work in the resident's environment.
   session from the app checkout with `DELIVERY_KIT_ROOT` set and stdout and stderr appended to
   `bus/runner.out`, creating its parent directory if needed. It waits up to 30 s for both locks,
   a current identity and a `runner.json` naming that PID, then prints `{schema, appId, pid, method, status}`, where
-  `method` is `spawn` and `status` is `{running, idle, coordinator_cli}`. A runner
+  `method` is `spawn` and `status` is `{running, idle}`. A runner
   that does not come up, or exits first, exits 1.
 
-Neither command changes desired delivery control or any coordination-kit state. Both use the status
+Neither command changes desired delivery control or starts any other tool. Both use the status
 report and `runner.json` to attest the runner. Startup also checks the legacy outbox path.
 Both refuse replacement when `status` cannot verify a present pending or prepared deployment
 receipt. Use the reported path and reason to repair the receipt before attempting replacement.
@@ -151,13 +155,13 @@ Upgrade or replace a supervised runner in a quiet window:
 3. Run `runner start --app APP_ID`.
 4. Verify exactly one holder of each lock with `status` (`runner_lock_held`, `loop_lock_held`,
    `identity_status` `current`) and `runner.json`.
-5. Confirm `observer_adoption` `current` once the new runner's `runner.started` is ingested (see
-   [Observer adoption](#observer-adoption)), then observe the next normal slot.
+5. Observe the next normal slot.
 
 ## Observer adoption
 
-Verify resident identity and both singleton locks with `status --app ID`.
-Verify external consumer progress separately using the event log and cursor.
+`status` reports no observer adoption. Verify resident identity and both singleton locks with
+`status --app ID`, and an external consumer's progress separately from the event log and its
+cursor.
 
 ## Pin guard
 
@@ -227,9 +231,7 @@ while CI or deployment for a newer push is pending or failed.
 
 A provenance match does not establish readiness or authorise replacement. Inspect the existing
 configuration, control, lock, idle and reporter/drain fields separately. Status performs no repair,
-registry update, runner replacement or scheduling action.
-
-Inspect external ingest progress independently of local delivery drain.
+runner replacement or scheduling action.
 
 ## Departures
 

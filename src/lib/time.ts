@@ -109,17 +109,3 @@ export function minuteSlots(
   }
   return slots;
 }
-
-/** The current minute slot when it is in (after, now] and selected; the observer never replays. */
-export function currentMinuteSlot(
-  timezone: string,
-  selected: readonly number[],
-  after: number,
-  now: number,
-): number | undefined {
-  const slot = now - (now % 60);
-  if (slot <= after || slot > now) {
-    return undefined;
-  }
-  return selected.includes(zonedParts(timezone, slot).minute) ? slot : undefined;
-}

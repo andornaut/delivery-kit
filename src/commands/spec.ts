@@ -11,13 +11,11 @@ export const SPECS = {
     arguments: "[--app ID]",
     details: "With no --app, check every app in the workspace.",
     options: APP_OPTIONS,
-    summary:
-      "validate the workspace configuration and each delivery-kit.json",
+    summary: "validate the workspace configuration and each delivery-kit.json",
   },
   control: {
     arguments: "--app ID --state enabled|paused --reason TEXT --requester ROLE",
-    details:
-      "Supply --requester for attribution.",
+    details: "Supply --requester for attribution.",
     options: {
       ...APP_OPTIONS,
       reason: { type: "string" },
@@ -54,12 +52,17 @@ export const SPECS = {
     options: APP_OPTIONS,
     summary: "print the read-only runner and delivery status",
   },
-} as const satisfies Readonly<Record<string, {
-  readonly arguments: string;
-  readonly details?: string;
-  readonly options: NonNullable<ParseArgsConfig["options"]>;
-  readonly summary: string;
-}>>;
+} as const satisfies Readonly<
+  Record<
+    string,
+    {
+      readonly arguments: string;
+      readonly details?: string;
+      readonly options: NonNullable<ParseArgsConfig["options"]>;
+      readonly summary: string;
+    }
+  >
+>;
 export type Command = keyof typeof SPECS;
 export function synopsis(command: Command): string {
   return `${command} ${SPECS[command].arguments}`;

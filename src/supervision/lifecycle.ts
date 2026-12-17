@@ -24,7 +24,6 @@ export interface RunnerStatus {
   readonly identity: Record<string, unknown> | null;
   readonly idle: boolean;
   readonly drained: boolean;
-  readonly coordinator_cli: unknown;
   readonly deployment_receipt_blockers: readonly string[];
 }
 
@@ -46,7 +45,8 @@ interface SpawnSpec {
   readonly cliPath: string;
   readonly appId: string;
   readonly cwd: string;
-  readonly coordinatorRoot: string;
+  /** The workspace root, passed to the runner as DELIVERY_KIT_ROOT. */
+  readonly workspaceRoot: string;
   /** bus/runner.out: the runner's stdout and stderr are appended here. */
   readonly output: string;
   readonly env: NodeJS.ProcessEnv;
@@ -169,7 +169,6 @@ interface StartResult {
   readonly status: {
     readonly running: boolean;
     readonly idle: boolean;
-    readonly coordinator_cli: unknown;
   };
 }
 
@@ -219,7 +218,7 @@ export async function startRunner(
         method: "spawn",
         pid,
         schema: 1,
-        status: { coordinator_cli: report.coordinator_cli, idle: report.idle, running: true },
+        status: { idle: report.idle, running: true },
       };
     }
     if (child.exited()) {
@@ -236,11 +235,7 @@ export async function startRunner(
 }
 
 /** The production seams. */
-export function systemLifecycle(
-  paths: BusPaths,
-  repo: string,
-  requireEventIngest = true,
-): Lifecycle {
+export function systemLifecycle(paths: BusPaths, repo: string): Lifecycle {
   return {
     fileExists: existsSync,
     kill: (pid, signal) => process.kill(pid, signal),
@@ -253,7 +248,7 @@ export function systemLifecycle(
         const child = spawn(spec.node, [spec.cliPath, "run", "--app", spec.appId], {
           cwd: spec.cwd,
           detached: true,
-          env: { ...spec.env, DELIVERY_KIT_ROOT: spec.coordinatorRoot },
+          env: { ...spec.env, DELIVERY_KIT_ROOT: spec.workspaceRoot },
           stdio: ["ignore", output, output],
         });
         let exited = false;
@@ -269,6 +264,6 @@ export function systemLifecycle(
         closeSync(output);
       }
     },
-    status: () => statusReport(paths, repo, requireEventIngest) as unknown as RunnerStatus,
+    status: () => statusReport(paths, repo) as unknown as RunnerStatus,
   };
 }

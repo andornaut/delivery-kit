@@ -459,7 +459,7 @@ async function gateAndPush(
   for (const line of outcome.output.split("\n").filter((row) => row !== "")) {
     context.log(`${attempt.when}  ${line}`);
   }
-  // The gate outcome coordination-kit's COMPLETE needs; gate_skipped is the docs-only counterpart.
+  // The gate outcome a completion consumer needs; gate_skipped is the docs-only counterpart.
   context.events.emit("gate_passed", head, `Gate passed for ${head}.`);
   gateAttempt.finish("passed");
   const gated = { sha: head, work };

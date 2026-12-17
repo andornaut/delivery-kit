@@ -1,5 +1,5 @@
 // delivery-kit command dispatcher. The runner command group takes a verb.
-// Every command resolves the coordinator from --root, DELIVERY_KIT_ROOT or
+// Every command resolves the workspace from --root, DELIVERY_KIT_ROOT or
 // the working directory, in that order.
 import { checkConfig } from "./commands/check-config.ts";
 import { control } from "./commands/control.ts";
