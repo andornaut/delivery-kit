@@ -116,7 +116,11 @@ suite("messages", () => {
       await runner.until(() => types(ws).includes("scheduled-delivery-status"));
       const ids = ws.events().map((event) => String(event.id));
       expected = ids.flatMap((id) => recipients.map((address) => key(id, address)));
-      await runner.until(() => expected.every((name) => name in ws.coordinationKitStore()));
+      await runner.until(
+        () =>
+          expected.every((name) => name in ws.coordinationKitStore()) &&
+          ws.list("outbox").length === 0,
+      );
     } finally {
       await runner.stop();
     }
@@ -219,6 +223,7 @@ suite("messages", () => {
         await runner.until(
           () =>
             delivered in ws.coordinationKitStore() &&
+            ws.list("outbox").join() === "parked" &&
             ws.list("outbox", "parked").includes(`${refused}.json`),
         );
       } finally {
