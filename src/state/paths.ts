@@ -12,7 +12,6 @@ export interface BusPaths {
   /** One file per main SHA whose gate failed; that SHA is never gated again. */
   readonly gateFailedDir: string;
   readonly activeDeparture: string;
-  readonly busPid: string;
   readonly lastPush: string;
   readonly lastPushSha: string;
   readonly lastDeploy: string;
@@ -46,7 +45,6 @@ export function busPaths(dir: string): BusPaths {
   const at = (name: string): string => join(dir, name);
   return {
     activeDeparture: at("active-departure"),
-    busPid: at("codex-bus.pid"),
     ciDir: at("ci"),
     departureLock: at("departure.lock"),
     deployDir: at("deploy"),

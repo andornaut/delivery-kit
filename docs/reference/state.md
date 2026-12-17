@@ -30,7 +30,7 @@ record),
 ([delivery request receipts](#delivery-request-receipts) and `requests.lock`),
 `runner.json`, `runner.identity.json`,
 `resources.log`,
-`runner.log` (the app runner's log), `codex-bus.pid` (the runner's PID), `delivery-control.json`
+`runner.log` (the app runner's log), `delivery-control.json`
 and `control.lock`. The app runner runs in the root runner's process, so its `runner.json` and
 `runner.identity.json` name the root runner's PID.
 

@@ -33,7 +33,6 @@ export async function departureLoop(
   const { timezone } = context;
   const store = requestStore(context);
   ensureDir(paths.dir);
-  writeLines(paths.busPid, String(process.pid));
   context.log(
     `bus: scheduled ${minutes.join(" ")} (${timezone}), deployment route ${config.deploy.mode}`,
   );
