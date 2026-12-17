@@ -105,3 +105,4 @@ keeps its independent app configuration.
 | dk-0116 | Simplify delivery settings and verify hosted pins                     | [dk-0116.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0116.md) |
 | dk-0117 | Resolve hosted check coverage from the delivery profile               | [dk-0117.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0117.md) |
 | dk-0118 | Qualify Coordination Kit 17 for delivery                              | [dk-0118.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0118.md) |
+| dk-0119 | Release Delivery Kit 14 without Coordination Kit calls                | [dk-0119.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0119.md) |
