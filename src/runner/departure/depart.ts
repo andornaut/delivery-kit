@@ -471,6 +471,19 @@ async function gateAndPush(
       );
     }
     ensureDir(paths.gateFailedDir);
+    if (outcome.failure === "refused") {
+      writeLines(gateFailedFile(paths, head), attempt.when, "source", outcome.reason);
+      gateAttempt.finish("refused");
+      await removeWorktree(context, work);
+      return blocked(
+        context,
+        attempt,
+        "gate",
+        `the gate refused main ${head} (${outcome.reason}); main stays unpushed and this SHA ` +
+          "is not gated again",
+        REMEDY.fix,
+      );
+    }
     writeLines(
       gateFailedFile(paths, head),
       attempt.when,

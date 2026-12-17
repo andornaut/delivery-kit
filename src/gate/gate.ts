@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { type Exec, type ExecResult, Interrupted } from "../lib/exec.ts";
 import type { GateStep, ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
+import { ForbiddenTrackedPath } from "../source-identity.ts";
 import {
   checkoutMount,
   diagnostic,
@@ -205,7 +206,8 @@ interface GateInput {
  * departure records gate-failed for the SHA. An `infrastructure` failure (Docker, the image, the
  * container, its network, an install that could not reach the registry or skipped a locked
  * optional package, a copy or the fingerprint check) records nothing, so the next
- * departure gates the same SHA again.
+ * departure gates the same SHA again. A `refused` failure is source admission refusing a forbidden
+ * tracked path before any container: the departure records gate-failed for the SHA.
  */
 type GateOutcome =
   | { readonly ok: true; readonly output: string }
@@ -215,7 +217,13 @@ type GateOutcome =
       readonly stage: "full-gate" | "install";
       readonly reason: string;
     }
-  | { readonly ok: false; readonly failure: "infrastructure"; readonly reason: string };
+  | { readonly ok: false; readonly failure: "infrastructure"; readonly reason: string }
+  | {
+      readonly ok: false;
+      readonly failure: "refused";
+      readonly path: string;
+      readonly reason: string;
+    };
 
 /** `docker exec` exits 125 when Docker itself fails, before or around the command. */
 const DOCKER_EXEC_ERROR = 125;
@@ -457,8 +465,10 @@ export async function runGate(
     if (error instanceof Interrupted) {
       throw error;
     }
-    // A step failure stays one; anything thrown around it (a docker cp, a git read) is not.
-    if (outcome.ok || outcome.failure === "infrastructure") {
+    if (error instanceof ForbiddenTrackedPath) {
+      outcome = { failure: "refused", ok: false, path: error.path, reason: error.message };
+    } else if (outcome.ok || outcome.failure === "infrastructure") {
+      // A step failure stays one; anything thrown around it (a docker cp, a git read) is not.
       outcome = blockedGate(errorMessage(error));
     }
   } finally {

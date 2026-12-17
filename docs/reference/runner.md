@@ -134,7 +134,8 @@ in `src/state/events.ts`.
 | `scheduled-delivery-status`, `runner.started`                        | `runner`  | null      |
 
 `blocked-full-gate` and `blocked-install` are failed gates: the SHA is never gated again.
-`blocked-gate` is a gate that could not run. `blocked-departure` is an unexpected error that
+`blocked-gate` is a gate that could not run; a forbidden tracked path refusal also records the
+SHA as failed. `blocked-departure` is an unexpected error that
 ended one delivery; the next delivery tries again. `deploy_disabled` reports a push under
 `deploy.mode` `none`. `scheduled-delivery-status` reports each scheduled minute when
 `reports.scheduledTicks` is true. A null status is progress or a notice, not an outcome.
@@ -286,6 +287,10 @@ metadata when adding or removing a gate worktree and can update the remote-track
   container) leaves `main` unpushed and records `gate-failed/<sha>`, so that SHA is never gated
   again. Red CI also requires a new commit. A failed deployment with passing CI retains its
   exact attempt identity for retry or supersession.
+- **Forbidden tracked path:** when source admission refuses a tracked path by name (see
+  [Source identity library](libraries.md#source-identity-library)), no container is created.
+  The delivery reports `blocked-gate` naming the path and records `gate-failed/<sha>`, so that SHA
+  is not gated again; the next delivery gates a new main HEAD.
 - **Docs-only range:** when every path changed from the remote `main` to HEAD starts with `docs/`
   (both sides of a rename count) and no deployment is pending, the delivery starts no gate
   container. It pushes the exact SHA as in step 7, records `last-deploy-skipped.sha`, reports
@@ -298,7 +303,8 @@ metadata when adding or removing a gate worktree and can update the remote-track
   `gate-failed` record and retries the same SHA at the next delivery when:
   - Docker is unavailable, the image cannot be pulled, or the container cannot be created or
     started;
-  - copying the source into the container, or source identity validation, fails;
+  - copying the source into the container, or source identity validation, fails for a reason
+    other than a forbidden tracked path;
   - install fails with an npm network code (`E5xx`, `ETIMEDOUT`, `ECONNRESET`, `ECONNREFUSED`,
     `EAI_AGAIN`, `ENOTFOUND`, `ESOCKETTIMEDOUT`);
   - a passing install skipped an optional package that `package-lock.json` lists for the

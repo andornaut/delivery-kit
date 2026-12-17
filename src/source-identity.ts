@@ -42,14 +42,27 @@ export interface SourceIdentityStatus {
   readonly status: string;
 }
 export class SourceIdentityError extends Error {}
+/** A tracked path that the filename checks refuse. */
+export class ForbiddenTrackedPath extends SourceIdentityError {
+  readonly path: string;
+
+  constructor(path: string) {
+    super(`forbidden tracked path: ${path}`);
+    this.name = "ForbiddenTrackedPath";
+    this.path = path;
+  }
+}
 
 const OID = /^[a-f0-9]{40}$/;
 const HASH = /^[a-f0-9]{64}$/;
 const MAX_BUFFER = 256 * 1024 * 1024;
 
-function requireIdentity(condition: unknown, reason: string): asserts condition {
+function requireIdentity(
+  condition: unknown,
+  reason: string | (() => SourceIdentityError),
+): asserts condition {
   if (!condition) {
-    throw new SourceIdentityError(reason);
+    throw typeof reason === "string" ? new SourceIdentityError(reason) : reason();
   }
 }
 function hash(value: string | Buffer): string {
@@ -89,7 +102,7 @@ function safePath(path: string): void {
       part !== "" && part !== "." && part !== ".." && !/[. ]$/u.test(part),
       "unsupported tracked path component",
     );
-    requireIdentity(!forbiddenName(part), `forbidden tracked path: ${path}`);
+    requireIdentity(!forbiddenName(part), () => new ForbiddenTrackedPath(path));
   }
 }
 

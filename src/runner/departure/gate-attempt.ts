@@ -6,7 +6,13 @@ import { errorMessage } from "../../lib/values.ts";
 import type { BusContext } from "../context.ts";
 
 type GateStatus =
-  "checking" | "passed" | "step-failed" | "infrastructure-failed" | "interrupted" | "unknown";
+  | "checking"
+  | "passed"
+  | "step-failed"
+  | "refused"
+  | "infrastructure-failed"
+  | "interrupted"
+  | "unknown";
 
 interface GateAssociation {
   readonly sha: string;

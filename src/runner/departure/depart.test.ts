@@ -777,3 +777,26 @@ describe("unexpected departure errors", () => {
     expect(originMain(test)).toBe(head);
   });
 });
+
+describe("forbidden tracked paths", () => {
+  it("records the refusal against its SHA, names the path and waits for main to move", async () => {
+    const { context, creates, events, test } = setup();
+    const before = originMain(test);
+    const head = mergeFastForward(test, "settings", ".env");
+    expect(await depart(context)).toBe(1);
+    expect(creates()).toBe(0);
+    expect(originMain(test)).toBe(before);
+    expect(readFileSync(join(test.app.busDir, "gate-failed", head), "utf8")).toContain(
+      "forbidden tracked path: .env",
+    );
+    expect(events.list.at(-1)?.[0]).toBe("blocked-gate");
+    expect(events.list.at(-1)?.[2]).toContain("forbidden tracked path: .env");
+    expect(events.list.at(-1)?.[2]).toMatch(/a fix merged on main is required\.$/);
+    const count = events.list.length;
+    expect(await depart(context)).toBe(0);
+    expect(creates()).toBe(0);
+    expect(
+      events.list.slice(count).filter(([kind]) => kind !== "scheduled-delivery-status"),
+    ).toEqual([]);
+  });
+});
