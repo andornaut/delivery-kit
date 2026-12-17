@@ -1,8 +1,0 @@
-{
-  "name": "standard-ci",
-  "ci": {
-    "pollSeconds": 60,
-    "requiredNames": ["AI attributions", "Changes", "Lint", "Test"],
-    "timeoutSeconds": 1800
-  }
-}

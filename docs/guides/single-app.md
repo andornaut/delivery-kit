@@ -30,11 +30,15 @@ ID:
 {
   "schema": 1,
   "app": "example",
-  "cron": "0 * * * *"
+  "cron": "0 * * * *",
+  "gate": ["make lint", "make test"],
+  "ci": { "requiredNames": ["Test"] },
+  "deploy": { "mode": "none" }
 }
 ```
 
-Fill in the remaining required sections (see the
+Use the app's own commands in `gate` and its hosted check names in `ci.requiredNames`.
+`loadLimit`, `ci.pollSeconds` and `ci.timeoutSeconds` default when omitted (see the
 [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)).
 Add `.delivery-kit/` (or `/.*-kit/` for every kit's state) to `.gitignore`; the root runner and
 the app's bus live there.

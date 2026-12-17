@@ -54,10 +54,10 @@ run the configuration check before starting the root runner.
 ## Upgrading to 17.0
 
 Delivery Kit 17 takes the app's display name and Git settings from their sources, schedules
-deliveries with a cron expression, runs the gate as the app's own commands on the host and
-sends no scheduled ticks. It requires
-Coordination Kit 20.3 (`>=20.3.0 <21.0.0`), the first release whose `role list` reports each
-app's display name. It writes no migration.
+deliveries with a cron expression, runs the gate as the app's own commands on the host, replaces
+the CI profile with built-in defaults and sends no scheduled ticks. It requires Coordination Kit
+20.3 (`>=20.3.0 <21.0.0`), the first release whose `role list` reports each app's display name.
+It writes no migration.
 
 - **Display name:** event details use the name Coordination Kit reports for the app
   (`apps.<id>.name` in `coordination-kit.json`, the app ID by default). `delivery-kit.json`
@@ -72,15 +72,20 @@ app's display name. It writes no migration.
   `bus: scheduled ...` shows the expression.
 - **Load limit:** top-level `loadLimit` (optional, default 30) replaces `resources`, which fails
   `check` with a pointer to `loadLimit`.
+- **Profile:** `profile` fails `check` with a pointer to the built-in defaults: `ci.pollSeconds`
+  (60), `ci.timeoutSeconds` (1800) and `loadLimit` (30) apply when omitted. `ci.requiredNames`
+  and `gate` have no default, and the hosted Cloudflare workflow reads `ci.requiredNames` from the
+  admitted commit.
 - **Gate:** `gate` is a list of shell commands, each run in order with `sh -c` in a detached
   worktree of the exact commit after source admission
   ([Gate](../reference/runner.md#gate)). Delivery Kit runs no container: the gate image,
   `install`, step names, the npm cache volume, the optional-package check and the Cloudflare
   `build` step rule are gone, and the commands provide any isolation. The gate sets no
   environment variables (`WORKERS_CI_COMMIT_SHA` is gone); a command reads the commit with
-  `git rev-parse HEAD`. A `gate` object fails `check` with a pointer to the list. A failed command reports `blocked-full-gate` naming its step and
-  command; `blocked-install` is gone. The runner no longer writes `resources.log`; the
-  `bus: scheduled` line in `runner.log` names the next scheduled delivery.
+  `git rev-parse HEAD`. A `gate` object fails `check` with a pointer to the list. A failed
+  command reports `blocked-full-gate` naming its step and command; `blocked-install` is gone.
+  The runner no longer writes `resources.log`; the `bus: scheduled` line in `runner.log` names
+  the next scheduled delivery.
 - **Scheduled ticks:** the `scheduled-delivery-status` event is gone, and `delivery-kit.json`
   `reports` fails `check` with a pointer to `status`, which reports the delivery state.
 
@@ -91,12 +96,26 @@ Steps:
    run `npm ci`.
 3. Set `apps.<id>.name` in `coordination-kit.json` for each app whose display name differs from
    its app ID.
-4. In each app's `delivery-kit.json`, delete `name`, `git` and `reports`. Replace `schedule`
-   with top-level `cron`: `"schedule": { "minutes": ["00"] }` becomes `"cron": "0 * * * *"`,
+4. In each app's `delivery-kit.json`, delete `name`, `git`, `reports` and `profile`, and list
+   `ci.requiredNames` explicitly (the `standard-ci` profile supplied `AI attributions`,
+   `Changes`, `Lint` and `Test`). Replace `schedule` with top-level `cron`: `"schedule": { "minutes": ["00"] }` becomes `"cron": "0 * * * *"`,
    `["10"]` becomes `"10 * * * *"` and `["20"]` becomes `"20 * * * *"`. List several minutes in
    one field, such as `"0,30 * * * *"`. Replace `resources` with top-level `loadLimit`, or omit
    it for the default 30. Replace the `gate` object with a list of commands built from the
-   app's existing targets, such as `["make lint", "make test"]`.
+   app's existing targets, such as `["make lint", "make test"]`. A complete 17.0 file:
+
+   ```json
+   {
+     "schema": 1,
+     "app": "catalog",
+     "cron": "0 * * * *",
+     "gate": ["make lint", "make test"],
+     "loadLimit": 24,
+     "ci": { "requiredNames": ["AI attributions", "Changes", "Lint", "Test"] },
+     "deploy": { "mode": "cloudflare", "skipPattern": "\\.md$" }
+   }
+   ```
+
 5. Make sure each app checkout has exactly one remote, with a GitHub URL, and a remote HEAD:
    `git remote set-head origin --auto` sets it from the remote. The delivered branch is the one
    it names; Cloudflare delivery requires `main`.

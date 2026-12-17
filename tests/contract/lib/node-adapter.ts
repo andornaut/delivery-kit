@@ -34,7 +34,8 @@ export function nodeConfig(ws: Workspace): Record<string, unknown> {
     for (const key of Object.keys(c[section]!))
       if (c[section]![key] === undefined) delete c[section]![key];
   };
-  fill("ci", { requiredNames: ["Test"], pollSeconds: 60, timeoutSeconds: 1800 });
+  // ci.pollSeconds and ci.timeoutSeconds take their built-in defaults.
+  fill("ci", { requiredNames: ["Test"] });
   // Cases spell "no exclusions" as an empty pattern; the configuration omits the field.
   if (c.deploy?.skipPattern === "") delete c.deploy.skipPattern;
   return c;

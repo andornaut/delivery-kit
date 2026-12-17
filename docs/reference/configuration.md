@@ -39,9 +39,10 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   starts only while the one-minute load average is below it, waiting up to 15 minutes before it
   reports `blocked-load` ([Deliveries](runner.md#deliveries), step 4). A `loadLimit` of 0 blocks
   every delivery that reaches the load check.
-- `ci`: `requiredNames` (a non-empty list of unique check names, each 1 to 128 characters without
-  `|`, that must exist and pass for the exact pushed commit), `pollSeconds` (1 to 3600) and
-  `timeoutSeconds` (1 to 86400). With a path-filtered workflow, include its classification job (for example `changes`), since a
+- `ci`: `requiredNames` (required: a non-empty list of unique check names, each 1 to 128
+  characters without `|`, that must exist and pass for the exact pushed commit), `pollSeconds`
+  (optional, 1 to 3600, default 60) and `timeoutSeconds` (optional, 1 to 86400, default 1800).
+  With a path-filtered workflow, include its classification job (for example `changes`), since a
   skipped required run counts as passing.
 - `deploy`: `mode` is `cloudflare` or `none`. Cloudflare uses the
   [protected GitHub delivery workflow](cloudflare-delivery.md) on `main`. The optional
@@ -51,12 +52,12 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   range that changes only `docs/` paths skips the gate and deployment when no deployment is
   pending ([Deliveries](runner.md#deliveries)).
 
-The keys `name`, `git`, `reports`, `schedule` and `resources`, removed in Delivery Kit 17, are
-rejected with a pointer to their replacement: `schedule` (including `schedule.minutes`, where
-`["00"]` becomes `"0 * * * *"`) points to `cron`, and `resources` (including `cpus` and
-`memoryMiB`, removed with the gate container) points to `loadLimit`. Read the delivery state
-with `status`, and give message recipients with `--notify` on `run` or `start`
-([Message recipients](commands.md#message-recipients)). Event details use the display name that
+The keys `name`, `git`, `profile`, `reports`, `schedule` and `resources`, removed in Delivery
+Kit 17, are rejected with a pointer to their replacement. `profile` names the built-in
+defaults, `schedule` (including `schedule.minutes`, where `["00"]` becomes `"0 * * * *"`)
+points to `cron`, and `resources` (including `cpus` and `memoryMiB`, removed with the gate
+container) points to `loadLimit`. Read the delivery state with `status`, and give message
+recipients with `--notify` on `run` or `start` ([Message recipients](commands.md#message-recipients)). Event details use the display name that
 Coordination Kit `role list` reports for the app (`apps.<id>.name` in `coordination-kit.json`,
 the app ID by default).
 
@@ -81,29 +82,3 @@ checkout:
 - `<checkout>: remote <remote> URL is not a GitHub repository; use ...`. The message never
   includes the URL, which can hold credentials.
 - `<checkout>: remote HEAD <branch>: hosted Cloudflare delivery requires refs/heads/main`.
-
-### Standard CI profile
-
-Set `"profile": "standard-ci"` in a schema 1 app config to supply these defaults:
-
-| Section | Field            | Default                                      |
-| ------- | ---------------- | -------------------------------------------- |
-| `ci`    | `requiredNames`  | `AI attributions`, `Changes`, `Lint`, `Test` |
-| `ci`    | `pollSeconds`    | 60                                           |
-| `ci`    | `timeoutSeconds` | 1800                                         |
-
-Add the profile to an existing config and remove fields that match its defaults.
-Omit either section when all its fields match. For example, to keep an explicit
-90-second CI poll interval, retain these fields alongside the other required
-app settings:
-
-```json
-{
-  "profile": "standard-ci",
-  "ci": { "pollSeconds": 90 }
-}
-```
-
-Explicit fields override defaults and follow the usual validation rules. A
-`requiredNames` override replaces the entire list. Without a profile, both
-sections and all their fields are required.

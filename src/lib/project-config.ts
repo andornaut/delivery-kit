@@ -1,9 +1,6 @@
 // An app's committed delivery-kit.json: its ID and delivery settings. It holds project values only:
 // no conversation IDs, absolute paths or secret material. The display name comes from Coordination
 // Kit and the Git settings from the checkout.
-// The pinned callable uses this same profile without installing the CLI.
-// eslint-disable-next-line delivery-kit/source-layers
-import standardCiProfile from "../../.github/cloudflare-delivery/profile.json" with { type: "json" };
 import type { GitSettings } from "./checkout.ts";
 import { parseCron } from "./cron.ts";
 import { readJson } from "./durable.ts";
@@ -34,7 +31,9 @@ export interface ProjectSettings {
   readonly loadLimit: number;
   readonly ci: {
     readonly requiredNames: readonly string[];
+    /** Default 60. */
     readonly pollSeconds: number;
+    /** Default 1800. */
     readonly timeoutSeconds: number;
   };
   readonly deploy: { readonly mode: DeployMode; readonly skipPattern?: string };
@@ -47,6 +46,8 @@ export interface ProjectConfig extends ProjectSettings {
 
 /** The highest one-minute load limit, and the default. */
 const MAX_LOAD_LIMIT = 30;
+/** The CI watch settings an app may omit. */
+const CI_DEFAULTS = { pollSeconds: 60, timeoutSeconds: 1800 } as const;
 
 /** An app ID: lowercase letters, digits and hyphens, 1 to 64 characters. */
 export const APP_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
@@ -102,7 +103,7 @@ function checkCi(issues: Issues, value: unknown): void {
     !checkObject(
       issues,
       "/ci",
-      { required: ["requiredNames", "pollSeconds", "timeoutSeconds"] },
+      { optional: ["pollSeconds", "timeoutSeconds"], required: ["requiredNames"] },
       value,
     )
   ) {
@@ -115,8 +116,12 @@ function checkCi(issues: Issues, value: unknown): void {
       checkName(issues, `/ci/requiredNames/${index}`, CHECK_NAME_PATTERN, name),
     );
   }
-  checkInteger(issues, "/ci/pollSeconds", { max: 3600, min: 1 }, value.pollSeconds);
-  checkInteger(issues, "/ci/timeoutSeconds", { max: 86400, min: 1 }, value.timeoutSeconds);
+  if (value.pollSeconds !== undefined) {
+    checkInteger(issues, "/ci/pollSeconds", { max: 3600, min: 1 }, value.pollSeconds);
+  }
+  if (value.timeoutSeconds !== undefined) {
+    checkInteger(issues, "/ci/timeoutSeconds", { max: 86400, min: 1 }, value.timeoutSeconds);
+  }
 }
 
 function checkDeploy(issues: Issues, value: unknown): void {
@@ -136,15 +141,20 @@ function checkDeploy(issues: Issues, value: unknown): void {
   }
 }
 
-const SECTIONS = ["schema", "app", "cron", "gate", "deploy"];
+const SECTIONS = ["schema", "app", "cron", "gate", "ci", "deploy"];
+
 /** Whether an object value holds any of `keys`. */
 function holds(value: unknown, keys: readonly string[]): boolean {
   return isRecord(value) && keys.some((key) => Object.hasOwn(value, key));
 }
+
 /** Top-level keys Delivery Kit 17 removed, with the pointer each removed value gets. */
 const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
   git: () => "removed in Delivery Kit 17; derived from the checkout's Git remote",
   name: () => "removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
+  profile: () =>
+    "removed in Delivery Kit 17; ci.pollSeconds (60), ci.timeoutSeconds (1800) and loadLimit (30) " +
+    "default when omitted, and ci.requiredNames is required",
   reports: () => "removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
   resources: (value) =>
     `replaced by top-level loadLimit in Delivery Kit 17${
@@ -158,24 +168,9 @@ const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
       holds(value, ["departures", "minutes"]) ? '; ["00"] becomes "0 * * * *"' : ""
     }`,
 };
-const PROFILE = standardCiProfile.name;
-
-function applyProfile(value: Json): Json {
-  const { ci, ...config } = value;
-  return {
-    ...config,
-    ci: ci === undefined || isRecord(ci) ? { ...standardCiProfile.ci, ...ci } : ci,
-  };
-}
 
 function checkShape(issues: Issues, value: unknown): value is Json {
-  const usesProfile = isRecord(value) && value.profile === PROFILE;
-  const shape = usesProfile
-    ? { optional: ["profile", "loadLimit", "ci"], required: SECTIONS }
-    : { optional: ["profile", "loadLimit"], required: [...SECTIONS, "ci"] };
-  if (isRecord(value) && Object.hasOwn(value, "profile")) {
-    checkEnum(issues, "/profile", [PROFILE], value.profile);
-  }
+  const shape = { optional: ["loadLimit"], required: SECTIONS };
   // A removed key gets a pointer instead of an unknown-key report.
   for (const [key, pointer] of Object.entries(REMOVED)) {
     if (isRecord(value) && Object.hasOwn(value, key)) {
@@ -198,20 +193,21 @@ export function validateProjectConfig(
   subject = "delivery-kit.json",
 ): ProjectSettings {
   const issues = new Issues();
-  let resolved = value;
   if (checkShape(issues, value)) {
-    const config = value.profile === PROFILE ? applyProfile(value) : value;
-    resolved = config;
-    checkName(issues, "/app", APP_ID, config.app);
-    checkCron(issues, config.cron);
-    checkGate(issues, config.gate);
-    checkLoadLimit(issues, config.loadLimit);
-    checkCi(issues, config.ci);
-    checkDeploy(issues, config.deploy);
+    checkName(issues, "/app", APP_ID, value.app);
+    checkCron(issues, value.cron);
+    checkGate(issues, value.gate);
+    checkLoadLimit(issues, value.loadLimit);
+    checkCi(issues, value.ci);
+    checkDeploy(issues, value.deploy);
   }
   issues.throwIfAny(subject);
-  const settings = resolved as Json;
-  return { ...settings, loadLimit: settings.loadLimit ?? MAX_LOAD_LIMIT } as ProjectSettings;
+  const settings = value as Json;
+  return {
+    ...settings,
+    ci: { ...CI_DEFAULTS, ...(settings.ci as Json) },
+    loadLimit: settings.loadLimit ?? MAX_LOAD_LIMIT,
+  } as ProjectSettings;
 }
 
 export function loadProjectConfig(path: string): ProjectSettings {

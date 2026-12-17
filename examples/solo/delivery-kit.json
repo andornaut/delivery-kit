@@ -4,6 +4,6 @@
   "cron": "0 * * * *",
   "gate": ["make lint", "make test"],
   "loadLimit": 20,
-  "ci": { "requiredNames": ["Test"], "pollSeconds": 60, "timeoutSeconds": 1800 },
+  "ci": { "requiredNames": ["Test"] },
   "deploy": { "mode": "none" }
 }

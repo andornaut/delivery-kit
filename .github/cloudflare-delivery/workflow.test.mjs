@@ -343,24 +343,21 @@ test("requires coverage of the admitted commit's exact required CI names", async
   );
 });
 
-test("uses the profile check names unless an app explicitly overrides them", async () => {
-  const profile = { profile: "standard-ci" };
+test("requires the app's explicit ci.requiredNames, with no profile defaults", async () => {
   const required = [{ workflow: "test.yml", jobs: ["AI attributions", "Changes", "Lint", "Test"] }];
-  const cover = (config, jobs = required) =>
+  const cover = (config) =>
     verifyRequiredCheckCoverage(
       api(new Map([[configQuery, deliveryConfigFile(config)]])),
       sha,
-      jobs,
+      required,
     );
-  await cover(profile);
-  await cover({ ...profile, ci: { pollSeconds: 60 } });
-  const override = { ...profile, ci: { requiredNames: ["Test"] } };
-  await cover(override, [{ workflow: "test.yml", jobs: ["Test"] }]);
+  await cover({ ci: { requiredNames: required[0].jobs } });
   for (const config of [
-    override,
-    { ...profile, ci: null },
-    { ...profile, profile: "games-workspace", ci: { requiredNames: required[0].jobs } },
-    { ...profile, ci: { requiredNames: null } },
+    { profile: "standard-ci" },
+    { profile: "standard-ci", ci: { pollSeconds: 60 } },
+    { ci: null },
+    { ci: { requiredNames: null } },
+    { ci: { requiredNames: ["Test"] } },
     {},
   ]) {
     await assert.rejects(cover(config), /must exactly match/u);
