@@ -222,7 +222,7 @@ an idle, drained runner.
 ## Upgrading to 11.0
 
 Before adopting Delivery Kit 11 in a coordinated workspace, qualify the
-[consumer adapter](../reference/configuration.md#optional-coordinated-adapter)
+[consumer adapter](https://github.com/andornaut/delivery-kit/blob/v11.0.0/docs/reference/configuration.md#optional-coordinated-adapter)
 with its independent Coordination Kit pin. Preserve the existing bus paths,
 review schedule and receipts. The prior runner can use its original configuration
 and pin for rollback. A standalone workspace uses `delivery-workspace.json`.
@@ -602,7 +602,7 @@ DETAIL`, one line per due slot on every runner, where 6.0 printed nothing. The i
 
 6.0.0 stops bundling scheduled review delivery and event delivery. The runner spawns the
 coordinator root's `coordination-kit review deliver` and `events flush` instead
-([Coordinator CLI seam](../reference/runner.md#coordinator-cli-seam)). State formats do not change, events are
+([Coordinator CLI seam](https://github.com/andornaut/delivery-kit/blob/v6.0.0/docs/runner.md#coordinator-cli-seam)). State formats do not change, events are
 still recorded in-process, and delivery-kit's commands, options and exit codes are unchanged.
 
 1. game-coordinator installs coordination-kit 1.2.0 or later (inside `>=1.2.0 <2.0.0`) before any

@@ -77,6 +77,14 @@ one. See
 | dk-0096 | Support pinned archive installs for non-JavaScript apps               | [dk-0096.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0096.md) |
 | dk-0097 | Simplify CLI dispatch and validation internals                        | [dk-0097.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0097.md) |
 | dk-0098 | Use the active bus owner as delivery authority                        | [dk-0098.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0098.md) |
+| dk-0099 | Qualify the coordinated delivery adapter with Coordination Kit 12.5.0 | [dk-0099.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0099.md) |
+| dk-0100 | Qualify the coordinated delivery adapter with Coordination Kit 12.6.0 | [dk-0100.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0100.md) |
+| dk-0101 | Qualify Delivery Kit with Coordination Kit 12 and 13                  | [dk-0101.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0101.md) |
+| dk-0102 | Qualify Delivery Kit entry points for shared role admission           | [dk-0102.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0102.md) |
+| dk-0103 | Publish Coordination Kit 13 app support                               | [dk-0103.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0103.md) |
+| dk-0104 | Report recent delivery in the default status JSON                     | [dk-0104.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0104.md) |
+| dk-0105 | Plan next-major retirement of the legacy delivery layout              | [dk-0105.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0105.md) |
+| dk-0106 | Publish the selected-delivery entry and recent status                 | [dk-0106.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0106.md) |
 | dk-0115 | Align Delivery Kit documentation and ownership                        | [dk-0115.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0115.md) |
 | dk-0116 | Simplify delivery settings and verify hosted pins                     | [dk-0116.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0116.md) |
 | dk-0117 | Resolve hosted check coverage from the delivery profile               | [dk-0117.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0117.md) |

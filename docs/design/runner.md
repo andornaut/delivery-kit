@@ -80,4 +80,11 @@ and the contract suite exercises the installed CLI.
 | dk-0088 | Improve task discovery in the Delivery Kit CLI                                     | [dk-0088.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0088.md) |
 | dk-0089 | Default single-app status and add a foreground runner alias                        | [dk-0089.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0089.md) |
 | dk-0091 | Use the authenticated operator for delivery control attribution                    | [dk-0091.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0091.md) |
+| dk-0107 | Bound the remote-head preflight lookup                                             | [dk-0107.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0107.md) |
+| dk-0108 | Qualify the selected resident lifecycle                                            | [dk-0108.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0108.md) |
+| dk-0109 | Respect GitHub quota in hosted deployment observation                              | [dk-0109.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0109.md) |
+| dk-0110 | Publish the hosted observer quota patch                                            | [dk-0110.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0110.md) |
+| dk-0111 | Accept public coordinator addresses in the delivery adapter                        | [dk-0111.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0111.md) |
+| dk-0112 | Use workspace access for routine delivery operations                               | [dk-0112.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0112.md) |
+| dk-0113 | Retire selected Delivery Kit admission                                             | [dk-0113.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0113.md) |
 | dk-0114 | Support same-checkout standalone Coordination Kit delivery                         | [dk-0114.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0114.md) |
