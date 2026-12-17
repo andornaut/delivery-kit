@@ -62,7 +62,10 @@ const githubChecks: CheckSource = async (context, sha) => {
       throw new GitHubAuthError("the GitHub CLI is not authenticated; check gh auth status");
     }
     if (result.status !== 0) {
-      throw new Error(`GitHub CLI metadata query failed (exit ${String(result.status)})`);
+      const http = /HTTP (\d{3})/u.exec(result.stderr)?.[1];
+      throw new Error(
+        `GitHub CLI metadata query failed (exit ${String(result.status)}${http === undefined ? "" : `, HTTP ${http}`})`,
+      );
     }
     return JSON.parse(result.stdout) as CheckRun[];
   }
@@ -114,6 +117,8 @@ interface RequiredState {
   readonly missing: readonly string[];
   readonly incomplete: readonly string[];
   readonly failed: readonly string[];
+  /** The error of the last check query when that query failed. */
+  readonly queryError?: string;
 }
 
 export function requiredState(
@@ -141,9 +146,15 @@ function listed(names: readonly string[]): string {
   return names.length === 0 ? "none" : names.join(", ");
 }
 
-/** The timeout diagnosis: which required checks never ran and which are still running. */
+/**
+ * The timeout diagnosis: which required checks never ran, which are still running and why the
+ * last query failed, if it did.
+ */
 function timeoutDetail(state: RequiredState): string {
-  return `required checks with no run: ${listed(state.missing)}; still incomplete: ${listed(state.incomplete)}`;
+  const checks = `required checks with no run: ${listed(state.missing)}; still incomplete: ${listed(state.incomplete)}`;
+  return state.queryError === undefined
+    ? checks
+    : `${checks}; last query error: ${state.queryError}`;
 }
 
 /**
@@ -245,10 +256,12 @@ async function poll(
         return { result: decision, state };
       }
     } catch (error) {
-      say(`${error instanceof Error ? `${error.name} ${error.message}` : String(error)}`);
+      const queryError = error instanceof Error ? `${error.name} ${error.message}` : String(error);
+      say(queryError);
       if (error instanceof GitHubAuthError) {
         return { result: "unauthenticated", state };
       }
+      state = { ...state, queryError };
     }
     // eslint-disable-next-line no-await-in-loop
     await context.clock.sleep(ci.pollSeconds, options.signal);

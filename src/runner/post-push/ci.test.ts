@@ -107,6 +107,23 @@ describe("watchCi", () => {
     expect(status()).toBe("failure\n");
   });
 
+  it("names the last query error in the timeout detail, and only while it is the last", async () => {
+    const failing = setup();
+    const notFound = () => Promise.reject(new Error("GitHub API returned 404"));
+    expect(await watchCi(failing.context, SHA, { checks: notFound })).toBe("timeout");
+    expect(failing.events.list.at(-1)?.[2]).toContain(
+      "(required checks with no run: Lint, Test; still incomplete: none; last query error: " +
+        "Error GitHub API returned 404);",
+    );
+    const recovered = setup();
+    const polls: (() => Promise<CheckRun[]>)[] = [
+      () => Promise.reject(new Error("GitHub API returned 403")),
+    ];
+    const checks = () => (polls.shift() ?? (() => Promise.resolve([])))();
+    expect(await watchCi(recovered.context, SHA, { checks })).toBe("timeout");
+    expect(recovered.events.list.at(-1)?.[2]).not.toContain("last query error");
+  });
+
   it("reports lost GitHub authentication as its own cause, not as a timeout", async () => {
     const { context, events, status } = setup();
     let polls = 0;
