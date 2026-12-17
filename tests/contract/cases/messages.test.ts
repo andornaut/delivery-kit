@@ -18,7 +18,7 @@ import { type Workspace, writeJson } from "../lib/workspace.ts";
 
 /** An app whose only departure (minute 05) is never reached. */
 function idle(ws: Workspace): void {
-  ws.config.schedule = { cron: "5 * * * *" };
+  ws.config.cron = "5 * * * *";
 }
 
 function types(ws: Workspace): string[] {
@@ -308,9 +308,9 @@ suite("messages", () => {
       const ws = workspace();
       ws.config = {
         schema: 1,
-        schedule: { cron: "0 * * * *" },
+        cron: "0 * * * *",
         gate: ["true"],
-        resources: { loadLimit: 24 },
+        loadLimit: 24,
         deploy: { mode: "none", skipPattern: "" },
       };
       ws.setClock(at(1), 1);

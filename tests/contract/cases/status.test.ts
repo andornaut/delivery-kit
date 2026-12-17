@@ -43,9 +43,9 @@ function quiet(ws: Workspace, ci = false): void {
   if (ci) ws.setGithub("owner/game");
   ws.config = {
     schema: 1,
-    schedule: { cron: "0 * * * *" },
+    cron: "0 * * * *",
     gate: ["true"],
-    resources: { loadLimit: 24 },
+    loadLimit: 24,
     deploy: { mode: "none", skipPattern: "" },
   };
   // No departure is due while these cases run: the next slot is 59 virtual minutes away.

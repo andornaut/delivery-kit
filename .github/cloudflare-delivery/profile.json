@@ -4,6 +4,5 @@
     "pollSeconds": 60,
     "requiredNames": ["AI attributions", "Changes", "Lint", "Test"],
     "timeoutSeconds": 1800
-  },
-  "resources": { "loadLimit": 30 }
+  }
 }

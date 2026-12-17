@@ -62,7 +62,7 @@ describe("check", () => {
     const { repos, root } = makeFixture();
     writeFixtureJson(join(repos[CHIBI], "delivery-kit.json"), {
       ...projectConfig(CHIBI),
-      schedule: { cron: "0,30 9 * * 1-5" },
+      cron: "0,30 9 * * 1-5",
     });
     const problem = `schedule minute Mon 09:00 of the week is used by ${APP}, ${CHIBI} (5 shared minutes of the week)`;
     const result = await run(root, "check");
@@ -171,7 +171,7 @@ describe("check", () => {
   it("reports a delivery-kit.json that names another app", async () => {
     const { repos, root } = makeFixture();
     const path = join(repos[APP], "delivery-kit.json");
-    writeFixtureJson(path, { ...projectConfig(CHIBI), schedule: { cron: "10 * * * *" } });
+    writeFixtureJson(path, { ...projectConfig(CHIBI), cron: "10 * * * *" });
     const problem = `${path}: /app: is ${CHIBI}, not the listed app ${APP}`;
     const result = await run(root, "check", APP);
     expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${problem}\n` });

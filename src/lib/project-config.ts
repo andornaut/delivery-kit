@@ -26,16 +26,12 @@ export interface ProjectSettings {
   readonly schema: 1;
   /** The app ID: its Coordination Kit address and event `appId`. */
   readonly app: string;
-  readonly schedule: {
-    /** A 5-field cron expression of scheduled deliveries, in system local time. */
-    readonly cron: string;
-  };
+  /** A 5-field cron expression of scheduled deliveries, in system local time. */
+  readonly cron: string;
   /** The gate commands, each run in order with `sh -c` in the exact-commit worktree. */
   readonly gate: readonly string[];
-  readonly resources: {
-    /** Deliveries start only below this one-minute load; 0 holds every delivery. */
-    readonly loadLimit: number;
-  };
+  /** Deliveries start only below this one-minute load; 0 holds every delivery. Default 30. */
+  readonly loadLimit: number;
   readonly ci: {
     readonly requiredNames: readonly string[];
     readonly pollSeconds: number;
@@ -49,7 +45,7 @@ export interface ProjectConfig extends ProjectSettings {
   readonly git: GitSettings;
 }
 
-/** The highest one-minute load limit. */
+/** The highest one-minute load limit, and the default. */
 const MAX_LOAD_LIMIT = 30;
 
 /** An app ID: lowercase letters, digits and hyphens, 1 to 64 characters. */
@@ -68,29 +64,12 @@ function checkCommand(issues: Issues, at: string, value: unknown): void {
   }
 }
 
-/** Schedule keys Delivery Kit removed, with what replaces each. */
-const CRON_POINTER = `replaced by schedule.cron in Delivery Kit 17; ["00"] becomes "0 * * * *"`;
-const REMOVED_SCHEDULE: Readonly<Record<string, string>> = {
-  departures: CRON_POINTER,
-  minutes: CRON_POINTER,
-  timezone: "removed in Delivery Kit 15; scheduled minutes use the system time zone",
-};
-
-function checkSchedule(issues: Issues, value: unknown): void {
-  // A removed key gets a pointer instead of an unknown-key report.
-  const removed = Object.keys(REMOVED_SCHEDULE).filter(
-    (key) => isRecord(value) && Object.hasOwn(value, key),
-  );
-  for (const key of removed) {
-    issues.add(`/schedule/${key}`, REMOVED_SCHEDULE[key] as string);
-  }
-  if (checkObject(issues, "/schedule", { optional: removed, required: ["cron"] }, value)) {
-    if (checkString(issues, "/schedule/cron", null, value.cron)) {
-      try {
-        parseCron(value.cron);
-      } catch (error) {
-        issues.add("/schedule/cron", error instanceof Error ? error.message : String(error));
-      }
+function checkCron(issues: Issues, value: unknown): void {
+  if (checkString(issues, "/cron", null, value)) {
+    try {
+      parseCron(value);
+    } catch (error) {
+      issues.add("/cron", error instanceof Error ? error.message : String(error));
     }
   }
 }
@@ -109,23 +88,12 @@ function checkGate(issues: Issues, value: unknown): void {
   }
 }
 
-const CONTAINER_POINTER =
-  "removed in Delivery Kit 17 with the gate container; the gate commands provide any isolation";
-
-function checkResources(issues: Issues, value: unknown): void {
-  // A removed key gets a pointer instead of an unknown-key report.
-  const removed = ["cpus", "memoryMiB"].filter(
-    (key) => isRecord(value) && Object.hasOwn(value, key),
-  );
-  for (const key of removed) {
-    issues.add(`/resources/${key}`, CONTAINER_POINTER);
-  }
-  if (!checkObject(issues, "/resources", { optional: removed, required: ["loadLimit"] }, value)) {
-    return;
-  }
-  const load = value.loadLimit;
-  if (typeof load !== "number" || !Number.isFinite(load) || load < 0 || load > MAX_LOAD_LIMIT) {
-    issues.add("/resources/loadLimit", `must be a number from 0 through ${MAX_LOAD_LIMIT}`);
+function checkLoadLimit(issues: Issues, value: unknown): void {
+  if (
+    value !== undefined &&
+    (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > MAX_LOAD_LIMIT)
+  ) {
+    issues.add("/loadLimit", `must be a number from 0 through ${MAX_LOAD_LIMIT}`);
   }
 }
 
@@ -168,50 +136,53 @@ function checkDeploy(issues: Issues, value: unknown): void {
   }
 }
 
-const SECTIONS = ["schema", "app", "schedule", "gate", "deploy"];
-/** Top-level keys Delivery Kit 17 removed, with where each value now comes from. */
-const REMOVED: Readonly<Record<string, string>> = {
-  git: "removed in Delivery Kit 17; derived from the checkout's Git remote",
-  name: "removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
-  reports: "removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
+const SECTIONS = ["schema", "app", "cron", "gate", "deploy"];
+/** Whether an object value holds any of `keys`. */
+function holds(value: unknown, keys: readonly string[]): boolean {
+  return isRecord(value) && keys.some((key) => Object.hasOwn(value, key));
+}
+/** Top-level keys Delivery Kit 17 removed, with the pointer each removed value gets. */
+const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
+  git: () => "removed in Delivery Kit 17; derived from the checkout's Git remote",
+  name: () => "removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
+  reports: () => "removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
+  resources: (value) =>
+    `replaced by top-level loadLimit in Delivery Kit 17${
+      holds(value, ["cpus", "memoryMiB"])
+        ? "; cpus and memoryMiB are removed with the gate container, and the gate commands provide " +
+          "any isolation"
+        : ""
+    }`,
+  schedule: (value) =>
+    `replaced by top-level cron in Delivery Kit 17${
+      holds(value, ["departures", "minutes"]) ? '; ["00"] becomes "0 * * * *"' : ""
+    }`,
 };
 const PROFILE = standardCiProfile.name;
 
 function applyProfile(value: Json): Json {
-  const { ci, resources, ...config } = value;
+  const { ci, ...config } = value;
   return {
     ...config,
-    ci:
-      ci === undefined || isRecord(ci)
-        ? {
-            ...standardCiProfile.ci,
-            ...ci,
-          }
-        : ci,
-    resources:
-      resources === undefined || isRecord(resources)
-        ? { ...standardCiProfile.resources, ...resources }
-        : resources,
+    ci: ci === undefined || isRecord(ci) ? { ...standardCiProfile.ci, ...ci } : ci,
   };
 }
 
 function checkShape(issues: Issues, value: unknown): value is Json {
   const usesProfile = isRecord(value) && value.profile === PROFILE;
-  const settings = ["ci", "resources"];
   const shape = usesProfile
-    ? { optional: ["profile", ...settings], required: SECTIONS }
-    : { optional: ["profile"], required: [...SECTIONS, ...settings] };
+    ? { optional: ["profile", "loadLimit", "ci"], required: SECTIONS }
+    : { optional: ["profile", "loadLimit"], required: [...SECTIONS, "ci"] };
   if (isRecord(value) && Object.hasOwn(value, "profile")) {
     checkEnum(issues, "/profile", [PROFILE], value.profile);
   }
   // A removed key gets a pointer instead of an unknown-key report.
-  const removed = Object.keys(REMOVED).filter(
-    (key) => isRecord(value) && Object.hasOwn(value, key),
-  );
-  for (const key of removed) {
-    issues.add(`/${key}`, REMOVED[key] as string);
+  for (const [key, pointer] of Object.entries(REMOVED)) {
+    if (isRecord(value) && Object.hasOwn(value, key)) {
+      issues.add(`/${key}`, pointer(value[key]));
+      shape.optional.push(key);
+    }
   }
-  shape.optional.push(...removed);
   if (!checkObject(issues, "", shape, value)) {
     return false;
   }
@@ -232,14 +203,15 @@ export function validateProjectConfig(
     const config = value.profile === PROFILE ? applyProfile(value) : value;
     resolved = config;
     checkName(issues, "/app", APP_ID, config.app);
-    checkSchedule(issues, config.schedule);
+    checkCron(issues, config.cron);
     checkGate(issues, config.gate);
-    checkResources(issues, config.resources);
+    checkLoadLimit(issues, config.loadLimit);
     checkCi(issues, config.ci);
     checkDeploy(issues, config.deploy);
   }
   issues.throwIfAny(subject);
-  return resolved as ProjectSettings;
+  const settings = resolved as Json;
+  return { ...settings, loadLimit: settings.loadLimit ?? MAX_LOAD_LIMIT } as ProjectSettings;
 }
 
 export function loadProjectConfig(path: string): ProjectSettings {

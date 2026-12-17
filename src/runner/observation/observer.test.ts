@@ -11,7 +11,7 @@ describe("observer", () => {
     const clock = manualClock(TWENTY - 120);
     const events = recordingEvents();
     const test = makeApp((config) => {
-      (config.schedule as Record<string, unknown>).cron = "20 * * * *";
+      (config as Record<string, unknown>).cron = "20 * * * *";
     });
     const context = testContext(test, { clock, events });
     const controller = new AbortController();

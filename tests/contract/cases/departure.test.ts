@@ -26,7 +26,7 @@ function gated(ws: Workspace): boolean {
 
 /** Keep reports local and default to a delivery every virtual minute. */
 function bus(ws: Workspace, options: { cron?: string; github?: string } = {}): void {
-  ws.config.schedule = { cron: options.cron ?? "* * * * *" };
+  ws.config.cron = options.cron ?? "* * * * *";
   ws.setGithub(options.github ?? "fixture/project");
 }
 
@@ -382,7 +382,7 @@ suite("departure", () => {
       bus(ws);
       // A zero limit against the real host load forces a load block.
       ws.hostLoad = "real";
-      ws.config.resources = { loadLimit: 0 };
+      ws.config.loadLimit = 0;
       impl.offer(ws, ["bus/queued"]);
       const runner = await departOnce(ws, () => kinds(ws).includes("attempt"));
       // Over a virtual minute later the departure is still re-checking the load.

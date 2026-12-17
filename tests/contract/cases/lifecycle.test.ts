@@ -13,9 +13,9 @@ import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 function quiet(ws: Workspace): void {
   ws.config = {
     schema: 1,
-    schedule: { cron: "0 * * * *" },
+    cron: "0 * * * *",
     gate: ["true"],
-    resources: { loadLimit: 24 },
+    loadLimit: 24,
     deploy: { mode: "none", skipPattern: "" },
   };
   // No departure is due while the case runs: the next slot is 59 virtual minutes away.

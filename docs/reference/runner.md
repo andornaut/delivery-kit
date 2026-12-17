@@ -3,10 +3,9 @@
 Run one root runner per Coordination Kit root with `delivery-kit run` in the foreground or
 `delivery-kit start` for detached supervision. The root runner hosts one app runner per delivery
 app ([Commands](commands.md)) in its process. Each app runner loads its app's `delivery-kit.json`
-and uses its delivery schedule (`schedule.cron`, in the system time zone) and the periodic
-local resource sampler, with its own bus, locks, receipts, control, outbox and messages. Use
-`deliver APP --key KEY` for an authorized one-off against exact local main. The app runner
-executes deliveries.
+and uses its delivery schedule (`cron`, in the system time zone), with its own bus, locks,
+receipts, control, outbox and messages. Use `deliver APP --key KEY` for an authorized one-off
+against exact local main. The app runner executes deliveries.
 
 - **App set:** the root runner reads `role list` once, at startup. Apps added to or removed from
   it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;

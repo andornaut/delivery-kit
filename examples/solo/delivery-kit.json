@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "app": "reports",
-  "schedule": { "cron": "0 * * * *" },
+  "cron": "0 * * * *",
   "gate": ["make lint", "make test"],
-  "resources": { "loadLimit": 20 },
+  "loadLimit": 20,
   "ci": { "requiredNames": ["Test"], "pollSeconds": 60, "timeoutSeconds": 1800 },
   "deploy": { "mode": "none" }
 }

@@ -9,9 +9,9 @@ import type { Workspace } from "../lib/workspace.ts";
 function minimal(ws: Workspace): void {
   ws.config = {
     schema: 1,
-    schedule: { cron: "0 * * * *" },
+    cron: "0 * * * *",
     gate: ["true"],
-    resources: { loadLimit: 24 },
+    loadLimit: 24,
     deploy: { mode: "none", skipPattern: "" },
   };
 }
@@ -83,7 +83,8 @@ suite("entry", () => {
         '"make test"]; image, install and step names are gone',
     );
     expect(result.stderr).toContain(
-      "/resources/memoryMiB: removed in Delivery Kit 17 with the gate container",
+      "/resources: replaced by top-level loadLimit in Delivery Kit 17; cpus and memoryMiB are " +
+        "removed with the gate container",
     );
     expect(ws.list()).toEqual(before);
     expect(ws.effects()).toEqual([]);
@@ -101,29 +102,24 @@ suite("entry", () => {
     expect(ws.effects()).toEqual([]);
   });
 
-  contract("check names the removal of schedule.timezone", async () => {
+  contract("check points the removed schedule and resources to cron and loadLimit", async () => {
     const ws = workspace();
     minimal(ws);
-    ws.config.schedule = { cron: "0 * * * *", timezone: "America/Toronto" };
-    const result = await execute(impl.check(ws));
-    expect(result.code).toBe(EXIT_INVALID);
-    expect(result.stderr).toContain(
-      "/schedule/timezone: removed in Delivery Kit 15; scheduled minutes use the system time zone",
-    );
-    expect(ws.effects()).toEqual([]);
-  });
-
-  contract("check names schedule.cron for the removed schedule.minutes key", async () => {
-    const ws = workspace();
-    minimal(ws);
+    delete ws.config.cron;
     ws.config.schedule = { minutes: ["00"] };
+    ws.config.resources = { loadLimit: 24 };
     const result = await execute(impl.check(ws));
-    const renamed =
-      '/schedule/minutes: replaced by schedule.cron in Delivery Kit 17; ["00"] becomes "0 * * * *"';
+    const problems = [
+      "/resources: replaced by top-level loadLimit in Delivery Kit 17",
+      '/schedule: replaced by top-level cron in Delivery Kit 17; ["00"] becomes "0 * * * *"',
+      "/cron: is required",
+    ];
     expect(result.code).toBe(EXIT_INVALID);
-    expect(result.stderr).toContain(renamed);
+    for (const problem of problems) {
+      expect(result.stderr).toContain(problem);
+    }
     expect(JSON.parse(result.stdout)).toMatchObject({
-      apps: [{ appId: ws.app, problems: [expect.stringContaining(renamed)] }],
+      apps: [{ appId: ws.app, problems: [expect.stringContaining(problems.join("\n  "))] }],
       ok: false,
       problems: [],
       schema: 1,

@@ -16,12 +16,12 @@ export function projectConfig(app: FixtureApp = "archies-dog-walks"): Record<str
   return {
     app,
     ci: { pollSeconds: 60, requiredNames: ["Lint", "Test"], timeoutSeconds: 1800 },
+    // Distinct minutes: apps of one root must not share a scheduled minute.
+    cron: app === "archies-dog-walks" ? "0 * * * *" : "30 * * * *",
     deploy: { mode: "cloudflare", skipPattern: "\\.md$" },
     // Commands that pass in a fixture checkout with a README.md.
     gate: ["test -f README.md", "echo checked"],
-    resources: { loadLimit: 24 },
-    // Distinct minutes: apps of one root must not share a scheduled minute.
-    schedule: { cron: app === "archies-dog-walks" ? "0 * * * *" : "30 * * * *" },
+    loadLimit: 24,
     schema: 1,
   };
 }

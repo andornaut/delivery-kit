@@ -11,9 +11,9 @@ import type { Workspace } from "../lib/workspace.ts";
 function setup(ws: Workspace, options: { mode?: "none" | "cloudflare" } = {}): void {
   ws.config = {
     schema: 1,
-    schedule: { cron: "0 * * * *" },
+    cron: "0 * * * *",
     gate: ["true"],
-    resources: { loadLimit: 24 },
+    loadLimit: 24,
     deploy: { mode: options.mode ?? "none", skipPattern: "" },
   };
 }

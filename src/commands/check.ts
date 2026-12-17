@@ -50,7 +50,7 @@ function checkApp(source: string | null, location: AppLocation): Checked {
 function sharedMinutes(apps: readonly Checked[]): SharedMinute[] {
   return sharedWeekMinutes(
     apps.flatMap(({ config, location }) =>
-      config === undefined ? [] : [{ cron: cronOf(config.schedule.cron), id: location.id }],
+      config === undefined ? [] : [{ cron: cronOf(config.cron), id: location.id }],
     ),
   );
 }

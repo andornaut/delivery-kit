@@ -68,7 +68,7 @@ export async function departureLoop(
   allowDeparture: () => boolean = () => true,
 ): Promise<void> {
   const { config, paths } = context;
-  const cron = cronOf(config.schedule.cron);
+  const cron = cronOf(config.cron);
   const { timezone } = context;
   const store = requestStore(context);
   ensureDir(paths.dir);

@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "app": "catalog",
-  "schedule": { "cron": "0 * * * *" },
+  "cron": "0 * * * *",
   "gate": ["make typecheck", "make test-smoke"],
-  "resources": { "loadLimit": 24 },
+  "loadLimit": 24,
   "ci": {
     "requiredNames": ["AI attributions", "Changes", "Lint", "Test"],
     "pollSeconds": 60,

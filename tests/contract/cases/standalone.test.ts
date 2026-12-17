@@ -17,7 +17,7 @@ import { githubCheckout, type Workspace, writeJson } from "../lib/workspace.ts";
 
 function configure(ws: Workspace, cron: string): void {
   ws.setGithub(`fixture/${ws.app}`);
-  ws.config.schedule = { cron };
+  ws.config.cron = cron;
   ws.config.deploy = { mode: "none" };
 }
 

@@ -50,46 +50,47 @@ describe("validateProjectConfig", () => {
     );
   });
 
-  it("fills both omitted sections for the standard CI profile", () => {
+  it("fills the omitted ci section for the standard CI profile", () => {
     const profiled: Json = { ...projectConfig(), profile: "standard-ci" };
     delete profiled.ci;
-    delete profiled.resources;
     expect(validateProjectConfig(profiled)).toMatchObject({
       ci: {
         pollSeconds: 60,
         requiredNames: ["AI attributions", "Changes", "Lint", "Test"],
         timeoutSeconds: 1800,
       },
-      resources: { loadLimit: 30 },
     });
     expect(profiled).not.toHaveProperty("ci");
-    expect(profiled).not.toHaveProperty("resources");
   });
 
-  it("preserves explicit profile overrides, including a zero load limit", () => {
+  it("preserves explicit profile overrides", () => {
     const config = validateProjectConfig({
       ...projectConfig(),
       ci: { requiredNames: ["Custom"], timeoutSeconds: 240 },
       profile: "standard-ci",
-      resources: { loadLimit: 0 },
     });
     expect(config.ci).toEqual({
       pollSeconds: 60,
       requiredNames: ["Custom"],
       timeoutSeconds: 240,
     });
-    expect(config.resources).toEqual({ loadLimit: 0 });
+  });
+
+  it("defaults an omitted loadLimit to 30 and keeps an explicit zero", () => {
+    const omitted: Json = projectConfig();
+    delete omitted.loadLimit;
+    expect(validateProjectConfig(omitted).loadLimit).toBe(30);
+    expect(omitted).not.toHaveProperty("loadLimit");
+    expect(validateProjectConfig({ ...projectConfig(), loadLimit: 0 }).loadLimit).toBe(0);
+    expect(validateProjectConfig({ ...projectConfig(), loadLimit: 2.5 }).loadLimit).toBe(2.5);
   });
 
   it.each([
     [{ profile: "unknown" }, "/profile"],
     [{ profile: null }, "/profile"],
     [{ ci: null }, "/ci"],
-    [{ resources: [] }, "/resources"],
     [{ ci: { requiredNames: [] } }, "/ci/requiredNames"],
     [{ ci: { pollSeconds: 0 } }, "/ci/pollSeconds"],
-    [{ resources: { loadLimit: null } }, "/resources/loadLimit"],
-    [{ resources: { maxWorkers: 4 } }, "/resources/maxWorkers"],
   ])("rejects invalid profile input %j", (override, pointer) => {
     const issues = issuesFor((config) =>
       Object.assign(config, { profile: "standard-ci", ...override }),
@@ -112,21 +113,11 @@ describe("validateProjectConfig", () => {
         (c: Json) => (section(c, "deploy").futureSetting = true),
         "/deploy/futureSetting",
       ],
-      [
-        "the removed maxWorkers key",
-        (c: Json) => (section(c, "resources").maxWorkers = 4),
-        "/resources/maxWorkers",
-      ],
-      [
-        "a load limit above 30",
-        (c: Json) => (section(c, "resources").loadLimit = 31),
-        "/resources/loadLimit",
-      ],
-      [
-        "an invalid cron expression",
-        (c: Json) => (section(c, "schedule").cron = "60 * * * *"),
-        "/schedule/cron",
-      ],
+      ["a load limit above 30", (c: Json) => (c.loadLimit = 31), "/loadLimit"],
+      ["a negative load limit", (c: Json) => (c.loadLimit = -1), "/loadLimit"],
+      ["a load limit that is not a number", (c: Json) => (c.loadLimit = null), "/loadLimit"],
+      ["an invalid cron expression", (c: Json) => (c.cron = "60 * * * *"), "/cron"],
+      ["a missing cron expression", (c: Json) => delete c.cron, "/cron"],
       ["a missing app ID", (c: Json) => delete c.app, "/app"],
       ["an invalid app ID", (c: Json) => (c.app = "Archie"), "/app"],
       ["invalid deploy modes", (c: Json) => (section(c, "deploy").mode = "rsync"), "/deploy/mode"],
@@ -156,28 +147,36 @@ describe("validateProjectConfig", () => {
   });
 
   it.each(["departures", "minutes"])(
-    "names schedule.cron for the removed schedule.%s key",
+    "names top-level cron for the removed schedule with %s",
     (key) => {
       const issues = issuesFor((c: Json) => {
-        const schedule = section(c, "schedule");
-        schedule[key] = ["00"];
-        delete schedule.cron;
+        c.schedule = { [key]: ["00"] };
+        delete c.cron;
       });
       expect(issues).toEqual([
-        `/schedule/${key}: replaced by schedule.cron in Delivery Kit 17; ["00"] becomes "0 * * * *"`,
-        "/schedule/cron: is required",
+        '/schedule: replaced by top-level cron in Delivery Kit 17; ["00"] becomes "0 * * * *"',
+        "/cron: is required",
+      ]);
+    },
+  );
+
+  it.each([{ cron: "0 * * * *" }, { cron: "0 * * * *", timezone: "UTC" }, "0 * * * *"])(
+    "names top-level cron for the removed schedule %j",
+    (schedule) => {
+      expect(issuesFor((c: Json) => (c.schedule = schedule))).toEqual([
+        "/schedule: replaced by top-level cron in Delivery Kit 17",
       ]);
     },
   );
 
   it("names the problem in an invalid cron expression", () => {
-    const cron = (value: unknown) => issuesFor((c: Json) => (section(c, "schedule").cron = value));
+    const cron = (value: unknown) => issuesFor((c: Json) => (c.cron = value));
     expect(cron("0 0 * * *")).toEqual([]);
     expect(cron("0 * * *")).toEqual([
-      "/schedule/cron: needs 5 fields (minute hour day-of-month month day-of-week)",
+      "/cron: needs 5 fields (minute hour day-of-month month day-of-week)",
     ]);
-    expect(cron("0 0 31 2 *")).toEqual(["/schedule/cron: matches no calendar date"]);
-    expect(cron(["0 * * * *"])).toEqual(["/schedule/cron: must be a non-empty string"]);
+    expect(cron("0 0 31 2 *")).toEqual(["/cron: matches no calendar date"]);
+    expect(cron(["0 * * * *"])).toEqual(["/cron: must be a non-empty string"]);
   });
 
   it("names the source of the removed name and git keys", () => {
@@ -201,13 +200,15 @@ describe("validateProjectConfig", () => {
     ]);
   });
 
-  it("names the removal of the gate container settings", () => {
-    const issues = issuesFor((c: Json) => {
-      c.resources = { cpus: 4, loadLimit: 24, memoryMiB: 4096 };
-    });
-    const removed =
-      "removed in Delivery Kit 17 with the gate container; the gate commands provide any isolation";
-    expect(issues).toEqual([`/resources/cpus: ${removed}`, `/resources/memoryMiB: ${removed}`]);
+  it("names top-level loadLimit for the removed resources", () => {
+    const pointer = "/resources: replaced by top-level loadLimit in Delivery Kit 17";
+    expect(issuesFor((c: Json) => (c.resources = { loadLimit: 24 }))).toEqual([pointer]);
+    expect(
+      issuesFor((c: Json) => (c.resources = { cpus: 4, loadLimit: 24, memoryMiB: 4096 })),
+    ).toEqual([
+      `${pointer}; cpus and memoryMiB are removed with the gate container, and the gate commands ` +
+        "provide any isolation",
+    ]);
   });
 
   it("names status for the removed reports key", () => {
@@ -216,15 +217,6 @@ describe("validateProjectConfig", () => {
     });
     expect(issues).toEqual([
       "/reports: removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
-    ]);
-  });
-
-  it("names the removal of schedule.timezone", () => {
-    const issues = issuesFor((c: Json) => {
-      section(c, "schedule").timezone = "America/Toronto";
-    });
-    expect(issues).toEqual([
-      "/schedule/timezone: removed in Delivery Kit 15; scheduled minutes use the system time zone",
     ]);
   });
 });

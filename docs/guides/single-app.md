@@ -10,7 +10,7 @@ Delivery Kit is installed and keeps its state in `.delivery-kit/`.
 
 Install Delivery Kit at the root and add each app's
 [delivery configuration](../reference/configuration.md). Set the app ID, gate commands, required CI
-checks, deployment mode and `schedule.cron` for the actual project. The cron schedule uses the
+checks, deployment mode and `cron` schedule for the actual project. The cron schedule uses the
 system time zone.
 The display name comes from Coordination Kit (`apps.<id>.name`, the app ID by default). The
 remote, delivered branch and GitHub repository come from the app checkout, which needs exactly one
@@ -30,7 +30,7 @@ ID:
 {
   "schema": 1,
   "app": "example",
-  "schedule": { "cron": "0 * * * *" }
+  "cron": "0 * * * *"
 }
 ```
 
@@ -42,7 +42,7 @@ the app's bus live there.
 ## An existing Coordination Kit workspace
 
 Each app that `role list` reports with a path can have delivery. Commit `delivery-kit.json` in
-that app's checkout with `app` set to its Coordination Kit app ID and a `schedule.cron` that
+that app's checkout with `app` set to its Coordination Kit app ID and a `cron` schedule that
 shares no minute with another app of the root. Install Delivery Kit and Coordination Kit 20.3 at the Coordination Kit root
 and ignore `.delivery-kit/` there; Delivery Kit writes nothing into the app checkout except gate
 and Git metadata. One root runner runs every delivery app; restart it to add the new app. Each app

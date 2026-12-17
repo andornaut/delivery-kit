@@ -66,18 +66,19 @@ app's display name. It writes no migration.
   its remote HEAD names and the GitHub repository comes from the remote's URL
   ([Git settings](../reference/configuration.md#git-settings)). `delivery-kit.json` `git`
   fails `check` as removed.
-- **Schedule:** `schedule.cron`, one 5-field cron expression in the system time zone, replaces
-  `schedule.minutes`, which fails `check` with a pointer to `schedule.cron`. `check` reports apps
-  of one root that share any minute of the week, and the runner log line `bus: scheduled ...`
-  shows the expression.
+- **Schedule:** top-level `cron`, one 5-field cron expression in the system time zone, replaces
+  `schedule` and its `minutes`; `schedule` fails `check` with a pointer to `cron`. `check`
+  reports apps of one root that share any minute of the week, and the runner log line
+  `bus: scheduled ...` shows the expression.
+- **Load limit:** top-level `loadLimit` (optional, default 30) replaces `resources`, which fails
+  `check` with a pointer to `loadLimit`.
 - **Gate:** `gate` is a list of shell commands, each run in order with `sh -c` in a detached
   worktree of the exact commit after source admission
   ([Gate](../reference/runner.md#gate)). Delivery Kit runs no container: the gate image,
   `install`, step names, the npm cache volume, the optional-package check and the Cloudflare
   `build` step rule are gone, and the commands provide any isolation. The gate sets no
   environment variables (`WORKERS_CI_COMMIT_SHA` is gone); a command reads the commit with
-  `git rev-parse HEAD`. A `gate` object and `resources.cpus` and `resources.memoryMiB` fail
-  `check` with pointers. A failed command reports `blocked-full-gate` naming its step and
+  `git rev-parse HEAD`. A `gate` object fails `check` with a pointer to the list. A failed command reports `blocked-full-gate` naming its step and
   command; `blocked-install` is gone. The runner no longer writes `resources.log`; the
   `bus: scheduled` line in `runner.log` names the next scheduled delivery.
 - **Scheduled ticks:** the `scheduled-delivery-status` event is gone, and `delivery-kit.json`
@@ -90,12 +91,12 @@ Steps:
    run `npm ci`.
 3. Set `apps.<id>.name` in `coordination-kit.json` for each app whose display name differs from
    its app ID.
-4. Delete `name`, `git` and `reports` from each app's `delivery-kit.json`, and replace
-   `schedule.minutes` with `schedule.cron`: `"minutes": ["00"]` becomes `"cron": "0 * * * *"`, `["10"]` becomes
-   `"10 * * * *"` and `["20"]` becomes `"20 * * * *"`. List several minutes in one field, such
-   as `"0,30 * * * *"`. Replace the `gate` object with a list of commands built from the app's
-   existing targets, such as `["make lint", "make test"]`, and delete `resources.cpus` and
-   `resources.memoryMiB`.
+4. In each app's `delivery-kit.json`, delete `name`, `git` and `reports`. Replace `schedule`
+   with top-level `cron`: `"schedule": { "minutes": ["00"] }` becomes `"cron": "0 * * * *"`,
+   `["10"]` becomes `"10 * * * *"` and `["20"]` becomes `"20 * * * *"`. List several minutes in
+   one field, such as `"0,30 * * * *"`. Replace `resources` with top-level `loadLimit`, or omit
+   it for the default 30. Replace the `gate` object with a list of commands built from the
+   app's existing targets, such as `["make lint", "make test"]`.
 5. Make sure each app checkout has exactly one remote, with a GitHub URL, and a remote HEAD:
    `git remote set-head origin --auto` sets it from the remote. The delivered branch is the one
    it names; Cloudflare delivery requires `main`.

@@ -142,7 +142,7 @@ async function departAdmitted(context: BusContext, options: DepartOptions): Prom
     }
     const now = context.clock.now();
     const { timezone } = context;
-    const slot = latestScheduledSlot(timezone, cronOf(context.config.schedule.cron), now);
+    const slot = latestScheduledSlot(timezone, cronOf(context.config.cron), now);
     const attempt: Attempt = {
       activity,
       key: requestKey === undefined ? String(now) : `request-${requestKey}`,
@@ -255,7 +255,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
       context,
       attempt,
       "load",
-      `load at or above ${config.resources.loadLimit}; main retained`,
+      `load at or above ${config.loadLimit}; main retained`,
       "this clears by itself: the next delivery starts once the load is below the limit",
     );
   }
@@ -287,7 +287,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
  * The caller holds the departure and runner locks throughout, so nothing else departs meanwhile.
  */
 async function waitForLoad(context: BusContext, attempt: Attempt): Promise<boolean> {
-  const limit = context.config.resources.loadLimit;
+  const limit = context.config.loadLimit;
   let announced = false;
   for (;;) {
     if (context.loadAverage() < limit) {

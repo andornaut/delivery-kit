@@ -50,12 +50,16 @@ export interface AppConfig {
   name?: unknown;
   /** Removed in Delivery Kit 17: the Git settings come from the checkout. */
   git?: unknown;
-  /** `minutes` and the older `departures` are keys Delivery Kit 17 replaced with `cron`. */
-  schedule?: { cron?: unknown; departures?: unknown; minutes?: unknown; timezone?: unknown };
+  /** The 5-field cron expression of scheduled deliveries. */
+  cron?: unknown;
+  /** Removed in Delivery Kit 17: replaced by `cron`. */
+  schedule?: unknown;
   /** The gate commands; the Delivery Kit 16 object form is rejected. */
   gate?: unknown;
-  /** `maxWorkers` is a removed key that check rejects as unknown; `cpus` and `memoryMiB` are removed. */
-  resources?: { cpus?: unknown; maxWorkers?: unknown; loadLimit?: unknown; memoryMiB?: unknown };
+  /** The one-minute load limit; omitted, it defaults to 30. */
+  loadLimit?: unknown;
+  /** Removed in Delivery Kit 17: replaced by `loadLimit`. */
+  resources?: unknown;
   ci?: { requiredNames?: unknown; pollSeconds?: unknown; timeoutSeconds?: unknown };
   deploy?: { mode?: unknown; skipPattern?: unknown };
   /** Removed in Delivery Kit 17 with scheduled ticks. */
@@ -78,9 +82,9 @@ export interface AppOptions {
 function defaultConfig(): AppConfig {
   return {
     schema: 1,
-    schedule: { cron: "0,20,40 * * * *" },
+    cron: "0,20,40 * * * *",
     gate: ["echo check", "echo test"],
-    resources: { loadLimit: 24 },
+    loadLimit: 24,
     ci: { requiredNames: ["Test"] },
     deploy: { mode: "cloudflare", skipPattern: "(\\.md$|^art/|^gameplay/)" },
   };
@@ -150,7 +154,7 @@ export class Workspace {
   readonly realGit: boolean;
   /**
    * Harness-only fixture flag, never written to delivery-kit.json. "ignore" (the default)
-   * keeps the host's real load from blocking departures; "real" applies resources.loadLimit
+   * keeps the host's real load from blocking departures; "real" applies loadLimit
    * against the actual load, which cases use with loadLimit 0 to force a load block.
    */
   hostLoad: HostLoad;
