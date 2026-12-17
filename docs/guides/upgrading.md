@@ -5,11 +5,11 @@ Installation, version-specific upgrade steps and removed command forms.
 ## Install and pin
 
 The root runner uses the Delivery Kit installed at the Coordination Kit root; apps do not pin
-it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For [Delivery Kit 13.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v13.0.0),
+it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For [Delivery Kit 15.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v15.0.0),
 use Node.js 24.21.0 or later and install the release asset.
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v13.0.0/delivery-kit-13.0.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v15.0.0/delivery-kit-15.0.0.tgz
 ```
 
 Install Coordination Kit 20 at the same root. Delivery Kit 15 requires it to list the apps and
@@ -21,14 +21,14 @@ runner while every app is idle and drained. Keep each app's bus and control stat
 
 ### Install Delivery Kit without npm
 
-From the Coordination Kit root, use Node.js 24.21.0 or later and keep `node_modules/` ignored. This example installs the [Delivery Kit 13.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v13.0.0)
+From the Coordination Kit root, use Node.js 24.21.0 or later and keep `node_modules/` ignored. This example installs the [Delivery Kit 15.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v15.0.0)
 into a fresh package directory. Retain the version, SHA-256 and source commit
 as the install pin.
 
 ```bash
 (
   set -eu
-  dk_version=13.0.0
+  dk_version=15.0.0
   dk_tmp=$(mktemp -d)
   trap 'rm -r -- "$dk_tmp"' EXIT
   dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
@@ -166,7 +166,7 @@ until the next push.
 ## Upgrading to 14.0
 
 Use this offline procedure at an approved migration boundary after DK14
-integration. The installation examples above pin the published 13.0.0 archive.
+integration. Pin the published 14.0.0 archive for this step.
 
 1. Inventory each resolved repository and bus path, app ID, desired control
    revision and requester, outstanding request and CI/deployment receipts,
