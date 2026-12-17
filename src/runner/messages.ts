@@ -248,13 +248,14 @@ export class DeliveryMessages {
         type,
         key,
       );
-      this.#ids.add(id);
-      this.#completion.record(event);
       const body = formatLine(event);
       log(`bus: event ${body.trimEnd()}`);
       for (const to of this.recipients()) {
         enqueueMessage(paths, messageKey(id, to), body);
       }
+      // Only a fully queued event counts as sent; a failed enqueue leaves the next emit to retry.
+      this.#ids.add(id);
+      this.#completion.record(event);
       this.#dirty = true;
       this.#wake?.();
       return true;

@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -396,6 +397,24 @@ describe("DeliveryMessages", () => {
       h.lines.filter((line) => line.endsWith(`retrying in ${String(RETRY_MAX_SECONDS)} s`)),
     ).not.toHaveLength(0);
     expect(h.lines.some((line) => / retrying in (?:[4-9]\d\d|\d{4,}) s$/u.test(line))).toBe(false);
+  });
+
+  it("records an event again after its enqueue failed", () => {
+    const h = harness(["games-workspace"]);
+    const messages = h.messages();
+    mkdirSync(dirname(h.paths.outboxDir), { recursive: true });
+    // A file where the outbox directory belongs fails every enqueue.
+    writeFileSync(h.paths.outboxDir, "");
+    expect(messages.emit("push", SHA, "pushed")).toBe(false);
+    rmSync(h.paths.outboxDir);
+    expect(messages.emit("push", SHA, "pushed")).toBe(true);
+    const id = eventId(GAME, "push", SHA);
+    expect(
+      pendingMessages(h.paths)
+        .map((message) => message.key)
+        .sort(),
+    ).toEqual([messageKey(id, GAME), messageKey(id, "games-workspace")].sort());
+    expect(messages.emit("push", SHA, "pushed")).toBe(false);
   });
 
   it("resumes a message written before a crash and sends it once", async () => {
