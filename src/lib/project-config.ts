@@ -148,6 +148,22 @@ function holds(value: unknown, keys: readonly string[]): boolean {
   return isRecord(value) && keys.some((key) => Object.hasOwn(value, key));
 }
 
+/** The cron expression equivalent to a removed `minutes` or `departures` list, as a hint. */
+function cronHint(value: unknown): string {
+  if (!holds(value, ["departures", "minutes"])) {
+    return "";
+  }
+  const record = value as Json;
+  const minutes = record.minutes ?? record.departures;
+  const valid =
+    Array.isArray(minutes) &&
+    minutes.length > 0 &&
+    minutes.every((minute) => typeof minute === "string" && /^[0-5][0-9]$/u.test(minute));
+  const list = valid ? (minutes as string[]) : ["00"];
+  const cron = `${list.map(Number).join(",")} * * * *`;
+  return `; ${JSON.stringify(list)} becomes ${JSON.stringify(cron)}`;
+}
+
 /** Top-level keys Delivery Kit 17 removed, with the pointer each removed value gets. */
 const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
   git: () => "removed in Delivery Kit 17; derived from the checkout's Git remote",
@@ -163,10 +179,7 @@ const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
           "any isolation"
         : ""
     }`,
-  schedule: (value) =>
-    `replaced by top-level cron in Delivery Kit 17${
-      holds(value, ["departures", "minutes"]) ? '; ["00"] becomes "0 * * * *"' : ""
-    }`,
+  schedule: (value) => `replaced by top-level cron in Delivery Kit 17${cronHint(value)}`,
 };
 
 function checkShape(issues: Issues, value: unknown): value is Json {
@@ -193,13 +206,26 @@ export function validateProjectConfig(
   subject = "delivery-kit.json",
 ): ProjectSettings {
   const issues = new Issues();
-  if (checkShape(issues, value)) {
-    checkName(issues, "/app", APP_ID, value.app);
-    checkCron(issues, value.cron);
-    checkGate(issues, value.gate);
+  checkShape(issues, value);
+  // Check every section present, so a missing section does not hide problems in the others.
+  if (isRecord(value)) {
+    const present = (key: string) => Object.hasOwn(value, key);
+    if (present("app")) {
+      checkName(issues, "/app", APP_ID, value.app);
+    }
+    if (present("cron")) {
+      checkCron(issues, value.cron);
+    }
+    if (present("gate")) {
+      checkGate(issues, value.gate);
+    }
     checkLoadLimit(issues, value.loadLimit);
-    checkCi(issues, value.ci);
-    checkDeploy(issues, value.deploy);
+    if (present("ci")) {
+      checkCi(issues, value.ci);
+    }
+    if (present("deploy")) {
+      checkDeploy(issues, value.deploy);
+    }
   }
   issues.throwIfAny(subject);
   const settings = value as Json;

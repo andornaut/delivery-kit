@@ -162,6 +162,32 @@ describe("validateProjectConfig", () => {
     },
   );
 
+  it("converts the removed minutes to the equivalent cron expression", () => {
+    const hint = (minutes: unknown) =>
+      issuesFor((c: Json) => {
+        c.schedule = { minutes };
+        delete c.cron;
+      })[0];
+    expect(hint(["10"])).toBe(
+      '/schedule: replaced by top-level cron in Delivery Kit 17; ["10"] becomes "10 * * * *"',
+    );
+    expect(hint(["00", "30"])).toBe(
+      '/schedule: replaced by top-level cron in Delivery Kit 17; ["00","30"] becomes "0,30 * * * *"',
+    );
+  });
+
+  it("reports problems in present sections when a required section is missing", () => {
+    const issues = issuesFor((c: Json) => {
+      c.schedule = { minutes: ["00"] };
+      delete c.cron;
+      c.gate = { image: "sha256:abc", install: "npm ci", steps: [] };
+    });
+    expect(issues).toContain("/cron: is required");
+    expect(
+      issues.some((issue) => issue.startsWith("/gate: replaced by an array of commands")),
+    ).toBe(true);
+  });
+
   it("names the problem in an invalid cron expression", () => {
     const cron = (value: unknown) => issuesFor((c: Json) => (c.cron = value));
     expect(cron("0 0 * * *")).toEqual([]);
