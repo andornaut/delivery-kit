@@ -1,11 +1,12 @@
-// Delivery events as Coordination Kit messages. Each event goes to its app ID and every
-// `delivery-workspace.json` `notify` address through the workspace's installed Coordination Kit CLI:
+// Delivery events as Coordination Kit messages. Each event goes to its app's recipients, the
+// top-level then the per-app `delivery-workspace.json` `notify` addresses, through the workspace's
+// installed Coordination Kit CLI:
 // `msg send --from delivery-kit --to ADDRESS --key KEY --body-file FILE`. The runner records each
 // message in the bus outbox first and a background loop sends it, retrying with bounded backoff.
 // A usage error (exit 2) or refusal (exit 3) is permanent: the runner parks that message instead.
 // Departures never wait for a send, and shutdown leaves pending messages for the next start.
-// Without `coordination-kit.json`, an installed CLI or a supported version, the runner sends
-// nothing and logs each event.
+// Without `coordination-kit.json`, an installed CLI, a supported version or any recipient, the
+// runner sends nothing and logs each event.
 import { spawn, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -245,7 +246,7 @@ interface MessagesOptions {
   readonly repo: string;
   /** The workspace root holding `coordination-kit.json` and the installed CLI. */
   readonly root: string;
-  /** Workspace-wide recipients in addition to the app itself. */
+  /** The app's recipients: the workspace `notify` list, then the app's. */
   readonly notify: readonly string[];
   readonly clock: Clock;
   readonly env: NodeJS.ProcessEnv;
@@ -272,9 +273,9 @@ export class DeliveryMessages {
     this.#completion = new Completion(options);
   }
 
-  /** The app and each notify address, once each. */
+  /** Each notify address, once each. */
   recipients(): string[] {
-    return [...new Set([this.#options.appId, ...this.#options.notify])];
+    return [...new Set(this.#options.notify)];
   }
 
   /** Check Coordination Kit once, at runner start, and start the send loop when it is usable. */
@@ -293,8 +294,11 @@ export class DeliveryMessages {
       }
       return;
     }
+    const recipients = this.recipients();
     log(
-      `bus: Coordination Kit ${messaging.version} messaging on; recipients ${this.recipients().join(", ")}`,
+      `bus: Coordination Kit ${messaging.version} messaging on; recipients ${
+        recipients.length === 0 ? "none; events are logged only" : recipients.join(", ")
+      }`,
     );
     if (signal !== undefined) {
       const send = (this.#options.send ?? ((cli) => cliSend({ cli, env, root })))(messaging.cli);
@@ -328,12 +332,13 @@ export class DeliveryMessages {
       this.#ids.add(id);
       this.#completion.record(event);
       const body = formatLine(event);
-      if (this.#messaging === undefined || "off" in this.#messaging) {
+      const recipients = this.recipients();
+      if (this.#messaging === undefined || "off" in this.#messaging || recipients.length === 0) {
         log(`bus: event not sent: ${body.trimEnd()}`);
         return true;
       }
       log(`bus: event ${body.trimEnd()}`);
-      for (const to of this.recipients()) {
+      for (const to of recipients) {
         enqueueMessage(paths, messageKey(id, to), body);
       }
       this.#dirty = true;

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -28,9 +28,24 @@ async function invoke(...argv: string[]) {
   return { code, err, out };
 }
 
+/** Set the top-level and per-app recipients in the fixture's delivery-workspace.json. */
+function notify(root: string, top: string[], apps: Record<string, string[]> = {}): void {
+  const path = join(root, "delivery-workspace.json");
+  const catalog = JSON.parse(readFileSync(path, "utf8")) as {
+    apps: Record<string, Record<string, unknown>>;
+    notify?: string[];
+  };
+  catalog.notify = top;
+  for (const [id, addresses] of Object.entries(apps)) {
+    catalog.apps[id]!.notify = addresses;
+  }
+  writeFixtureJson(path, catalog);
+}
+
 describe("check", () => {
   it("accepts delivery-workspace.json and every app without reading coordination-kit.json", async () => {
     const { root } = makeFixture();
+    notify(root, ["games-workspace"]);
     writeFileSync(join(root, "coordination-kit.json"), "not JSON\n");
     const result = await run(root, "check");
     expect(result).toEqual({
@@ -39,6 +54,26 @@ describe("check", () => {
       out:
         '{"schema": 1, "ok": true, "apps": [{"appId": "archies-dog-walks", "problems": []}, ' +
         '{"appId": "chibis-way-home", "problems": []}]}\n',
+    });
+  });
+
+  it("reports an app without recipients when Coordination Kit is configured", async () => {
+    const { root } = makeFixture();
+    expect((await run(root, "check")).code).toBe(EXIT_OK);
+    writeFileSync(join(root, "coordination-kit.json"), "{}\n");
+    notify(root, [], { "archies-dog-walks": ["archies-dog-walks/tech"] });
+    const result = await run(root, "check");
+    const file = join(root, "delivery-workspace.json");
+    const problem = `${file}: /apps/chibis-way-home/notify: no notify recipients; events are logged only`;
+    expect(result.code).toBe(EXIT_INVALID);
+    expect(result.err).toBe(`delivery-kit: ${problem}\n`);
+    expect(JSON.parse(result.out)).toEqual({
+      apps: [
+        { appId: "archies-dog-walks", problems: [] },
+        { appId: "chibis-way-home", problems: [problem] },
+      ],
+      ok: false,
+      schema: 1,
     });
   });
 

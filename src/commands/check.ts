@@ -1,22 +1,40 @@
 // check [APP]: validate the workspace configuration and each selected app configuration, and
 // print the outcome as one JSON line.
+import { join } from "node:path";
+
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
+import { isFile } from "../lib/files.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
+import { appRecipients, type DeliveryApp } from "../lib/workspace.ts";
+import { COORDINATION_KIT_CONFIG } from "../runner/messages.ts";
 import { hostedBranchProblem } from "../runner/post-push/hosted-config.ts";
 import { appLayout, type Layout, layoutOrExit, parseOrUsage } from "./game.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
 
+/** With Coordination Kit configured, an app without recipients would only log its events. */
+function recipientProblems(layout: Layout, app: DeliveryApp): string[] {
+  if (
+    appRecipients(layout.config, app).length > 0 ||
+    !isFile(join(layout.root, COORDINATION_KIT_CONFIG))
+  ) {
+    return [];
+  }
+  return [
+    `${layout.configFile}: /apps/${app.id}/notify: no notify recipients; events are logged only`,
+  ];
+}
+
 function checkGame(layout: Layout, game: string): string[] {
   const entry = appLayout(layout, game);
+  const problems = recipientProblems(layout, entry);
   let config: ProjectConfig;
   try {
     config = loadProjectConfig(entry.configFile);
   } catch (error) {
-    return [errorMessage(error)];
+    return [...problems, errorMessage(error)];
   }
-  const problems: string[] = [];
   const branchProblem = hostedBranchProblem(config);
   if (branchProblem !== undefined) {
     problems.push(`${entry.configFile}: /git/main: ${branchProblem}`);

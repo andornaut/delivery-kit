@@ -48,9 +48,10 @@ usage go to stderr with the exit codes below, and stdout stays empty unless note
 and the selected app configurations.
 It also compares Delivery Kit reusable workflow and action calls within
 `.github/workflows/` to the installed package's `SOURCE_COMMIT`. Use the same
-full commit SHA in each hosted call. It prints `{"schema": 1, "ok": BOOL, "apps": [...]}` with
-one `{"appId", "problems"}` entry per checked app, sorted by app ID, where `problems` lists
-each problem as text, and repeats each problem on stderr prefixed `delivery-kit:`. Any problem
+full commit SHA in each hosted call. When `coordination-kit.json` is at the workspace root, an
+app with no [`notify`](configuration.md#workspace-configuration) recipients is a problem. It
+prints `{"schema": 1, "ok": BOOL, "apps": [...]}` with one `{"appId", "problems"}` entry per
+checked app, sorted by app ID, where `problems` lists each problem as text, and repeats each problem on stderr prefixed `delivery-kit:`. Any problem
 exits 1. An unreadable or invalid `delivery-workspace.json` exits 1 with nothing on stdout, and
 an unknown `APP` exits 2.
 

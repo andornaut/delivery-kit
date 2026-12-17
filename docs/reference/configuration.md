@@ -13,7 +13,7 @@ settings. Use existing local Git and GitHub authentication for credentials.
   "appStateRoot": "var",
   "notify": ["games-workspace"],
   "apps": {
-    "example": { "name": "Example app", "path": "../example" }
+    "example": { "name": "Example app", "path": "../example", "notify": ["example/tech"] }
   }
 }
 ```
@@ -30,11 +30,19 @@ The default state root is `.delivery-kit`. Use `"appStateRoot": "var"` to retain
 an existing canonical `var/apps/<id>/bus/`. Keep the state root local to the
 workspace and the mutable state out of Git.
 
-The optional `notify` array lists Coordination Kit addresses, `APP` or
-`APP/ROLE`, that receive every app's delivery messages in addition to the
-app itself. Each address is a lowercase letter or digit followed by up to 63
-lowercase letters, digits or hyphens, with an optional `/ROLE` of the same
-form. Duplicates are invalid. The default is no workspace recipients.
+The optional top-level `notify` array lists Coordination Kit addresses, `APP`
+or `APP/ROLE`, that receive every app's delivery messages. The optional
+`apps.<id>.notify` array lists addresses that receive that app's messages.
+Each address is a lowercase letter or digit followed by up to 63 lowercase
+letters, digits or hyphens, with an optional `/ROLE` of the same form.
+Duplicates within a list are invalid. Both default to no recipients.
+
+An app's recipients are the top-level addresses, then its own, once each. The
+app ID is not added: Coordination Kit delivers `--to APP` to every role of the
+app, so name a role such as `example/tech` to reach one. An app with no
+recipients logs its events and sends nothing. With `coordination-kit.json`
+present, `check` reports `/apps/<id>/notify: no notify recipients; events are
+logged only`.
 
 `coordination-kit.json` can sit beside `delivery-workspace.json`. Each tool
 owns its configuration. When it is present and the workspace installs
@@ -106,7 +114,7 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
 - `reports`: `scheduledTicks` (a boolean) records a `scheduled-delivery-status` event at each
   scheduled minute. The display name comes from `apps.<id>.name`. The removed `project`,
   `recipient` and `workerParents` keys are rejected as unknown. Configure workspace-wide
-  recipients with `notify` in `delivery-workspace.json`.
+  and per-app recipients with `notify` in `delivery-workspace.json`.
 
 ### Games Workspace profile
 
