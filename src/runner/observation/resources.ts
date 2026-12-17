@@ -23,7 +23,7 @@ export function uptimeLine(seconds: number, loads: readonly number[]): string {
   return `up ${up},  load average: ${loads.map((load) => load.toFixed(2)).join(", ")}`;
 }
 
-export async function resourceReport(
+async function resourceReport(
   context: Pick<BusContext, "clock" | "config" | "exec" | "game" | "loadAverage">,
 ): Promise<string> {
   const lines = [

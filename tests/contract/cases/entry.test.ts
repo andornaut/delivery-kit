@@ -138,7 +138,6 @@ suite("entry", () => {
       const status = await execute(impl.status(ws));
       expect(status.code, status.stderr).toBe(0);
       expect(JSON.parse(status.stdout).coordination_kit).toEqual({
-        bundled: null,
         supported: ">=18.0.0 <19.0.0",
       });
       // Every runner case starts with no coordination-kit package in the game.

@@ -29,7 +29,6 @@ export interface Implementation {
   offer(ws: Workspace, branches: string[]): void;
   checkConfig(ws: Workspace): Command;
   status(ws: Workspace): Command;
-  resourceReport(ws: Workspace): Command;
   request(ws: Workspace, id: string): Command;
   run(ws: Workspace): Command;
 }

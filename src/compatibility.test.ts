@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { coordinationKitReport, COORDINATOR_CLI_RANGE, satisfies } from "./compatibility.ts";
+import { COORDINATOR_CLI_RANGE, satisfies } from "./compatibility.ts";
 
 describe("satisfies", () => {
   it("applies every comparator to plain releases only", () => {
@@ -29,15 +29,5 @@ describe("ranges", () => {
     ] as const) {
       expect(satisfies(COORDINATOR_CLI_RANGE, version), version).toBe(supported);
     }
-  });
-});
-
-describe("coordinationKitReport", () => {
-  it("reports an absent bundle and the supported range, read-only", () => {
-    expect(coordinationKitReport()).toEqual({
-      bundled: null,
-      supported: COORDINATOR_CLI_RANGE,
-    });
-    // The unit configuration defines the embedded version as the build does.
   });
 });

@@ -216,7 +216,7 @@ describe("app selection", () => {
     );
     const usage = { code: EXIT_USAGE, out: "" };
     expect(await run(root, "request", "--id", "retry")).toMatchObject(usage);
-    expect(await run(root, "runner", "run")).toMatchObject(usage);
+    expect(await run(root, "run")).toMatchObject(usage);
     expect(await run(root, "runner", "stop")).toMatchObject(usage);
   });
 
@@ -278,10 +278,10 @@ describe("dispatcher", () => {
     expect(failure).toMatchObject({ code: EXIT_USAGE, out: "" });
     expect(failure.err).toContain("runner.lock");
     expect(failure.err).not.toContain("--help");
-    expect(await run(root, "runner", ...args)).toEqual(failure);
-    expect(await invoke("runner", "run", "--help")).toMatchObject({
-      code: EXIT_OK,
-      out: expect.stringContaining("usage: delivery-kit runner run --app ID"),
+    expect(await run(root, "runner", ...args)).toMatchObject({ code: EXIT_USAGE, out: "" });
+    expect(await invoke("status", "--resources")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("Unknown option '--resources'"),
     });
   });
 
@@ -312,7 +312,7 @@ describe("dispatcher", () => {
     expect(group).toMatchObject({ code: EXIT_OK, err: "" });
     expect(group.out).toContain("runner start --app ID");
     expect(group.out).toContain("runner stop --app ID");
-    expect(group.out).toContain("runner run --app ID");
+    expect(group.out).not.toContain("runner run");
     expect(group.out).not.toContain("App operations:");
     expect(await invoke("help", "runner")).toEqual(group);
     expect(await invoke("runner", "stop", "--", "--help")).toMatchObject({
@@ -349,7 +349,7 @@ describe("dispatcher", () => {
     expect(help.code).toBe(EXIT_OK);
     expect(help.out).toContain("App operations:");
     expect(help.out).toContain("control --app ID --state enabled|paused --reason TEXT");
-    expect(help.out).toContain("status [--app ID] [--resources]");
+    expect(help.out).toContain("status [--app ID]");
     expect(help.out).toContain("check-config [--app ID]");
     expect(help.out).not.toContain("--game");
     expect(help.out).not.toContain("moved to coordination-kit");
@@ -374,6 +374,6 @@ describe("dispatcher", () => {
     const result = await run(root, "status", "--app", "archies-dog-walks", "--harness", "codex");
     expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
     expect(result.err).toContain("Unknown option '--harness'");
-    expect(result.err).toContain("usage: delivery-kit status [--app ID] [--resources]");
+    expect(result.err).toContain("usage: delivery-kit status [--app ID]");
   });
 });

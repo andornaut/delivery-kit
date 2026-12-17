@@ -118,7 +118,6 @@ describe("status report", () => {
     const { bus, lock } = controlledRunner();
     try {
       expect(statusReport(bus).coordination_kit).toEqual({
-        bundled: null,
         supported: ">=18.0.0 <19.0.0",
       });
     } finally {

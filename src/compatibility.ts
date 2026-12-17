@@ -10,11 +10,6 @@ export const COORDINATOR_CLI_RANGE = ">=18.0.0 <19.0.0";
 declare const __DK_VERSION__: string;
 /** The delivery-kit version the build embedded; source runs report "0.0.0-source". */
 export const VERSION = typeof __DK_VERSION__ === "string" ? __DK_VERSION__ : "0.0.0-source";
-/** Retain the status field for readers of older runner versions. */
-export function coordinationKitReport(): { readonly bundled: null; readonly supported: string } {
-  return { bundled: null, supported: COORDINATOR_CLI_RANGE };
-}
-
 type Release = readonly [number, number, number];
 
 /** A plain MAJOR.MINOR.PATCH release; prereleases and build metadata are not releases. */

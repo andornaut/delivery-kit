@@ -549,7 +549,7 @@ The next gate attempts to remove leftover containers for the app.
 ## Test overrides
 
 Two environment variables are test-only overrides for the contract harness, never configuration.
-`run` and `status --resources` honour them; an invalid value stops the command.
+`run` honours them. An invalid value stops the command.
 
 - `DELIVERY_KIT_TEST_CLOCK` names a JSON file `{epoch, realStartMs, speed, maxRealSleep?}`.
   Virtual time is `epoch` plus the sum of a `clock-offsets` file beside it (one number per line)

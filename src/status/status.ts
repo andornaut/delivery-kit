@@ -3,7 +3,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { coordinationKitReport } from "../compatibility.ts";
+import { COORDINATOR_CLI_RANGE } from "../compatibility.ts";
 import { errnoCode, fileSha256, readText, readTrimmed } from "../lib/files.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
 import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/control.ts";
@@ -282,7 +282,7 @@ export function statusReport(
       { identity, identityStatus: status, lockToken, loopHeld, running },
       readControl(paths),
     ),
-    coordination_kit: coordinationKitReport(),
+    coordination_kit: { supported: COORDINATOR_CLI_RANGE },
     coordinator_cli: coordinatorCli,
     deployment_receipt_blockers: deployment.blockers,
     drained: blockers.length === 0 && reporters.length === 0,

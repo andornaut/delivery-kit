@@ -15,11 +15,11 @@ import { VERSION } from "./compatibility.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
 import { errorMessage } from "./lib/values.ts";
 const APP_COMMANDS = ["status", "check-config", "request", "control"] as const;
-const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run"] as const;
+const RUNNER_COMMANDS = ["runner start", "runner stop"] as const;
 
 function commandLines(commands: readonly Command[]): string[] {
   return commands.flatMap((command) => [
-    ...synopsis(command).map((line) => `  ${line}`),
+    `  ${synopsis(command)}`,
     `      ${SPECS[command].summary}`,
   ]);
 }
@@ -60,7 +60,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   control,
   request,
   run,
-  "runner run": run,
   "runner start": runnerStart,
   "runner stop": runnerStop,
   status,
@@ -172,7 +171,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     code = await HANDLERS[command](io, root, rest);
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
-    if (command === "run" || command === "runner run") {
+    if (command === "run") {
       // The resident command handles argument errors before starting the runner.
       return EXIT_USAGE;
     }

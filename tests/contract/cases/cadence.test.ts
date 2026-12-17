@@ -216,10 +216,7 @@ suite("review cadence", () => {
         supported: true,
         version,
       });
-      // The former bundle field stays in the record for compatible readers.
-      expect(ws.readJson("runner.json").coordinationKitVersion).toBe(
-        report.coordination_kit!.bundled,
-      );
+      expect(report.coordination_kit).toEqual({ supported: RANGE });
     },
     CASE_TIMEOUT_MS,
   );

@@ -18,7 +18,7 @@ Decisions the cases assert:
 - CI poll interval: `ci.pollSeconds` must be at least 1; cases poll every second under the test clock.
 - Resource caps: `resources.maxWorkers` is an unknown key.
 - Invalid configuration: `check-config` exits 1 (`EXIT_INVALID`); usage errors exit 2.
-- Coordination Kit bundle. Delivery Kit installs no Coordination Kit package and reports its supported CLI range, `>=18.0.0 <19.0.0`.
+- Coordination Kit range. The status report includes the supported Coordination Kit CLI range, `>=18.0.0 <19.0.0`.
 - Coordinator CLI. The runner probes the installed CLI before dispatch, uses only `--app`, and requires `appId` in results. `status` reports the last observed identity and whether it is supported. A failed call or a malformed result leaves the outcome unconfirmed.
 - Installed CLI. A test-only preload records actual subprocess arguments. An in-range package receives `--app` for review and ingest and drains the app event log without quarantine. An out-of-range CLI defers before dispatch with `cli-version`.
 - COMPLETE projection. A gated departure with `deploy.mode` `none` ingests `gate_passed`, `push`, `ci_success` and `deploy_disabled`. The read-only Coordination Kit projection contains exactly one derived `bus.complete` record for the app and pushed SHA.

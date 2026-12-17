@@ -10,16 +10,15 @@ Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, 
 - `check-config` checks all configured apps when `--app` is omitted.
 - `status` uses the sole configured app when `--app` is omitted. In a multi-app workspace,
   use `--app ID`.
-  The same rules apply with `--resources`.
-- `run`, `runner run`, `runner start`, `runner stop`, `control`, and `request` require
+- `run`, `runner start`, `runner stop`, `control`, and `request` require
   `--app ID` even when the workspace contains one app. Omission is a usage error (exit 2).
 
 | Command                                                                     | Purpose                                                                                                                         |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `run --app ID`, `runner run --app ID`                                       | The resident runner for one app.                                                                                                |
+| `run --app ID`                                       | The resident runner for one app.                                                                                                |
 | `runner stop --app ID [--timeout SECONDS]`                                  | Wait until the app's runner is idle and drained, then stop it by signal.                                                        |
 | `runner start --app ID`                                                     | Start one detached resident runner for the app.                                                                                 |
-| `status [--app ID] [--resources]`                                           | Read-only runner identity, singleton, idle and drain report as one JSON line. `--resources` prints the resource report instead. |
+| `status [--app ID]`                                           | Read-only runner identity, singleton, idle and drain report as one JSON line. |
 | `control --app ID --state enabled\|paused --reason TEXT [--requester ROLE]` | Persist desired delivery control with its reason and requesting role.                                                           |
 | `check-config [--app ID]`                                                   | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity.       |
 | `request --app ID --id SAFE_ID`                                             | Record an operator-authorized one-off departure of the current local `main` HEAD. The runner performs it.                       |
@@ -76,7 +75,7 @@ See [Configuration](configuration.md#optional-coordinated-adapter) and
   the last seen coordinator CLI is in range, and `stale` when that token differs.
   `observer_adoption_reason` is null for `current` and otherwise one of `runner_not_current`,
   `log_unreadable`, `no_runner_started`, `token_differs`, `cli_unseen`, `cli_out_of_range` or
-  `not_ingested`; see [Observer adoption](runner.md#observer-adoption). `coordination_kit` retains the compatibility field with `bundled: null` and the supported app protocol range; see [Pin guard](runner.md#pin-guard).
+  `not_ingested`; see [Observer adoption](runner.md#observer-adoption). `coordination_kit` reports the supported app protocol range; see [Pin guard](runner.md#pin-guard).
   `coordinator_cli` reports the last coordinator CLI identity a seam result carried, from
   `bus/seam.json`: `{version, distSha256, seenAt, supported}`, where `supported` tests `version`
   against the workspace's supported CLI range, and every field is null before the runner has seen one; see

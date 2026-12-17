@@ -216,7 +216,6 @@ export const nodeImplementation: Implementation = {
     }),
   checkConfig: (ws) => command(ws, ["check-config"]),
   status: (ws) => command(ws, ["status"]),
-  resourceReport: (ws) => command(ws, ["status", "--resources"]),
   request: (ws, id) => command(ws, ["request", "--id", id]),
   run: (ws) => ({ ...command(ws, ["run"]), logFile: join(ws.state, "runner.log") }),
 };
