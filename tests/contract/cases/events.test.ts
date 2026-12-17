@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 
 import { expect } from "vitest";
 
-import { cli, execute, impl, type Resident, startRunner } from "../lib/adapter.ts";
+import { cli, execute, impl, type Resident, startRunner, startRunnerAt } from "../lib/adapter.ts";
 import { contract, EXIT_INVALID, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
 import { at } from "../lib/time.ts";
 import { type Workspace, writeJson } from "../lib/workspace.ts";
@@ -131,7 +131,8 @@ suite("events", () => {
     impl.offer(ws, []);
     writeJson(join(ws.workspaceRoot, "coordination-kit.json"), { schema: 1, review: "on" });
     const marker = trapCoordinationKit(ws);
-    const runner = start(ws);
+    // Hold the clock until the runner is armed so slow startup cannot skip the 00 slot.
+    const runner = await startRunnerAt(ws, at(59, 58), 30);
     try {
       await runner.until(
         () => ws.events().filter((event) => event.type === "scheduled-status").length >= 2,
