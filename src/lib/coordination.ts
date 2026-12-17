@@ -10,7 +10,9 @@ export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/di
 export const SUPPORTED_RANGE = ">=20.0.0 <21.0.0";
 const SUPPORTED_MAJOR = 20;
 const TIMEOUT_MS = 30_000;
-const EXIT_REFUSED = 3;
+/** The Coordination Kit CLI exit for a refusal, with a JSON `{"error": CODE}` stderr line. */
+export const EXIT_REFUSED = 3;
+const ERROR_CODE = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 /** Agent session identity; a child never inherits it, so the store attributes it to the sender. */
 const SESSION_ENV: ReadonlySet<string> = new Set(["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]);
 
@@ -54,7 +56,8 @@ export class CoordinationRefusal extends Error {
   }
 }
 
-function firstLine(text: string): string {
+/** The first line of trimmed `text`, bounded to 200 characters. */
+export function firstLine(text: string): string {
   return text.trim().split("\n")[0]?.slice(0, 200) ?? "";
 }
 
@@ -102,12 +105,15 @@ export function openCoordinationKit(env: NodeJS.ProcessEnv, root: string): Coord
   return { cli, root, version };
 }
 
-/** The `error` code of a Coordination Kit refusal's stderr, or undefined. */
-function refusalCode(stderr: string): string | undefined {
+/**
+ * The `error` code of a Coordination Kit refusal's stderr: the last line that is
+ * `{"error": CODE}` with a well-formed code, or undefined.
+ */
+export function refusalCode(stderr: string): string | undefined {
   for (const line of stderr.trim().split("\n").reverse()) {
     try {
       const error = (JSON.parse(line) as { error?: unknown } | null)?.error;
-      if (typeof error === "string") {
+      if (typeof error === "string" && ERROR_CODE.test(error)) {
         return error;
       }
     } catch {

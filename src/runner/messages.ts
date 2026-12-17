@@ -10,7 +10,13 @@
 import { spawn } from "node:child_process";
 
 import type { Clock } from "../lib/clock.ts";
-import { childEnv, type CoordinationKit } from "../lib/coordination.ts";
+import {
+  childEnv,
+  type CoordinationKit,
+  EXIT_REFUSED,
+  firstLine,
+  refusalCode,
+} from "../lib/coordination.ts";
 import { errorMessage, isoSeconds, SHA_PATTERN } from "../lib/values.ts";
 import { Completion } from "../state/completion.ts";
 import {
@@ -35,14 +41,8 @@ export const SENDER = "delivery-kit";
 export const RETRY_MIN_SECONDS = 5;
 export const RETRY_MAX_SECONDS = 300;
 const SEND_TIMEOUT_MS = 60_000;
-/** `msg send` exits: a usage error and a refusal with a JSON `{"error": CODE}` stderr line. */
+/** The `msg send` usage-error exit; a refusal exits EXIT_REFUSED. */
 const EXIT_USAGE = 2;
-const EXIT_REFUSED = 3;
-const ERROR_CODE = /^[a-z0-9][a-z0-9-]{0,63}$/u;
-
-function firstLine(text: string): string {
-  return text.trim().split("\n")[0]?.slice(0, 200) ?? "";
-}
 
 /** A send Coordination Kit refused for good: retrying the same key cannot succeed. */
 export interface Refusal {
@@ -65,21 +65,6 @@ export type SendOutcome =
   | { readonly refused: Refusal };
 
 export type Send = (message: PendingMessage, signal: AbortSignal) => Promise<SendOutcome>;
-
-/** The `error` code of a refusal's stderr, or null when no line is `{"error": CODE}`. */
-function refusalCode(stderr: string): string | null {
-  for (const line of stderr.trim().split("\n").reverse()) {
-    try {
-      const error = (JSON.parse(line) as { error?: unknown } | null)?.error;
-      if (typeof error === "string" && ERROR_CODE.test(error)) {
-        return error;
-      }
-    } catch {
-      // Not the JSON refusal line.
-    }
-  }
-  return null;
-}
 
 /** A bounded, printable first line of stderr for an operator record. */
 function excerpt(stderr: string): string {
@@ -107,7 +92,7 @@ export function sendOutcome(result: {
     }
   }
   if (status === EXIT_USAGE || status === EXIT_REFUSED) {
-    const error = status === EXIT_REFUSED ? refusalCode(stderr) : null;
+    const error = status === EXIT_REFUSED ? (refusalCode(stderr) ?? null) : null;
     return {
       refused: { error, exit: status, stderr: error === null ? excerpt(stderr) || null : null },
     };
