@@ -1,21 +1,23 @@
-// Apps addressed by Coordination Kit app ID: state in the checkout's .delivery-kit/bus, a shared
-// repository configured and kept outside the checkout, a Delivery Kit 14 bus moved into
-// .delivery-kit/bus, and usage errors for a missing APP and the removed path options.
+// Apps of a Coordination Kit root: one root runner delivers each app at its configured minute with
+// its bus in <root>/.delivery-kit/apps/<id>/bus, writes nothing into the app checkout, uses a
+// Delivery Kit 14 bus moved there, and rejects APP on the runner commands and the removed path
+// options.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { expect } from "vitest";
 
 import { cli, execute, impl, startRunner } from "../lib/adapter.ts";
-import { CASE_TIMEOUT_MS, contract, suite, workspaces } from "../lib/cases.ts";
+import { CASE_TIMEOUT_MS, contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
+import { nodeConfig } from "../lib/node-adapter.ts";
 import { admissionRef, commitWorkflow, serveDeployment } from "../lib/protected-delivery.ts";
 import { at } from "../lib/time.ts";
 import { type Workspace, writeJson } from "../lib/workspace.ts";
 
 function configure(ws: Workspace, minutes: string[]): void {
   ws.config.git = { main: "main", remote: "origin", github: `fixture/${ws.game}` };
-  ws.config.schedule = { minutes, timezone: "UTC" };
+  ws.config.schedule = { minutes };
   ws.config.deploy = { mode: "none" };
   ws.config.reports = { scheduledTicks: true };
 }
@@ -29,7 +31,7 @@ async function enable(ws: Workspace, reason: string): Promise<void> {
 async function status(ws: Workspace): Promise<Record<string, unknown>> {
   const result = await cli(ws, ["status"]);
   expect(result.code, result.stderr).toBe(0);
-  return JSON.parse(result.stdout) as Record<string, unknown>;
+  return (JSON.parse(result.stdout) as { apps: Record<string, unknown>[] }).apps[0]!;
 }
 
 function pushes(ws: Workspace) {
@@ -67,7 +69,7 @@ suite("apps", () => {
 
   contract("an operator resumes delivery at the configured minute", async () => {
     const ws = workspace({ deliveryState: null, game: "catalog" });
-    expect(ws.state).toBe(join(ws.repo, ".delivery-kit", "bus"));
+    expect(ws.state).toBe(join(ws.coordinationRoot, ".delivery-kit", "apps", "catalog", "bus"));
     configure(ws, ["17"]);
     ws.config.deploy = { mode: "cloudflare" };
     const head = commitWorkflow(ws);
@@ -75,13 +77,10 @@ suite("apps", () => {
     const check = await execute(impl.check(ws));
     expect(check.code, check.stderr).toBe(0);
     expect(JSON.parse(check.stdout)).toEqual({
-      appId: "catalog",
-      config: join(ws.repo, "delivery-kit.json"),
+      apps: [{ appId: "catalog", config: join(ws.repo, "delivery-kit.json"), problems: [] }],
       ok: true,
       problems: [],
-      repo: ws.repo,
       schema: 1,
-      state: ws.state,
     });
     const missing = await cli(ws, ["pause"]);
     expect(missing).toMatchObject({ code: 2, stdout: "" });
@@ -115,21 +114,11 @@ suite("apps", () => {
   });
 
   contract(
-    "a shared repository keeps its configuration and state outside the checkout",
+    "the root runner starts and stops without writing into the app checkout",
     async () => {
-      const ws = workspace({ external: true });
+      const ws = workspace();
       configure(ws, ["00"]);
       ws.setClock(at(1), 1);
-      expect(ws.configFile.startsWith(join(ws.dataHome, "delivery-kit", "projects"))).toBe(true);
-      expect(ws.state).toBe(join(dirname(ws.configFile), "bus"));
-      const check = await execute(impl.check(ws));
-      expect(check.code, check.stderr).toBe(0);
-      expect(JSON.parse(check.stdout)).toMatchObject({
-        appId: ws.game,
-        config: ws.configFile,
-        repo: ws.repo,
-        state: ws.state,
-      });
       let stopped = false;
       try {
         const started = await cli(ws, ["start"]);
@@ -145,83 +134,145 @@ suite("apps", () => {
         expect(stop.code, stop.stdout + stop.stderr).toBe(0);
         stopped = true;
       } finally {
-        if (!stopped && ws.exists("runner.identity.json")) {
+        const identity = join(ws.rootState, "runner.identity.json");
+        if (!stopped && existsSync(identity)) {
           try {
-            process.kill(Number(ws.readJson("runner.identity.json").pid), "SIGKILL");
+            process.kill(Number(JSON.parse(readFileSync(identity, "utf8")).pid), "SIGKILL");
           } catch {
             // Already gone.
           }
         }
       }
       expect(ws.exists("runner.json")).toBe(true);
-      expect(await status(ws)).toMatchObject({ config: ws.configFile, state: ws.state });
-      expect(existsSync(join(ws.repo, "delivery-kit.json"))).toBe(false);
-      expect(existsSync(join(ws.repo, ".delivery-kit"))).toBe(false);
-      expect(ws.git("status", "--porcelain", "--ignored", "--untracked-files=all")).toBe("");
+      expect(await status(ws)).toMatchObject({ state: ws.state });
+      // Only the app's own delivery-kit.json, which its maintainers commit, is new in the checkout.
+      expect(ws.git("status", "--porcelain", "--ignored", "--untracked-files=all")).toBe(
+        "?? delivery-kit.json",
+      );
     },
     CASE_TIMEOUT_MS,
   );
 
-  contract("a Delivery Kit 14 bus moved into the checkout is used unchanged", async () => {
-    const ws = workspace({ deliveryState: null, game: "catalog" });
-    configure(ws, ["42"]);
-    // A Delivery Kit 14 workspace kept this app's bus in var/apps/<id>/bus.
-    const old = join(ws.coordinationRoot, "var", "apps", ws.game, "bus");
-    rmSync(ws.state, { force: true, recursive: true });
-    mkdirSync(join(old, "npm-cache"), { recursive: true });
-    const updatedAt = "2026-11-09T20:00:00.000Z";
-    const desired = { state: "enabled", reason: "dk14", requester: null, updatedAt, revision: 1 };
-    writeJson(join(old, "delivery-control.json"), {
-      schema: 1,
-      revision: 1,
-      desired,
-      observed: null,
-      activities: {},
-    });
-    const key = "manual-release:2026-12.17_a";
-    const head = ws.git("rev-parse", "main");
-    const receipt = `${createHash("sha256").update(key).digest("hex")}.json`;
-    writeJson(join(old, "requests", receipt), { head, key, state: "pending" });
-    const earlier = `${"e".repeat(64)}:${ws.game}`;
-    writeJson(join(old, "outbox", `${earlier}.json`), { type: "push" });
-    writeFileSync(join(old, "events.jsonl"), '{"type":"push"}\n');
-    mkdirSync(dirname(ws.state), { recursive: true });
-    renameSync(old, ws.state);
-    const before = ws.read("events.jsonl");
+  contract(
+    "one root runner hosts every delivery app and a broken app leaves the others running",
+    async () => {
+      const ws = workspace();
+      configure(ws, ["00"]);
+      writeJson(ws.configFile, nodeConfig(ws));
+      // A second delivery app shares minute 00; a listed app without delivery-kit.json is ignored.
+      const second = join(ws.root, "second");
+      const plain = join(ws.root, "plain");
+      mkdirSync(plain);
+      writeJson(join(second, "delivery-kit.json"), { ...nodeConfig(ws), app: "second" });
+      ws.listApps({ [ws.game]: ws.repo, plain, second });
+      const shared = `schedule minute 00 is used by ${ws.game}, second`;
+      const check = await execute(impl.bare(ws, ["check"]));
+      expect(check.code).toBe(EXIT_INVALID);
+      expect(JSON.parse(check.stdout)).toMatchObject({
+        apps: [
+          { appId: ws.game, problems: [] },
+          { appId: "second", problems: [] },
+        ],
+        ok: false,
+        problems: [shared],
+      });
 
-    expect(await status(ws)).toMatchObject({ outbox_pending: 1, state: ws.state });
-    ws.holdClock(at(17));
-    const runner = startRunner(ws);
-    try {
-      await runner.until(
-        () =>
-          ws.readJson("requests", receipt).state === "finished" &&
-          ws.events().some((event) => event.type === "ci_success"),
-      );
-      await runner.until(() => earlier in ws.coordinationKitStore());
-      await drained(ws, runner);
-    } finally {
-      await runner.stop();
-    }
-    expect(ws.readJson("requests", receipt)).toMatchObject({ head, key, state: "finished" });
-    expect(ws.events().filter((event) => event.type === "attempt")).toMatchObject([
-      { appId: ws.game, key: `request-${key}` },
-    ]);
-    expectDelivery(ws, head, false);
-    expect(ws.read("events.jsonl")).toBe(before);
-    expect(ws.readJson("delivery-control.json").desired).toMatchObject({ reason: "dk14" });
-  });
+      writeJson(join(second, "delivery-kit.json"), { schema: 1 });
+      const rootLog = join(ws.rootState, "runner.log");
+      const runner = startRunner(ws);
+      try {
+        await runner.armed();
+        expect(readFileSync(rootLog, "utf8")).toMatch(
+          new RegExp(`delivery apps: ${ws.game}, second\n.*bus: second: not started: `, "su"),
+        );
+        const report = await execute(impl.bare(ws, ["status"]));
+        expect(report.code, report.stderr).toBe(0);
+        const { apps, runner: root } = JSON.parse(report.stdout) as {
+          apps: Record<string, unknown>[];
+          runner: Record<string, unknown>;
+        };
+        expect(root).toMatchObject({ runner_lock_held: true, state: ws.rootState });
+        expect(apps).toMatchObject([
+          { appId: ws.game, problems: [], runner_lock_held: true },
+          { appId: "second", problems: [expect.stringContaining("delivery-kit.json is invalid")] },
+        ]);
+      } finally {
+        await runner.stop();
+      }
+      expect(readFileSync(rootLog, "utf8")).toContain(`bus: ${ws.game}: stopped`);
+    },
+    CASE_TIMEOUT_MS,
+  );
 
-  contract("a missing APP and the removed path options are usage errors", async () => {
+  contract(
+    "a Delivery Kit 14 bus moved to <root>/.delivery-kit/apps/<id>/bus is used",
+    async () => {
+      const ws = workspace({ deliveryState: null, game: "catalog" });
+      configure(ws, ["42"]);
+      // A Delivery Kit 14 workspace kept this app's bus in var/apps/<id>/bus.
+      const old = join(ws.coordinationRoot, "var", "apps", ws.game, "bus");
+      rmSync(ws.state, { force: true, recursive: true });
+      mkdirSync(join(old, "npm-cache"), { recursive: true });
+      const updatedAt = "2026-11-09T20:00:00.000Z";
+      const desired = { state: "enabled", reason: "dk14", requester: null, updatedAt, revision: 1 };
+      writeJson(join(old, "delivery-control.json"), {
+        schema: 1,
+        revision: 1,
+        desired,
+        observed: null,
+        activities: {},
+      });
+      const key = "manual-release:2026-12.17_a";
+      const head = ws.git("rev-parse", "main");
+      const receipt = `${createHash("sha256").update(key).digest("hex")}.json`;
+      writeJson(join(old, "requests", receipt), { head, key, state: "pending" });
+      const earlier = `${"e".repeat(64)}:${ws.game}`;
+      writeJson(join(old, "outbox", `${earlier}.json`), { type: "push" });
+      writeFileSync(join(old, "events.jsonl"), '{"type":"push"}\n');
+      mkdirSync(dirname(ws.state), { recursive: true });
+      renameSync(old, ws.state);
+      const before = ws.read("events.jsonl");
+
+      expect(await status(ws)).toMatchObject({ outbox_pending: 1, state: ws.state });
+      ws.holdClock(at(17));
+      const runner = startRunner(ws);
+      try {
+        await runner.until(
+          () =>
+            ws.readJson("requests", receipt).state === "finished" &&
+            ws.events().some((event) => event.type === "ci_success"),
+        );
+        await runner.until(() => earlier in ws.coordinationKitStore());
+        await drained(ws, runner);
+      } finally {
+        await runner.stop();
+      }
+      expect(ws.readJson("requests", receipt)).toMatchObject({ head, key, state: "finished" });
+      expect(ws.events().filter((event) => event.type === "attempt")).toMatchObject([
+        { appId: ws.game, key: `request-${key}` },
+      ]);
+      expectDelivery(ws, head, false);
+      expect(ws.read("events.jsonl")).toBe(before);
+      expect(ws.readJson("delivery-control.json").desired).toMatchObject({ reason: "dk14" });
+    },
+  );
+
+  contract("APP on the runner commands and the removed path options are usage errors", async () => {
     const ws = workspace();
     configure(ws, ["00"]);
     const before = ws.list();
-    for (const words of [["status"], ["check"], ["start"], ["status", ws.game, "--repo", "."]]) {
+    for (const words of [
+      ["deliver"],
+      ["start", ws.game],
+      ["stop", ws.game],
+      ["status", ws.game, "--repo", "."],
+    ]) {
       const result = await execute(impl.bare(ws, words));
       expect(result, words.join(" ")).toMatchObject({ code: 2, stdout: "" });
     }
     for (const words of [
       ["status", "--state", "."],
+      ["check", "--config", "."],
       ["run", "--coordination-root", "."],
     ]) {
       expect(await cli(ws, words), words.join(" ")).toMatchObject({ code: 2, stdout: "" });

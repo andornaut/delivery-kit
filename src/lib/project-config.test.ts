@@ -153,16 +153,6 @@ describe("validateProjectConfig", () => {
       ["a missing app ID", (c: Json) => delete c.app, "/app"],
       ["an invalid app ID", (c: Json) => (c.app = "Archie"), "/app"],
       ["a missing display name", (c: Json) => delete c.name, "/name"],
-      [
-        "a missing time zone",
-        (c: Json) => delete section(c, "schedule").timezone,
-        "/schedule/timezone",
-      ],
-      [
-        "unknown time zones",
-        (c: Json) => (section(c, "schedule").timezone = "Mars/Base"),
-        "/schedule/timezone",
-      ],
       ["invalid deploy modes", (c: Json) => (section(c, "deploy").mode = "rsync"), "/deploy/mode"],
       [
         "the retired wrangler deploy mode",
@@ -207,6 +197,15 @@ describe("validateProjectConfig", () => {
     expect(issues).toEqual([
       "/schedule/departures: renamed to schedule.minutes in Delivery Kit 15",
       "/schedule/minutes: is required",
+    ]);
+  });
+
+  it("names the removal of schedule.timezone", () => {
+    const issues = issuesFor((c: Json) => {
+      section(c, "schedule").timezone = "America/Toronto";
+    });
+    expect(issues).toEqual([
+      "/schedule/timezone: removed in Delivery Kit 15; scheduled minutes use the system time zone",
     ]);
   });
 });

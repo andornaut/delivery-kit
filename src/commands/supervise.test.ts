@@ -27,8 +27,9 @@ it.each([
   ["runner", "stop", "--app", GAME],
   ["run", "--app", GAME],
   ["start", "--app", GAME],
-  ["run"],
-  ["stop", GAME, GAME],
+  ["run", GAME],
+  ["start", GAME],
+  ["stop", GAME],
 ])("rejects the removed or malformed form %j", async (...argv) => {
   const test = makeGame();
   const result = await cli({}, test.root, ...argv);
@@ -38,15 +39,14 @@ it.each([
 describe("run refusal", () => {
   it("exits with the distinct refusal status while another runner holds the lock", async () => {
     const test = makeGame();
-    // The CLI keeps the bus in the checkout, not the fixture's own bus directory.
-    const bus = busPaths(join(test.repo, ".delivery-kit", "bus"));
-    mkdirSync(join(test.repo, ".delivery-kit", "bus"), { recursive: true });
-    const holder = holdLock(bus.runnerLock);
+    const state = join(test.root, ".delivery-kit");
+    mkdirSync(state, { recursive: true });
+    const holder = holdLock(busPaths(state).runnerLock);
     try {
-      const result = await cli({}, test.root, "run", GAME);
+      const result = await cli({}, test.root, "run");
       expect(result).toEqual({
         code: EXIT_REFUSED,
-        err: "delivery-kit: a runner is already active\n",
+        err: "delivery-kit: a runner is already active for this Coordination Kit root\n",
         out: "",
       });
       expect(EXIT_REFUSED).not.toBe(EXIT_INVALID);
@@ -69,10 +69,9 @@ describe("stopTimeout", () => {
 
 describe("runArguments", () => {
   it("passes the absolute root and the --notify values to the detached runner", () => {
-    expect(runArguments("/ck", GAME, [])).toEqual(["run", GAME, "--root", "/ck"]);
-    expect(runArguments("/ck", GAME, ["games-workspace", "a/b"])).toEqual([
+    expect(runArguments("/ck", [])).toEqual(["run", "--root", "/ck"]);
+    expect(runArguments("/ck", ["games-workspace", "a/b"])).toEqual([
       "run",
-      GAME,
       "--root",
       "/ck",
       "--notify",

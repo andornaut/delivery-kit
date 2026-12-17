@@ -7,96 +7,98 @@ import { describe, expect, it } from "vitest";
 import { main } from "../cli.ts";
 import { PACKAGE } from "../compatibility.ts";
 import { holdLock } from "../lib/lock.ts";
-import {
-  beginDeliveryActivity,
-  claimDeliveryRunner,
-  setDesiredDelivery,
-  setObservedDelivery,
-} from "../state/control.ts";
 import { recordIdentity } from "../state/identity.ts";
 import { busPaths } from "../state/paths.ts";
 import { loadedIdentity } from "../state/pin.ts";
-import { fixtureApp, makeFixture } from "../testing/fixtures.ts";
-import { statusReport } from "./status.ts";
+import { makeFixture } from "../testing/fixtures.ts";
+import { runnerReport } from "./status.ts";
 
 const SOURCE = "a".repeat(40);
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 const unknownComparison = { cli_sha256: "unknown", source_commit: "unknown", version: "unknown" };
 const unknownEvidence = { cli_sha256: null, source_commit: null, version: null };
 
-function install(repo: string, version = "3.0.1", cli = "build A", source = SOURCE): string {
-  const root = join(repo, "node_modules", PACKAGE);
-  mkdirSync(join(root, "dist"), { recursive: true });
-  writeFileSync(join(root, "package.json"), JSON.stringify({ name: PACKAGE, version }));
-  writeFileSync(join(root, "SOURCE_COMMIT"), source);
-  writeFileSync(join(root, "dist", "cli.js"), cli);
-  return join(root, "dist", "cli.js");
+/** Install a Delivery Kit package at the root; returns its dist/cli.js. */
+function install(root: string, version = "3.0.1", cli = "build A", source = SOURCE): string {
+  const tool = join(root, "node_modules", PACKAGE);
+  mkdirSync(join(tool, "dist"), { recursive: true });
+  writeFileSync(join(tool, "package.json"), JSON.stringify({ name: PACKAGE, version }));
+  writeFileSync(join(tool, "SOURCE_COMMIT"), source);
+  writeFileSync(join(tool, "dist", "cli.js"), cli);
+  return join(tool, "dist", "cli.js");
 }
 
+/** A root runner holding both root locks with an identity recorded from the installed package. */
 function fixture() {
-  const { repos, root } = makeFixture();
-  const game = fixtureApp(repos["archies-dog-walks"]);
-  const bus = busPaths(game.busDir);
-  mkdirSync(bus.dir, { recursive: true });
-  const cli = install(game.repo);
-  const loaded = loadedIdentity(game.repo, "3.0.1", cli);
-  const runner = holdLock(bus.runnerLock);
-  const loop = holdLock(bus.loopLock);
-  const identity = recordIdentity(bus, {
+  const { root } = makeFixture();
+  const paths = busPaths(join(root, ".delivery-kit"));
+  mkdirSync(paths.dir, { recursive: true });
+  const cli = install(root);
+  const tool = join(root, "node_modules", PACKAGE);
+  const loaded = loadedIdentity("3.0.1", cli);
+  const runner = holdLock(paths.runnerLock);
+  const loop = holdLock(paths.loopLock);
+  const identity = recordIdentity(paths, {
     cliSha256: loaded.cliSha256,
-    config: game.configFile,
+    config: null,
     pid: 42,
     sourceCommit: loaded.sourceCommit,
-    toolRoot: join(game.repo, "node_modules", PACKAGE),
+    toolRoot: tool,
     version: loaded.version ?? "",
   });
   return {
-    bus,
-    game,
+    cli,
     identity,
     loop,
-    root,
-    report: () => statusReport(bus, game.repo),
+    paths,
     release: () => {
       loop.release();
       runner.release();
     },
+    report: () => runnerReport(paths, tool),
+    root,
+    tool,
   };
 }
 
-describe("status provenance", () => {
-  it("uses the game's installation and preserves the startup digest across package replacement", async () => {
+describe("root runner provenance", () => {
+  it("compares the startup digest with the package on disk across package replacement", async () => {
     const test = fixture();
     try {
-      install(test.root, "9.9.9", "caller build", "c".repeat(40));
       let out = "";
       let err = "";
       const code = await main(
-        { cwd: test.root, env: {}, err: (text) => (err += text), out: (text) => (out += text) },
-        ["status", "archies-dog-walks"],
+        {
+          cwd: test.root,
+          entry: test.cli,
+          env: {},
+          err: (text) => (err += text),
+          out: (text) => (out += text),
+        },
+        ["status"],
       );
       expect({ code, err }).toEqual({ code: 0, err: "" });
       const original = { cli_sha256: digest("build A"), source_commit: SOURCE, version: "3.0.1" };
-      expect(JSON.parse(out).provenance).toEqual({
+      expect(JSON.parse(out).runner.provenance).toEqual({
         archive: { reason: "no_independent_verification", status: "unknown" },
         comparison: { cli_sha256: "match", source_commit: "match", version: "match" },
         installed: original,
         resident: original,
         resident_status: "attested",
       });
-      const before = readFileSync(test.bus.identity, "utf8");
-      install(test.game.repo, "3.0.1", "build B");
+      const before = readFileSync(test.paths.identity, "utf8");
+      install(test.root, "3.0.1", "build B");
       expect(test.report().provenance).toMatchObject({
         comparison: { cli_sha256: "different", source_commit: "match", version: "match" },
-        resident: original,
         installed: { cli_sha256: digest("build B") },
+        resident: original,
       });
-      install(test.game.repo, "3.1.0", "build B", "b".repeat(40));
+      install(test.root, "3.1.0", "build B", "b".repeat(40));
       expect(test.report().provenance).toMatchObject({
         comparison: { cli_sha256: "different", source_commit: "different", version: "different" },
         resident: original,
       });
-      expect(readFileSync(test.bus.identity, "utf8")).toBe(before);
+      expect(readFileSync(test.paths.identity, "utf8")).toBe(before);
     } finally {
       test.release();
     }
@@ -107,22 +109,20 @@ describe("status provenance", () => {
     (startupDigest) => {
       const test = fixture();
       try {
-        const identity = JSON.parse(readFileSync(test.bus.identity, "utf8"));
+        const identity = JSON.parse(readFileSync(test.paths.identity, "utf8"));
         identity.cli_sha256 = startupDigest;
-        writeFileSync(test.bus.identity, JSON.stringify(identity));
+        writeFileSync(test.paths.identity, JSON.stringify(identity));
         writeFileSync(
-          test.bus.runnerJson,
+          test.paths.runnerJson,
           JSON.stringify({ cliSha256: digest("build A"), version: "3.0.1" }),
         );
         expect(test.report()).toMatchObject({
           identity_status: "current",
-          idle: true,
-          drained: true,
           provenance: {
             comparison: unknownComparison,
+            installed: { cli_sha256: digest("build A") },
             resident: unknownEvidence,
             resident_status: "unknown",
-            installed: { cli_sha256: digest("build A") },
           },
         });
       } finally {
@@ -131,106 +131,54 @@ describe("status provenance", () => {
     },
   );
 
-  it("keeps busy, reporter, stopped and unattested states separate from provenance matches", () => {
+  it("attests the resident only with both locks held under its identity token", () => {
     const test = fixture();
-    const store = { dir: test.bus.dir };
     try {
-      setDesiredDelivery(store, {
-        state: "enabled",
-        reason: "fixture",
-      });
-      const token = test.identity.token as string;
-      claimDeliveryRunner(store, token);
-      beginDeliveryActivity(store, token, { id: "batch", state: "checking", sha: SOURCE });
-      writeFileSync(test.bus.activeDeparture, "1\n");
-      // An unmigrated outbox is a reporter blocker.
-      mkdirSync(test.bus.legacyOutbox);
       expect(test.report()).toMatchObject({
-        idle: false,
-        drained: false,
-        idle_blockers: ["active_delivery"],
-        reporter_blockers: ["events_legacy_outbox"],
-        control: { observed: { state: "checking" }, observed_status: "current" },
-        provenance: { resident_status: "attested", comparison: { cli_sha256: "match" } },
+        identity: { pid: 42 },
+        provenance: { comparison: { cli_sha256: "match" }, resident_status: "attested" },
+        status: "running",
       });
       test.loop.release();
       expect(test.report()).toMatchObject({
-        runner_lock_held: true,
         loop_lock_held: false,
-        provenance: { resident_status: "unknown", comparison: unknownComparison },
+        provenance: { comparison: unknownComparison, resident_status: "unknown" },
+        runner_lock_held: true,
       });
-      writeFileSync(test.bus.runnerLock, "other-token\n");
+      writeFileSync(test.paths.runnerLock, "other-token\n");
       expect(test.report()).toMatchObject({
         identity_status: "unattested",
         provenance: { resident_status: "unknown" },
       });
       test.release();
       expect(test.report()).toMatchObject({
-        status: "not running",
         identity_status: "stale",
-        provenance: { resident_status: "unknown", comparison: unknownComparison },
-      });
-    } finally {
-      test.release();
-    }
-  });
-
-  it("reports an idle stopped singleton as unknown even with an attested stopped observation", () => {
-    const test = fixture();
-    try {
-      const store = { dir: test.bus.dir };
-      setDesiredDelivery(store, {
-        state: "enabled",
-        reason: "fixture",
-      });
-      const token = test.identity.token as string;
-      claimDeliveryRunner(store, token);
-      setObservedDelivery(store, token, { state: "stopped", sha: null });
-      test.release();
-      expect(test.report()).toMatchObject({
+        provenance: { comparison: unknownComparison, resident_status: "unknown" },
         status: "not running",
-        idle: true,
-        drained: true,
-        control: { observed_status: "current", observed: { state: "stopped" } },
-        provenance: {
-          resident_status: "unknown",
-          resident: unknownEvidence,
-          comparison: unknownComparison,
-        },
       });
     } finally {
       test.release();
     }
   });
 
-  it("does not treat package metadata or lock integrity as verified archive evidence", () => {
+  it("does not treat package metadata as verified archive evidence", () => {
     const test = fixture();
     try {
+      writeFileSync(join(test.tool, "SOURCE_COMMIT"), "not-a-commit");
       writeFileSync(
-        join(test.game.repo, "package-lock.json"),
-        JSON.stringify({
-          archiveVerified: true,
-          packages: { [`node_modules/${PACKAGE}`]: { integrity: "sha512-claimed" } },
-        }),
-      );
-      const installed = join(test.game.repo, "node_modules", PACKAGE);
-      writeFileSync(join(installed, "SOURCE_COMMIT"), "not-a-commit");
-      writeFileSync(
-        join(installed, "package.json"),
+        join(test.tool, "package.json"),
         JSON.stringify({ name: "wrong-package", version: "3.0.1" }),
       );
       expect(test.report().provenance).toMatchObject({
-        archive: { status: "unknown", reason: "no_independent_verification" },
-        installed: { source_commit: null, version: null },
+        archive: { reason: "no_independent_verification", status: "unknown" },
         comparison: { cli_sha256: "match", source_commit: "unknown", version: "unknown" },
+        installed: { source_commit: null, version: null },
       });
-      const absent = join(test.root, "no-installation");
-      expect(statusReport(test.bus, absent).provenance).toMatchObject({
-        installed: unknownEvidence,
+      expect(runnerReport(test.paths, undefined).provenance).toMatchObject({
         comparison: unknownComparison,
+        installed: unknownEvidence,
       });
-      const report = test.report().provenance;
-      expect(report.resident.source_commit).toBe(SOURCE);
+      expect(test.report().provenance.resident.source_commit).toBe(SOURCE);
     } finally {
       test.release();
     }

@@ -7,6 +7,7 @@ import { type Clock, systemClock } from "../lib/clock.ts";
 import type { CoordinationKit } from "../lib/coordination.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
+import { systemTimeZone } from "../lib/time.ts";
 import { type EventType, type RunnerStarted, startedDetail } from "../state/events.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";
 import { DeliveryMessages } from "./messages.ts";
@@ -48,6 +49,8 @@ export interface BusContext {
   readonly base: string;
   /** Load average source, injectable for tests. */
   readonly loadAverage: () => number;
+  /** The IANA time zone of scheduled minutes and log stamps: the system time zone. */
+  readonly timezone: string;
   /** The resident's shutdown signal for independently grouped transports. */
   readonly signal?: AbortSignal;
   /** Start the in-runner CI watch for a pushed SHA. */
@@ -72,7 +75,7 @@ function busEvents(messages: DeliveryMessages, gameName: string): Events {
   };
 }
 
-function fileLog(path: string): (line: string) => void {
+export function fileLog(path: string): (line: string) => void {
   return (line) => appendFileSync(path, `${line}\n`, { mode: 0o600 });
 }
 
@@ -86,6 +89,7 @@ interface ContextOptions {
   readonly loadAverage?: () => number;
   readonly startCi?: (sha: string) => void;
   readonly signal?: AbortSignal;
+  readonly timezone?: string;
 }
 
 export function busContext(
@@ -124,6 +128,7 @@ export function busContext(
     paths,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     startCi: options.startCi ?? ((sha) => log(`bus: no CI watcher in this process for ${sha}`)),
+    timezone: options.timezone ?? systemTimeZone(),
   };
 }
 

@@ -1,24 +1,28 @@
-// Argument parsing and app resolution shared by every command: the APP positional resolves to its
-// checkout through Coordination Kit, then to its delivery-kit.json and state directory.
+// Argument parsing and root resolution shared by every command: the Coordination Kit root lists
+// the apps, and an APP positional names one of them.
+import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { type AppLocation, type DeliveryApp, loadApp, locateApp } from "../lib/app.ts";
+import { type AppLocation, type DeliveryApp, deliveryApps, loadApp, namedApp } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_REFUSED, EXIT_USAGE, type Io } from "../lib/cli.ts";
 import {
-  appCheckout,
   type CoordinationKit,
   CoordinationRefusal,
   openCoordinationKit,
+  roleList,
+  type RoleListing,
 } from "../lib/coordination.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { APP_ID, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage, MESSAGE_ADDRESS } from "../lib/values.ts";
+import { toolRootOf } from "../state/pin.ts";
 import { type Command, commandUsage, SPECS } from "./spec.ts";
 
 export type Values = Readonly<Record<string, string | readonly string[] | boolean | undefined>>;
 
 export interface ParsedArgs {
-  readonly app: string;
+  /** The APP positional, or undefined when the command takes none or it is omitted. */
+  readonly app: string | undefined;
   readonly values: Values;
 }
 
@@ -34,22 +38,23 @@ export function option(values: Values, name: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** Parse a command's options and its one APP positional. Throws on a usage error. */
+/** Parse a command's options and its APP positional, if it takes one. Throws on a usage error. */
 export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
+  const spec = SPECS[command];
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     args,
-    options: SPECS[command].options,
+    options: spec.options,
     strict: true,
   });
-  const [app, extra] = positionals;
+  const [app, extra] = spec.app === "none" ? [undefined, positionals[0]] : positionals;
   if (extra !== undefined) {
     throw new Error(`unexpected argument: ${extra}`);
   }
-  if (app === undefined) {
+  if (app === undefined && spec.app === "required") {
     throw new Error(`${command} requires APP`);
   }
-  if (!APP_ID.test(app)) {
+  if (app !== undefined && !APP_ID.test(app)) {
     throw new Error(`APP ${app}: must be an app ID`);
   }
   const parsed = values as Values;
@@ -72,53 +77,105 @@ export function parseOrUsage(io: Io, command: Command, args: string[]): ParsedAr
 }
 
 /** Print a resolution failure: a refusal as one JSON line (exit 3), anything else as exit 1. */
-export function resolutionFailure(io: Io, app: string, error: unknown): number {
+export function resolutionFailure(io: Io, app: string | undefined, error: unknown): number {
   if (error instanceof CoordinationRefusal) {
-    io.err(`${dumpsJson({ app, error: error.code })}\n`);
+    io.err(
+      `${dumpsJson(app === undefined ? { error: error.code } : { app, error: error.code })}\n`,
+    );
     return EXIT_REFUSED;
   }
   io.err(`delivery-kit: ${errorMessage(error)}\n`);
   return EXIT_INVALID;
 }
 
-export interface LocatedApp {
+/** The Coordination Kit at a root and its `role list`. */
+export interface OpenRoot {
   readonly kit: CoordinationKit;
-  readonly location: AppLocation;
+  readonly listing: RoleListing;
 }
 
-/** Resolve APP through the Coordination Kit at `root` to its paths. Throws on a problem. */
-export function locate(io: Io, root: string, app: string): LocatedApp {
+/** Open the Coordination Kit at `root` and read its apps. Throws on a problem. */
+export function openRoot(io: Io, root: string): OpenRoot {
   const kit = openCoordinationKit(io.env, root);
-  return { kit, location: locateApp(io.env, appCheckout(io.env, kit, app)) };
+  return { kit, listing: roleList(io.env, kit) };
 }
 
-export interface ResolvedCommand extends LocatedApp, ParsedArgs {
-  readonly game: DeliveryApp;
-  readonly config: ProjectConfig;
-}
-
-/** Parse a command and load its app, or print the problem and return a code. */
-export function resolveCommand(
+/** Parse a command and open its root, or print the problem and return a code. */
+export function parseAndOpen(
   io: Io,
   root: string,
   command: Command,
   args: string[],
-): ResolvedCommand | number {
+): (OpenRoot & ParsedArgs) | number {
   const parsed = parseOrUsage(io, command, args);
   if (typeof parsed === "number") {
     return parsed;
   }
-  let located: LocatedApp;
   try {
-    located = locate(io, root, parsed.app);
+    return { ...parsed, ...openRoot(io, root) };
   } catch (error) {
     return resolutionFailure(io, parsed.app, error);
   }
+}
+
+export interface ResolvedApp extends OpenRoot {
+  readonly app: string;
+  readonly values: Values;
+  readonly location: AppLocation;
+  readonly game: DeliveryApp;
+  readonly config: ProjectConfig;
+}
+
+/** Parse a command with a required APP and load that app, or print the problem and return a code. */
+export function resolveApp(
+  io: Io,
+  root: string,
+  command: Command,
+  args: string[],
+): ResolvedApp | number {
+  const opened = parseAndOpen(io, root, command, args);
+  if (typeof opened === "number") {
+    return opened;
+  }
+  const app = opened.app as string;
+  let location: AppLocation;
   try {
-    const { app: game, config } = loadApp(located.location, parsed.app);
-    return { ...parsed, ...located, config, game };
+    location = namedApp(opened.listing, app);
+  } catch (error) {
+    return resolutionFailure(io, app, error);
+  }
+  try {
+    const { app: game, config } = loadApp(location);
+    return { ...opened, app, config, game, location };
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
+  }
+}
+
+/** The package directory of the running CLI, or undefined when it is unknown. */
+export function runningToolRoot(io: Io): string | undefined {
+  if (io.entry === undefined || io.entry === "") {
+    return undefined;
+  }
+  try {
+    return toolRootOf(realpathSync(io.entry));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The named app, or every delivery app without a name; throws a resolution failure. */
+export function selectedApps(listing: RoleListing, app: string | undefined): AppLocation[] {
+  return app === undefined ? deliveryApps(listing) : [namedApp(listing, app)];
+}
+
+/** The problem loading an app's delivery-kit.json, as a list. */
+export function configProblems(location: AppLocation): string[] {
+  try {
+    loadApp(location);
+    return [];
+  } catch (error) {
+    return [errorMessage(error)];
   }
 }

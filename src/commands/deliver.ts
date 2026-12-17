@@ -6,11 +6,11 @@ import { spawnExec } from "../lib/exec.ts";
 import { errorMessage } from "../lib/values.ts";
 import { captureRequest } from "../runner/departure/requests.ts";
 import { busPaths } from "../state/paths.ts";
-import { option, resolveCommand } from "./app.ts";
+import { option, resolveApp } from "./app.ts";
 import { commandUsage } from "./spec.ts";
 
 export const deliver: Handler = async (io, root, args) => {
-  const resolved = resolveCommand(io, root, "deliver", args);
+  const resolved = resolveApp(io, root, "deliver", args);
   if (typeof resolved === "number") {
     return resolved;
   }

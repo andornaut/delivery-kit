@@ -44,7 +44,7 @@ function quiet(ws: Workspace, ci = false): void {
   ws.config = {
     schema: 1,
     git: { main: "main", remote: "origin", github: ci ? "owner/game" : "" },
-    schedule: { minutes: ["00"], timezone: "UTC" },
+    schedule: { minutes: ["00"] },
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     deploy: { mode: "none", skipPattern: "" },
@@ -57,7 +57,7 @@ function quiet(ws: Workspace, ci = false): void {
 async function report(ws: Workspace): Promise<Report> {
   const result = await execute(impl.status(ws));
   expect(result.code, result.stderr).toBe(0);
-  return JSON.parse(result.stdout) as Report;
+  return (JSON.parse(result.stdout) as { apps: Report[] }).apps[0]!;
 }
 
 async function started(ws: Workspace): Promise<Resident> {

@@ -6,12 +6,12 @@ import { describe, expect, it } from "vitest";
 
 import { installFakeCoordinationKit } from "../testing/coordination.ts";
 import {
-  appCheckout,
   childEnv,
   COORDINATION_KIT_CLI,
   CoordinationRefusal,
   coordinationRoot,
   openCoordinationKit,
+  roleList,
   supportedVersion,
 } from "./coordination.ts";
 
@@ -69,21 +69,25 @@ describe("openCoordinationKit", () => {
   });
 });
 
-describe("appCheckout", () => {
-  it("reads the app's path from role list and refuses an unknown or pathless app", () => {
+describe("roleList", () => {
+  it("reads the root and each app's path, resolving relative paths against the root", () => {
     const root = scratch();
     installFakeCoordinationKit(root, { "no-path": null, relative: "games/relative", solo: "/s" });
     const kit = openCoordinationKit({}, root);
-    expect(appCheckout({}, kit, "solo")).toBe("/s");
-    expect(appCheckout({}, kit, "relative")).toBe(join(root, "games", "relative"));
-    expect(refusal(() => appCheckout({}, kit, "missing"))).toBe("unknown-app");
-    expect(refusal(() => appCheckout({}, kit, "no-path"))).toBe("app-path-missing");
+    expect(roleList({}, kit)).toEqual({
+      apps: [
+        { app: "no-path", path: null },
+        { app: "relative", path: join(root, "games", "relative") },
+        { app: "solo", path: "/s" },
+      ],
+      root,
+    });
   });
 
   it("passes on Coordination Kit's refusal code", () => {
     const root = scratch();
     installFakeCoordinationKit(root, { solo: "/s" }, { config: false });
     const kit = openCoordinationKit({}, root);
-    expect(refusal(() => appCheckout({}, kit, "solo"))).toBe("config-missing");
+    expect(refusal(() => roleList({}, kit))).toBe("config-missing");
   });
 });

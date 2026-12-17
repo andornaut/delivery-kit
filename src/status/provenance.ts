@@ -1,5 +1,5 @@
-// Compare token-attested startup evidence with the game's current installation.
-import { installedIdentity } from "../state/pin.ts";
+// Compare the root runner's token-attested startup evidence with the Delivery Kit package on disk.
+import { packageIdentity } from "../state/pin.ts";
 
 interface Evidence {
   readonly cli_sha256: string | null;
@@ -42,21 +42,14 @@ function compare(resident: string | null, installed: string | null): Comparison 
 }
 
 export function provenanceReport(
-  repo: string | undefined,
+  toolRoot: string | undefined,
   attestation: Attestation,
 ): ProvenanceReport {
   const { identity, identityStatus, loopHeld } = attestation;
   const startup = evidence(identity);
   const attested = identityStatus === "current" && loopHeld && startup.cli_sha256 !== null;
   const resident = attested ? startup : evidence(null);
-  let current = null;
-  if (repo !== undefined) {
-    try {
-      current = installedIdentity(repo);
-    } catch {
-      // A malformed or uninstalled archive selection provides no installed identity.
-    }
-  }
+  const current = toolRoot === undefined ? null : packageIdentity(toolRoot);
   const installed = evidence(
     current === null
       ? null

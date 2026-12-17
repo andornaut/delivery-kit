@@ -111,7 +111,8 @@ async function departAdmitted(context: BusContext, options: DepartOptions): Prom
       return 1;
     }
     const now = context.clock.now();
-    const { minutes, timezone } = context.config.schedule;
+    const { minutes } = context.config.schedule;
+    const { timezone } = context;
     const slot = latestScheduledSlot(timezone, minutes, now);
     const attempt: Attempt = {
       activity,
@@ -281,7 +282,7 @@ async function waitForLoad(context: BusContext, attempt: Attempt): Promise<boole
       context.log(
         `${attempt.when} bus: load at or above ${limit}; re-checking every ` +
           `${LOAD_RECHECK_SECONDS} seconds until ` +
-          `${stamp(context.config.schedule.timezone, attempt.loadDeadline)}`,
+          `${stamp(context.timezone, attempt.loadDeadline)}`,
       );
     }
     // Sequential re-checks are the mechanism.
@@ -357,7 +358,6 @@ async function pushHead(
 
 /** A range that changes only DOCS_PREFIX paths: push the exact SHA without a gate; never deploy. */
 async function pushDocs(context: BusContext, attempt: Attempt, head: string): Promise<number> {
-  const { config } = context;
   const reason = `every changed path is under ${DOCS_PREFIX}`;
   context.log(`${attempt.when} bus delivers main ${head}; ${reason}: no gate, no deployment`);
   context.events.emit(
@@ -375,7 +375,7 @@ async function pushDocs(context: BusContext, attempt: Attempt, head: string): Pr
     "push",
     head,
     [
-      `${stamp(config.schedule.timezone, context.clock.now())} delivered exact pushed SHA ${head}: main;`,
+      `${stamp(context.timezone, context.clock.now())} delivered exact pushed SHA ${head}: main;`,
       "docs-only range, gate skipped; CI pending; no deployment.",
     ].join(" "),
   );
@@ -493,7 +493,7 @@ async function gateAndPush(
     "push",
     head,
     [
-      `${stamp(config.schedule.timezone, context.clock.now())} delivered exact pushed SHA ${head}: main;`,
+      `${stamp(context.timezone, context.clock.now())} delivered exact pushed SHA ${head}: main;`,
       "full gate passed; CI pending; deployment pending.",
     ].join(" "),
   );

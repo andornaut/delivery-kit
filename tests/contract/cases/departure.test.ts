@@ -1,6 +1,7 @@
 // Scheduled departures use real Git identity with controlled remote, Docker and GitHub
 // behaviour. Every case drives `run` under the virtual clock.
 import { mkdirSync, readFileSync, rmdirSync } from "node:fs";
+import { join } from "node:path";
 import { expect } from "vitest";
 
 import { execute, impl, type Resident, startRunner, startRunnerAt } from "../lib/adapter.ts";
@@ -32,7 +33,6 @@ function copiedOut(ws: Workspace): string[] {
 function bus(ws: Workspace, options: { minutes?: string[]; github?: string } = {}): void {
   ws.config.schedule = {
     minutes: options.minutes ?? EVERY_MINUTE,
-    timezone: "America/Toronto",
   };
   ws.config.git = { main: "main", remote: "origin", github: options.github ?? "fixture/project" };
 }
@@ -371,7 +371,7 @@ suite("departure", () => {
   );
 
   contract(
-    "run accepts no departure arguments and enforces singleton runner and loop locks",
+    "run accepts no departure arguments and enforces singleton root and app runner locks",
     async () => {
       const ws = workspace();
       bus(ws);
@@ -391,6 +391,18 @@ suite("departure", () => {
         expect(result.code).toBe(EXIT_REFUSED);
       } finally {
         await runner.release();
+      }
+      // The root runner's own lock refuses a second root runner before any app starts.
+      mkdirSync(ws.rootState, { recursive: true });
+      const root = await hold(join(ws.rootState, "runner.lock"));
+      try {
+        const result = await execute(impl.run(ws), { timeoutMs: 10_000 });
+        expect(result.code).toBe(EXIT_REFUSED);
+        expect(result.stderr).toContain(
+          "a runner is already active for this Coordination Kit root",
+        );
+      } finally {
+        await root.release();
       }
       expect(containers(ws)).toEqual([]);
     },

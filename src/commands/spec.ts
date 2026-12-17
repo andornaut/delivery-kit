@@ -5,16 +5,25 @@ import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
 const NOTIFY = { notify: { multiple: true, type: "string" } } as const;
 const NOTIFY_DETAILS =
-  "Each event goes to APP's default role. Each --notify ADDR (APP or APP/ROLE) adds a recipient.";
+  "Each event goes to its app's default role. Each --notify ADDR (APP or APP/ROLE) adds a recipient.";
 
-/** Every command is a top-level verb whose one positional is the Coordination Kit app ID. */
+/** Whether a command takes the APP positional: always, optionally (one app or every app), or never. */
+export type AppArity = "none" | "optional" | "required";
+
+/**
+ * Every command is a top-level verb. APP is a Coordination Kit app ID; the runner commands act on
+ * the one root runner and take no APP.
+ */
 export const SPECS = {
   check: {
-    arguments: "APP",
+    app: "optional",
+    arguments: "[APP]",
+    details: "With no APP, check every delivery app of the root and the schedule across them.",
     options: {},
-    summary: "validate the app's delivery-kit.json and hosted workflow pins",
+    summary: "validate delivery-kit.json and hosted workflow pins",
   },
   deliver: {
+    app: "required",
     arguments: "APP --key KEY",
     details:
       "KEY is 1 to 256 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'.\n" +
@@ -23,44 +32,52 @@ export const SPECS = {
     summary: "record a user-authorized one-off delivery of the current local main HEAD",
   },
   pause: {
+    app: "required",
     arguments: "APP --reason TEXT",
-    details: "Admitted work finishes; the runner starts no new delivery until resume.",
+    details: "Admitted work finishes; the runner starts no new delivery for the app until resume.",
     options: { reason: { type: "string" } },
-    summary: "pause new deliveries for the app without stopping its runner",
+    summary: "pause new deliveries for the app without stopping the runner",
   },
   resume: {
+    app: "required",
     arguments: "APP [--reason TEXT]",
-    details: "The runner admits scheduled and requested deliveries again.",
+    details: "The runner admits scheduled and requested deliveries for the app again.",
     options: { reason: { type: "string" } },
     summary: "resume deliveries for the app",
   },
   run: {
-    arguments: "APP [--notify ADDR]...",
+    app: "none",
+    arguments: "[--notify ADDR]...",
     details: NOTIFY_DETAILS,
     options: NOTIFY,
-    summary: "run the app's resident delivery runner in the foreground",
+    summary: "run the root runner for every delivery app in the foreground",
   },
   start: {
-    arguments: "APP [--notify ADDR]...",
+    app: "none",
+    arguments: "[--notify ADDR]...",
     details: `${NOTIFY_DETAILS}\nThe detached runner gets the absolute --root and the same --notify values.`,
     options: NOTIFY,
-    summary: "start one detached runner for the app",
+    summary: "start the detached root runner",
   },
   status: {
-    arguments: "APP",
+    app: "optional",
+    arguments: "[APP]",
+    details: "With no APP, report every delivery app of the root.",
     options: {},
-    summary: "print the app's read-only runner and delivery status",
+    summary: "print the read-only runner and delivery status",
   },
   stop: {
-    arguments: "APP [--timeout SECONDS]",
+    app: "none",
+    arguments: "[--timeout SECONDS]",
     details: `The default timeout is ${STOP_TIMEOUT_SECONDS} seconds.`,
     options: { timeout: { type: "string" } },
-    summary: "wait until the app's runner is idle and drained, then stop it",
+    summary: "wait until every app is idle and drained, then stop the root runner",
   },
 } as const satisfies Readonly<
   Record<
     string,
     {
+      readonly app: AppArity;
       readonly arguments: string;
       readonly details?: string;
       readonly options: NonNullable<ParseArgsConfig["options"]>;

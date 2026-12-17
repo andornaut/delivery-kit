@@ -10,7 +10,7 @@ function minimal(ws: Workspace): void {
   ws.config = {
     schema: 1,
     git: { main: "main", remote: "origin", github: "" },
-    schedule: { minutes: ["00"], timezone: "UTC" },
+    schedule: { minutes: ["00"] },
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     deploy: { mode: "none", skipPattern: "" },
@@ -89,18 +89,30 @@ suite("entry", () => {
     expect(ws.calls()).toEqual([]);
   });
 
+  contract("check names the removal of schedule.timezone", async () => {
+    const ws = workspace();
+    minimal(ws);
+    ws.config.schedule = { minutes: ["00"], timezone: "America/Toronto" };
+    const result = await execute(impl.check(ws));
+    expect(result.code).toBe(EXIT_INVALID);
+    expect(result.stderr).toContain(
+      "/schedule/timezone: removed in Delivery Kit 15; scheduled minutes use the system time zone",
+    );
+    expect(ws.calls()).toEqual([]);
+  });
+
   contract("check names schedule.minutes for the renamed schedule.departures key", async () => {
     const ws = workspace();
     minimal(ws);
-    ws.config.schedule = { departures: ["00"], timezone: "UTC" };
+    ws.config.schedule = { departures: ["00"] };
     const result = await execute(impl.check(ws));
     const renamed = "/schedule/departures: renamed to schedule.minutes in Delivery Kit 15";
     expect(result.code).toBe(EXIT_INVALID);
     expect(result.stderr).toContain(renamed);
     expect(JSON.parse(result.stdout)).toMatchObject({
-      appId: ws.game,
+      apps: [{ appId: ws.game, problems: [expect.stringContaining(renamed)] }],
       ok: false,
-      problems: [expect.stringContaining(renamed)],
+      problems: [],
       schema: 1,
     });
     expect(ws.calls()).toEqual([]);

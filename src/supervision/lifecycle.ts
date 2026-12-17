@@ -1,12 +1,11 @@
-// Start one detached runner or signal the existing runner after it drains.
+// Start the root's one detached runner, or signal it once every app is idle and drained.
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { sleepMs } from "../lib/clock.ts";
 import { ensureDir } from "../lib/files.ts";
-import { type BusPaths, legacyOutboxIssue } from "../state/paths.ts";
-import { statusReport } from "../status/status.ts";
+import type { BusPaths } from "../state/paths.ts";
 
 /** Default `stop --timeout`, in seconds. */
 export const STOP_TIMEOUT_SECONDS = 900;
@@ -16,7 +15,7 @@ export const START_WAIT_SECONDS = 30;
 export const EXIT_WAIT_SECONDS = 150;
 const POLL_MS = 1000;
 
-/** The summary each status poll needs; statusReport provides it. */
+/** The summary each status poll needs: the root runner's locks and identity, and every app's drain. */
 export interface RunnerStatus {
   readonly runner_lock_held: boolean;
   readonly loop_lock_held: boolean;
@@ -46,13 +45,13 @@ interface SpawnSpec {
   /** The CLI arguments: `run` and its options. */
   readonly args: readonly string[];
   readonly cwd: string;
-  /** bus/runner.out: the runner's stdout and stderr are appended here. */
+  /** runner.out in the root state: the runner's stdout and stderr are appended here. */
   readonly output: string;
   readonly env: NodeJS.ProcessEnv;
 }
 
+/** The root runner's state paths. */
 export interface Target {
-  readonly appId: string;
   readonly paths: BusPaths;
 }
 
@@ -60,7 +59,7 @@ function running(report: RunnerStatus): boolean {
   return report.runner_lock_held || report.loop_lock_held;
 }
 
-/** The PID bus/runner.json records, or null when it is absent or unreadable. */
+/** The PID runner.json records, or null when it is absent or unreadable. */
 function recordedPid(paths: BusPaths): number | null {
   try {
     const value = JSON.parse(readFileSync(paths.runnerJson, "utf8")) as { pid?: unknown };
@@ -82,7 +81,6 @@ function holdsIdentity(report: RunnerStatus, pid: number): boolean {
 
 interface StopResult {
   readonly schema: 1;
-  readonly appId: string;
   readonly pid: number | null;
   readonly method: "signal" | "none";
   readonly stopped: boolean;
@@ -115,12 +113,8 @@ export async function stopRunner(
   target: Target,
   timeoutSeconds: number = STOP_TIMEOUT_SECONDS,
 ): Promise<StopResult> {
-  const { appId, paths } = target;
-  const result = (fields: Omit<StopResult, "appId" | "schema">): StopResult => ({
-    appId,
-    schema: 1,
-    ...fields,
-  });
+  const { paths } = target;
+  const result = (fields: Omit<StopResult, "schema">): StopResult => ({ schema: 1, ...fields });
   const deadline = lifecycle.now() + timeoutSeconds * 1000;
   let report = lifecycle.status();
   for (;;) {
@@ -162,7 +156,7 @@ export async function stopRunner(
 
 interface StartResult {
   readonly schema: 1;
-  readonly appId: string;
+  readonly started: true;
   readonly pid: number;
   readonly method: "spawn";
   readonly status: {
@@ -174,28 +168,22 @@ interface StartResult {
 export class StartRefused extends Error {}
 
 /**
- * Refuse startup while either lock is held, when a deployment receipt is unreadable or invalid,
- * or when the legacy outbox check fails. Spawn the given CLI detached.
+ * Refuse startup while either root lock is held or when a deployment receipt is unreadable or
+ * invalid. Spawn the given CLI detached.
  * Resolve once both locks and a current runner.json identity attest startup, within START_WAIT_SECONDS.
  */
 export async function startRunner(
   lifecycle: Lifecycle,
   target: Target & { readonly spawn: Omit<SpawnSpec, "output"> },
 ): Promise<StartResult> {
-  const { appId, paths } = target;
+  const { paths } = target;
   const report = lifecycle.status();
   if (running(report)) {
-    throw new StartRefused(`a runner for ${appId} is already running; nothing started`);
+    throw new StartRefused("the root runner is already running; nothing started");
   }
   const blockers = report.deployment_receipt_blockers;
   if (blockers.length > 0) {
-    throw new StartRefused(
-      `cannot verify deployment receipts for ${appId}; ${blockers.join("; ")}`,
-    );
-  }
-  const legacy = legacyOutboxIssue(paths);
-  if (legacy !== undefined) {
-    throw new StartRefused(legacy.detail);
+    throw new StartRefused(`cannot verify deployment receipts; ${blockers.join("; ")}`);
   }
   if (!lifecycle.fileExists(target.spawn.cliPath)) {
     throw new StartRefused(`${target.spawn.cliPath} is missing`);
@@ -213,10 +201,10 @@ export async function startRunner(
       child.pid === pid;
     if (up) {
       return {
-        appId,
         method: "spawn",
         pid,
         schema: 1,
+        started: true,
         status: { idle: report.idle, running: true },
       };
     }
@@ -233,8 +221,8 @@ export async function startRunner(
   }
 }
 
-/** The production seams. */
-export function systemLifecycle(paths: BusPaths, repo: string): Lifecycle {
+/** The production seams, with `status` reporting the root runner. */
+export function systemLifecycle(status: () => RunnerStatus): Lifecycle {
   return {
     fileExists: existsSync,
     kill: (pid, signal) => process.kill(pid, signal),
@@ -263,6 +251,6 @@ export function systemLifecycle(paths: BusPaths, repo: string): Lifecycle {
         closeSync(output);
       }
     },
-    status: () => statusReport(paths, repo) as unknown as RunnerStatus,
+    status,
   };
 }

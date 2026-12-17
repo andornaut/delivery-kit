@@ -11,7 +11,7 @@ export function reportScheduledTick(context: BusContext, slot: number, detail: s
   context.events.emit(
     "scheduled-delivery-status",
     String(slot),
-    `${stamp(context.config.schedule.timezone, slot)} scheduled delivery: ${detail}`,
+    `${stamp(context.timezone, slot)} scheduled delivery: ${detail}`,
   );
 }
 

@@ -179,7 +179,7 @@ function dockerFilesystem(root: string) {
 function fixture() {
   const appFixture = makeFixture();
   roots.push(appFixture.base);
-  const game = fixtureApp(appFixture.repos["archies-dog-walks"]);
+  const game = fixtureApp(appFixture.root, appFixture.repos["archies-dog-walks"]);
   git(game.repo, ["init", "--template=", "--initial-branch=main"]);
   writeFileSync(join(game.repo, ".gitignore"), "dist/\nnode_modules/\n");
   writeFileSync(join(game.repo, "source.txt"), "first source\n");

@@ -15,7 +15,8 @@ interface IdentityInput {
   readonly pid: number;
   readonly version: string;
   readonly sourceCommit: string | null;
-  readonly config: string;
+  /** The app's delivery-kit.json, or null for the root runner. */
+  readonly config: string | null;
   readonly toolRoot: string;
   /** Epoch nanoseconds; injectable for tests. */
   readonly startedNs?: bigint;
@@ -33,7 +34,7 @@ export function recordIdentity(paths: BusPaths, input: IdentityInput): Record<st
   const identity = {
     cli_sha256: input.cliSha256 ?? null,
     config: input.config,
-    config_sha256: fileSha256(input.config),
+    config_sha256: input.config === null ? null : fileSha256(input.config),
     coordination_kit_version: input.coordinationKitVersion ?? null,
     pid: input.pid,
     source_commit: input.sourceCommit,

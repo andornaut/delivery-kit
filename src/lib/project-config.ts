@@ -12,7 +12,6 @@ import {
   checkName,
   checkObject,
   checkString,
-  checkTimezone,
   Issues,
   type Json,
 } from "./validate.ts";
@@ -33,10 +32,8 @@ export interface ProjectConfig {
   readonly name: string;
   readonly git: { readonly main: string; readonly remote: string; readonly github: string };
   readonly schedule: {
-    /** The minutes past each hour, `00` to `59`, of scheduled deliveries. */
+    /** The minutes past each hour, `00` to `59`, of scheduled deliveries, in system local time. */
     readonly minutes: readonly string[];
-    /** The IANA timezone of the scheduled minutes. */
-    readonly timezone: string;
   };
   /**
    * Any image and any install command: a Node-only image with `npm ci` is as valid as any other.
@@ -101,14 +98,21 @@ function checkGit(issues: Issues, value: unknown): void {
 }
 
 function checkSchedule(issues: Issues, value: unknown): void {
-  // The renamed key gets a pointer to its new name instead of an unknown-key report.
+  // A renamed or removed key gets a pointer instead of an unknown-key report.
   const renamed = isRecord(value) && Object.hasOwn(value, "departures");
   if (renamed) {
     issues.add("/schedule/departures", "renamed to schedule.minutes in Delivery Kit 15");
   }
+  const zoned = isRecord(value) && Object.hasOwn(value, "timezone");
+  if (zoned) {
+    issues.add(
+      "/schedule/timezone",
+      "removed in Delivery Kit 15; scheduled minutes use the system time zone",
+    );
+  }
   const shape = {
-    optional: renamed ? ["departures"] : [],
-    required: ["minutes", "timezone"],
+    optional: [...(renamed ? ["departures"] : []), ...(zoned ? ["timezone"] : [])],
+    required: ["minutes"],
   };
   if (checkObject(issues, "/schedule", shape, value)) {
     if (checkArray(issues, "/schedule/minutes", { nonEmpty: true, unique: true }, value.minutes)) {
@@ -116,7 +120,6 @@ function checkSchedule(issues: Issues, value: unknown): void {
         checkString(issues, `/schedule/minutes/${index}`, MINUTE_PATTERN, minute),
       );
     }
-    checkTimezone(issues, "/schedule/timezone", value.timezone);
   }
 }
 

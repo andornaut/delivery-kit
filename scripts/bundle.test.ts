@@ -31,13 +31,13 @@ describe("dist/cli.js", () => {
     expect(execFileSync(cli, ["--version", "--json"], { encoding: "utf8" })).toBe(
       `{"version": "${version}"}\n`,
     );
-    const run = spawnSync(cli, ["run"], { encoding: "utf8" });
+    const run = spawnSync(cli, ["deliver"], { encoding: "utf8" });
     expect([run.status, run.stderr]).toEqual([
       2,
       [
-        "delivery-kit: run requires APP",
-        "usage: delivery-kit run APP [--notify ADDR]...",
-        "Hint: Run delivery-kit run --help for accepted syntax.",
+        "delivery-kit: deliver requires APP",
+        "usage: delivery-kit deliver APP --key KEY",
+        "Hint: Run delivery-kit deliver --help for accepted syntax.",
         "",
       ].join("\n"),
     ]);

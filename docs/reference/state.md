@@ -10,14 +10,19 @@ the Coordination Kit root's ignored `.coordination-kit/` directory.
 - `handoffs/<scope>/` for checkpoints the registry references.
 - `reviews/` for review and inbox snapshots, health history, acknowledgements and retentions.
 
-Delivery Kit stores each app's bus in `<checkout>/.delivery-kit/bus/` beside the checkout's
-`delivery-kit.json`, or in `bus/` under the external project root for a
-[shared repository](configuration.md#shared-repository). `status` and `check` print the
-absolute path as `state`. The bus ignores files it does not use, so a Delivery Kit 14 bus moved
-there keeps its control, receipts, outbox and runner records
-([Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150)).
+Delivery Kit keeps all of its state in `<root>/.delivery-kit/`, where `<root>` is the `root`
+that Coordination Kit `role list` reports (a real path). Ignore it in the root repository with
+`.delivery-kit/`, or `/.*-kit/` for every kit's state.
 
-The bus holds `runner.lock`, `loop.lock`, `departure.lock`,
+- The root runner keeps `runner.lock`, `loop.lock`, `runner.json`, `runner.identity.json`,
+  `runner.log` and `runner.out` (the output of a root runner that `start` spawned) directly in
+  `<root>/.delivery-kit/`. `status` prints the path as `runner.state`.
+- Each delivery app's bus is `<root>/.delivery-kit/apps/<id>/bus/`. `status` prints the absolute
+  path as the app's `state`. The bus ignores files it does not use, so a Delivery Kit 14 bus
+  moved there keeps its control, receipts, outbox and runner records
+  ([Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150)).
+
+The app bus holds `runner.lock`, `loop.lock`, `departure.lock`,
 `active-departure` (the running delivery's start epoch, empty when none), `gate-failed/`,
 disposable detached `gate-<sha>` worktrees, `gate-logs/`, `ci/`, `deploy/`,
 `deploy-pending`, `last-push*`, `last-deploy*` (including `last-deploy-disabled.sha`, the last
@@ -29,7 +34,9 @@ record),
 ([delivery request receipts](#delivery-request-receipts) and `requests.lock`),
 `runner.json`, `runner.identity.json`,
 `resources.log`,
-`runner.log`, `runner.out` (the output of a runner that `start` spawned), `codex-bus.pid` (the runner's PID), `delivery-control.json` and `control.lock`.
+`runner.log` (the app runner's log), `codex-bus.pid` (the runner's PID), `delivery-control.json`
+and `control.lock`. The app runner runs in the root runner's process, so its `runner.json` and
+`runner.identity.json` name the root runner's PID.
 
 Event files from earlier releases (`events.jsonl`, `events.cursor`, `events.quarantine.jsonl`,
 `events.<epoch>.jsonl` and `events.imported-<epoch>/`) stay untouched and are ignored. An
@@ -61,7 +68,7 @@ for retirement and the current configuration pointer.
 
 Durable record replacement uses a temporary file, file fsync, rename and directory fsync. Outbox
 messages use the same procedure, and their removal syncs the directory. Locks use
-`flock(1)`. Runners load `delivery-kit.json` from the app repository. Gates also create
+`flock(1)`. App runners load `delivery-kit.json` from the app checkout. Gates also create
 detached worktrees and use a Docker cache volume.
 
 ## Desired and observed delivery control
@@ -94,7 +101,7 @@ closed until explicitly initialized or repaired. A legacy installation never bec
 implicitly. Readiness probes, candidates and blockers remain separate from desired control;
 none creates a competing control file or implies permission to deliver.
 
-`status APP` includes a `control` object:
+Each `apps[]` entry of `status` includes a `control` object:
 
 | Field                                 | Content                                                                                      |
 | ------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -145,12 +152,9 @@ matches neither its key's SHA-256 nor its key, is invalid.
 
 ## Repository writes
 
-Apart from gate runs, Delivery Kit changes only these parts of the app repository:
+Apart from gate runs, Delivery Kit writes nothing into an app checkout except Git metadata:
 
-- In-checkout configuration keeps the bus in the ignored `.delivery-kit/` directory.
 - Each delivery adds and later removes a detached gate worktree under the bus, which writes Git's
   worktree metadata under `.git/worktrees/`.
 - A push of the exact commit updates the remote-tracking ref for `git.main` in `.git`, and a
   Cloudflare admission pushes an admission tag to the remote.
-
-With a shared repository's external configuration the working tree stays clean.

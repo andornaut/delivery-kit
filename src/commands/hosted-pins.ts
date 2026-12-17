@@ -7,13 +7,15 @@ import { parse } from "yaml";
 
 import { errnoCode } from "../lib/files.ts";
 import { errorMessage, isRecord, SHA_PATTERN } from "../lib/values.ts";
-import { installedIdentity } from "../state/pin.ts";
 
 const DELIVERY_REFERENCE =
   /^andornaut\/delivery-kit\/\.github\/(?:actions|workflows)\/[^@]+(?:@(.*))?$/iu;
 
-/** Check reusable workflow and action calls in the app's hosted workflows. */
-export function hostedPinProblems(repo: string): string[] {
+/**
+ * Check reusable workflow and action calls in the app's hosted workflows against `source`, the
+ * SOURCE_COMMIT of the Delivery Kit package running the check.
+ */
+export function hostedPinProblems(source: string | null, repo: string): string[] {
   const directory = join(repo, ".github", "workflows");
   let names: string[];
   try {
@@ -54,9 +56,8 @@ export function hostedPinProblems(repo: string): string[] {
   if (references.length === 0) {
     return problems;
   }
-  const source = installedIdentity(repo).sourceCommit;
   if (source === null) {
-    return [...problems, `${repo}: installed Delivery Kit has no exact SOURCE_COMMIT`];
+    return [...problems, "the running Delivery Kit has no exact SOURCE_COMMIT"];
   }
   for (const { file, revision } of references) {
     if (!SHA_PATTERN.test(revision) || revision !== source) {

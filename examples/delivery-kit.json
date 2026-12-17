@@ -3,7 +3,7 @@
   "app": "catalog",
   "name": "Catalog",
   "git": { "main": "main", "remote": "origin", "github": "owner/catalog" },
-  "schedule": { "minutes": ["00"], "timezone": "America/Toronto" },
+  "schedule": { "minutes": ["00"] },
   "gate": {
     "image": "node:24.21.0",
     "install": "npm ci",

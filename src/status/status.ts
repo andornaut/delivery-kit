@@ -42,10 +42,10 @@ function configStatus(identity: Record<string, unknown>): "changed" | "loaded" |
 }
 
 interface StatusReport {
+  readonly deployment_receipt_blockers: readonly string[];
   readonly drained: boolean;
   readonly idle: boolean;
   readonly idle_blockers: string[];
-  readonly provenance: ProvenanceReport;
   readonly reporter_blockers: string[];
   readonly [key: string]: unknown;
 }
@@ -199,11 +199,39 @@ export function controlReport(
   };
 }
 
+/** The root runner's singleton and identity report, with its provenance against `toolRoot`. */
+export function runnerReport(
+  paths: BusPaths,
+  toolRoot: string | undefined,
+): {
+  readonly identity: { readonly pid: number | null } | null;
+  readonly identity_status: IdentityStatus;
+  readonly loop_lock_held: boolean;
+  readonly provenance: ProvenanceReport;
+  readonly runner_lock_held: boolean;
+  readonly status: "not running" | "running";
+} {
+  const running = lockHeld(paths.runnerLock);
+  const read = readIdentity(paths);
+  const identity = read === "unreadable" ? null : read;
+  const status = identityStatus(running, readTrimmed(paths.runnerLock), read);
+  const loopHeld = lockHeld(paths.loopLock);
+  return {
+    identity:
+      identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null },
+    identity_status: status,
+    loop_lock_held: loopHeld,
+    provenance: provenanceReport(toolRoot, { identity, identityStatus: status, loopHeld }),
+    runner_lock_held: running,
+    status: running ? "running" : "not running",
+  };
+}
+
 /**
- * The status report, read only from bus/. The last push needs a CI record, because every 1.x game
- * watches CI.
+ * The app status report, read only from its bus. The last push needs a CI record, because every
+ * app watches CI.
  */
-export function statusReport(paths: BusPaths, repo?: string): StatusReport {
+export function statusReport(paths: BusPaths): StatusReport {
   const running = lockHeld(paths.runnerLock);
   const read = readIdentity(paths);
   const identity = read === "unreadable" ? null : read;
@@ -280,7 +308,6 @@ export function statusReport(paths: BusPaths, repo?: string): StatusReport {
     loop_lock_held: loopHeld,
     outbox_parked: parkedCount(paths),
     outbox_pending: pendingCount(paths),
-    provenance: provenanceReport(repo, { identity, identityStatus: status, loopHeld }),
     reporter_blockers: reporters,
     runner_lock_held: running,
     status: running ? "running" : "not running",

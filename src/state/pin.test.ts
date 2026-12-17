@@ -1,92 +1,65 @@
-import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { expect, it } from "vitest";
 
-import { deliveryInstallation, pinMismatch } from "./pin.ts";
+import { loadedIdentity, packageIdentity, recordPin, toolRootOf } from "./pin.ts";
 
-const LOADED = {
-  cliSha256: "a".repeat(64),
-  integrity: "sha512-loaded",
-  sourceCommit: "c".repeat(40),
-  version: "8.3.0",
-};
-
-it("resolves the app checkout's archive pin and refuses an altered archive", () => {
-  const repo = mkdtempSync(join(tmpdir(), "delivery-archive-pin-"));
-  try {
-    const archive = "selected archive";
-    const sha256 = createHash("sha256").update(archive).digest("hex");
-    const scope = join(repo, "node_modules", "@andornaut");
-    const selection = join(".ck-tools", "delivery-kit", sha256, "package");
-    const installed = join(scope, selection);
-    const cliPath = join(installed, "dist", "cli.js");
-    const archivePath = join(installed, "..", "archive.tgz");
-    mkdirSync(join(installed, "dist"), { recursive: true });
-    symlinkSync(selection, join(scope, "delivery-kit"));
-    writeFileSync(archivePath, archive);
-    writeFileSync(cliPath, "export {};\n");
-    writeFileSync(join(installed, "SOURCE_COMMIT"), `${LOADED.sourceCommit}\n`);
-    writeFileSync(
-      join(installed, "package.json"),
-      JSON.stringify({ name: "@andornaut/delivery-kit", version: LOADED.version }),
-    );
-    writeFileSync(
-      join(repo, "tool-pins.json"),
-      JSON.stringify({
-        packages: {
-          "@andornaut/delivery-kit": {
-            archive: `delivery-kit-${LOADED.version}.tgz`,
-            sha256,
-            sourceCommit: LOADED.sourceCommit,
-            version: LOADED.version,
-          },
-        },
-        schema: 1,
-      }),
-    );
-
-    const selectionResult = deliveryInstallation(repo);
-    expect(selectionResult).toMatchObject({
-      archive: true,
-      cliPath,
-      identity: { integrity: `sha256-${sha256}`, sourceCommit: LOADED.sourceCommit },
-    });
-    writeFileSync(archivePath, "altered archive");
-    expect(() => deliveryInstallation(repo)).toThrow("does not match its archive pin");
-    rmSync(join(repo, "tool-pins.json"));
-    expect(() => deliveryInstallation(repo)).toThrow("has no Delivery Kit pin");
-  } finally {
-    rmSync(repo, { force: true, recursive: true });
+function install(version: string, source: string | null): string {
+  const root = mkdtempSync(join(tmpdir(), "delivery-kit-package-"));
+  mkdirSync(join(root, "dist"));
+  writeFileSync(join(root, "dist", "cli.js"), "export {};\n");
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({ name: "@andornaut/delivery-kit", version }),
+  );
+  if (source !== null) {
+    writeFileSync(join(root, "SOURCE_COMMIT"), `${source}\n`);
   }
+  return root;
+}
+
+it("reads a package's version, CLI digest and source commit from disk", () => {
+  const source = "c".repeat(40);
+  const root = install("15.0.0", source);
+  const cli = join(root, "dist", "cli.js");
+  expect(toolRootOf(cli)).toBe(root);
+  const identity = packageIdentity(root);
+  expect(identity).toEqual({
+    cliSha256: expect.stringMatching(/^[a-f0-9]{64}$/u),
+    sourceCommit: source,
+    version: "15.0.0",
+  });
+  expect(loadedIdentity("15.0.0", cli)).toEqual(identity);
+  expect(packageIdentity(install("15.0.0", "not a sha"))).toMatchObject({ sourceCommit: null });
+  expect(packageIdentity(join(root, "missing"))).toEqual({
+    cliSha256: null,
+    sourceCommit: null,
+    version: null,
+  });
 });
 
-describe("pinMismatch", () => {
-  it("accepts an installation with the same version, bundle digest and integrity", () => {
-    expect(pinMismatch(LOADED, { ...LOADED })).toBeUndefined();
-    // The source commit is metadata, not part of the pin.
-    expect(pinMismatch(LOADED, { ...LOADED, sourceCommit: null })).toBeUndefined();
-  });
-
-  it.each([{ version: "8.4.0" }, { cliSha256: "b".repeat(64) }, { integrity: null }])(
-    "reports %j as a mismatch",
-    (change) => {
-      expect(pinMismatch(LOADED, { ...LOADED, ...change })).toBeDefined();
+it("records runner.json with the retired integrity field null", () => {
+  const root = install("15.0.0", null);
+  const file = join(root, "runner.json");
+  recordPin(
+    file,
+    { cliPath: "/cli.js", pid: 42, startedAt: 1_800_000_000 },
+    {
+      cliSha256: "a".repeat(64),
+      sourceCommit: null,
+      version: "15.0.0",
     },
   );
-
-  it("describes both sides and keys the event by their descriptions", () => {
-    const installed = { ...LOADED, cliSha256: null, integrity: null, version: "8.4.0" };
-    const loaded = `8.3.0 (cli ${"a".repeat(12)}, integrity sha512-loaded)`;
-    const other = "8.4.0 (cli missing, integrity missing)";
-    expect(pinMismatch(LOADED, installed)).toEqual({
-      detail:
-        `Runner pin mismatch: loaded ${loaded}, installed ${other}; the runner finishes on the ` +
-        "loaded code until a controlled idle replacement.",
-      key: createHash("sha256").update(`${loaded} -> ${other}`).digest("hex"),
-      logLine: `bus: pin mismatch: loaded ${loaded}, installed ${other}; finishing on the loaded code`,
-    });
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+    cliPath: "/cli.js",
+    cliSha256: "a".repeat(64),
+    coordinationKitVersion: null,
+    integrity: null,
+    pid: 42,
+    schema: 1,
+    startedAt: "2027-01-15T08:00:00.000Z",
+    version: "15.0.0",
   });
 });

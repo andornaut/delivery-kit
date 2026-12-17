@@ -1,16 +1,19 @@
-// run APP: the resident delivery runner for one app.
-import { EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
+// run: the root runner for every delivery app of the Coordination Kit root, in the foreground.
+import { deliveryApps, kitStateDir } from "../lib/app.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
 import { testOptions } from "../lib/overrides.ts";
 import { busContext } from "../runner/context.ts";
-import { RunnerRefused, runRunner } from "../runner/run.ts";
-import { notifyAddresses, resolveCommand } from "./app.ts";
+import { RootStopped, runRoot } from "../runner/root.ts";
+import { RunnerRefused } from "../runner/run.ts";
+import { busPaths } from "../state/paths.ts";
+import { notifyAddresses, parseAndOpen } from "./app.ts";
 
 export const run: Handler = async (io, root, args) => {
-  const resolved = resolveCommand(io, root, "run", args);
-  if (typeof resolved === "number") {
-    return resolved;
+  const opened = parseAndOpen(io, root, "run", args);
+  if (typeof opened === "number") {
+    return opened;
   }
-  const { config, game, kit, values } = resolved;
+  const { kit, listing, values } = opened;
   const routing = { kit, notify: notifyAddresses(values) };
   const controller = new AbortController();
   let exit = EXIT_OK;
@@ -23,13 +26,21 @@ export const run: Handler = async (io, root, args) => {
   process.once("SIGINT", onInt);
   process.once("SIGTERM", onTerm);
   try {
-    await runRunner({ signal: controller.signal }, (startCi, signal) =>
-      busContext({ ...testOptions(io.env), env: io.env, signal, startCi }, routing, game, config),
+    await runRoot(
+      { signal: controller.signal },
+      busPaths(kitStateDir(listing)),
+      deliveryApps(listing),
+      (game, config, startCi, signal) =>
+        busContext({ ...testOptions(io.env), env: io.env, signal, startCi }, routing, game, config),
     );
   } catch (error) {
     if (error instanceof RunnerRefused) {
       io.err(`delivery-kit: ${error.message}\n`);
       return EXIT_REFUSED;
+    }
+    if (error instanceof RootStopped) {
+      io.err(`delivery-kit: ${error.message}\n`);
+      return error.refused ? EXIT_REFUSED : EXIT_INVALID;
     }
     throw error;
   } finally {

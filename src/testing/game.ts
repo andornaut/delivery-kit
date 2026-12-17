@@ -317,9 +317,7 @@ export function makeGame(
   const { base, repos, root } = makeFixture();
   const config = projectConfig() as Record<string, Record<string, unknown>>;
   overrides(config);
-  // Gate cases use the checkout itself as the gate source, which may hold only tracked files, so
-  // the bus stays outside it.
-  const game = { ...fixtureApp(repos[GAME]), busDir: join(base, "bus") };
+  const game = fixtureApp(root, repos[GAME]);
   writeFileSync(game.configFile, `${JSON.stringify(config, null, 2)}\n`);
   const origin = join(base, "origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -370,6 +368,8 @@ export function testContext(
       loadAverage: typeof load === "function" ? load : () => load,
       log: (line) => lines.push(line),
       ...(parts.startCi === undefined ? {} : { startCi: parts.startCi }),
+      // Unit expectations use America/Toronto stamps; the runner uses the system time zone.
+      timezone: "America/Toronto",
     },
     { kit: TEST_KIT, notify: [] },
     test.game,

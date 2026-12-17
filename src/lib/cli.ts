@@ -9,10 +9,7 @@ export const EXIT_USAGE = 2;
 export const EXIT_REFUSED = 3;
 
 export interface Io {
-  /**
-   * Inherited by children. Read for COORDINATION_KIT_ROOT, the external root base
-   * (XDG_DATA_HOME, HOME) and test overrides.
-   */
+  /** Inherited by children. Read for COORDINATION_KIT_ROOT and test overrides. */
   readonly env: NodeJS.ProcessEnv;
   readonly cwd: string;
   readonly out: (text: string) => void;

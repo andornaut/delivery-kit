@@ -18,7 +18,6 @@ import {
   type Target,
 } from "./lifecycle.ts";
 
-const GAME = "archies-dog-walks";
 const PID = 4242;
 
 const STOPPED: RunnerStatus = {
@@ -93,14 +92,13 @@ function target(pid: number | null = PID): Target {
   if (pid !== null) {
     writeFileSync(paths.runnerJson, JSON.stringify({ pid, schema: 1 }));
   }
-  return { appId: GAME, paths };
+  return { paths };
 }
 
 describe("runner stop", () => {
   it("exits with method none when no runner runs", async () => {
     const lifecycle = fake();
     expect(await stopRunner(lifecycle, target())).toEqual({
-      appId: GAME,
       locksFree: true,
       method: "none",
       pid: null,
@@ -133,7 +131,6 @@ describe("runner stop", () => {
     });
     const result = await stopRunner(lifecycle, target());
     expect(result).toEqual({
-      appId: GAME,
       locksFree: true,
       method: "signal",
       pid: PID,
@@ -148,7 +145,6 @@ describe("runner stop", () => {
     const lifecycle = fake();
     lifecycle.current = runningStatus({ drained: false, idle: false });
     expect(await stopRunner(lifecycle, target(), 60)).toEqual({
-      appId: GAME,
       locksFree: false,
       method: "none",
       pid: PID,
@@ -198,9 +194,9 @@ function startTarget(t = target()) {
   return {
     ...t,
     spawn: {
-      args: ["run", GAME, "--root", "/workspace"],
+      args: ["run", "--root", "/workspace"],
       cliPath: "/game/node_modules/@andornaut/delivery-kit/dist/cli.js",
-      cwd: "/game",
+      cwd: "/workspace",
       env: {},
       node: "/usr/bin/node",
     },
@@ -324,14 +320,14 @@ describe("runner start", () => {
       },
     });
     expect(await startRunner(lifecycle, t)).toEqual({
-      appId: GAME,
       method: "spawn",
       pid: PID,
       schema: 1,
+      started: true,
       status: { idle: true, running: true },
     });
     expect(lifecycle.calls).toEqual([
-      `spawn /usr/bin/node ${t.spawn.cliPath} run ${GAME} --root /workspace /game`,
+      `spawn /usr/bin/node ${t.spawn.cliPath} run --root /workspace /workspace`,
     ]);
   });
 

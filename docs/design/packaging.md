@@ -25,8 +25,10 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 
 ## Workspace retirement
 
-Delivery Kit 15 has no workspace configuration. Coordination Kit's `role list` supplies each
-app's ID and checkout, and each app keeps its own `delivery-kit.json` and bus. See
+Delivery Kit 15 has no workspace configuration. Coordination Kit's `role list` supplies the root
+and each app's ID and checkout, each app keeps its own `delivery-kit.json`, and all state lives
+in `<root>/.delivery-kit/`. Apps do not pin Delivery Kit; the root's installation is the only
+one. See
 [Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150).
 
 ## Work items

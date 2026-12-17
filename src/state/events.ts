@@ -49,7 +49,6 @@ export const EVENT_TYPES = {
   deploy_success: { kind: "deploy", status: "ok" },
   gate_passed: { kind: "gate", status: "ok" },
   gate_skipped: { kind: "gate", status: "skipped" },
-  "pin-mismatch": { kind: "runner", status: null },
   push: { kind: "push", status: "ok" },
   "runner.started": { kind: "runner", status: null },
   "scheduled-delivery-status": { kind: "runner", status: null },

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type DeliveryApp, loadApp, locateApp } from "../lib/app.ts";
+import { CONFIG_FILE, type DeliveryApp, kitStateDir, loadApp } from "../lib/app.ts";
 import { installFakeCoordinationKit } from "./coordination.ts";
 
 /** The fixture apps by ID, with their display names. */
@@ -28,7 +28,8 @@ export function projectConfig(app: FixtureApp = "archies-dog-walks"): Record<str
     name: FIXTURE_APPS[app],
     reports: { scheduledTicks: true },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
-    schedule: { minutes: ["00"], timezone: "America/Toronto" },
+    // Distinct minutes: apps of one root must not share a scheduled minute.
+    schedule: { minutes: [app === "archies-dog-walks" ? "00" : "30"] },
     schema: 1,
   };
 }
@@ -63,9 +64,14 @@ export function makeFixture(): Fixture {
   return { base, repos, root };
 }
 
-/** The app of an in-repository checkout fixture. */
-export function fixtureApp(repo: string, app: FixtureApp = "archies-dog-walks"): DeliveryApp {
-  return loadApp(locateApp({}, repo), app).app;
+/** A fixture app of the Coordination Kit `root`, with its bus in `<root>/.delivery-kit`. */
+export function fixtureApp(
+  root: string,
+  repo: string,
+  app: FixtureApp = "archies-dog-walks",
+): DeliveryApp {
+  const state = join(kitStateDir({ root }), "apps", app, "bus");
+  return loadApp({ config: join(repo, CONFIG_FILE), id: app, repo, state }).app;
 }
 
 export function writeFixtureJson(path: string, value: unknown): void {

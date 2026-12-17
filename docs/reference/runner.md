@@ -1,10 +1,23 @@
 # Resident runner
 
-Run one resident per app with `delivery-kit run APP` in the foreground
-or `delivery-kit start APP` for detached supervision. The resident
-loads the configured app and uses its delivery schedule (`schedule.minutes`) and the
-periodic local resource sampler. Use `deliver APP --key KEY` for an
-authorized one-off against exact local main. The resident executes deliveries.
+Run one root runner per Coordination Kit root with `delivery-kit run` in the foreground or
+`delivery-kit start` for detached supervision. The root runner hosts one app runner per delivery
+app ([Commands](commands.md)) in its process. Each app runner loads its app's `delivery-kit.json`
+and uses its delivery schedule (`schedule.minutes`, in the system time zone) and the periodic
+local resource sampler, with its own bus, locks, receipts, control, outbox and messages. Use
+`deliver APP --key KEY` for an authorized one-off against exact local main. The app runner
+executes deliveries.
+
+- **App set:** the root runner reads `role list` once, at startup. Apps added to or removed from
+  it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
+  there is no live reload.
+- **Isolation:** an app whose configuration fails to load, whose app locks are held or whose
+  legacy outbox check fails is logged in the root `runner.log` as `bus: APP: not started: ...` or
+  `bus: APP: runner stopped: ...`, while the other apps keep running. `status` lists a
+  configuration problem in that app's `problems`.
+  Once no app runner is left, the root runner stops too ([Commands](commands.md)).
+- **Time:** scheduled minutes and day boundaries use the system time zone. Stored timestamps are
+  UTC.
 
 ## Delivery messages
 
@@ -26,10 +39,10 @@ The message uses the default queue intent. The child inherits the runner's envir
 the agent session variables `CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID`, so the store
 attributes each message to the `delivery-kit` sender alone.
 
-- **Startup:** messaging is always on. Before the runner starts, the command checks that the CLI
-  file exists and that `--root <root> --version --json` reports a `version` in
-  `>=20.0.0 <21.0.0`, and resolves the app with `role list`; otherwise it exits without starting
-  ([Commands](commands.md)). The runner logs
+- **Startup:** messaging is always on. Before the root runner starts, the command checks that the
+  CLI file exists and that `--root <root> --version --json` reports a `version` in
+  `>=20.0.0 <21.0.0`, and reads the apps with `role list`; otherwise it exits without starting
+  ([Commands](commands.md)). Each app runner logs
   `bus: Coordination Kit VERSION messaging on; recipients ...`.
 - **Recipients:** the app and each `--notify` address, once each, so a `--notify` address equal
   to the app ID adds no second send. There is no worker-parent routing.
@@ -94,25 +107,25 @@ in `src/state/events.ts`.
   when the gate passes (`gate_passed`) or a docs-only range skips it (`gate_skipped`), push and CI
   succeed and the deploy status is `ok` or `skipped`. The runner records no `complete` event.
 
-| `type`                                                        | `kind`    | `status`  |
-| ------------------------------------------------------------- | --------- | --------- |
-| `attempt`, `attempt-captured`                                 | `attempt` | null      |
-| `blocked-main`, `blocked-fetch`, `blocked-load`               | `attempt` | `blocked` |
-| `gate_passed`                                                 | `gate`    | `ok`      |
-| `gate_skipped`                                                | `gate`    | `skipped` |
-| `blocked-gate`                                                | `gate`    | `blocked` |
-| `blocked-full-gate`, `blocked-install`                        | `gate`    | `failed`  |
-| `push`                                                        | `push`    | `ok`      |
-| `blocked-push`                                                | `push`    | `blocked` |
-| `ci_pending`                                                  | `ci`      | null      |
-| `ci_success`                                                  | `ci`      | `ok`      |
-| `ci_failure`                                                  | `ci`      | `failed`  |
-| `ci_auth_failed`                                              | `ci`      | `blocked` |
-| `ci_timeout`                                                  | `ci`      | `timeout` |
-| `deploy_success`                                              | `deploy`  | `ok`      |
-| `deploy_failure`                                              | `deploy`  | `failed`  |
-| `deploy_skipped`, `deploy_disabled`                           | `deploy`  | `skipped` |
-| `scheduled-delivery-status`, `pin-mismatch`, `runner.started` | `runner`  | null      |
+| `type`                                          | `kind`    | `status`  |
+| ----------------------------------------------- | --------- | --------- |
+| `attempt`, `attempt-captured`                   | `attempt` | null      |
+| `blocked-main`, `blocked-fetch`, `blocked-load` | `attempt` | `blocked` |
+| `gate_passed`                                   | `gate`    | `ok`      |
+| `gate_skipped`                                  | `gate`    | `skipped` |
+| `blocked-gate`                                  | `gate`    | `blocked` |
+| `blocked-full-gate`, `blocked-install`          | `gate`    | `failed`  |
+| `push`                                          | `push`    | `ok`      |
+| `blocked-push`                                  | `push`    | `blocked` |
+| `ci_pending`                                    | `ci`      | null      |
+| `ci_success`                                    | `ci`      | `ok`      |
+| `ci_failure`                                    | `ci`      | `failed`  |
+| `ci_auth_failed`                                | `ci`      | `blocked` |
+| `ci_timeout`                                    | `ci`      | `timeout` |
+| `deploy_success`                                | `deploy`  | `ok`      |
+| `deploy_failure`                                | `deploy`  | `failed`  |
+| `deploy_skipped`, `deploy_disabled`             | `deploy`  | `skipped` |
+| `scheduled-delivery-status`, `runner.started`   | `runner`  | null      |
 
 `blocked-full-gate` and `blocked-install` are failed gates: the SHA is never gated again.
 `blocked-gate` is a gate that could not run. `deploy_disabled` reports a push under
@@ -128,67 +141,59 @@ and `status` ignore them.
 
 ### Unmigrated 6.0 outbox
 
-Startup refuses an app with a `bus/events` outbox directory before changing runner state. Use
-the [6.1.2 migration bridge](../guides/upgrading.md#upgrading-to-80) to import and drain it.
+An app with a `bus/events` outbox directory is not started, and its bus stays unchanged. Use the
+[6.1.2 migration bridge](../guides/upgrading.md#upgrading-to-80) to import and drain it.
 
 ## Supervision
 
 `start` inherits the caller's environment. Git push and `gh` authentication must work
-in the resident's environment.
+in the root runner's environment. Both commands act on the root runner in `<root>/.delivery-kit/`.
 
-- `stop APP [--timeout SECONDS]` polls `status` (default timeout 900 s) until
-  the runner is idle and drained: no active delivery, deploy retry, CI watch or pending
-  delivery request. It never waits for pending Coordination Kit messages. It then sends `SIGTERM` to the PID in `bus/runner.json`, but only while `runner.lock` holds the token `runner.identity.json`
-  records for that PID, so a recycled PID is never signalled. It waits up to 150 s for both locks
-  to be free and prints one JSON line `{schema, appId, pid, method, stopped, locksFree}`, `method`
-  being `signal` or `none`. It exits 0 when the runner stopped with both locks free,
-  or when no runner was running (`method` `none`, `pid` null). On a timeout, or when the PID does
-  not hold the identity, it exits 1 and leaves the runner running and untouched.
-- `start APP [--notify ADDR]...` exits 1 and starts nothing while either lock is held or the
-  legacy outbox check fails. It spawns the running Node binary directly with the running
-  Delivery Kit CLI as `run APP --root ROOT`, passing the absolute Coordination Kit root and the
-  same `--notify` values as flags, detached in its own session from the app checkout with stdout
-  and stderr appended to `bus/runner.out`, creating its parent directory if needed. It waits up to 30 s for both locks,
-  a current identity and a `runner.json` naming that PID, then prints `{schema, appId, pid, method, status}`, where
-  `method` is `spawn` and `status` is `{running, idle}`. A runner
-  that does not come up, or exits first, exits 1.
+- `stop [--timeout SECONDS]` polls `status` (default timeout 900 s) until every app is idle and
+  drained: no active delivery, deploy retry, CI watch or pending delivery request. It never waits
+  for pending Coordination Kit messages. It then sends `SIGTERM` to the PID in the root
+  `runner.json`, but only while the root `runner.lock` holds the token `runner.identity.json`
+  records for that PID, so a recycled PID is never signalled. It waits up to 150 s for both root
+  locks to be free and prints one JSON line `{schema, locksFree, method, pid, stopped}`, `method`
+  being `signal` or `none`. It exits 0 when the root runner stopped with both locks free, or when
+  none was running (`method` `none`, `pid` null). On a timeout, or when the PID does not hold the
+  identity, it exits 1 and leaves the runner running and untouched.
+- `start [--notify ADDR]...` exits 1 and starts nothing while either root lock is held. It spawns
+  the running Node binary directly with the running Delivery Kit CLI as `run --root ROOT`,
+  passing the absolute Coordination Kit root and the same `--notify` values as flags, detached in
+  its own session from the root with stdout and stderr appended to
+  `<root>/.delivery-kit/runner.out`, creating its parent directory if needed. It waits up to 30 s
+  for both root locks, a current identity and a `runner.json` naming that PID, then prints
+  `{schema, method, pid, started, status}`, where `method` is `spawn`, `started` is true and
+  `status` is `{running, idle}`. A root runner that does not come up, or exits first, exits 1.
 
 Neither command changes desired delivery control or starts any other tool. Both use the status
-report and `runner.json` to attest the runner. Startup also checks the legacy outbox path.
-Both refuse replacement when `status` cannot verify a present pending or prepared deployment
-receipt. Use the reported path and reason to repair the receipt before attempting replacement.
-When starts race, the singleton locks admit only one runner.
+report and `runner.json` to attest the root runner. Both refuse replacement when `status` cannot
+verify a present pending or prepared deployment receipt of any app. Use the reported path and
+reason to repair the receipt before attempting replacement. When starts race, the root locks
+admit only one root runner.
 
-Upgrade or replace a supervised runner in a quiet window:
+Upgrade or replace a supervised root runner in a quiet window:
 
-1. Install the new pin in the app checkout and run `npm ci`.
-2. Run `stop APP`, which waits until the runner is idle and drained.
-3. Run `start APP`.
-4. Verify exactly one holder of each lock with `status` (`runner_lock_held`, `loop_lock_held`,
-   `identity_status` `current`) and `runner.json`.
+1. Install the new Delivery Kit in the root and run `npm ci`.
+2. Run `stop`, which waits until every app is idle and drained.
+3. Run `start`.
+4. Verify exactly one holder of each root lock with `status` (`runner.runner_lock_held`,
+   `runner.loop_lock_held`, `runner.identity_status` `current`), and each app's locks in `apps`.
 5. Observe the next scheduled delivery.
 
 ## Observer adoption
 
-`status` reports no observer adoption. Verify resident identity and both singleton locks with
-`status APP`, and message delivery with `outbox_pending`, `outbox_parked` and Coordination Kit.
+`status` reports no observer adoption. Verify root runner identity and both root locks with
+`status`, and message delivery with each app's `outbox_pending`, `outbox_parked` and
+Coordination Kit.
 
-## Pin guard
+## Runner record
 
-At startup the runner writes `bus/runner.json` with `schema`, `pid`, `startedAt`,
-`version`, `cliPath`, `cliSha256` and `integrity`. The older bundled-version
-fields remain null in new runner records.
-
-- npm installs use the app's `node_modules/@andornaut/delivery-kit` and
-  `package-lock.json` integrity. Before each delivery the runner compares the
-  loaded version, CLI digest and integrity with the current install. On a
-  mismatch it logs, emits a deduplicated `pin-mismatch` event and continues on
-  the loaded code until a controlled idle replacement.
-- Archive installs use the Delivery Kit entry from the app checkout's `tool-pins.json`
-  and the local installed selection. The runner
-  records the declared archive digest as `sha256-<hex>` after checking it
-  against the installed archive. It refuses new deliveries after the selected
-  installation changes, pending controlled idle replacement.
+At startup the root runner, and each app runner in its bus, writes `runner.json` with `schema`,
+`pid`, `startedAt`, `version`, `cliPath`, `cliSha256` and `integrity` (null). The older
+bundled-version fields remain null in new runner records. Apps do not pin Delivery Kit: the
+package installed in the root, which the root runner runs, is the only Delivery Kit.
 
 ## Retired selected admission
 
@@ -198,7 +203,7 @@ CLI refuses dispatch while a Delivery Kit admission pin remains.
 
 ## Recent delivery status
 
-The `status APP` response includes `delivery` for that app.
+Each `apps[]` entry of the `status` response includes `delivery` for that app.
 
 | Field               | Recorded value                                                                           |
 | ------------------- | ---------------------------------------------------------------------------------------- |
@@ -213,7 +218,7 @@ while CI or deployment for a newer push is pending or failed.
 
 ## Status provenance
 
-`status APP` includes `provenance` in its existing JSON report:
+`status` includes `provenance` in its `runner` report:
 
 ```json
 {
@@ -225,11 +230,10 @@ while CI or deployment for a newer push is pending or failed.
 }
 ```
 
-- `installed` reads the app checkout's archive selection or its npm
-  installation independently of the package running the status command.
-  Missing, unreadable or invalid evidence is null.
-- `resident` uses the startup pin capture bound into `runner.identity.json`, including its
-  `cli_sha256`. It is `attested` only with the current identity token, both singleton locks held
+- `installed` reads the package that runs the status command: its version, `SOURCE_COMMIT` and
+  CLI digest. Missing, unreadable or invalid evidence is null.
+- `resident` uses the startup capture bound into the root `runner.identity.json`, including its
+  `cli_sha256`. It is `attested` only with the current identity token, both root locks held
   and a valid startup digest. Otherwise its fields are null and `resident_status` is `unknown`.
   Older identities without that digest stay unknown; `runner.json` is not an attestation source.
 - Each comparison is `match`, `different` or `unknown` when either value is unavailable.

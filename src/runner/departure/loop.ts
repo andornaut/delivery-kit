@@ -25,37 +25,18 @@ export function scheduledStep(now: number, next: number): "due" | "early" | "mis
 /** Serialized scheduled and requested departures until `signal` aborts. */
 export async function departureLoop(
   context: BusContext,
-  beforeDeparture: () => void,
-  authorizeDeparture: (() => void | Promise<void>) | undefined,
   signal: AbortSignal,
   allowDeparture: () => boolean = () => true,
 ): Promise<void> {
   const { config, paths } = context;
-  const { minutes, timezone } = config.schedule;
+  const { minutes } = config.schedule;
+  const { timezone } = context;
   const store = requestStore(context);
   ensureDir(paths.dir);
   writeLines(paths.busPid, String(process.pid));
   context.log(
     `bus: scheduled ${minutes.join(" ")} (${timezone}), deployment route ${config.deploy.mode}`,
   );
-  let lastDenial: string | undefined;
-  const authorized = async (): Promise<boolean> => {
-    if (!allowDeparture()) {
-      return false;
-    }
-    try {
-      await authorizeDeparture?.();
-      lastDenial = undefined;
-      return true;
-    } catch (error) {
-      const detail = String(error);
-      if (detail !== lastDenial) {
-        context.log(`bus: delivery admission blocked: ${detail}`);
-        lastDenial = detail;
-      }
-      return false;
-    }
-  };
   truncate(paths.activeDeparture);
   try {
     await recoverRequests(store);
@@ -64,10 +45,8 @@ export async function departureLoop(
       let now = context.clock.now();
       const step = scheduledStep(now, next);
       if (step === "early") {
-        // eslint-disable-next-line no-await-in-loop
-        const mayClaim = hasPendingRequest(context.paths) && (await authorized());
         const admission =
-          mayClaim && !signal.aborted && allowDeparture()
+          hasPendingRequest(context.paths) && !signal.aborted && allowDeparture()
             ? beginDeliveryWork(context, "checking", null)
             : undefined;
         let request: string | undefined;
@@ -83,7 +62,6 @@ export async function departureLoop(
         if (request !== undefined) {
           try {
             writeLines(paths.activeDeparture, String(now));
-            beforeDeparture();
             // eslint-disable-next-line no-await-in-loop
             const result = await depart(context, { admission, requestKey: request, signal });
             // eslint-disable-next-line no-await-in-loop
@@ -109,10 +87,8 @@ export async function departureLoop(
         next = now + untilNext(timezone, minutes, now);
         continue;
       }
-      // eslint-disable-next-line no-await-in-loop
-      if ((await authorized()) && !signal.aborted && allowDeparture()) {
+      if (!signal.aborted && allowDeparture()) {
         writeLines(paths.activeDeparture, String(now));
-        beforeDeparture();
         // eslint-disable-next-line no-await-in-loop
         await depart(context, { signal });
         truncate(paths.activeDeparture);

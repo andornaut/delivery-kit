@@ -1,4 +1,10 @@
-// Wall-clock arithmetic in a named time zone. Epoch values are whole seconds.
+// Wall-clock arithmetic in a named time zone. Epoch values are whole seconds. The runner uses the
+// system time zone; stored timestamps stay UTC.
+
+/** The process's local IANA time zone, from TZ or the system setting. */
+export function systemTimeZone(): string {
+  return new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
 
 interface ZonedParts {
   readonly year: string;

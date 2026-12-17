@@ -1,22 +1,15 @@
-// The resident runner for one game: singleton locks, identity, the serialized scheduled and
-// requested departure loop, the 60 s observer, the 1800 s resource sampler and the
-// in-runner CI watches. Events become Coordination Kit messages (runner/messages.ts), whose send
-// loop shutdown never waits for. No timer outlives the process.
+// The delivery runner for one app, hosted in the root runner (runner/root.ts): the app's bus locks,
+// identity, the serialized scheduled and requested departure loop, the 60 s observer, the 1800 s
+// resource sampler and the in-runner CI watches. Events become Coordination Kit messages
+// (runner/messages.ts), whose send loop shutdown never waits for. No timer outlives the process.
 import { realpathSync } from "node:fs";
-import { dirname } from "node:path";
 
 import { VERSION } from "../compatibility.ts";
 import { ensureDir, readText } from "../lib/files.ts";
 import { holdLock, LockBusy, type LockHandle } from "../lib/lock.ts";
 import { readIdentity, recordIdentity } from "../state/identity.ts";
-import { legacyOutboxIssue } from "../state/paths.ts";
-import {
-  deliveryInstallation,
-  loadedIdentity,
-  type PinIdentity,
-  pinMismatch,
-  recordPin,
-} from "../state/pin.ts";
+import { type BusPaths, legacyOutboxIssue } from "../state/paths.ts";
+import { loadedIdentity, type PinIdentity, recordPin, toolRootOf } from "../state/pin.ts";
 import type { BusContext } from "./context.ts";
 import { departureLoop } from "./departure/loop.ts";
 import { observer } from "./observation/observer.ts";
@@ -24,28 +17,12 @@ import { sampleResources } from "./observation/resources.ts";
 import { CiTasks } from "./post-push/ci-tasks.ts";
 import { bindDeliveryRunner, settleDeliveryRunner, unbindDeliveryRunner } from "./session.ts";
 
-/** Compare the loaded package with the installed one; log each mismatch, report each new one. */
-function pinGuard(context: BusContext, loaded: PinIdentity): () => void {
-  let reported: string | undefined;
-  return () => {
-    const mismatch = pinMismatch(loaded, deliveryInstallation(context.game.repo).identity);
-    if (mismatch === undefined) {
-      return;
-    }
-    context.log(mismatch.logLine);
-    if (reported !== mismatch.key) {
-      reported = mismatch.key;
-      context.events.emit("pin-mismatch", mismatch.key, mismatch.detail);
-    }
-  };
-}
-
 export class RunnerRefused extends Error {}
 
 interface RunnerOptions {
   /** Synchronous incarnation fence, checked immediately before admission. */
   readonly allowDeparture?: () => boolean;
-  /** The loaded bundle, for the pin guard; defaults to the running script. */
+  /** The loaded bundle, recorded in runner.json; defaults to the running script. */
   readonly cliPath?: string;
   /** Stop new observation passes after the host seals an idle drain. */
   readonly allowObservation?: () => boolean;
@@ -64,7 +41,8 @@ export interface ResidentIdentity {
   readonly assertCurrent: () => void;
 }
 
-function holdSingleton(context: BusContext): LockHandle[] {
+/** Hold runner.lock and loop.lock; a held lock throws RunnerRefused with `active`. */
+export function holdSingleton(paths: BusPaths, active: string): LockHandle[] {
   const held: LockHandle[] = [];
   const take = (path: string, message: string): void => {
     try {
@@ -78,8 +56,8 @@ function holdSingleton(context: BusContext): LockHandle[] {
   };
   try {
     // Opened without truncation, so a refused duplicate start leaves the holder's token intact.
-    take(context.paths.runnerLock, "a runner is already active");
-    take(context.paths.loopLock, "another scheduled loop is already running");
+    take(paths.runnerLock, active);
+    take(paths.loopLock, "another scheduled loop is already running");
   } catch (error) {
     for (const lock of held) {
       lock.release();
@@ -103,23 +81,10 @@ export async function runRunner(
     throw new RunnerRefused(legacy.detail);
   }
   const cliPath = options.cliPath ?? realpathSync(process.argv[1] ?? "");
-  const toolRoot = dirname(dirname(cliPath));
-  const installation = deliveryInstallation(context.game.repo);
-  const startup = loadedIdentity(context.game.repo, VERSION, cliPath);
-  const loaded = installation.archive
-    ? { ...startup, integrity: installation.identity.integrity }
-    : startup;
-  if (
-    installation.archive &&
-    (realpathSync(cliPath) !== installation.cliPath ||
-      loaded.cliSha256 === null ||
-      loaded.sourceCommit !== installation.identity.sourceCommit ||
-      pinMismatch(loaded, installation.identity) !== undefined)
-  ) {
-    throw new RunnerRefused("loaded Delivery Kit does not match the app's archive pin");
-  }
+  const toolRoot = toolRootOf(cliPath);
+  const loaded = loadedIdentity(VERSION, cliPath);
   ensureDir(context.paths.dir);
-  const locks = holdSingleton(context);
+  const locks = holdSingleton(context.paths, "a runner is already active");
   let failed = false;
   let residentActive = true;
   let observing = false;
@@ -176,7 +141,6 @@ export async function runRunner(
         token,
       });
     }
-    const guard = pinGuard(context, loaded);
     tasks.resume(context);
     context.events.started(runnerToken ?? `${process.pid}:${context.clock.now()}`, {
       cliSha256: loaded.cliSha256,
@@ -200,24 +164,7 @@ export async function runRunner(
     ];
     let backgroundFailure: PromiseRejectedResult | undefined;
     try {
-      await departureLoop(
-        context,
-        guard,
-        async () => {
-          const current = deliveryInstallation(context.game.repo);
-          if (
-            (installation.archive || current.archive) &&
-            (!current.archive ||
-              current.cliPath !== installation.cliPath ||
-              current.identity.sourceCommit !== loaded.sourceCommit ||
-              pinMismatch(loaded, current.identity) !== undefined)
-          ) {
-            throw new RunnerRefused("archive pin changed; replace the idle runner");
-          }
-        },
-        signal,
-        options.allowDeparture,
-      );
+      await departureLoop(context, signal, options.allowDeparture);
     } finally {
       stop.abort();
       const drained = await Promise.allSettled([...background, tasks.drain()]);

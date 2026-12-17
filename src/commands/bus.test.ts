@@ -21,8 +21,7 @@ describe("deliver", () => {
   it("captures the main HEAD once per key and requires an app and a key", async () => {
     const test = makeGame();
     const head = mergeFastForward(test, "feature");
-    // The CLI keeps the bus in the checkout, not the fixture's own bus directory.
-    const requests = join(test.repo, ".delivery-kit", "bus", "requests");
+    const requests = join(test.game.busDir, "requests");
     const key = `release:${"k".repeat(248)}`;
     const result = await run(test.root, "deliver", GAME, "--key", key);
     expect(result).toMatchObject({ code: 0, err: "" });

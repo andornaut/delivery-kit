@@ -1,29 +1,11 @@
 # Configuration
 
-Each app has one `delivery-kit.json`. Coordination Kit supplies the app's ID and checkout
-([Commands](commands.md)); Delivery Kit has no workspace configuration. Configuration contains
-paths and settings. Use existing local Git and GitHub authentication for credentials.
-
-## Where configuration and state live
-
-- **In the checkout:** when `<checkout>/delivery-kit.json` exists, Delivery Kit uses it and keeps
-  the bus in `<checkout>/.delivery-kit/bus/`. Commit `delivery-kit.json` and add `.delivery-kit/`
-  to the repository's `.gitignore`.
-- **Shared repository:** otherwise Delivery Kit uses the external project root
-  `<data>/delivery-kit/projects/<key>/`, with configuration in `delivery-kit.json` and the bus in
-  `bus/` there. See [Shared repository](#shared-repository).
-
-With neither file, a command exits 1 and names both paths. `status` and `check` print the
-absolute `config`, `repo` and `state` paths in use.
-
-## Shared repository
-
-Use external configuration for a repository whose maintainers do not want Delivery Kit files in
-it. `<data>` is `XDG_DATA_HOME` when it is an absolute path, else `$HOME/.local/share`. `<key>` is
-the SHA-256 hex digest of the real path of the checkout's Git common directory
-(`git rev-parse --path-format=absolute --git-common-dir`), so every worktree of one repository
-shares one configuration and bus. Delivery Kit writes nothing into the checkout's working tree;
-see [repository writes](state.md#repository-writes).
+Each delivery app has one `delivery-kit.json`, in its checkout: the `path` that Coordination Kit
+`role list` reports for the app ([Commands](commands.md)). In a single-app root the checkout is
+the root, so the file is `<root>/delivery-kit.json`. Commit it with the app. Delivery Kit has no
+root or workspace configuration; its state lives in `<root>/.delivery-kit/` ([State](state.md)).
+Configuration contains paths and settings. Use existing local Git and GitHub authentication for
+credentials.
 
 ## App `delivery-kit.json`
 
@@ -31,14 +13,17 @@ Each app uses schema 1. See the [solo example](https://github.com/andornaut/deli
 or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/blob/main/examples/delivery-kit.json).
 
 - `app`: the app's Coordination Kit app ID, a lowercase letter or digit followed by up to 63
-  lowercase letters, digits or hyphens. It must equal the `APP` a command addresses.
+  lowercase letters, digits or hyphens. It must equal the app ID that `role list` reports for the
+  checkout.
 - `name`: the app's display name, used in event details. Coordination Kit does not supply one.
 - `git`: `main`, `remote` and `github` (the GitHub `owner/name`). Cloudflare delivery requires
   `git.main` to be `main`. `check` and deliveries that need a deployment reject other
   branches before a gate starts.
 - `schedule`: `minutes`, a non-empty list of unique two-digit minute strings such as `"00"`, the
-  minutes past each hour of scheduled deliveries, and `timezone`, a required IANA timezone. The key `departures`, renamed to `minutes` in Delivery Kit 15, is rejected with a
-  pointer to `schedule.minutes`.
+  minutes past each hour of scheduled deliveries in the system time zone. Apps of one root must
+  not share a minute; `check` reports a shared one. The key `departures`, renamed to `minutes` in
+  Delivery Kit 15, is rejected with a pointer to `schedule.minutes`, and the key `timezone`,
+  removed in Delivery Kit 15, is rejected as removed.
 - `gate`: `image`, `install` and ordered `steps` (`name`, `run`). The image needs `sh`, `git`,
   `tar`, `ls` and `tail`. After a passing install, the optional-package check needs `node` if
   the supported npm lock lists optional packages. The install must leave every optional package
@@ -52,9 +37,9 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   gates with no steps. For a new Cloudflare app, start with a type check and a small
   startup smoke suite in `gate.steps`. The coordinated example expects the app to supply the
   `typecheck` and `test:smoke` npm scripts. Use equivalent commands for other stacks
-  and keep full lint, tests and the protected build in hosted CI. The resident loads
-  this configuration at startup. Apply an updated array at an idle, drained runner
-  replacement boundary and verify `config_status` reports `loaded`.
+  and keep full lint, tests and the protected build in hosted CI. The app runner loads
+  this configuration when the root runner starts. Apply an updated array at an idle, drained
+  runner replacement boundary and verify `config_status` reports `loaded`.
 - `resources`: `cpus` (integer 1 to 4), `memoryMiB` (integer 6 to 8192) and `loadLimit` (a
   number 0 to 30). Gate containers receive `--memory <memoryMiB>m`, in MiB. CPU and
   memory limits cap execution; only the one-minute load controls admission. A delivery starts only below

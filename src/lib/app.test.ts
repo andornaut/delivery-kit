@@ -1,77 +1,84 @@
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { gitSync } from "../testing/game.ts";
-import { externalRoot, locateApp } from "./app.ts";
+import { projectConfig } from "../testing/fixtures.ts";
+import { deliveryApps, kitStateDir, loadApp, namedApp } from "./app.ts";
+import { CoordinationRefusal } from "./coordination.ts";
 
 function scratch(): string {
   return realpathSync(mkdtempSync(join(tmpdir(), "delivery-kit-app-")));
 }
 
-function checkout(): string {
-  const repo = join(scratch(), "repo");
-  mkdirSync(repo);
-  gitSync(repo, "init", "-q", "-b", "main");
-  return repo;
+function listing() {
+  const root = scratch();
+  const app = (name: string, config: boolean): string => {
+    const path = join(root, name);
+    mkdirSync(path);
+    if (config) {
+      writeFileSync(join(path, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
+    }
+    return path;
+  };
+  return {
+    apps: [
+      { app: "zeta", path: app("zeta", true) },
+      { app: "archies-dog-walks", path: app("archie", true) },
+      { app: "plain", path: app("plain", false) },
+      { app: "no-path", path: null },
+      { app: "Bad_ID", path: app("bad", true) },
+    ],
+    root,
+  };
 }
 
-const key = (repo: string): string =>
-  createHash("sha256")
-    .update(realpathSync(join(repo, ".git")))
-    .digest("hex");
-
-describe("locateApp", () => {
-  it("uses the checkout's delivery-kit.json and state beside it", () => {
-    const repo = checkout();
-    writeFileSync(join(repo, "delivery-kit.json"), "{}\n");
-    // The checkout configuration wins even when an external one exists.
-    const data = scratch();
-    const external = join(data, "delivery-kit", "projects", key(repo));
-    mkdirSync(external, { recursive: true });
-    writeFileSync(join(external, "delivery-kit.json"), "{}\n");
-    expect(locateApp({ XDG_DATA_HOME: data }, repo)).toEqual({
-      config: join(repo, "delivery-kit.json"),
-      repo,
-      state: join(repo, ".delivery-kit", "bus"),
-    });
+describe("delivery apps", () => {
+  it("keep state in <root>/.delivery-kit and list only checkouts with delivery-kit.json", () => {
+    const listed = listing();
+    const state = (id: string) => join(listed.root, ".delivery-kit", "apps", id, "bus");
+    expect(kitStateDir(listed)).toBe(join(listed.root, ".delivery-kit"));
+    expect(deliveryApps(listed)).toEqual([
+      {
+        config: join(listed.root, "archie", "delivery-kit.json"),
+        id: "archies-dog-walks",
+        repo: join(listed.root, "archie"),
+        state: state("archies-dog-walks"),
+      },
+      {
+        config: join(listed.root, "zeta", "delivery-kit.json"),
+        id: "zeta",
+        repo: join(listed.root, "zeta"),
+        state: state("zeta"),
+      },
+    ]);
   });
 
-  it("falls back to the external root keyed by the Git common directory", () => {
-    const repo = checkout();
-    const data = scratch();
-    const root = join(data, "delivery-kit", "projects", key(repo));
-    expect(externalRoot({ XDG_DATA_HOME: data }, repo)).toBe(root);
-    mkdirSync(root, { recursive: true });
-    writeFileSync(join(root, "delivery-kit.json"), "{}\n");
-    expect(locateApp({ XDG_DATA_HOME: data }, repo)).toEqual({
-      config: join(root, "delivery-kit.json"),
-      repo,
-      state: join(root, "bus"),
-    });
-    // A linked worktree shares the clone's Git common directory and so its external root.
-    gitSync(repo, "-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", "x");
-    const linked = join(scratch(), "linked");
-    gitSync(repo, "worktree", "add", "-q", "--detach", linked);
-    expect(externalRoot({ XDG_DATA_HOME: data }, linked)).toBe(root);
-    // A relative XDG_DATA_HOME is ignored in favour of HOME.
-    const home = scratch();
-    expect(externalRoot({ HOME: home, XDG_DATA_HOME: "relative" }, repo)).toBe(
-      join(home, ".local", "share", "delivery-kit", "projects", key(repo)),
-    );
+  it("refuse an unknown or pathless named app and reject one without delivery-kit.json", () => {
+    const listed = listing();
+    const code = (app: string) => {
+      try {
+        namedApp(listed, app);
+        return undefined;
+      } catch (error) {
+        return error instanceof CoordinationRefusal ? error.code : String(error);
+      }
+    };
+    expect(code("unknown")).toBe("unknown-app");
+    expect(code("no-path")).toBe("app-path-missing");
+    expect(code("plain")).toContain("plain is not a delivery app");
+    expect(namedApp(listed, "zeta").id).toBe("zeta");
   });
 
-  it("names both locations when no configuration exists", () => {
-    const repo = checkout();
-    const data = scratch();
-    const external = join(data, "delivery-kit", "projects", key(repo), "delivery-kit.json");
-    expect(() => locateApp({ XDG_DATA_HOME: data }, repo)).toThrow(
-      `no delivery configuration: create ${join(repo, "delivery-kit.json")}, or ${external}`,
+  it("load only a delivery-kit.json whose app is the listed app", () => {
+    const listed = listing();
+    expect(loadApp(namedApp(listed, "archies-dog-walks")).app).toMatchObject({
+      id: "archies-dog-walks",
+      name: "Archie",
+    });
+    expect(() => loadApp(namedApp(listed, "zeta"))).toThrow(
+      "/app: is archies-dog-walks, not the listed app zeta",
     );
-    const plain = scratch();
-    expect(() => locateApp({ XDG_DATA_HOME: data }, plain)).toThrow("is not a Git checkout");
   });
 });

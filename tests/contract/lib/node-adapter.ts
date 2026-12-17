@@ -1,6 +1,7 @@
-// Node adapter: `node dist/cli.js <command> <app> [options]` from the Coordination Kit root, whose
-// fake Coordination Kit lists the app's checkout. `run` and `start` also get the case's --notify
-// options. Cases are skipped until dist/cli.js exists.
+// Node adapter: `node dist/cli.js <command> [app] [options]` from the Coordination Kit root, whose
+// fake Coordination Kit lists the app's checkout. App commands get the fixture app; `run`, `start`
+// and `stop` act on the root runner, and `run` and `start` also get the case's --notify options.
+// Cases are skipped until dist/cli.js exists.
 //
 // Test hooks the Node implementation honours (environment overrides, never configuration):
 // - DELIVERY_KIT_TEST_CLOCK: JSON file {epoch, realStartMs, speed}, plus optional
@@ -9,12 +10,10 @@
 // - PATH supplies fake git, docker, gh and claude.
 // - DELIVERY_KIT_TEST_LOADAVG: a decimal load reading. ws.hostLoad "ignore" sets it to 0;
 //   "real" leaves it unset, so the host's load applies.
-// - XDG_DATA_HOME is the fixture's data directory, the base of the external root.
-// - The built package is installed into the game's node_modules with a package-lock entry, so
-//   the pin guard sees the installed identity equal to the loaded one. A shared-repository
-//   (external) fixture installs nothing into the checkout.
-import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+// - TZ is America/Toronto, the system time zone of scheduled minutes and log stamps.
+// - The app checkout holds only what the case commits plus delivery-kit.json; Delivery Kit runs
+//   from the built bundle, the root's one installation.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import type { Command, Implementation } from "./implementation.ts";
@@ -45,32 +44,8 @@ export function nodeConfig(ws: Workspace): Record<string, unknown> {
   return c;
 }
 
-const PACKAGE = "@andornaut/delivery-kit";
-
-/** Install the built bundle as the game's pinned package, once per workspace. */
-function installPackage(ws: Workspace): void {
-  const installed = join(ws.repo, "node_modules", PACKAGE);
-  if (existsSync(join(installed, "dist", "cli.js"))) return;
-  const manifest = JSON.parse(readFileSync(join(KIT_ROOT, "package.json"), "utf8")) as {
-    version: string;
-  };
-  mkdirSync(join(installed, "dist"), { recursive: true });
-  copyFileSync(CLI, join(installed, "dist", "cli.js"));
-  writeJson(join(installed, "package.json"), {
-    name: PACKAGE,
-    type: "module",
-    version: manifest.version,
-  });
-  const integrity = `sha512-${createHash("sha512").update(readFileSync(CLI)).digest("base64")}`;
-  writeJson(join(ws.repo, "package-lock.json"), {
-    lockfileVersion: 3,
-    name: ws.game,
-    packages: {
-      "": { devDependencies: { [PACKAGE]: manifest.version }, name: ws.game },
-      [`node_modules/${PACKAGE}`]: { dev: true, integrity, version: manifest.version },
-    },
-  });
-}
+/** The commands that take the fixture app as APP; the runner commands take none. */
+const APP_COMMANDS = new Set(["check", "deliver", "pause", "resume", "status"]);
 
 function env(ws: Workspace): Record<string, string> {
   const base: Record<string, string> = ws.baseEnv();
@@ -80,11 +55,11 @@ function env(ws: Workspace): Record<string, string> {
 
 function command(ws: Workspace, words: string[]): Command {
   writeJson(ws.configFile, nodeConfig(ws));
-  if (!ws.external) installPackage(ws);
   const [verb = "", ...rest] = words;
   const runner = verb === "run" || verb === "start" ? ws.runnerOptions : [];
+  const app = APP_COMMANDS.has(verb) ? [ws.game] : [];
   return {
-    argv: [process.execPath, CLI, verb, ws.game, ...rest, ...runner],
+    argv: [process.execPath, CLI, verb, ...app, ...rest, ...runner],
     cwd: ws.coordinationRoot,
     env: env(ws),
   };

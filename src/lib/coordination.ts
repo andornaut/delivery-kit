@@ -117,13 +117,24 @@ function refusalCode(stderr: string): string | undefined {
   return undefined;
 }
 
+/** One app `role list` reports: its ID and its checkout, or null without one. */
+export interface ListedApp {
+  readonly app: string;
+  readonly path: string | null;
+}
+
+/** What Delivery Kit reads from `role list`: the real root path and its apps. */
+export interface RoleListing {
+  readonly root: string;
+  readonly apps: readonly ListedApp[];
+}
+
 /**
- * The checkout of `app` from `role list`: its `apps[].path`, resolved against the reported `root`
- * when relative. An unknown app (`unknown-app`), a null path (`app-path-missing`) and a
- * Coordination Kit refusal such as `config-missing` throw a CoordinationRefusal; any other failure
- * throws an Error.
+ * The root's `role list`, with each app path resolved against the reported `root` when relative.
+ * A Coordination Kit refusal such as `config-missing` throws a CoordinationRefusal; any other
+ * failure throws an Error.
  */
-export function appCheckout(env: NodeJS.ProcessEnv, kit: CoordinationKit, app: string): string {
+export function roleList(env: NodeJS.ProcessEnv, kit: CoordinationKit): RoleListing {
   const result = runCli(env, kit, ["role", "list"]);
   if (result.status === EXIT_REFUSED) {
     const code = refusalCode(result.stderr) ?? "refused";
@@ -140,15 +151,21 @@ export function appCheckout(env: NodeJS.ProcessEnv, kit: CoordinationKit, app: s
       cause: error,
     });
   }
-  if (!isRecord(listed) || typeof listed.root !== "string" || !Array.isArray(listed.apps)) {
+  if (
+    !isRecord(listed) ||
+    typeof listed.root !== "string" ||
+    listed.root === "" ||
+    !Array.isArray(listed.apps)
+  ) {
     throw new Error("Coordination Kit role list reported no root and apps");
   }
-  const entry: unknown = listed.apps.find((value) => isRecord(value) && value.app === app);
-  if (!isRecord(entry)) {
-    throw new CoordinationRefusal("unknown-app", `unknown app: ${app}`);
-  }
-  if (typeof entry.path !== "string" || entry.path === "") {
-    throw new CoordinationRefusal("app-path-missing", `app ${app} has no path`);
-  }
-  return resolve(listed.root, entry.path);
+  const root = listed.root;
+  const apps = listed.apps.filter(isRecord).flatMap((entry): ListedApp[] => {
+    if (typeof entry.app !== "string") {
+      return [];
+    }
+    const path = typeof entry.path === "string" && entry.path !== "" ? entry.path : null;
+    return [{ app: entry.app, path: path === null ? null : resolve(root, path) }];
+  });
+  return { apps, root: resolve(root) };
 }

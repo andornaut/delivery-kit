@@ -1,6 +1,7 @@
-// delivery-kit command dispatcher. Every command is one verb followed by its APP positional, the
-// Coordination Kit app ID. The Coordination Kit root is --root, else a nonempty
-// COORDINATION_KIT_ROOT, else the working directory, as the coordination-kit CLI resolves it.
+// delivery-kit command dispatcher. Every command is one verb; app commands take an APP positional,
+// the Coordination Kit app ID, and the runner commands act on the root's one runner. The
+// Coordination Kit root is --root, else a nonempty COORDINATION_KIT_ROOT, else the working
+// directory, as the coordination-kit CLI resolves it.
 import { check } from "./commands/check.ts";
 import { pause, resume } from "./commands/control.ts";
 import { deliver } from "./commands/deliver.ts";
@@ -25,7 +26,7 @@ function commandLines(commands: readonly Command[]): string[] {
 
 /** Help text, generated from each command's parser options. */
 export const USAGE = [
-  "usage: delivery-kit COMMAND APP [options] [--root DIR]",
+  "usage: delivery-kit COMMAND [APP] [options] [--root DIR]",
   "",
   "App operations:",
   ...commandLines(APP_COMMANDS),
@@ -42,7 +43,8 @@ export const USAGE = [
   "  --version         print the version",
   "  --version --json  print the version as one JSON line",
   "",
-  "APP is a Coordination Kit app ID. Its checkout comes from coordination-kit role list.",
+  "APP is a Coordination Kit app ID whose checkout, from coordination-kit role list,",
+  "holds delivery-kit.json. One runner per Coordination Kit root runs every such app.",
   "Set the Coordination Kit root once with --root DIR or --root=DIR before --.",
   "The default is COORDINATION_KIT_ROOT, then the working directory.",
   "",

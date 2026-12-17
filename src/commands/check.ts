@@ -1,23 +1,30 @@
-// check APP: validate the app's delivery-kit.json and hosted workflow pins, and print the outcome
-// as one JSON line.
+// check [APP]: validate each delivery app's delivery-kit.json and hosted workflow pins, and the
+// schedule across the root's apps, and print the outcome as one JSON line.
 import { type AppLocation, appMismatch } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { hostedBranchProblem } from "../runner/post-push/hosted-config.ts";
-import { locate, type LocatedApp, parseOrUsage, resolutionFailure } from "./app.ts";
+import { packageIdentity } from "../state/pin.ts";
+import { parseAndOpen, resolutionFailure, runningToolRoot, selectedApps } from "./app.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
 
-function checkApp(location: AppLocation, app: string): string[] {
+interface Checked {
+  readonly location: AppLocation;
+  readonly config: ProjectConfig | undefined;
+  readonly problems: string[];
+}
+
+function checkApp(source: string | null, location: AppLocation): Checked {
   let config: ProjectConfig;
   try {
     config = loadProjectConfig(location.config);
   } catch (error) {
-    return [errorMessage(error)];
+    return { config: undefined, location, problems: [errorMessage(error)] };
   }
   const problems: string[] = [];
-  const mismatch = appMismatch(location, config, app);
+  const mismatch = appMismatch(location, config);
   if (mismatch !== undefined) {
     problems.push(mismatch);
   }
@@ -26,36 +33,66 @@ function checkApp(location: AppLocation, app: string): string[] {
     problems.push(`${location.config}: /git/main: ${branchProblem}`);
   }
   try {
-    problems.push(...hostedPinProblems(location.repo));
+    problems.push(...hostedPinProblems(source, location.repo));
   } catch (error) {
     problems.push(errorMessage(error));
   }
-  return problems;
+  return { config, location, problems };
+}
+
+/** Each scheduled minute that more than one app uses, naming the apps, sorted by minute. */
+export function sharedMinutes(apps: readonly Checked[]): { minute: string; apps: string[] }[] {
+  const users = new Map<string, string[]>();
+  for (const { config, location } of apps) {
+    for (const minute of config?.schedule.minutes ?? []) {
+      users.set(minute, [...(users.get(minute) ?? []), location.id]);
+    }
+  }
+  return [...users]
+    .filter(([, ids]) => ids.length > 1)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([minute, ids]) => ({ apps: ids, minute }));
 }
 
 /**
- * Print `{"schema": 1, "appId", "config", "ok", "problems", "repo", "state"}` and repeat each
- * problem on stderr. Any problem exits 1.
+ * Print `{"schema": 1, "ok", "problems", "apps": [{"appId", "config", "problems"}]}` and repeat
+ * each problem on stderr. Top-level problems concern the root, such as a scheduled minute two apps
+ * share. Any problem exits 1.
  */
 export const check: Handler = (io, root, args) => {
-  const parsed = parseOrUsage(io, "check", args);
-  if (typeof parsed === "number") {
-    return parsed;
+  const opened = parseAndOpen(io, root, "check", args);
+  if (typeof opened === "number") {
+    return opened;
   }
-  let located: LocatedApp;
+  const { app, listing } = opened;
+  let selected: AppLocation[];
+  let all: AppLocation[];
   try {
-    located = locate(io, root, parsed.app);
+    selected = selectedApps(listing, app);
+    all = selectedApps(listing, undefined);
   } catch (error) {
-    return resolutionFailure(io, parsed.app, error);
+    return resolutionFailure(io, app, error);
   }
-  const { config, repo, state } = located.location;
-  const problems = checkApp(located.location, parsed.app);
-  if (problems.length > 0) {
-    io.err(problems.map((problem) => `delivery-kit: ${problem}\n`).join(""));
+  const toolRoot = runningToolRoot(io);
+  const source = toolRoot === undefined ? null : packageIdentity(toolRoot).sourceCommit;
+  const checked = all.map((location) => checkApp(source, location));
+  const problems = sharedMinutes(checked)
+    .filter((shared) => app === undefined || shared.apps.includes(app))
+    .map((shared) => `schedule minute ${shared.minute} is used by ${shared.apps.join(", ")}`);
+  const ids = new Set(selected.map((location) => location.id));
+  const apps = checked
+    .filter(({ location }) => ids.has(location.id))
+    .map(({ location, problems: found }) => ({
+      appId: location.id,
+      config: location.config,
+      problems: found,
+    }));
+  const every = [...problems, ...apps.flatMap((entry) => entry.problems)];
+  if (every.length > 0) {
+    io.err(every.map((problem) => `delivery-kit: ${problem}\n`).join(""));
   }
-  const ok = problems.length === 0;
+  const ok = every.length === 0;
   // The envelope leads with its schema, as the published contract lists it.
-  const fields = dumpsJson({ appId: parsed.app, config, ok, problems, repo, state });
-  io.out(`{"schema": 1, ${fields.slice(1)}\n`);
+  io.out(`{"schema": 1, ${dumpsJson({ apps, ok, problems }).slice(1)}\n`);
   return ok ? EXIT_OK : EXIT_INVALID;
 };

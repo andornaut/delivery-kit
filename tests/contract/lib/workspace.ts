@@ -27,7 +27,7 @@ function objectId(type: string, body: Buffer | string): string {
   return createHash("sha1").update(`${type} ${bytes.length}\0`).update(bytes).digest("hex");
 }
 
-const FIXTURE_IGNORE = "dist/\n.delivery-kit/\n";
+const FIXTURE_IGNORE = "dist/\n";
 const FIXTURE_TREE = objectId(
   "tree",
   Buffer.concat([
@@ -63,11 +63,6 @@ export type HostLoad = "ignore" | "real";
 
 export interface GameOptions {
   game?: string;
-  /**
-   * Keep delivery-kit.json and the state in the external root for a shared repository instead of
-   * the checkout. The harness then installs no package into the checkout.
-   */
-  external?: boolean;
   config?: GameConfig;
   /** Use native Git for remote/history operations too, instead of scripting those operations. */
   realGit?: boolean;
@@ -81,7 +76,7 @@ function defaultConfig(): GameConfig {
   return {
     schema: 1,
     git: { main: "main", remote: "origin", github: "" },
-    schedule: { minutes: ["00", "20", "40"], timezone: "America/Toronto" },
+    schedule: { minutes: ["00", "20", "40"] },
     gate: {
       image: "unused",
       install: "npm ci",
@@ -147,16 +142,16 @@ export class Workspace {
   readonly root: string;
   readonly home: string;
   readonly xdgState: string;
-  /** XDG_DATA_HOME for every command: the base of the external root. */
-  readonly dataHome: string;
   /** The Coordination Kit root: every command runs here, with the fake Coordination Kit installed. */
   readonly coordinationRoot: string;
   readonly fakeDir: string;
   readonly fakeBin: string;
   readonly game: string;
   readonly repo: string;
-  readonly external: boolean;
   readonly configFile: string;
+  /** The root runner's state: `.delivery-kit` in the Coordination Kit root. */
+  readonly rootState: string;
+  /** The app's bus: `apps/<id>/bus` in the root runner's state. */
   readonly state: string;
   config: GameConfig;
   /** Options every `run` and `start` gets: --notify. */
@@ -176,20 +171,14 @@ export class Workspace {
     this.root = realpathSync(mkdtempSync(join(tmpdir(), "dk-")));
     this.home = join(this.root, "home");
     this.xdgState = join(this.home, ".local", "state");
-    this.dataHome = join(this.root, "data");
     this.coordinationRoot = join(this.root, "workspace");
     this.fakeDir = join(this.root, "fakes");
     this.fakeBin = join(this.fakeDir, "bin");
     this.game = options.game ?? "fixture-game";
     this.repo = join(this.root, this.game);
-    this.external = options.external ?? false;
-    // The external root is keyed by the real path of the checkout's Git common directory.
-    const key = createHash("sha256").update(join(this.repo, ".git")).digest("hex");
-    const external = join(this.dataHome, "delivery-kit", "projects", key);
-    this.configFile = this.external
-      ? join(external, "delivery-kit.json")
-      : join(this.repo, "delivery-kit.json");
-    this.state = this.external ? join(external, "bus") : join(this.repo, ".delivery-kit", "bus");
+    this.configFile = join(this.repo, "delivery-kit.json");
+    this.rootState = join(this.coordinationRoot, ".delivery-kit");
+    this.state = join(this.rootState, "apps", this.game, "bus");
     this.config = options.config ?? defaultConfig();
     this.realGit = options.realGit ?? false;
     this.hostLoad = options.hostLoad ?? "ignore";
@@ -359,7 +348,7 @@ export class Workspace {
       GIT_COMMITTER_NAME: "Fixture",
       GIT_COMMITTER_EMAIL: "fixture@example.invalid",
       GIT_CONFIG_NOSYSTEM: "1",
-      XDG_DATA_HOME: this.dataHome,
+      TZ: "America/Toronto",
     };
     if (process.env.NODE_OPTIONS === "--no-experimental-sqlite") {
       env.NODE_OPTIONS = process.env.NODE_OPTIONS;

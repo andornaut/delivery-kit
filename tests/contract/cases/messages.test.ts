@@ -6,7 +6,7 @@
 // report without a usable Coordination Kit or a resolvable app. The fake Coordination Kit CLI sits
 // at the coordination root's node_modules path.
 import { createHash } from "node:crypto";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
@@ -18,7 +18,7 @@ import { type Workspace, writeJson } from "../lib/workspace.ts";
 
 /** A game whose only departure (minute 05) is never reached. */
 function idle(ws: Workspace): void {
-  ws.config.schedule = { minutes: ["05"], timezone: "America/Toronto" };
+  ws.config.schedule = { minutes: ["05"] };
   ws.config.git = { main: "main", remote: "origin", github: "" };
 }
 
@@ -52,7 +52,7 @@ function option(args: string[], name: string): string | undefined {
 async function status(ws: Workspace): Promise<Record<string, unknown>> {
   const result = await cli(ws, ["status"]);
   expect(result.code, result.stderr).toBe(0);
-  return JSON.parse(result.stdout) as Record<string, unknown>;
+  return (JSON.parse(result.stdout) as { apps: Record<string, unknown>[] }).apps[0]!;
 }
 
 suite("messages", () => {
@@ -86,7 +86,7 @@ suite("messages", () => {
   contract("each event reaches the app and every --notify address once per key", async () => {
     const ws = workspace();
     idle(ws);
-    ws.config.schedule = { minutes: ["00"], timezone: "America/Toronto" };
+    ws.config.schedule = { minutes: ["00"] };
     ws.config.reports = { scheduledTicks: true };
     impl.offer(ws, []);
     // The app's own ID and a repeated address add no second send.
@@ -285,20 +285,25 @@ suite("messages", () => {
       code: EXIT_REFUSED,
       stderr: '"error": "app-path-missing"}',
     },
-  ])("run and status refuse $case before touching state", async ({ code, setup, stderr }) => {
-    const ws = workspace();
-    idle(ws);
-    setup(ws);
-    const before = ws.list();
-    for (const command of [impl.run(ws), impl.status(ws)]) {
-      const result = await execute(command);
-      expect(result).toMatchObject({ code, stdout: "" });
-      expect(result.stderr).toContain(stderr);
-    }
-    expect(sends(ws)).toEqual([]);
-    expect(ws.list()).toEqual(before);
-    expect(ws.calls()).toEqual([]);
-  });
+  ])(
+    "status APP and, without a usable root, run refuse $case before touching state",
+    async ({ code, setup, stderr }) => {
+      const ws = workspace();
+      idle(ws);
+      setup(ws);
+      const before = ws.list();
+      // An unlisted or pathless app is no delivery app; only naming it refuses.
+      const named = stderr.includes("-app") || stderr.includes("app-path");
+      for (const command of named ? [impl.status(ws)] : [impl.run(ws), impl.status(ws)]) {
+        const result = await execute(command);
+        expect(result).toMatchObject({ code, stdout: "" });
+        expect(result.stderr).toContain(stderr);
+      }
+      expect(sends(ws)).toEqual([]);
+      expect(ws.list()).toEqual(before);
+      expect(ws.calls()).toEqual([]);
+    },
+  );
 
   contract(
     "stop never waits for a send, the next start resumes it, and start passes its options",
@@ -307,7 +312,7 @@ suite("messages", () => {
       ws.config = {
         schema: 1,
         git: { main: "main", remote: "origin", github: "" },
-        schedule: { minutes: ["00"], timezone: "UTC" },
+        schedule: { minutes: ["00"] },
         gate: { image: "unused", install: "", steps: [] },
         resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
         deploy: { mode: "none", skipPattern: "" },
@@ -370,7 +375,7 @@ suite("messages", () => {
       }
       const started = ws.events().filter((event) => event.type === "runner.started");
       expect(started).toHaveLength(2);
-      // The detached runners received --coordination-root and --notify from start.
+      // The detached runners received --root and --notify from start.
       expect(Object.keys(ws.coordinationKitStore()).sort()).toEqual(
         started
           .flatMap((event) => [ws.game, "games-workspace"].map((to) => key(String(event.id), to)))
@@ -396,10 +401,14 @@ suite("messages", () => {
     const run = await execute(impl.run(ws));
     const start = await cli(ws, ["start"]);
     expect(run).toMatchObject({ code: EXIT_REFUSED, stdout: "" });
+    expect(run.stderr).toContain(`no delivery app is running: ${ws.game}: `);
+    // The detached root runner stops the same way; start names its output.
     expect(start).toMatchObject({ code: EXIT_INVALID, stdout: "" });
-    for (const result of [run, start]) {
-      expect(result.stderr).toContain(ws.path("events"));
-      expect(result.stderr).toContain("Delivery Kit 6.1.2 with Coordination Kit >=2.0.1 <3.0.0");
+    expect(start.stderr).toContain("the runner exited during startup");
+    const output = readFileSync(join(ws.rootState, "runner.out"), "utf8");
+    for (const text of [run.stderr, output]) {
+      expect(text).toContain(ws.path("events"));
+      expect(text).toContain("Delivery Kit 6.1.2 with Coordination Kit >=2.0.1 <3.0.0");
     }
     expect(ws.list()).toEqual(before);
     expect(ws.list("events")).toEqual(["pending.json"]);

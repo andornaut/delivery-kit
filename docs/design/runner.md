@@ -1,16 +1,18 @@
 # Runner
 
-One resident runner per app runs from the Delivery Kit CLI that started it. It holds `runner.lock`
-and `loop.lock`, so a second runner is refused. Runner state and gate worktrees live under its
-bus directory. The delivery loop, the per-minute observer (scheduled delivery reports), the
+One root runner per Coordination Kit root runs from the Delivery Kit CLI that started it. It holds
+the root's `runner.lock` and `loop.lock` in `<root>/.delivery-kit/`, so a second root runner is
+refused, and hosts one app runner per delivery app in-process (`src/runner/root.ts`). Each app
+runner holds its own bus locks; runner state and gate worktrees live under its bus directory, and
+a failure in one app leaves the others running. The app set is read once, at startup. The delivery loop, the per-minute observer (scheduled delivery reports), the
 resource sampler and the CI watches run in-process. A missed scheduled minute is never replayed. The runner sends each event as a Coordination Kit message
 through the installed Coordination Kit CLI, from a durable outbox in its bus with a background send
 loop; pending messages never hold back drain. Every start records `runner.started` with its
 identity token.
 
-Delivery Kit reads only the app's `delivery-kit.json`. `src/lib/coordination.ts` resolves the
-app's checkout through Coordination Kit `role list`, and `src/lib/app.ts` locates its
-configuration and bus.
+Delivery Kit reads only each app's `delivery-kit.json`. `src/lib/coordination.ts` reads the root
+and the app checkouts through Coordination Kit `role list`, and `src/lib/app.ts` selects the
+delivery apps and locates their configuration and bus.
 
 Gate orchestration lives in `src/gate/gate.ts`. The workspace module stages and verifies
 source and copies out the logs. The container module owns Docker invocation and diagnostics.

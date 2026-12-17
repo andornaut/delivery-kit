@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -27,7 +27,7 @@ async function run(root: string, ...argv: string[]) {
 
 function fixture() {
   const { repos, root } = makeFixture();
-  const store = { dir: fixtureApp(repos[GAME]).busDir };
+  const store = { dir: fixtureApp(root, repos[GAME]).busDir };
   return { file: join(store.dir, "delivery-control.json"), root, store };
 }
 
@@ -77,16 +77,17 @@ describe("pause and resume", () => {
     expect(readDeliveryControl(test.store).desired.reason).toBe("window open");
   });
 
-  it("writes control under .delivery-kit/bus in the checkout", async () => {
+  it("writes control in the root's .delivery-kit/apps/<id>/bus and nothing in the checkout", async () => {
     const { repos, root } = makeFixture();
-    const repo = repos[GAME];
+    const bus = join(root, ".delivery-kit", "apps", GAME, "bus");
     expect((await run(root, "pause", GAME)).code).toBe(2);
-    expect(existsSync(join(repo, ".delivery-kit"))).toBe(false);
+    expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
     expect((await run(root, "pause", GAME, "--reason", "hold")).code).toBe(0);
-    expect(readDeliveryControl({ dir: join(repo, ".delivery-kit", "bus") }).desired).toMatchObject({
+    expect(readDeliveryControl({ dir: bus }).desired).toMatchObject({
       requester: null,
       state: "paused",
     });
+    expect(readdirSync(repos[GAME])).toEqual(["delivery-kit.json"]);
   });
 
   it("increments revisions on explicit updates and refuses to overwrite a corrupt pause", async () => {

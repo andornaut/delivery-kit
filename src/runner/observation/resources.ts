@@ -24,10 +24,10 @@ export function uptimeLine(seconds: number, loads: readonly number[]): string {
 }
 
 async function resourceReport(
-  context: Pick<BusContext, "clock" | "config" | "exec" | "game" | "loadAverage">,
+  context: Pick<BusContext, "clock" | "config" | "exec" | "game" | "loadAverage" | "timezone">,
 ): Promise<string> {
   const lines = [
-    clockLine(context.config.schedule.timezone, context.clock.now()),
+    clockLine(context.timezone, context.clock.now()),
     // The one-minute value is the load departures compare, including a test override.
     uptimeLine(uptime(), [context.loadAverage(), ...loadavg().slice(1)]),
   ];

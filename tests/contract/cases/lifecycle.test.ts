@@ -1,6 +1,6 @@
-// Runner start spawns the running CLI detached with the absolute Coordination Kit root. Runner stop
-// signals the fixture runner.
-import { readFileSync, realpathSync, rmSync } from "node:fs";
+// Runner start spawns the root runner from the running CLI, detached, with the absolute
+// Coordination Kit root. Runner stop signals it once every app is idle and drained.
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
@@ -14,7 +14,7 @@ function quiet(ws: Workspace): void {
   ws.config = {
     schema: 1,
     git: { main: "main", remote: "origin", github: "" },
-    schedule: { minutes: ["00"], timezone: "UTC" },
+    schedule: { minutes: ["00"] },
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     deploy: { mode: "none", skipPattern: "" },
@@ -24,10 +24,15 @@ function quiet(ws: Workspace): void {
   ws.setClock(at(1), 1);
 }
 
+/** The root runner's record `name` in `<root>/.delivery-kit`. */
+function rootRecord(ws: Workspace, name: string): Record<string, unknown> {
+  return JSON.parse(readFileSync(join(ws.rootState, name), "utf8")) as Record<string, unknown>;
+}
+
 /** Kill the runner the case started when an assertion failed before it was stopped. */
 function reap(ws: Workspace): void {
-  if (!ws.exists("runner.identity.json")) return;
-  const pid = Number(ws.readJson("runner.identity.json").pid);
+  if (!existsSync(join(ws.rootState, "runner.identity.json"))) return;
+  const pid = Number(rootRecord(ws, "runner.identity.json").pid);
   try {
     process.kill(pid, "SIGKILL");
   } catch {
@@ -55,12 +60,12 @@ suite("runner lifecycle", () => {
         const started = await cli(ws, ["start"]);
         expect(started.code, started.stderr).toBe(0);
         const start = JSON.parse(started.stdout) as Record<string, unknown>;
-        const pid = ws.readJson("runner.identity.json").pid;
-        expect(start).toMatchObject({
-          appId: ws.game,
+        const pid = rootRecord(ws, "runner.identity.json").pid;
+        expect(start).toEqual({
           method: "spawn",
           pid,
           schema: 1,
+          started: true,
           status: { idle: true, running: true },
         });
         if (process.platform === "linux") {
@@ -68,19 +73,18 @@ suite("runner lifecycle", () => {
           expect(argv.slice(1)).toEqual([
             realpathSync(join(KIT_ROOT, "dist", "cli.js")),
             "run",
-            ws.game,
             "--root",
             ws.coordinationRoot,
             "",
           ]);
         }
-        expect(ws.readJson("runner.json").pid).toBe(pid);
-        expect(ws.exists("runner.out")).toBe(true);
+        expect(rootRecord(ws, "runner.json").pid).toBe(pid);
+        expect(existsSync(join(ws.rootState, "runner.out"))).toBe(true);
 
         const again = await cli(ws, ["start"]);
         expect([again.code, again.stdout]).toEqual([EXIT_INVALID, ""]);
         expect(again.stderr).toContain("already running; nothing started");
-        expect(ws.readJson("runner.identity.json").pid).toBe(pid);
+        expect(rootRecord(ws, "runner.identity.json").pid).toBe(pid);
 
         // Let the runner.started messages drain before stopping.
         const drained = Date.now() + 60_000;
@@ -91,7 +95,6 @@ suite("runner lifecycle", () => {
         const stopped = await cli(ws, ["stop", "--timeout", "120"]);
         expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
         expect(JSON.parse(stopped.stdout)).toEqual({
-          appId: ws.game,
           locksFree: true,
           method: "signal",
           pid,
@@ -99,12 +102,23 @@ suite("runner lifecycle", () => {
           stopped: true,
         });
         stoppedCleanly = true;
+        // The app runner ran in the root runner's process with its own identity in its bus.
+        expect(ws.readJson("runner.identity.json").pid).toBe(pid);
         // The runner logs and sends its events and writes no event log.
         expect(ws.events().map((event) => event.type)).toContain("runner.started");
         expect(Object.keys(ws.coordinationKitStore())).toHaveLength(1);
         expect(ws.exists("events.jsonl")).toBe(false);
-        const status = JSON.parse((await cli(ws, ["status"])).stdout) as Record<string, unknown>;
+        const report = JSON.parse((await cli(ws, ["status"])).stdout) as {
+          apps: Record<string, unknown>[];
+          runner: Record<string, unknown>;
+        };
+        const status = report.apps[0]!;
         expect([status.runner_lock_held, status.loop_lock_held]).toEqual([false, false]);
+        expect(report.runner).toMatchObject({
+          loop_lock_held: false,
+          runner_lock_held: false,
+          status: "not running",
+        });
         // Neither command touches desired delivery control.
         expect((status.control as Record<string, unknown>).desired_state).toBe(desiredState);
 

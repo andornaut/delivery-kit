@@ -1,27 +1,36 @@
-// status APP: the app's read-only runner, idle and drain status as one JSON line.
+// status [APP]: the root runner's and the delivery apps' read-only status as one JSON line.
+import { kitStateDir } from "../lib/app.ts";
 import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { busPaths } from "../state/paths.ts";
-import { deliverySummary } from "../status/delivery.ts";
-import { statusReport } from "../status/status.ts";
-import { resolveCommand } from "./app.ts";
+import { appReport, rootRunnerReport } from "../status/root.ts";
+import {
+  configProblems,
+  parseAndOpen,
+  resolutionFailure,
+  runningToolRoot,
+  selectedApps,
+} from "./app.ts";
 
 export const status: Handler = (io, root, args) => {
-  const resolved = resolveCommand(io, root, "status", args);
-  if (typeof resolved === "number") {
-    return resolved;
+  const opened = parseAndOpen(io, root, "status", args);
+  if (typeof opened === "number") {
+    return opened;
   }
-  const { game, location } = resolved;
-  const paths = busPaths(game.busDir);
-  io.out(
-    `${dumpsJson({
-      ...statusReport(paths, game.repo),
-      appId: game.id,
-      config: location.config,
-      delivery: deliverySummary(paths),
-      repo: location.repo,
-      state: location.state,
-    })}\n`,
-  );
+  const { app, listing } = opened;
+  let selected;
+  try {
+    selected = selectedApps(listing, app);
+  } catch (error) {
+    return resolutionFailure(io, app, error);
+  }
+  const report = (location: (typeof selected)[number]) =>
+    appReport({ location, problems: configProblems(location) });
+  const apps = selected.map(report);
+  // The runner is idle and drained only when every delivery app is, whichever app is selected.
+  const all = app === undefined ? apps : selectedApps(listing, undefined).map(report);
+  const runner = rootRunnerReport(busPaths(kitStateDir(listing)), runningToolRoot(io), all);
+  // The envelope leads with its schema, as the published contract lists it.
+  io.out(`{"schema": 1, ${dumpsJson({ apps, runner }).slice(1)}\n`);
   return EXIT_OK;
 };
