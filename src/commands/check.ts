@@ -1,5 +1,7 @@
-// check [APP]: validate the workspace configuration and each selected app configuration.
+// check [APP]: validate the workspace configuration and each selected app configuration, and
+// print the outcome as one JSON line.
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
+import { dumpsJson } from "../lib/json.ts";
 import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { hostedBranchProblem } from "../runner/post-push/hosted-config.ts";
@@ -27,6 +29,10 @@ function checkGame(layout: Layout, game: string): string[] {
   return problems;
 }
 
+/**
+ * Print `{"schema": 1, "ok": BOOL, "apps": [{"appId", "problems"}]}` for the selected apps, by
+ * app ID, and repeat each problem on stderr. Any problem exits 1.
+ */
 export const check: Handler = (io, root, args) => {
   const parsed = parseOrUsage(io, "check", args);
   if (typeof parsed === "number") {
@@ -36,19 +42,21 @@ export const check: Handler = (io, root, args) => {
   if (typeof layout === "number") {
     return layout;
   }
-  const problems: string[] = [];
-  const games = parsed.app === undefined ? Object.keys(layout.config.apps) : [parsed.app];
+  const games = parsed.app === undefined ? Object.keys(layout.config.apps).sort() : [parsed.app];
+  const results: { appId: string; problems: string[] }[] = [];
   for (const game of games) {
     if (!Object.hasOwn(layout.config.apps, game)) {
       io.err(`delivery-kit: unknown app: ${game}\n`);
       return EXIT_USAGE;
     }
-    problems.push(...checkGame(layout, game));
+    results.push({ appId: game, problems: checkGame(layout, game) });
   }
+  const problems = results.flatMap((result) => result.problems);
   if (problems.length > 0) {
     io.err(problems.map((problem) => `delivery-kit: ${problem}\n`).join(""));
-    return EXIT_INVALID;
   }
-  io.out(`delivery-kit: configuration accepted (${games.join(", ")})\n`);
-  return EXIT_OK;
+  const ok = problems.length === 0;
+  // The envelope leads with its schema, as the published contract lists it.
+  io.out(`{"schema": 1, "ok": ${String(ok)}, "apps": ${dumpsJson(results)}}\n`);
+  return ok ? EXIT_OK : EXIT_INVALID;
 };

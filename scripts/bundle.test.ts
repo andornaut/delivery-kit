@@ -28,6 +28,9 @@ describe("dist/cli.js", () => {
       version: string;
     };
     expect(execFileSync(cli, ["--version"], { encoding: "utf8" })).toBe(`${version}\n`);
+    expect(execFileSync(cli, ["--version", "--json"], { encoding: "utf8" })).toBe(
+      `{"version": "${version}"}\n`,
+    );
     const run = spawnSync(cli, ["run"], { encoding: "utf8" });
     expect([run.status, run.stderr]).toEqual([
       2,

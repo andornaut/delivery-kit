@@ -105,6 +105,12 @@ usage; there are no aliases.
   record written by Delivery Kit 14 keeps its requester until the next `pause` or `resume`.
   `resume` records the reason `resumed` when `--reason` is omitted.
 - `start` spawns `run APP`.
+- Every command that agents and kits parse prints one JSON line on stdout; see
+  [command output](../reference/commands.md#output). `check` formerly printed
+  `delivery-kit: configuration accepted (IDS)` and now prints
+  `{"schema": 1, "ok": BOOL, "apps": [{"appId", "problems"}]}`, also when a problem exits 1.
+  Problems are still repeated on stderr. `--version --json` prints `{"version": VERSION}`;
+  `--version`, `help` and `run` stay text.
 
 ### Renamed fields, messages and wording
 

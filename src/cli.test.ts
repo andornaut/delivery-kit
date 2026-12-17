@@ -36,7 +36,9 @@ describe("check", () => {
     expect(result).toEqual({
       code: EXIT_OK,
       err: "",
-      out: "delivery-kit: configuration accepted (archies-dog-walks, chibis-way-home)\n",
+      out:
+        '{"schema": 1, "ok": true, "apps": [{"appId": "archies-dog-walks", "problems": []}, ' +
+        '{"appId": "chibis-way-home", "problems": []}]}\n',
     });
   });
 
@@ -79,10 +81,14 @@ describe("check", () => {
     };
     writeFixtureJson(path, config);
     const result = await run(root, "check", "chibis-way-home");
-    expect(result).toMatchObject({ code: EXIT_INVALID, out: "" });
-    expect(result.err).toContain(
-      `${path}: /git/main: hosted Cloudflare delivery requires refs/heads/main`,
-    );
+    const problem = `${path}: /git/main: hosted Cloudflare delivery requires refs/heads/main`;
+    expect(result.code).toBe(EXIT_INVALID);
+    expect(result.err).toBe(`delivery-kit: ${problem}\n`);
+    expect(JSON.parse(result.out)).toEqual({
+      apps: [{ appId: "chibis-way-home", problems: [problem] }],
+      ok: false,
+      schema: 1,
+    });
 
     writeFixtureJson(path, { ...config, deploy: { mode: "none" } });
     expect(await run(root, "check", "chibis-way-home")).toMatchObject({
@@ -99,8 +105,12 @@ describe("check", () => {
       (config.reports as Record<string, unknown>)[key] = key === "workerParents" ? [] : "Chibi";
       writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), config);
       const result = await run(root, "check");
-      expect(result).toMatchObject({ code: EXIT_INVALID, out: "" });
+      expect(result.code).toBe(EXIT_INVALID);
       expect(result.err).toContain(`/reports/${key}`);
+      expect(JSON.parse(result.out)).toMatchObject({
+        apps: [{ problems: [] }, { problems: [expect.stringContaining(`/reports/${key}`)] }],
+        ok: false,
+      });
     },
   );
 
@@ -323,6 +333,17 @@ describe("dispatcher", () => {
       });
     },
   );
+
+  it("prints the version as text or, with --json, as one JSON line", async () => {
+    const text = await invoke("--version");
+    expect(text).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(await invoke("--version", "--json")).toEqual({
+      code: EXIT_OK,
+      err: "",
+      out: `{"version": "${text.out.trim()}"}\n`,
+    });
+    expect(await invoke("--version", "--yaml")).toMatchObject({ code: EXIT_USAGE, out: "" });
+  });
 
   it("rejects status --harness as an unknown option", async () => {
     const { root } = makeFixture();

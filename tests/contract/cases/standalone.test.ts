@@ -103,7 +103,14 @@ suite("delivery workspaces", () => {
       await enable(ledger, "ledger release");
       const check = await execute(impl.bare(catalog, ["check"]));
       expect(check.code, check.stderr).toBe(0);
-      expect(check.stdout).toContain("catalog, ledger");
+      expect(JSON.parse(check.stdout)).toEqual({
+        apps: [
+          { appId: "catalog", problems: [] },
+          { appId: "ledger", problems: [] },
+        ],
+        ok: true,
+        schema: 1,
+      });
 
       const key = "manual-release:2026-12.17_a";
       const pending = { head: catalog.git("rev-parse", "main"), key, state: "pending" };

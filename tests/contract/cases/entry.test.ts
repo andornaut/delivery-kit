@@ -94,10 +94,14 @@ suite("entry", () => {
     minimal(ws);
     ws.config.schedule = { departures: ["00"] };
     const result = await execute(impl.check(ws));
-    expect(result).toMatchObject({ code: EXIT_INVALID, stdout: "" });
-    expect(result.stderr).toContain(
-      "/schedule/departures: renamed to schedule.minutes in Delivery Kit 15",
-    );
+    const renamed = "/schedule/departures: renamed to schedule.minutes in Delivery Kit 15";
+    expect(result.code).toBe(EXIT_INVALID);
+    expect(result.stderr).toContain(renamed);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      apps: [{ appId: ws.game, problems: [expect.stringContaining(renamed)] }],
+      ok: false,
+      schema: 1,
+    });
     expect(ws.calls()).toEqual([]);
   });
 });

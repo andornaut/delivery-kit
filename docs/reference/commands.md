@@ -26,11 +26,33 @@ Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, 
 | `help`, `--help`, `--version`    | Usage and version.                                                                                                        |
 | `COMMAND --help`, `help COMMAND` | Show the syntax and purpose of one command.                                                                               |
 
+## Output
+
+Every command that agents and kits parse prints one JSON line on stdout. Errors, refusals and
+usage go to stderr with the exit codes below, and stdout stays empty unless noted.
+
+| Command                       | Stdout                                                                                          |
+| ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| `status APP`                  | JSON: the app's status object.                                                                  |
+| `status`                      | JSON: `{"schema": 1, "apps": [...]}`, each entry the `status APP` object plus `path` and `bus`. |
+| `check [APP]`                 | JSON: `{"schema": 1, "ok": BOOL, "apps": [{"appId", "problems"}]}`, also when it exits 1.       |
+| `deliver APP --key KEY`       | JSON: the delivery request receipt.                                                             |
+| `pause APP`, `resume APP`     | JSON: the desired control record.                                                               |
+| `start APP`                   | JSON: `{schema, appId, pid, method, status}`.                                                   |
+| `stop APP`                    | JSON: `{schema, appId, pid, method, stopped, locksFree}`, also when it exits 1.                 |
+| `run APP`                     | Nothing: the resident writes text log lines to `bus/runner.log`.                                |
+| `--version --json`            | JSON: `{"version": VERSION}`.                                                                   |
+| `--version`, `help`, `--help` | Text, for people.                                                                               |
+
 `check` reads the selected [workspace configuration](configuration.md#workspace-configuration)
 and the selected app configurations.
 It also compares Delivery Kit reusable workflow and action calls within
 `.github/workflows/` to the installed package's `SOURCE_COMMIT`. Use the same
-full commit SHA in each hosted call.
+full commit SHA in each hosted call. It prints `{"schema": 1, "ok": BOOL, "apps": [...]}` with
+one `{"appId", "problems"}` entry per checked app, sorted by app ID, where `problems` lists
+each problem as text, and repeats each problem on stderr prefixed `delivery-kit:`. Any problem
+exits 1. An unreadable or invalid `delivery-workspace.json` exits 1 with nothing on stdout, and
+an unknown `APP` exits 2.
 
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition or an unavailable
 read, 2 for a usage error or an unexpected failure, and 3 for a refused `run` (held singleton locks or an

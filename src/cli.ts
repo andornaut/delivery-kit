@@ -10,6 +10,7 @@ import { status } from "./commands/status.ts";
 import { start, stop } from "./commands/supervise.ts";
 import { VERSION } from "./compatibility.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
+import { dumpsJson } from "./lib/json.ts";
 import { errorMessage } from "./lib/values.ts";
 const APP_COMMANDS = ["status", "check", "deliver", "pause", "resume"] as const;
 const RUNNER_COMMANDS = ["start", "stop"] as const;
@@ -38,6 +39,7 @@ export const USAGE = [
   "  help COMMAND      print command help",
   "  COMMAND --help    print command help",
   "  --version         print the version",
+  "  --version --json  print the version as one JSON line",
   "",
   "Set the workspace root once with --root DIR or --root=DIR before --.",
   "The default is DELIVERY_KIT_ROOT, then the working directory.",
@@ -120,8 +122,17 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     return EXIT_OK;
   }
   if (word === "--version") {
-    io.out(`${VERSION}\n`);
-    return EXIT_OK;
+    const [, format, extra] = args;
+    if (format === undefined) {
+      io.out(`${VERSION}\n`);
+      return EXIT_OK;
+    }
+    if (format === "--json" && extra === undefined) {
+      io.out(`${dumpsJson({ version: VERSION })}\n`);
+      return EXIT_OK;
+    }
+    io.err(`${USAGE}Hint: Use --version or --version --json.\n`);
+    return EXIT_USAGE;
   }
   const found = commandOf(args);
   if (found === undefined) {
