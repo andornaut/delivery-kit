@@ -143,35 +143,55 @@ describe("Coordination Kit detection", () => {
 });
 
 describe("cliSend", () => {
-  const message = (root: string, key: string): PendingMessage => {
+  const message = (
+    root: string,
+    key: string,
+    to = "games-workspace/game-coordinator",
+  ): PendingMessage => {
     const file = join(root, "body.json");
     writeFileSync(file, '{"type":"push"}\n');
-    return { file, key, to: "games-workspace/game-coordinator" };
+    return { file, key, to };
   };
+  const sendArgs = (root: string, to: string, key: string, ...flags: string[]): string[] => [
+    "--root",
+    root,
+    "msg",
+    "send",
+    "--from",
+    "delivery-kit",
+    "--to",
+    to,
+    ...flags,
+    "--key",
+    key,
+    "--body-file",
+    join(root, "body.json"),
+  ];
 
-  it("sends from delivery-kit with the key and body file, without session environment", async () => {
+  it("sends an APP/ROLE address as written, without session environment", async () => {
     const root = fakeRoot("20.0.0");
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: SESSION, root });
     const signal = new AbortController().signal;
     expect(await send(message(root, "k1"), signal)).toBe("stored");
     expect(await send(message(root, "dup:k1"), signal)).toBe("duplicate");
     const [call] = calls(root);
-    expect(call?.args).toEqual([
-      "--root",
-      root,
-      "msg",
-      "send",
-      "--from",
-      "delivery-kit",
-      "--to",
-      "games-workspace/game-coordinator",
-      "--key",
-      "k1",
-      "--body-file",
-      join(root, "body.json"),
-    ]);
+    expect(call?.args).toEqual(sendArgs(root, "games-workspace/game-coordinator", "k1"));
     expect(call?.body).toBe('{"type":"push"}\n');
     expect(call?.env).toEqual({});
+  });
+
+  it("sends a bare APP address to the app's default role", async () => {
+    const root = fakeRoot("20.0.0");
+    const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
+    const signal = new AbortController().signal;
+    expect(await send(message(root, "k1", "demo"), signal)).toBe("stored");
+    expect(await send(message(root, "k2", "games-workspace"), signal)).toBe("stored");
+    expect(await send(message(root, "k3", "demo/art"), signal)).toBe("stored");
+    expect(calls(root).map((call) => call.args)).toEqual([
+      sendArgs(root, "demo", "k1", "--default-role"),
+      sendArgs(root, "games-workspace", "k2", "--default-role"),
+      sendArgs(root, "demo/art", "k3"),
+    ]);
   });
 
   it("stops waiting for a send at shutdown and leaves the child to finish", async () => {

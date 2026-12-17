@@ -14,8 +14,13 @@ a shell:
 
 ```sh
 node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
-  msg send --from delivery-kit --to ADDRESS --key KEY --body-file FILE
+  msg send --from delivery-kit --to APP --default-role --key KEY --body-file FILE
 ```
+
+Each app address carries `--default-role` and reaches that app's default role, because an app can
+gain roles later. A `notify` address that names a role
+([Workspace configuration](configuration.md#workspace-configuration)) goes as written, without
+`--default-role`.
 
 The message uses the default queue intent. The child inherits the runner's environment without
 the agent session variables `CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID`, so the store
@@ -26,11 +31,11 @@ attributes each message to the `delivery-kit` sender alone.
   `>=20.0.0 <21.0.0`. It logs `bus: Coordination Kit VERSION messaging on; recipients ...`.
   Otherwise it logs `bus: Coordination Kit messaging off (REASON); events are logged only` once
   and sends nothing until the next start.
-- **Recipients:** the event's app ID, which Coordination Kit resolves to the app's default role,
-  and each address in the workspace [`notify`](configuration.md#workspace-configuration) list,
-  once each. There is no worker-parent routing.
+- **Recipients:** the event's app ID and each address in the workspace
+  [`notify`](configuration.md#workspace-configuration) list, once each, so a `notify` entry equal
+  to the app ID adds no second send. There is no worker-parent routing.
 - **Keys:** one message per (event, recipient). The key is the event ID, a colon and the address
-  with its `/` replaced by `.`, for example `ID:games-workspace.game-coordinator`. Coordination
+  with any `/` replaced by `.`, for example `ID:games-workspace`. Coordination
   Kit derives the message ID from the sender and key, so each recipient needs its own key. Keys
   stay within `[A-Za-z0-9._:-]` and 194 characters. A repeated key returns a duplicate result,
   which the runner treats as stored.

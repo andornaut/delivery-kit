@@ -34,8 +34,9 @@ distinct ID and repository path per app and run one resident per app.
 
 Keep `delivery-workspace.json` beside `coordination-kit.json` and install
 Coordination Kit 20 in the same root. Configure the same app ID in both tools.
-The runner sends each delivery event to that app as a Coordination Kit message;
-add `notify` addresses in `delivery-workspace.json` for other recipients. See
+The runner sends each delivery event to that app's default role as a
+Coordination Kit message; add other app IDs, such as `games-workspace`, to
+`notify` in `delivery-workspace.json` for other recipients. See
 [Delivery messages](../reference/runner.md#delivery-messages).
 
 ## Add delivery to an existing standalone Coordination Kit project

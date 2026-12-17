@@ -30,11 +30,15 @@ The default state root is `.delivery-kit`. Use `"appStateRoot": "var"` to retain
 an existing canonical `var/apps/<id>/bus/`. Keep the state root local to the
 workspace and the mutable state out of Git.
 
-The optional `notify` array lists Coordination Kit addresses, `APP` or
-`APP/ROLE`, that receive every app's delivery messages in addition to the
-app itself. Each address is a lowercase letter or digit followed by up to 63
-lowercase letters, digits or hyphens, with an optional `/ROLE` of the same
-form. Duplicates are invalid. The default is no workspace recipients.
+The optional `notify` array lists Coordination Kit app addresses, such as
+`games-workspace`, that receive every app's delivery messages in addition to
+the app itself. Each reaches that app's default role
+([Delivery messages](runner.md#delivery-messages)). A sender that needs one
+specific role can use the accepted `APP/ROLE` form, which the runner sends as
+written. An entry equal to the sending app's own ID adds no second send. Each
+app or role name is a lowercase letter or digit followed by up to 63 lowercase
+letters, digits or hyphens. Duplicates are invalid. The default is no
+workspace recipients.
 
 `coordination-kit.json` can sit beside `delivery-workspace.json`. Each tool
 owns its configuration. When it is present and the workspace installs

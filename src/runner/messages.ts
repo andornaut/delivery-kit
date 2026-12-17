@@ -1,7 +1,10 @@
-// Delivery events as Coordination Kit messages. Each event goes to its app ID and every
-// `delivery-workspace.json` `notify` address through the workspace's installed Coordination Kit CLI:
-// `msg send --from delivery-kit --to ADDRESS --key KEY --body-file FILE`. The runner records each
-// message in the bus outbox first and a background loop sends it, retrying with bounded backoff.
+// Delivery events as Coordination Kit messages, sent through the workspace's installed Coordination
+// Kit CLI to the event's app and every `delivery-workspace.json` `notify` address, once each:
+// `msg send --from delivery-kit --to ADDRESS [--default-role] --key KEY --body-file FILE`. A bare
+// `APP` address carries `--default-role` and reaches the app's default role, since an app can gain
+// roles later; an `APP/ROLE` address reaches that role and goes as written. The runner records
+// each message in the bus outbox first and a background loop sends it, retrying with bounded
+// backoff.
 // A usage error (exit 2) or refusal (exit 3) is permanent: the runner parks that message instead.
 // Departures never wait for a send, and shutdown leaves pending messages for the next start.
 // Without `coordination-kit.json`, an installed CLI or a supported version, the runner sends
@@ -181,8 +184,9 @@ function refusalLabel(refusal: Refusal): string {
 
 /**
  * Send one message with the running Node binary and the installed CLI, classified by
- * `sendOutcome`. A spawn failure is transient. A shutdown stops waiting and leaves the child to
- * finish on its own.
+ * `sendOutcome`. A bare `APP` address adds `--default-role`; an `APP/ROLE` address goes as
+ * written. A spawn failure is transient. A shutdown stops waiting and leaves the child to finish
+ * on its own.
  */
 export function cliSend(context: {
   readonly cli: string;
@@ -197,7 +201,11 @@ export function cliSend(context: {
         return;
       }
       const args = [cli, "--root", root, "msg", "send", "--from", SENDER];
-      args.push("--to", message.to, "--key", message.key, "--body-file", message.file);
+      args.push("--to", message.to);
+      if (!message.to.includes("/")) {
+        args.push("--default-role");
+      }
+      args.push("--key", message.key, "--body-file", message.file);
       const child = spawn(process.execPath, args, {
         cwd: root,
         env: childEnv(env),

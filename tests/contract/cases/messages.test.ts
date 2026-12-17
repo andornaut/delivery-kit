@@ -1,9 +1,9 @@
 // Delivery events as Coordination Kit messages: the runner.started identity, sends to the app and
-// `notify` recipients with per-recipient keys, retries without duplicates, resumption of pending
-// messages, parking of a refused recipient's message, no sends without coordination-kit.json or a
-// supported version, a stop that never waits for a send, no session environment in the child, and
-// refusal of an unmigrated 6.0 outbox. The fake Coordination Kit CLI sits at the workspace's
-// node_modules path.
+// `notify` recipients with `--default-role` on each bare `APP` and per-recipient keys, retries
+// without duplicates, resumption of pending messages, parking of a refused recipient's message, no
+// sends without coordination-kit.json or a supported version, a stop that never waits for a send,
+// no session environment in the child, and refusal of an unmigrated 6.0 outbox. The fake
+// Coordination Kit CLI sits at the workspace's node_modules path.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -94,7 +94,8 @@ suite("messages", () => {
     ws.config.schedule = { minutes: ["00"], timezone: "America/Toronto" };
     ws.config.reports = { scheduledTicks: true };
     impl.offer(ws, []);
-    notify(ws, ["games-workspace", "games-workspace/game-coordinator"]);
+    // The app's own ID in `notify` adds no second send to the app.
+    notify(ws, ["games-workspace", ws.game, "games-workspace/game-coordinator"]);
     ws.installCoordinationKit();
     ws.env = { ...ws.env, CLAUDE_CODE_SESSION_ID: "session", CODEX_THREAD_ID: "thread" };
     const recipients = [ws.game, "games-workspace", "games-workspace/game-coordinator"];
@@ -138,8 +139,21 @@ suite("messages", () => {
     expect(tickSends.map((call) => option(call.args, "--key")).sort()).toEqual(
       recipients.map((address) => key(tickId, address)).sort(),
     );
+    const defaultRole = tickSends.filter((call) => call.args.includes("--default-role"));
+    expect(defaultRole.map((call) => option(call.args, "--to")).sort()).toEqual(
+      [ws.game, "games-workspace"].sort(),
+    );
     for (const call of tickSends) {
-      expect(call.args).not.toContain("--intent");
+      const to = option(call.args, "--to")!;
+      expect(call.args.slice(6)).toEqual([
+        "--to",
+        to,
+        ...(to.includes("/") ? [] : ["--default-role"]),
+        "--key",
+        option(call.args, "--key"),
+        "--body-file",
+        option(call.args, "--body-file"),
+      ]);
       expect(JSON.parse(call.body!)).toEqual(tick);
     }
     expect(runner.output().stdout).toContain(
