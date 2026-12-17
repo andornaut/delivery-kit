@@ -2,13 +2,9 @@
 
 Where delivery-kit keeps mutable state, how it writes it durably, and the persistent delivery control record.
 
-Coordination Kit owns the registry, route, review and message state. These paths live under
-the Coordination Kit root's ignored `.coordination-kit/` directory.
-
-- `registry.json` and `registry.lock`.
-- `route.json` for the review route.
-- `handoffs/<scope>/` for checkpoints the registry references.
-- `reviews/` for review and inbox snapshots, health history, acknowledgements and retentions.
+Coordination Kit owns its own state, such as the registry and messages; see the
+[Coordination Kit store reference](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md).
+Delivery Kit reads it only through the Coordination Kit CLI.
 
 Delivery Kit keeps all of its state in `<root>/.delivery-kit/`, where `<root>` is the `root`
 that Coordination Kit `role list` reports (a real path). Ignore it in the root repository with

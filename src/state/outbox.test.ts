@@ -59,11 +59,11 @@ describe("the message outbox", () => {
     enqueueMessage(paths, usage, "{}\n");
     enqueueMessage(paths, kept, "{}\n");
     const at = "2026-12-17T00:00:00Z";
-    parkMessage(paths, refused, { at, error: "unknown-recipient", exit: 3, stderr: null });
+    parkMessage(paths, refused, { at, error: "recipient-unregistered", exit: 3, stderr: null });
     parkMessage(paths, usage, { at, error: null, exit: 2, stderr: "usage: bad --to" });
     expect(readFileSync(parkedFile(paths, refused), "utf8")).toBe('{"type":"push"}\n');
     expect(JSON.parse(readFileSync(parkedCauseFile(paths, refused), "utf8"))).toEqual({
-      error: "unknown-recipient",
+      error: "recipient-unregistered",
       exit: 3,
       key: refused,
       parkedAt: at,

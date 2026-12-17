@@ -165,11 +165,11 @@ describe("cliSend", () => {
   });
 
   it("reports a refusal with its error code", async () => {
-    const stderr = '{"error":"unknown-recipient"}\n';
+    const stderr = '{"error":"recipient-unregistered"}\n';
     const root = fakeRoot("20.0.0", { exit: 3, stderr });
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
     expect(await send(message(root, "k1"), new AbortController().signal)).toEqual({
-      refused: { error: "unknown-recipient", exit: 3, stderr: null },
+      refused: { error: "recipient-unregistered", exit: 3, stderr: null },
     });
   });
 });
@@ -207,10 +207,10 @@ describe("sendOutcome", () => {
 
   it("treats a refusal as permanent with its JSON error code", () => {
     for (const error of [
-      "unknown-recipient",
+      "recipient-unregistered",
       "id-conflict",
       "body-too-large",
-      "body-secret-shape",
+      "secret-shaped-body",
     ]) {
       expect(ended(3, `${JSON.stringify({ error })}\n`)).toEqual({
         refused: { error, exit: 3, stderr: null },
@@ -343,7 +343,7 @@ describe("DeliveryMessages", () => {
     });
     h.outcomes.push(
       "stored",
-      { refused: { error: "unknown-recipient", exit: 3, stderr: null } },
+      { refused: { error: "recipient-unregistered", exit: 3, stderr: null } },
       { refused: { error: null, exit: 2, stderr: "usage: msg send" } },
     );
     const stop = new AbortController();
@@ -360,7 +360,7 @@ describe("DeliveryMessages", () => {
     expect([pendingCount(h.paths), parkedCount(h.paths)]).toEqual([0, 2]);
     expect(readFileSync(parkedFile(h.paths, refused), "utf8")).toBe('{"type":"push"}\n');
     expect(JSON.parse(readFileSync(parkedCauseFile(h.paths, refused), "utf8"))).toEqual({
-      error: "unknown-recipient",
+      error: "recipient-unregistered",
       exit: 3,
       key: refused,
       parkedAt: "2027-01-15T08:00:00Z",
@@ -371,7 +371,7 @@ describe("DeliveryMessages", () => {
     expect(h.lines).toEqual(
       expect.arrayContaining([
         `bus: message ${delivered} to ${GAME} sent`,
-        `bus: message ${refused} to games-workspace/missing parked: unknown-recipient`,
+        `bus: message ${refused} to games-workspace/missing parked: recipient-unregistered`,
         `bus: message ${usage} to games-workspace parked: exit 2`,
       ]),
     );

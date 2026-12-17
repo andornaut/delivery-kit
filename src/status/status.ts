@@ -46,7 +46,6 @@ interface StatusReport {
   readonly drained: boolean;
   readonly idle: boolean;
   readonly idle_blockers: string[];
-  readonly reporter_blockers: string[];
   readonly [key: string]: unknown;
 }
 
@@ -280,10 +279,9 @@ export function statusReport(paths: BusPaths): StatusReport {
       blockers.push(`request_${value}:${label}`);
     }
   }
-  const reporters: string[] = [];
   const legacy = legacyOutboxIssue(paths);
   if (legacy !== undefined) {
-    reporters.push(legacy.blocker);
+    blockers.push(legacy.blocker);
   }
   const gateFailed = jsonFiles(paths.gateFailedDir, "");
   if (gateFailed === null) {
@@ -298,7 +296,7 @@ export function statusReport(paths: BusPaths): StatusReport {
       readControl(paths),
     ),
     deployment_receipt_blockers: deployment.blockers,
-    drained: blockers.length === 0 && reporters.length === 0,
+    drained: blockers.length === 0,
     gate_failed: gateFailed ?? [],
     identity:
       identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null },
@@ -308,7 +306,6 @@ export function statusReport(paths: BusPaths): StatusReport {
     loop_lock_held: loopHeld,
     outbox_parked: parkedCount(paths),
     outbox_pending: pendingCount(paths),
-    reporter_blockers: reporters,
     runner_lock_held: running,
     status: running ? "running" : "not running",
   };

@@ -341,7 +341,7 @@ describe("status report", () => {
     expect(statusReport(bus).config_status).toBeNull();
   });
 
-  it("lists idle and reporter blockers", () => {
+  it("lists idle blockers, including an unmigrated legacy outbox", () => {
     const bus = paths();
     writeFileSync(bus.activeDeparture, "1\n");
     writeFileSync(bus.deployPending, `${"a".repeat(40)}\n/gated/worktree\n`);
@@ -367,10 +367,11 @@ describe("status report", () => {
         `ci_watch_unrecorded:${"a".repeat(40)}`,
         "request_pending:r1",
         "request_unreadable:r2",
+        "events_legacy_outbox",
       ],
       gate_failed: ["c".repeat(40)],
-      reporter_blockers: ["events_legacy_outbox"],
     });
+    expect(statusReport(bus)).not.toHaveProperty("reporter_blockers");
   });
 
   it("reports pending and parked messages without letting them block drain", () => {
@@ -386,7 +387,7 @@ describe("status report", () => {
     enqueueMessage(bus, messageKey(id, "missing"), "{}\n");
     parkMessage(bus, messageKey(id, "missing"), {
       at: "2026-12-17T00:00:00Z",
-      error: "unknown-recipient",
+      error: "recipient-unregistered",
       exit: 3,
       stderr: null,
     });
@@ -396,7 +397,6 @@ describe("status report", () => {
       idle: true,
       outbox_parked: 1,
       outbox_pending: 2,
-      reporter_blockers: [],
     });
     expect(statusReport(bus)).not.toHaveProperty("events");
     if (process.getuid?.() !== 0) {
@@ -434,7 +434,6 @@ describe("status report", () => {
       identity_status: "unreadable",
       idle: false,
       idle_blockers: ["identity_unreadable", "ci_dir_unreadable"],
-      reporter_blockers: [],
     });
   });
 

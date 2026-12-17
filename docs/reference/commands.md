@@ -126,7 +126,8 @@ in the caller's own records.
   are allowed. A valid pending deployment remains an ordinary drain blocker. A running delivery
   adds `active_delivery`, and a pending or started delivery request adds `request_pending:KEY` or
   `request_started:KEY`; an unreadable receipt adds `request_unreadable:STEM` with its file name
-  stem.
+  stem. An unmigrated legacy `bus/events` outbox, which keeps the app runner from starting, adds
+  `events_legacy_outbox`, or `events_legacy_outbox_unreadable` when it cannot be checked.
 - `deliver` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
   `-`. Reusing a key returns its existing receipt, `{head, key, state}` plus the outcome fields
   once the runner finishes it. An invalid key exits 1. Omitting `--key` exits 2.

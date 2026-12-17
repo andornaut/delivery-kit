@@ -208,7 +208,7 @@ suite("messages", () => {
       idle(ws);
       const missing = "games-workspace/missing";
       ws.notify([missing]);
-      ws.installCoordinationKit({ refuse: { [missing]: "unknown-recipient" } });
+      ws.installCoordinationKit({ refuse: { [missing]: "recipient-unregistered" } });
       const runner = start(ws);
       let delivered = "";
       let refused = "";
@@ -233,7 +233,7 @@ suite("messages", () => {
       expect(ws.list("outbox", "parked")).toEqual([`${refused}.cause`, `${refused}.json`]);
       expect(ws.read("outbox", "parked", `${refused}.json`)).toBe(refusedSends[0]!.body);
       expect(ws.readJson("outbox", "parked", `${refused}.cause`)).toMatchObject({
-        error: "unknown-recipient",
+        error: "recipient-unregistered",
         exit: 3,
         key: refused,
         stderr: null,
@@ -242,7 +242,7 @@ suite("messages", () => {
       const output = runner.output().stdout;
       expect(output).toContain(`bus: message ${delivered} to ${ws.game} sent`);
       expect(
-        output.split(`bus: message ${refused} to ${missing} parked: unknown-recipient`),
+        output.split(`bus: message ${refused} to ${missing} parked: recipient-unregistered`),
       ).toHaveLength(2);
       expect(output).not.toContain(`bus: message ${refused} to ${missing} not sent`);
       expect(await status(ws)).toMatchObject({

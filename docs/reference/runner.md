@@ -59,9 +59,10 @@ attributes each message to the `delivery-kit` sender alone.
   for pending messages. `status` reports the count as `outbox_pending`.
 - **Exit codes:** `msg send` exit 0 means stored, or a duplicate when stdout reports
   `"duplicate": true`. Exit 2 (usage error) and exit 3 (refused, with one stderr line
-  `{"error": CODE}` such as `unknown-recipient`, `id-conflict`, `body-too-large` or
-  `body-secret-shape`) are permanent. Exit 1, any other exit, a signal, a timeout or a spawn
-  failure is transient and retried.
+  `{"error": CODE}` such as `recipient-unregistered`, `message-role-unregistered`,
+  `role-ambiguous`, `id-conflict`, `body-too-large` or `secret-shaped-body`) are permanent,
+  whatever the code. Exit 1, any other exit, a signal, a timeout or a spawn failure is transient
+  and retried.
 - **Parking:** the runner never retries a permanent failure. It durably writes
   `bus/outbox/parked/<key>.cause`, a JSON record with `schema`, `key`, `to`, `exit`, `error` (the
   refusal code or null), `stderr` (the first stderr line, at most 200 printable characters, when
@@ -244,7 +245,7 @@ while CI or deployment for a newer push is pending or failed.
   adoption-record attestation is consumed by this report.
 
 A provenance match does not establish readiness or authorise replacement. Inspect the existing
-configuration, control, lock, idle and reporter/drain fields separately. Status performs no repair,
+configuration, control, lock, idle and drain fields separately. Status performs no repair,
 runner replacement or scheduling action.
 
 ## Deliveries

@@ -202,6 +202,7 @@ suite("status", () => {
       0,
     ]);
     expect(result).not.toHaveProperty("events");
+    expect(result).not.toHaveProperty("reporter_blockers");
     expect(result).not.toHaveProperty("observer_adoption");
     expect(result).not.toHaveProperty("observer_adoption_reason");
     expect(result).not.toHaveProperty("coordinator_cli");
