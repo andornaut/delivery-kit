@@ -1,10 +1,8 @@
 # Messages
 
-Common role messages, their delivery guards, the Claude spool and reconciliation moved to
-coordination-kit in 5.0 ([ck-0001](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0001.md)). The work items below shipped in
-delivery-kit before the move.
-
-Reference: [messages](../reference/messages.md), [coordination-kit messages](https://github.com/andornaut/coordination-kit/blob/main/docs/design/messages.md).
+Coordination Kit owns role messages, their delivery guards and the Claude spool. The work items
+below shipped in Delivery Kit before Delivery Kit 5.0 moved them there
+([ck-0001](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0001.md)).
 
 ## Work items
 

@@ -7,10 +7,7 @@ The public Node build API for exact source identity.
 The library API is a Node build and operations tool, not an API for the running app. Import its
 explicit subpath `@andornaut/delivery-kit/build/source-identity`.
 
-Delivery Kit exports no registry, transport, accounting or protocol subpaths; they moved to
-Coordination Kit in Delivery Kit 5.0
-([Upgrading to 5.0](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/upgrading.md#upgrading-to-50)).
-See the current
+Delivery Kit exports no registry, transport, accounting or protocol subpaths. See the
 [Coordination Kit libraries](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/libraries.md).
 
 There is no root barrel, wildcard export, public runtime API or public test API. Fixtures,

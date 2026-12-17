@@ -1,12 +1,8 @@
 # Work protocol
 
-The filesystem work protocol, enrollment, migration and request accounting moved to
-coordination-kit in 5.0 ([ck-0001](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0001.md)). Delivery Kit
-reads no work protocol state and imports no Coordination Kit module. The work items below
-shipped in delivery-kit before the move.
-
-Reference: [work-protocol](../reference/work-protocol.md),
-[coordination-kit work protocol](https://github.com/andornaut/coordination-kit/blob/main/docs/design/work-protocol.md).
+Coordination Kit owns the work protocol, enrollment and request accounting. The work items below
+shipped in Delivery Kit before Delivery Kit 5.0 moved them there
+([ck-0001](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0001.md)).
 
 ## Work items
 

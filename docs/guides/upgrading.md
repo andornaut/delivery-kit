@@ -1,6 +1,6 @@
 # Upgrading
 
-Installation, the upgrade steps for Delivery Kit 14 and 15, and state that earlier releases
+Installation, the upgrade steps for Delivery Kit 15 and 16, and state that earlier releases
 leave behind.
 
 ## Install and pin
@@ -17,7 +17,7 @@ Install Coordination Kit 20 at the same root. Delivery Kit 15 requires it to lis
 send delivery messages ([Upgrading to 15.0](#upgrading-to-150)).
 
 For a package upgrade, change the root's pin and lockfile, run `npm ci`, then replace the root
-runner while every app is idle and drained. Keep each app's bus and control state in place.
+runner while every app is idle. Keep each app's bus and control state in place.
 
 ### Install Delivery Kit without npm
 
@@ -50,6 +50,40 @@ as the install pin.
 
 Continue with [single-app setup](single-app.md#a-lone-repository) and
 run the configuration check before starting the root runner.
+
+## Upgrading to 16.0
+
+Delivery Kit 16 changes the exit-code contract and some runner state. It writes no migration.
+
+- **Exit codes:** a runtime error exits 1 without a usage hint; it formerly exited 2 with one. An
+  unknown command or `help` topic is named on stderr and exits 2. `start` exits 3 when another
+  root runner holds the root's locks, like `run`; it formerly exited 1. Callers that check
+  Delivery Kit exit codes, such as Workspace Kit, must treat exit 1 as a runtime error.
+- **Status:** `status` drops `drained`, which always equalled `idle`, and reports the
+  `--notify` addresses. Read `idle` instead.
+- **Runner record:** the root runner and each app runner keep one `runner.json` record in place
+  of `runner.json` and `runner.identity.json`. See [State](../reference/state.md).
+- **Control record:** an app with `delivery-kit.json` and no control record gets one created as
+  `enabled` when the runner first claims it, so it delivers on its schedule. An invalid or
+  unreadable record still blocks delivery.
+- **Push intent:** the app runner records its intent before each push and reconciles it on the
+  next start, so a push that landed but was not recorded keeps its event and CI watch.
+- **Failed deliveries:** an unexpected error in one delivery sends a `blocked` event for the app,
+  and the app runner keeps its schedule.
+- **Forbidden paths:** a refusal names the path and is recorded against that SHA, which is not
+  gated again until `main` moves. The secret-name filter matches secret files, not ordinary
+  names such as `secret-room.ts`. `.env` and `.env.*` stay refused, except `.env.example`.
+- **Node.js:** the `engines` floor is the pinned Node.js, 24.24.0.
+
+Steps:
+
+1. Stop the root runner with the installed Delivery Kit 15: `stop`.
+2. Pin Delivery Kit 16 at the Coordination Kit root and run `npm ci` with Node.js 24.24.0 or
+   later.
+3. Run `pause APP --reason TEXT` for each app with `delivery-kit.json` and no control record
+   that must not deliver yet.
+4. Update callers for the exit codes and `status` fields above, then run `check` and `start`
+   with the same `--notify` addresses.
 
 ## Upgrading to 15.0
 
@@ -169,51 +203,15 @@ retry it after fixing the cause, such as a `--notify` address. The `delivery.dep
 `disabled` comes from `last-deploy-disabled.sha`, so a push recorded before the upgrade reports
 null until the next push.
 
-## Upgrading to 14.0
-
-Use this offline procedure at an approved migration boundary. Pin the published 14.0.0 archive
-for this step.
-
-1. Inventory each resolved repository and bus path, app ID, desired control
-   revision and requester, outstanding request and CI/deployment receipts,
-   and the event files and consumer cursor. Record the existing schedule.
-2. Drain affected runners using the currently installed version. Verify idle
-   and drained status, stop them with `runner stop --app ID` and confirm both
-   singleton locks are free. Fence external consumers during the configuration
-   switch.
-3. Add `delivery-workspace.json` alongside any Coordination Kit configuration.
-   Preserve app IDs and the exact bus paths. Set `appStateRoot` to `"var"` for
-   canonical `var/apps/<id>/bus/`. Leave the bus and its control, locks, receipts,
-   logs and cursor in place. Replace the adapter selector with the delivery
-   workspace file and move reporting recipient and worker-parent settings
-   into Coordination Kit. Keep `reports.scheduledTicks` in the app config and
-   remove its old `project`, `recipient` and `workerParents` keys.
-4. Validate the new config and installed source. Update callers to use
-   `--app` for explicit selection, plain `status` for runner status and
-   `run --app ID` for foreground execution. The former `--scope`,
-   `--resources` and `runner run` forms are removed.
-5. Start one resident per affected app under its existing control and schedule.
-   Verify the selected source, current identity, both locks, unchanged control
-   revision and the matching bus. Resume external ingest separately and verify
-   cursor continuity. Delivery Kit continues local sampling and scheduled
-   departures. Coordination Kit handles reviews on demand.
-6. Use `control --app ID --state STATE --reason TEXT --requester ROLE` for
-   approved control changes. Use the resident's normal schedule or an approved
-   `request --app ID --id SAFE_ID` for one-offs. Do not perform manual departures.
-
-Delivery Kit 14 never starts Coordination Kit. `status` drops `coordination_kit`,
-`coordinator_cli`, `observer_adoption` and `observer_adoption_reason`, and the
-`runner.started` detail drops `coordinationKitVersion` and `distSha256`.
-Unconsumed events no longer hold back drain or `runner stop`.
-
 ## Earlier releases
 
 Upgrade a release before 14.0 to 14.0 first. The
 [Delivery Kit 14.0.0 upgrading guide](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/upgrading.md)
-keeps the steps for each earlier release, including the one-time
-[coordinated migration](domain-agnostic-migration.md) for 13.0 and the removed command forms.
+keeps the steps for 14.0 and each earlier release, including the one-time
+[coordinated migration](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/domain-agnostic-migration.md)
+for 13.0 and the removed command forms.
 
-Delivery Kit 15 still detects two kinds of state that those releases left behind:
+The runner still detects two kinds of state that those releases left behind:
 
 - **Unmigrated 6.0 event outbox:** a `bus/events` directory keeps the app runner from starting,
   and `status` lists `events_legacy_outbox` in `idle_blockers`. Import and drain it with Delivery
