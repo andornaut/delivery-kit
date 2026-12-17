@@ -57,7 +57,8 @@ export interface AppConfig {
   resources?: { cpus?: unknown; maxWorkers?: unknown; loadLimit?: unknown; memoryMiB?: unknown };
   ci?: { requiredNames?: unknown; pollSeconds?: unknown; timeoutSeconds?: unknown };
   deploy?: { mode?: unknown; skipPattern?: unknown };
-  reports?: { scheduledTicks?: unknown };
+  /** Removed in Delivery Kit 17 with scheduled ticks. */
+  reports?: unknown;
 }
 
 export type HostLoad = "ignore" | "real";
@@ -90,7 +91,6 @@ function defaultConfig(): AppConfig {
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     ci: { requiredNames: ["Test"] },
     deploy: { mode: "cloudflare", skipPattern: "(\\.md$|^art/|^gameplay/)" },
-    reports: {},
   };
 }
 

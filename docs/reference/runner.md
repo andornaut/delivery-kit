@@ -132,15 +132,14 @@ in `src/state/events.ts`.
 | `deploy_success`                                                     | `deploy`  | `ok`      |
 | `deploy_failure`                                                     | `deploy`  | `failed`  |
 | `deploy_skipped`, `deploy_disabled`                                  | `deploy`  | `skipped` |
-| `scheduled-delivery-status`, `runner.started`                        | `runner`  | null      |
+| `runner.started`                                                     | `runner`  | null      |
 
 `blocked-full-gate` and `blocked-install` are failed gates: the SHA is never gated again.
 `blocked-gate` is a gate that could not run; a forbidden tracked path refusal also records the
 SHA as failed. `blocked-departure` is an unexpected error that
 ended one delivery; the next delivery tries again. `deploy_disabled` reports a push under
-`deploy.mode` `none`. `scheduled-delivery-status` reports each scheduled minute, keyed by its
-epoch second, when
-`reports.scheduledTicks` is true. A null status is progress or a notice, not an outcome.
+`deploy.mode` `none`. A null status is progress or a notice, not an outcome. A scheduled minute
+sends no event of its own; read the delivery state with `status`.
 
 Event files from earlier releases, and an unmigrated `bus/events` outbox that keeps an app from
 starting, are described in [State](state.md#earlier-event-files).

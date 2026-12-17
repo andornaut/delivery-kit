@@ -13,7 +13,6 @@ function minimal(ws: Workspace): void {
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     deploy: { mode: "none", skipPattern: "" },
-    reports: {},
   };
 }
 
@@ -79,12 +78,15 @@ suite("entry", () => {
     expect(ws.effects()).toEqual([]);
   });
 
-  contract("the built CLI accepts an app configuration without reports", async () => {
+  contract("check names status for the removed reports key", async () => {
     const ws = workspace();
     minimal(ws);
-    delete ws.config.reports;
+    ws.config.reports = { scheduledTicks: true };
     const result = await execute(impl.check(ws));
-    expect(result.code, result.stderr).toBe(0);
+    expect(result.code).toBe(EXIT_INVALID);
+    expect(result.stderr).toContain(
+      "/reports: removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
+    );
     expect(ws.effects()).toEqual([]);
   });
 

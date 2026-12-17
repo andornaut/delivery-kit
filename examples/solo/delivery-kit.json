@@ -12,8 +12,5 @@
   },
   "resources": { "cpus": 4, "loadLimit": 20, "memoryMiB": 4096 },
   "ci": { "requiredNames": ["Test"], "pollSeconds": 60, "timeoutSeconds": 1800 },
-  "deploy": { "mode": "none" },
-  "reports": {
-    "scheduledTicks": true
-  }
+  "deploy": { "mode": "none" }
 }

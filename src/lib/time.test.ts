@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { parseCron } from "./cron.ts";
-import {
-  isScheduledSlot,
-  latestScheduledSlot,
-  minuteSlots,
-  untilMinuteAfter,
-  untilNext,
-} from "./time.ts";
+import { type Cron, parseCron } from "./cron.ts";
+import { latestScheduledSlot, untilMinuteAfter, untilNext } from "./time.ts";
 
 // The scheduler takes the time zone as an argument, so these cases fix it regardless of the host.
 const TZ = "America/Toronto";
@@ -15,6 +9,16 @@ const TZ = "America/Toronto";
 const TEN_PM = Date.UTC(2026, 10, 4, 3, 0, 0) / 1000;
 const utc = (...parts: [number, number, number, number, number]) => Date.UTC(...parts) / 1000;
 const cron = parseCron;
+
+/** Every slot the scheduler starts in (after, end], following untilNext from slot to slot. */
+function minuteSlots(timezone: string, schedule: Cron, after: number, end: number): number[] {
+  const slots: number[] = [];
+  for (let at = after + untilNext(timezone, schedule, after); at <= end;) {
+    slots.push(at);
+    at += untilNext(timezone, schedule, at);
+  }
+  return slots;
+}
 
 describe("schedule arithmetic", () => {
   it("counts seconds to the next scheduled minute and wraps the hour", () => {
@@ -87,8 +91,7 @@ describe("daylight saving changes", () => {
     const first = utc(2026, 10, 1, 5, 30); // 01:30 EDT
     const repeat = utc(2026, 10, 1, 6, 30); // 01:30 EST
     expect(fallMidnight + untilNext(TZ, daily, fallMidnight)).toBe(first);
-    expect(isScheduledSlot(TZ, daily, first)).toBe(true);
-    expect(isScheduledSlot(TZ, daily, repeat)).toBe(false);
+    expect(minuteSlots(TZ, daily, first - 60, repeat)).toEqual([first]);
     expect(first + untilNext(TZ, daily, first)).toBe(utc(2026, 10, 2, 6, 30));
     expect(latestScheduledSlot(TZ, daily, repeat + 60)).toBe(first);
     expect(minuteSlots(TZ, daily, fallMidnight, fallMidnight + 4 * 3600)).toEqual([first]);

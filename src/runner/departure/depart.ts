@@ -13,7 +13,6 @@ import type { BlockedStage } from "../../state/events.ts";
 import { ciStatusFile, gateFailedFile } from "../../state/paths.ts";
 import { clearPushIntent, readPushIntent, writePushIntent } from "../../state/push-intent.ts";
 import type { BusContext } from "../context.ts";
-import { reportScheduledTick } from "../observation/scheduled-status.ts";
 import {
   deployNeeded,
   prepareDeploy,
@@ -239,18 +238,8 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
       skip === "gate-failed"
         ? `the gate already failed for main ${head}; waiting for a fix merged on main.`
         : "nothing new on main; no delivery.";
-    if (scheduled) {
-      reportScheduledTick(context, attempt.slot, detail);
-    }
     context.log(`${attempt.when} bus: ${detail}`);
     return 0;
-  }
-  if (scheduled) {
-    reportScheduledTick(
-      context,
-      attempt.slot,
-      `main ${head.slice(0, 12)} is being checked; outcome reports follow separately.`,
-    );
   }
   context.events.emit(
     "attempt",

@@ -37,8 +37,7 @@ ID:
 Fill in the remaining required sections (see the
 [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)).
 Add `.delivery-kit/` (or `/.*-kit/` for every kit's state) to `.gitignore`; the root runner and
-the app's bus live there. Set `reports.scheduledTicks` to control scheduled delivery status
-events.
+the app's bus live there.
 
 ## An existing Coordination Kit workspace
 

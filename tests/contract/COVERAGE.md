@@ -13,7 +13,7 @@ Fixture defaults:
 The message cases check:
 
 - `runner.started`.
-- Sends to the app and `--notify` recipients, with `--default-role` on each app address but not on a role address, one key per recipient, and no second send when `--notify` names the app itself.
+- Sends of `runner.started` to the app and `--notify` recipients, with `--default-role` on each app address but not on a role address, one key per recipient, and no second send when `--notify` names the app itself.
 - A single version check and no session environment.
 - Retries after failed sends without duplicate messages.
 - Parking of a refused recipient's message after one send while the other recipient's message is delivered, with `status` counts.
@@ -27,7 +27,7 @@ Decisions the cases assert:
 
 - CI poll interval: `ci.pollSeconds` must be at least 1; cases poll every second under the test clock.
 - Resource caps: `resources.maxWorkers` is an unknown key.
-- Invalid configuration: `check` exits 1 (`EXIT_INVALID`), including for the removed `schedule.minutes` key, which names `schedule.cron`, and the removed `schedule.timezone` key, which names its removal; usage errors exit 2.
+- Invalid configuration: `check` exits 1 (`EXIT_INVALID`), including for the removed `schedule.minutes` key, which names `schedule.cron`, the removed `schedule.timezone` key, which names its removal, and the removed `reports` key, which names `status`; usage errors exit 2.
 - Control: `pause` without `--reason` and the removed `control` and `--requester` forms exit 2 and write nothing; `pause` and `resume` record `requester: null`.
 - Message delivery: pending messages never hold back `idle` or `stop`; `status` reports them as `outbox_pending`, ignores earlier event files and has no `events`, `reporter_blockers` or Coordination Kit fields.
 - Apps: an app delivers at the configured minute, with the Coordination Kit display name in its event details and its bus in `<root>/.delivery-kit/apps/<id>/bus`, `check` prints the absolute `config` and `status` the absolute `config`, `repo` and `state` paths. The root runner starts and stops without writing into the app checkout beyond its `delivery-kit.json`. One root runner hosts every delivery app: `check` names the first scheduled minute of the week two apps share, a listed app without `delivery-kit.json` is ignored, and an app with an invalid configuration is logged and reported in `status` while the other app runs. A Delivery Kit 14 bus moved to `<root>/.delivery-kit/apps/<id>/bus` delivers its pending request receipt, sends its outbox message, and keeps its control record and the ignored event log unchanged. A missing APP on `deliver`, APP on `start` or `stop`, and the removed `--repo`, `--state`, `--config` and `--coordination-root` options exit 2 and touch nothing.

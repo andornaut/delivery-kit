@@ -26,7 +26,7 @@ lifecycle and wires the three parts together:
 
 - `departure/` owns scheduled and requested delivery admission, the gate and the exact-SHA push.
 - `post-push/` owns CI watches, deployment and their recovery.
-- `observation/` owns the per-minute observer, scheduled delivery reports and resource reporting.
+- `observation/` owns the per-minute observer and resource reporting.
 
 The parts share the runner context and session state. Command handlers call
 the named operation they need. Unit tests live beside the implementation,

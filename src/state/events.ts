@@ -54,7 +54,6 @@ export const EVENT_TYPES = {
   gate_skipped: { kind: "gate", status: "skipped" },
   push: { kind: "push", status: "ok" },
   "runner.started": { kind: "runner", status: null },
-  "scheduled-delivery-status": { kind: "runner", status: null },
 } as const satisfies Record<`blocked-${BlockedStage}` | (string & {}), EventFamily>;
 
 export type EventType = keyof typeof EVENT_TYPES;

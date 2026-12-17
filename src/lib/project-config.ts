@@ -9,7 +9,6 @@ import { parseCron } from "./cron.ts";
 import { readJson } from "./durable.ts";
 import {
   checkArray,
-  checkBoolean,
   checkEnum,
   checkInteger,
   checkName,
@@ -58,9 +57,6 @@ export interface ProjectSettings {
     readonly timeoutSeconds: number;
   };
   readonly deploy: { readonly mode: DeployMode; readonly skipPattern?: string };
-  readonly reports: {
-    readonly scheduledTicks: boolean;
-  };
 }
 
 /** An app's delivery settings with the Git settings of its checkout. */
@@ -207,17 +203,12 @@ function checkDeploy(issues: Issues, value: unknown): void {
   }
 }
 
-function checkReports(issues: Issues, value: unknown): void {
-  if (checkObject(issues, "/reports", { required: ["scheduledTicks"] }, value)) {
-    checkBoolean(issues, "/reports/scheduledTicks", value.scheduledTicks);
-  }
-}
-
-const SECTIONS = ["schema", "app", "schedule", "gate", "deploy", "reports"];
+const SECTIONS = ["schema", "app", "schedule", "gate", "deploy"];
 /** Top-level keys Delivery Kit 17 removed, with where each value now comes from. */
 const REMOVED: Readonly<Record<string, string>> = {
   git: "removed in Delivery Kit 17; derived from the checkout's Git remote",
   name: "removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
+  reports: "removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
 };
 const PROFILE = standardCiProfile.name;
 
@@ -281,7 +272,6 @@ export function validateProjectConfig(
     checkResources(issues, config.resources);
     checkCi(issues, config.ci);
     checkDeploy(issues, config.deploy);
-    checkReports(issues, config.reports);
   }
   issues.throwIfAny(subject);
   return resolved as ProjectSettings;

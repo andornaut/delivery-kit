@@ -47,7 +47,6 @@ function quiet(ws: Workspace, ci = false): void {
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     deploy: { mode: "none", skipPattern: "" },
-    reports: {},
   };
   // No departure is due while these cases run: the next slot is 59 virtual minutes away.
   ws.setClock(at(1), 1);

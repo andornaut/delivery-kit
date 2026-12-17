@@ -117,15 +117,6 @@ export function cronDay(cron: Cron, day: number, month: number, weekday: number)
     : cron.days.has(day) && cron.weekdays.has(weekday);
 }
 
-/** Whether `cron` matches a wall-clock minute. */
-export function cronMatches(cron: Cron, at: WallClock): boolean {
-  return (
-    cron.minutes.has(at.minute) &&
-    cron.hours.has(at.hour) &&
-    cronDay(cron, at.day, at.month, at.weekday)
-  );
-}
-
 const parsed = new Map<string, Cron>();
 
 /** The parsed form of a validated expression, parsed once. */

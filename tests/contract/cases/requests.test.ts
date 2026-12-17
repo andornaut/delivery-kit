@@ -15,7 +15,6 @@ function setup(ws: Workspace, options: { mode?: "none" | "cloudflare" } = {}): v
     gate: { image: "unused", install: "", steps: [{ name: "test", run: "true" }] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     deploy: { mode: options.mode ?? "none", skipPattern: "" },
-    reports: {},
   };
 }
 

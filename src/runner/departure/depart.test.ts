@@ -21,7 +21,6 @@ import {
   type TestApp,
   testContext,
 } from "../../testing/app.ts";
-import { readSlotState, slotDetail } from "../observation/scheduled-status.ts";
 import { deployAfterCi } from "../post-push/deploy.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
 import { depart, LOAD_RECHECK_SECONDS, LOAD_WAIT_SECONDS } from "./depart.ts";
@@ -78,47 +77,6 @@ function ciStatus(test: TestApp, sha: string, value: string): void {
   writeFileSync(join(directory, `${sha}.status`), `${value}\n`);
 }
 
-describe("slotDetail", () => {
-  // 22:10 EST.
-  const slot = Date.UTC(2026, 10, 4, 3, 10, 0) / 1000;
-  const own = "this delivery is checking main; any attempt is reported separately.";
-  const earlier =
-    "a delivery is still checking or finishing; this observer starts no new push or deployment; " +
-    "attempt outcomes are reported separately.";
-  const pending = "deployment is pending; its retry and outcome are reported separately.";
-  const idle = "no delivery is currently active; main is delivered when it has a new commit.";
-
-  it.each([
-    ["started at the slot start", `${slot}\n`, own],
-    ["started during the slot", `${slot + 1}\n`, own],
-    ["started before the slot", `${slot - 1}\n`, earlier],
-    ["recorded an unparseable epoch", "not-an-epoch\n", earlier],
-  ])("reports a departure that %s", (_name, active, detail) => {
-    expect(slotDetail({ activeDeparture: active, deployPending: "a".repeat(40) }, slot)).toBe(
-      detail,
-    );
-  });
-
-  it("reports a pending deployment when no departure is active", () => {
-    expect(slotDetail({ activeDeparture: "", deployPending: "a".repeat(40) }, slot)).toBe(pending);
-    expect(slotDetail({ activeDeparture: undefined, deployPending: "x" }, slot)).toBe(pending);
-  });
-
-  it("reports an idle runner", () => {
-    expect(slotDetail({ activeDeparture: "", deployPending: "" }, slot)).toBe(idle);
-    expect(slotDetail({ activeDeparture: undefined, deployPending: undefined }, slot)).toBe(idle);
-  });
-
-  it("reads the departure files as they are, unreadable ones as undefined", () => {
-    const context = testContext(makeApp());
-    writeFileSync(context.paths.activeDeparture, `${slot}\n`);
-    expect(readSlotState(context.paths)).toEqual({
-      activeDeparture: `${slot}\n`,
-      deployPending: undefined,
-    });
-  });
-});
-
 describe("trunk-based departures", () => {
   it("blocks a Cloudflare deployment on another branch before creating its gate", async () => {
     const { context, creates, events, test } = setup("cloudflare");
@@ -158,7 +116,6 @@ describe("trunk-based departures", () => {
     expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
     expect(started).toEqual([head]);
     expect(kinds()).toEqual([
-      "scheduled-delivery-status",
       "attempt",
       "attempt-captured",
       "gate_passed",
@@ -219,9 +176,8 @@ describe("trunk-based departures", () => {
     const { context, creates, events } = setup();
     expect(await depart(context)).toBe(0);
     expect(creates()).toBe(0);
-    expect(events.list.map(([kind, , message]) => [kind, message])).toEqual([
-      ["scheduled-delivery-status", expect.stringContaining("nothing new on main; no delivery.")],
-    ]);
+    expect(events.list).toEqual([]);
+    expect(context.lines.at(-1)).toContain("nothing new on main; no delivery.");
   });
 
   it("records a failed gate, never re-gates it and departs the fix merged next", async () => {
@@ -281,7 +237,7 @@ describe("trunk-based departures", () => {
             : exec(spec),
       }),
     ).toBe(1);
-    expect(kinds()).toEqual(["scheduled-delivery-status", "attempt", "blocked-gate"]);
+    expect(kinds()).toEqual(["attempt", "blocked-gate"]);
     expect(creates()).toBe(0);
   });
 
@@ -460,7 +416,6 @@ describe("docs-only departures", () => {
     expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
     expect(started).toEqual([head]);
     expect(kinds()).toEqual([
-      "scheduled-delivery-status",
       "attempt",
       "attempt-captured",
       "gate_skipped",
@@ -527,7 +482,6 @@ describe("departures at high load", () => {
     expect(creates()).toBe(1);
     expect(started).toEqual([head]);
     expect(kinds()).toEqual([
-      "scheduled-delivery-status",
       "attempt",
       "attempt-captured",
       "gate_passed",
@@ -555,7 +509,7 @@ describe("departures at high load", () => {
     expect(checks).toBe(LOAD_WAIT_SECONDS / LOAD_RECHECK_SECONDS + 1);
     expect(originMain(test)).toBe(before);
     expect(creates()).toBe(0);
-    expect(kinds()).toEqual(["scheduled-delivery-status", "attempt", "blocked-load"]);
+    expect(kinds()).toEqual(["attempt", "blocked-load"]);
     expect(context.lines).toContain(
       "2027-01-15 03:00 EST bus: blocked at load: load at or above 24; main retained",
     );
@@ -581,7 +535,7 @@ describe("departures at high load", () => {
     expect(clock.time).toBe(SLOT + 2 * 60);
     expect(originMain(test)).toBe(before);
     expect(creates()).toBe(0);
-    expect(kinds()).toEqual(["scheduled-delivery-status", "attempt"]);
+    expect(kinds()).toEqual(["attempt"]);
     expect(context.lines).toContain(
       "2027-01-15 03:00 EST bus: delivery stopped by shutdown " +
         "(the load wait was stopped by a shutdown signal)",
@@ -747,11 +701,7 @@ describe("shutdown", () => {
     const { context, events } = interruptible(test, gate, killed);
     expect(await depart(context)).toBe(1);
     expect(existsSync(join(test.app.busDir, "gate-failed", head))).toBe(false);
-    expect(events.list.map(([kind]) => kind)).toEqual([
-      "scheduled-delivery-status",
-      "attempt",
-      "attempt-captured",
-    ]);
+    expect(events.list.map(([kind]) => kind)).toEqual(["attempt", "attempt-captured"]);
     expect(originMain(test)).not.toBe(head);
   });
 });
@@ -795,9 +745,7 @@ describe("forbidden tracked paths", () => {
     const count = events.list.length;
     expect(await depart(context)).toBe(0);
     expect(creates()).toBe(0);
-    expect(
-      events.list.slice(count).filter(([kind]) => kind !== "scheduled-delivery-status"),
-    ).toEqual([]);
+    expect(events.list.slice(count)).toEqual([]);
   });
 });
 

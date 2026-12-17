@@ -19,7 +19,6 @@ function configure(ws: Workspace, cron: string): void {
   ws.setGithub(`fixture/${ws.app}`);
   ws.config.schedule = { cron };
   ws.config.deploy = { mode: "none" };
-  ws.config.reports = { scheduledTicks: true };
 }
 
 async function enable(ws: Workspace, reason: string): Promise<void> {
@@ -101,16 +100,11 @@ suite("apps", () => {
       expect(pushes(ws)).toEqual([]);
       ws.advanceClock(2);
       await runner.until(() => ws.events().some((event) => event.type === "deploy_success"));
-      await runner.until(() =>
-        ws.events().some((event) => event.type === "scheduled-delivery-status"),
-      );
       await drained(ws, runner);
     } finally {
       await runner.stop();
     }
-    expect(ws.events().filter((event) => event.type === "scheduled-delivery-status")).toMatchObject(
-      [{ appId: ws.app, key: String(at(17)) }],
-    );
+    expect(ws.events().map((event) => event.type)).not.toContain("scheduled-delivery-status");
     expectDelivery(ws, head, true);
     // Event details carry the display name Coordination Kit reports.
     const push = ws.events().find((event) => event.type === "push");

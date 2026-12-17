@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cronMatches, parseCron, sharedWeekMinutes } from "./cron.ts";
+import { cronDay, parseCron, sharedWeekMinutes } from "./cron.ts";
 
 const sorted = (values: ReadonlySet<number>) => [...values].sort((a, b) => a - b);
 const range = (low: number, high: number, step = 1) =>
@@ -56,26 +56,25 @@ describe("parseCron", () => {
   });
 });
 
-describe("cronMatches", () => {
-  const at = { day: 15, hour: 9, minute: 30, month: 6, weekday: 1 };
+describe("cronDay", () => {
+  // Monday 15 June.
+  const day = (text: string): boolean => cronDay(parseCron(text), 15, 6, 1);
 
-  it("matches every field", () => {
-    expect(cronMatches(parseCron("30 9 15 6 1"), at)).toBe(true);
-    expect(cronMatches(parseCron("31 9 * * *"), at)).toBe(false);
-    expect(cronMatches(parseCron("30 10 * * *"), at)).toBe(false);
-    expect(cronMatches(parseCron("30 9 * 7 *"), at)).toBe(false);
+  it("matches the month and both day fields", () => {
+    expect(day("30 9 15 6 1")).toBe(true);
+    expect(day("30 9 * 7 *")).toBe(false);
   });
 
   it("matches either day field when both are restricted", () => {
-    expect(cronMatches(parseCron("30 9 1 * 1"), at)).toBe(true);
-    expect(cronMatches(parseCron("30 9 15 * 0"), at)).toBe(true);
-    expect(cronMatches(parseCron("30 9 1 * 0"), at)).toBe(false);
+    expect(day("30 9 1 * 1")).toBe(true);
+    expect(day("30 9 15 * 0")).toBe(true);
+    expect(day("30 9 1 * 0")).toBe(false);
   });
 
   it("requires both day fields when either is *", () => {
-    expect(cronMatches(parseCron("30 9 * * 0"), at)).toBe(false);
-    expect(cronMatches(parseCron("30 9 1 * *"), at)).toBe(false);
-    expect(cronMatches(parseCron("30 9 */2 * *"), at)).toBe(true);
+    expect(day("30 9 * * 0")).toBe(false);
+    expect(day("30 9 1 * *")).toBe(false);
+    expect(day("30 9 */2 * *")).toBe(true);
   });
 });
 

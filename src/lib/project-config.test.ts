@@ -106,21 +106,6 @@ describe("validateProjectConfig", () => {
 
   it("rejects each invalid field at its JSON pointer", () => {
     const rows: [string, (c: Json) => unknown, string][] = [
-      [
-        "the removed reports.project key",
-        (c: Json) => (section(c, "reports").project = "Archie"),
-        "/reports/project",
-      ],
-      [
-        "the removed reports.recipient key",
-        (c: Json) => (section(c, "reports").recipient = "game-coordinator"),
-        "/reports/recipient",
-      ],
-      [
-        "the removed reports.workerParents key",
-        (c: Json) => (section(c, "reports").workerParents = ["game-coordinator"]),
-        "/reports/workerParents",
-      ],
       ["secret-like keys", (c: Json) => (section(c, "deploy").apiToken = "x"), "/deploy/apiToken"],
       [
         "inline secrets",
@@ -219,6 +204,15 @@ describe("validateProjectConfig", () => {
     expect(issues).toEqual([
       "/git: removed in Delivery Kit 17; derived from the checkout's Git remote",
       "/name: removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
+    ]);
+  });
+
+  it("names status for the removed reports key", () => {
+    const issues = issuesFor((c: Json) => {
+      c.reports = { scheduledTicks: true };
+    });
+    expect(issues).toEqual([
+      "/reports: removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
     ]);
   });
 

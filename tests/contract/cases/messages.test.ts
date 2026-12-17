@@ -85,8 +85,6 @@ suite("messages", () => {
   contract("each event reaches the app and every --notify address once per key", async () => {
     const ws = workspace();
     idle(ws);
-    ws.config.schedule = { cron: "0 * * * *" };
-    ws.config.reports = { scheduledTicks: true };
     impl.offer(ws, []);
     // The app's own ID and a repeated address add no second send.
     ws.notify(["games-workspace", ws.app, "games-workspace/game-coordinator", "games-workspace"]);
@@ -96,7 +94,7 @@ suite("messages", () => {
     const runner = await startRunnerAt(ws, at(59, 58), 30);
     let expected: string[] = [];
     try {
-      await runner.until(() => types(ws).includes("scheduled-delivery-status"));
+      await runner.until(() => types(ws).includes("runner.started"));
       const ids = ws.events().map((event) => String(event.id));
       expected = ids.flatMap((id) => recipients.map((address) => key(id, address)));
       await runner.until(
@@ -119,26 +117,26 @@ suite("messages", () => {
     expect(calls[1]!.args).toEqual(["--root", ws.coordinationRoot, "role", "list"]);
     expect(calls.filter((call) => call.args.includes("--version"))).toHaveLength(1);
     for (const call of calls) expect(call.session).toEqual([]);
-    const tick = ws.events().find((event) => event.type === "scheduled-delivery-status")!;
-    const tickSends = sends(ws).filter((call) =>
-      option(call.args, "--key")?.startsWith(String(tick.id)),
+    const started = ws.events().find((event) => event.type === "runner.started")!;
+    const startedSends = sends(ws).filter((call) =>
+      option(call.args, "--key")?.startsWith(String(started.id)),
     );
-    expect(tickSends.map((call) => call.args.slice(2, 6))).toEqual(
+    expect(startedSends.map((call) => call.args.slice(2, 6))).toEqual(
       recipients.map(() => ["msg", "send", "--from", "delivery-kit"]),
     );
     // Sends follow outbox order; the startup line below shows the recipient order.
-    expect(tickSends.map((call) => option(call.args, "--to")).sort()).toEqual(
+    expect(startedSends.map((call) => option(call.args, "--to")).sort()).toEqual(
       [...recipients].sort(),
     );
-    const tickId = eventId(ws, "scheduled-delivery-status", String(tick.key));
-    expect(tickSends.map((call) => option(call.args, "--key")).sort()).toEqual(
-      recipients.map((address) => key(tickId, address)).sort(),
+    const startedId = eventId(ws, "runner.started", String(started.key));
+    expect(startedSends.map((call) => option(call.args, "--key")).sort()).toEqual(
+      recipients.map((address) => key(startedId, address)).sort(),
     );
-    const defaultRole = tickSends.filter((call) => call.args.includes("--default-role"));
+    const defaultRole = startedSends.filter((call) => call.args.includes("--default-role"));
     expect(defaultRole.map((call) => option(call.args, "--to")).sort()).toEqual(
       [ws.app, "games-workspace"].sort(),
     );
-    for (const call of tickSends) {
+    for (const call of startedSends) {
       const to = option(call.args, "--to")!;
       expect(call.args.slice(6)).toEqual([
         "--to",
@@ -149,7 +147,7 @@ suite("messages", () => {
         "--body-file",
         option(call.args, "--body-file"),
       ]);
-      expect(JSON.parse(call.body!)).toEqual(tick);
+      expect(JSON.parse(call.body!)).toEqual(started);
     }
     expect(runner.output().stdout).toContain(
       `bus: Coordination Kit 20.3.0 messaging on; recipients ${recipients.join(", ")}`,
@@ -314,7 +312,6 @@ suite("messages", () => {
         gate: { image: "unused", install: "", steps: [] },
         resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
         deploy: { mode: "none", skipPattern: "" },
-        reports: {},
       };
       ws.setClock(at(1), 1);
       ws.installCoordinationKit({ hang: 300 });

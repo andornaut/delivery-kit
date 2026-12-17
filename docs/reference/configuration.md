@@ -59,14 +59,12 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   matches it skips deployment; an unknown range always deploys. Independently of `skipPattern`, a
   range that changes only `docs/` paths skips the gate and deployment when no deployment is
   pending ([Deliveries](runner.md#deliveries)).
-- `reports`: `scheduledTicks` (a boolean) records a `scheduled-delivery-status` event at each
-  scheduled minute. The removed `project`, `recipient` and `workerParents` keys are rejected as
-  unknown. Give other message recipients with `--notify` on `run` or `start`
-  ([Message recipients](commands.md#message-recipients)).
 
-The keys `name` and `git`, removed in Delivery Kit 17, are rejected with a pointer to their
-source. Event details use the display name that Coordination Kit `role list` reports for the app
-(`apps.<id>.name` in `coordination-kit.json`, the app ID by default).
+The keys `name`, `git` and `reports`, removed in Delivery Kit 17, are rejected with a pointer to
+their replacement. Read the delivery state with `status`, and give message recipients with
+`--notify` on `run` or `start` ([Message recipients](commands.md#message-recipients)). Event details use
+the display name that Coordination Kit `role list` reports for the app (`apps.<id>.name` in
+`coordination-kit.json`, the app ID by default).
 
 ### Git settings
 

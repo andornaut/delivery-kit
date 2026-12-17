@@ -1,6 +1,6 @@
 // Wall-clock arithmetic in a named time zone. Epoch values are whole seconds. The runner uses the
 // system time zone; stored timestamps stay UTC.
-import { type Cron, cronDay, cronMatches, type WallClock } from "./cron.ts";
+import { type Cron, cronDay, type WallClock } from "./cron.ts";
 
 /** The process's local IANA time zone, from TZ or the system setting. */
 export function systemTimeZone(): string {
@@ -92,17 +92,6 @@ function repeatedMinute(timezone: string, epoch: number): boolean {
   return before > offset && wall(timezone, epoch - (before - offset)).offset === before;
 }
 
-/**
- * Whether the whole minute at `epoch` is a scheduled slot: its wall-clock minute matches `cron` and
- * did not already occur in a repeated hour. A wall-clock time a daylight saving change skips never
- * occurs, so it never runs.
- */
-export function isScheduledSlot(timezone: string, cron: Cron, epoch: number): boolean {
-  return (
-    epoch % 60 === 0 && cronMatches(cron, wall(timezone, epoch)) && !repeatedMinute(timezone, epoch)
-  );
-}
-
 /** Whole minutes from a wall-clock minute to the next later minute in `cron`, else to the hour. */
 function minutesToNext(cron: Cron, minute: number): number {
   for (let next = minute + 1; next < 60; next += 1) {
@@ -171,15 +160,4 @@ export function untilMinuteAfter(reading: number, now: number): number {
 /** The most recent scheduled slot at or before `now`; `now` when there is none. */
 export function latestScheduledSlot(timezone: string, cron: Cron, now: number): number {
   return previousSlot(timezone, cron, now) ?? now;
-}
-
-/** Every scheduled slot in (after, now]. */
-export function minuteSlots(timezone: string, cron: Cron, after: number, now: number): number[] {
-  const slots: number[] = [];
-  for (let cursor = after - (after % 60) + 60; cursor <= now; cursor += 60) {
-    if (isScheduledSlot(timezone, cron, cursor)) {
-      slots.push(cursor);
-    }
-  }
-  return slots;
 }

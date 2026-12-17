@@ -53,8 +53,8 @@ run the configuration check before starting the root runner.
 
 ## Upgrading to 17.0
 
-Delivery Kit 17 takes the app's display name and Git settings from their sources and schedules
-deliveries with a cron expression. It requires
+Delivery Kit 17 takes the app's display name and Git settings from their sources, schedules
+deliveries with a cron expression and sends no scheduled ticks. It requires
 Coordination Kit 20.3 (`>=20.3.0 <21.0.0`), the first release whose `role list` reports each
 app's display name. It writes no migration.
 
@@ -69,6 +69,8 @@ app's display name. It writes no migration.
   `schedule.minutes`, which fails `check` with a pointer to `schedule.cron`. `check` reports apps
   of one root that share any minute of the week, and the runner log line `bus: scheduled ...`
   shows the expression.
+- **Scheduled ticks:** the `scheduled-delivery-status` event is gone, and `delivery-kit.json`
+  `reports` fails `check` with a pointer to `status`, which reports the delivery state.
 
 Steps:
 
@@ -77,8 +79,8 @@ Steps:
    run `npm ci`.
 3. Set `apps.<id>.name` in `coordination-kit.json` for each app whose display name differs from
    its app ID.
-4. Delete `name` and `git` from each app's `delivery-kit.json`, and replace `schedule.minutes`
-   with `schedule.cron`: `"minutes": ["00"]` becomes `"cron": "0 * * * *"`, `["10"]` becomes
+4. Delete `name`, `git` and `reports` from each app's `delivery-kit.json`, and replace
+   `schedule.minutes` with `schedule.cron`: `"minutes": ["00"]` becomes `"cron": "0 * * * *"`, `["10"]` becomes
    `"10 * * * *"` and `["20"]` becomes `"20 * * * *"`. List several minutes in one field, such
    as `"0,30 * * * *"`.
 5. Make sure each app checkout has exactly one remote, with a GitHub URL, and a remote HEAD:

@@ -208,8 +208,6 @@ describe("paused resident runner", () => {
       }
       expect(readDeliveryControl({ dir: test.app.busDir }).observed?.state).toBe("stopped");
     }
-    // Observation continues while paused.
-    expect(events.list.some(([type]) => type === "scheduled-delivery-status")).toBe(true);
     desired(test.app.busDir, "enabled");
     const stop = new AbortController();
     const running = runRunner({ cliPath, signal: stop.signal }, () => context);

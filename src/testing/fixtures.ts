@@ -25,7 +25,6 @@ export function projectConfig(app: FixtureApp = "archies-dog-walks"): Record<str
         { name: "test", run: "npm test -- --maxWorkers=4" },
       ],
     },
-    reports: { scheduledTicks: true },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     // Distinct minutes: apps of one root must not share a scheduled minute.
     schedule: { cron: app === "archies-dog-walks" ? "0 * * * *" : "30 * * * *" },

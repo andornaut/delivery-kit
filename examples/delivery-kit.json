@@ -16,8 +16,5 @@
     "pollSeconds": 60,
     "timeoutSeconds": 1800
   },
-  "deploy": { "mode": "cloudflare", "skipPattern": "\\.md$" },
-  "reports": {
-    "scheduledTicks": true
-  }
+  "deploy": { "mode": "cloudflare", "skipPattern": "\\.md$" }
 }

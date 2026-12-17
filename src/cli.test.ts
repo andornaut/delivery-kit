@@ -183,22 +183,17 @@ describe("check", () => {
     });
   });
 
-  it.each(["project", "recipient", "workerParents"])(
-    "rejects the removed reports.%s key",
-    async (key) => {
-      const { repos, root } = makeFixture();
-      const config = projectConfig();
-      (config.reports as Record<string, unknown>)[key] = key === "workerParents" ? [] : "Chibi";
-      writeFixtureJson(join(repos[APP], "delivery-kit.json"), config);
-      const result = await run(root, "check", APP);
-      expect(result.code).toBe(EXIT_INVALID);
-      expect(result.err).toContain(`/reports/${key}`);
-      expect(JSON.parse(result.out)).toMatchObject({
-        apps: [{ appId: APP, problems: [expect.stringContaining(`/reports/${key}`)] }],
-        ok: false,
-      });
-    },
-  );
+  it("rejects the removed reports key with a pointer to status", async () => {
+    const { repos, root } = makeFixture();
+    const path = join(repos[APP], "delivery-kit.json");
+    writeFixtureJson(path, { ...projectConfig(), reports: { scheduledTicks: true } });
+    const problem =
+      `${path} is invalid:\n  /reports: removed in Delivery Kit 17 with scheduled ticks; ` +
+      "read delivery state with status";
+    const result = await run(root, "check", APP);
+    expect(result.code).toBe(EXIT_INVALID);
+    expect(JSON.parse(result.out)).toMatchObject({ apps: [{ appId: APP, problems: [problem] }] });
+  });
 
   it("ignores listed apps without delivery-kit.json unless named", async () => {
     const { repos, root } = makeFixture();
