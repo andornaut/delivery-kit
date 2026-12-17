@@ -1,18 +1,16 @@
 # Runner
 
-One root runner per Coordination Kit root runs from the Delivery Kit CLI that started it. It holds
-the root's `runner.lock` and `loop.lock` in `<root>/.delivery-kit/`, so a second root runner is
-refused, and hosts one app runner per delivery app in-process (`src/runner/root.ts`). Each app
-runner holds its own bus locks; runner state and gate worktrees live under its bus directory, and
-a failure in one app leaves the others running. The app set is read once, at startup. The delivery loop, the per-minute observer (scheduled delivery reports), the
-resource sampler and the CI watches run in-process. A missed scheduled minute is never replayed. The runner sends each event as a Coordination Kit message
-through the installed Coordination Kit CLI, from a durable outbox in its bus with a background send
-loop; pending messages never hold back drain. Every start records `runner.started` with its
-identity token.
+One root runner per Coordination Kit root (`src/runner/root.ts`) hosts one app runner per
+delivery app in its process (`src/runner/run.ts`). The root locks admit one root runner; each
+app runner holds its own bus locks, so a failure in one app leaves the others running. Each app
+runner runs its delivery loop, per-minute observer, resource sampler and CI watches in-process,
+so no timer outlives the process and a missed scheduled minute is never replayed. Events go
+through a durable outbox with a background send loop, so deliveries and drain never wait for
+Coordination Kit.
 
-Delivery Kit reads only each app's `delivery-kit.json`. `src/lib/coordination.ts` reads the root
-and the app checkouts through Coordination Kit `role list`, and `src/lib/app.ts` selects the
-delivery apps and locates their configuration and bus.
+`src/lib/coordination.ts` reads the root and the app checkouts through Coordination Kit
+`role list`, and `src/lib/app.ts` selects the delivery apps and locates their configuration and
+bus. `src/lib/project-config.ts` validates each app's `delivery-kit.json`.
 
 Gate orchestration lives in `src/gate/gate.ts`. The workspace module stages and verifies
 source and copies out the logs. The container module owns Docker invocation and diagnostics.
@@ -23,12 +21,12 @@ Reference: [runner](../reference/runner.md), [configuration](../reference/config
 
 ## Source layout
 
-In `src/runner/`, `run.ts` holds the resident lifecycle and wires the three
-parts together:
+In `src/runner/`, `root.ts` hosts the app runners, and `run.ts` holds each app runner's
+lifecycle and wires the three parts together:
 
 - `departure/` owns scheduled and requested delivery admission, the gate and the exact-SHA push.
 - `post-push/` owns CI watches, deployment and their recovery.
-- `observation/` owns the review loop, scheduled delivery reports and resource reporting.
+- `observation/` owns the per-minute observer, scheduled delivery reports and resource reporting.
 
 The parts share the runner context and session state. Command handlers call
 the named operation they need. Unit tests live beside the implementation,

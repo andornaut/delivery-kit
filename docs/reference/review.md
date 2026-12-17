@@ -2,9 +2,9 @@
 
 ## Scheduled reviews
 
-DK15 runs app delivery schedules and periodic local resource sampling.
-Coordination Kit owns review-on-demand and runs independently of Delivery Kit.
-Delivery Kit does not schedule periodic reviews.
+Delivery Kit does not schedule reviews. It runs app delivery schedules and periodic local
+resource sampling. Coordination Kit owns messaging and wakes and runs independently of Delivery
+Kit.
 
 ## Messages
 

@@ -1,5 +1,8 @@
 # Migrate to domain-agnostic Delivery Kit
 
+This one-time cutover applies to the upgrade to Delivery Kit 13.0. Delivery Kit 15 moves each
+bus again, to `<root>/.delivery-kit/apps/<id>/bus` ([Upgrading to 15.0](upgrading.md#upgrading-to-150)).
+
 Make this a one-time cutover across all apps served by the live coordinator.
 Tech owns each app's source configuration and package pins. The coordinator owns
 the live configuration, state migration and runner activation.

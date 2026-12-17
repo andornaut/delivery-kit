@@ -18,34 +18,32 @@ that Coordination Kit `role list` reports (a real path). Ignore it in the root r
   moved there keeps its control, receipts, outbox and runner records
   ([Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150)).
 
-The app bus holds `runner.lock`, `loop.lock`, `departure.lock`,
-`active-departure` (the running delivery's start epoch, empty when none), `gate-failed/`,
-disposable detached `gate-<sha>` worktrees, `gate-logs/`, `ci/`, `deploy/`,
-`deploy-pending`, `last-push*`, `last-deploy*` (including `last-deploy-disabled.sha`, the last
-push whose deployment `deploy.mode` `none` disabled), `outbox/` (pending
-[Coordination Kit messages](runner.md#delivery-messages), one `<key>.json` body each, and
-`outbox/parked/` with each refused message's unchanged `<key>.json` body and `<key>.cause`
-record),
-`last-complete.sha` (the last commit the runner saw complete), `requests/`
-([delivery request receipts](#delivery-request-receipts) and `requests.lock`),
-`runner.json`, `runner.identity.json`,
-`resources.log`,
-`runner.log` (the app runner's log), `delivery-control.json`
-and `control.lock`. The app runner runs in the root runner's process, so its `runner.json` and
-`runner.identity.json` name the root runner's PID.
+The app bus holds:
 
-Event files from earlier releases (`events.jsonl`, `events.cursor`, `events.quarantine.jsonl`,
-`events.<epoch>.jsonl` and `events.imported-<epoch>/`) stay untouched and are ignored. An
-unmigrated `bus/events` outbox directory blocks startup and remains in place. Use the
-[6.1.2 migration bridge](../guides/upgrading.md#upgrading-to-80) to import and drain it.
+- `runner.lock`, `loop.lock` and `departure.lock`, plus `runner.json` and `runner.identity.json`.
+  The app runner runs in the root runner's process, so these name the root runner's PID.
+- `active-departure`: the running delivery's start epoch, empty when none.
+- `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`.
+- `ci/` (`<sha>.status` and `<sha>.json` per watched commit), `deploy/` and `deploy-pending`.
+- `last-push`, `last-push.sha`, `last-deploy`, `last-deploy.sha`, `last-deploy-skipped.sha` and
+  `last-deploy-disabled.sha` (the last push whose deployment `deploy.mode` `none` disabled).
+- `last-complete.sha`: the last commit the runner saw complete.
+- `outbox/`: pending [Coordination Kit messages](runner.md#delivery-messages), one `<key>.json`
+  body each, and `outbox/parked/` with each refused message's unchanged `<key>.json` body and
+  `<key>.cause` record.
+- `requests/`: [delivery request receipts](#delivery-request-receipts) and `requests.lock`.
+- `delivery-control.json` and `control.lock`
+  ([delivery control](#desired-and-observed-delivery-control)).
+- `runner.log` (the app runner's log) and `resources.log` (a load and gate container sample every
+  30 minutes).
 
-For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and
-attempt. The runner records the observed hosted deployment by workflow run, attempt
-and job. Terminal `deploy/<sha>.completed` and
-`deploy/<sha>.superseded` records keep the binding and outcome. A legacy local upload
-record can refer to its original gate worktree or to `deploy/payloads/<sha256>/`. The
-runner refuses to deploy it and preserves those inputs until the operator clears the record
-or a gated push supersedes it.
+For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and attempt.
+The runner records the observed hosted deployment by workflow run, attempt and job. Terminal
+`deploy/<sha>.completed`, `deploy/<sha>.superseded` and `deploy/<sha>.abandoned` (a prepared
+record replaced before its push) records keep the binding and outcome. A legacy local upload
+record can refer to its original gate worktree or to `deploy/payloads/<sha256>/`. The runner
+refuses to deploy it and preserves those inputs until the operator clears the record or a gated
+push supersedes it.
 
 The gate's npm cache is the Docker volume `delivery-kit-npm-<id>`.
 
@@ -56,16 +54,18 @@ or ad hoc request (`association` is `{scheduledAt}` with the scheduled epoch or
 the gate's output has been consumed and the runner removes its exact log directory.
 The receipt remains with `payload: null`. Failed or interrupted gates preserve
 diagnostics until the delivery operator confirms the last consumer is done.
-Deployment artifacts remain governed by the separate pending-deployment lifecycle.
-
-Coordination Kit owns the external coordination state root. The legacy protocol used
-`<stateRoot>/accounting` and `<stateRoot>/transport/messages`. See the [Coordination Kit 3.0 migration](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/upgrading.md#from-21)
-for retirement and the current configuration pointer.
 
 Durable record replacement uses a temporary file, file fsync, rename and directory fsync. Outbox
 messages use the same procedure, and their removal syncs the directory. Locks use
-`flock(1)`. App runners load `delivery-kit.json` from the app checkout. Gates also create
-detached worktrees and use a Docker cache volume.
+`flock(1)`.
+
+## Earlier event files
+
+Delivery Kit 15 neither writes nor reads `events.jsonl`, `events.cursor`,
+`events.quarantine.jsonl`, rotated `events.<epoch>.jsonl` files or `events.imported-<epoch>/`
+archives; an upgraded bus keeps them untouched. An unmigrated `bus/events` outbox directory keeps
+its app runner from starting and remains in place. Use the
+[6.1.2 migration bridge](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/upgrading.md#upgrading-to-80) to import and drain it.
 
 ## Desired and observed delivery control
 
@@ -110,9 +110,9 @@ Each `apps[]` entry of `status` includes a `control` object:
 `mismatch_reason` is null or one of `control_missing`, `control_invalid`, `observation_missing`,
 `observation_invalid`, `observation_unattested` or `desired_enabled_observed_stopped`.
 
-The nested records retain their SHA, timestamps, revisions and runner identity fields. A paused
-runner draining a current batch has `mismatch: false`; an enabled runner attested as stopped has
-`mismatch: true`. Stale or unattested idle/checking observations do not prove a current phase:
+The nested records keep their SHA, timestamps and revisions; `observed` omits the runner token.
+A paused runner draining a current batch has `mismatch: false`; an enabled runner attested as
+stopped has `mismatch: true`. Stale or unattested idle/checking observations do not prove a current phase:
 the comparison is unknown (`mismatch: null`). Status never fabricates a phase from old identity
 or treats missing data as clearance. A stopped observation is attested only when both runner
 locks are free and its runner token matches the identity and lock token.
@@ -128,9 +128,10 @@ delivery-kit resume OTHER_APP_ID --reason 'Approved initial enablement'
 ```
 
 These are explicit adoption operations, not built-in defaults. Preserve an existing upgraded
-control record and its desired state on later upgrades. Check `status` before and after the authorized operator's
-idle replacement, including singleton identity, desired/observed control, drain state and
-blockers. Observe the next scheduled delivery; adoption starts no manual delivery.
+control record and its desired state on later upgrades. Check `status` before and after the
+authorized operator's idle replacement, including singleton identity, desired/observed control,
+drain state and blockers. Observe the next scheduled delivery; adoption starts no manual
+delivery.
 
 ## Delivery request receipts
 
@@ -150,7 +151,7 @@ matches neither its key's SHA-256 nor its key, is invalid.
 
 Apart from gate runs, Delivery Kit writes nothing into an app checkout except Git metadata:
 
-- Each delivery adds and later removes a detached gate worktree under the bus, which writes Git's
-  worktree metadata under `.git/worktrees/`.
+- Each gated delivery adds and later removes a detached gate worktree under the bus, which writes
+  Git's worktree metadata under `.git/worktrees/`.
 - A push of the exact commit updates the remote-tracking ref for `git.main` in `.git`, and a
   Cloudflare admission pushes an admission tag to the remote.

@@ -9,8 +9,8 @@ Delivery Kit requires Coordination Kit 20. Each command resolves the Coordinatio
 directory, the same order the Coordination Kit CLI uses. Supply `--root` at most once, before the
 `--` option terminator. The command then runs
 `<root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root>`, first with
-`--version --json` and then with `role list`. A delivery app is a listed app whose checkout, the
-`path` of its `apps[]` entry, holds `delivery-kit.json`. Listed apps without that file, or with a
+`--version --json` and then with `role list`. A delivery app is a listed app with a valid app ID
+whose checkout, the `path` of its `apps[]` entry, holds `delivery-kit.json`. Listed apps without that file, or with a
 null `path`, are ignored unless named as `APP`. One root runner runs every delivery app of the
 root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](state.md) for
 `<root>/.delivery-kit/`.
@@ -46,9 +46,10 @@ usage go to stderr with the exit codes below, and stdout stays empty unless note
 | `--version`, `help`, `--help` | Text, for people.                                                                    |
 
 `check [APP]` validates the `delivery-kit.json` of `APP`, or of every delivery app, including
-that its `app` field equals the listed app ID. It also compares Delivery Kit reusable workflow
-and action calls within each checkout's `.github/workflows/` to the running package's
-`SOURCE_COMMIT`. Use the same full commit SHA in each hosted call. It prints
+that its `app` field equals the listed app ID and, with `deploy.mode` `cloudflare`, that
+`git.main` is `main`. It also compares Delivery Kit reusable workflow and action calls within
+each checkout's `.github/workflows/` to the running package's `SOURCE_COMMIT`. Use the same
+full commit SHA in each hosted call. It prints
 `{"schema": 1, "apps", "ok", "problems"}`. Each `apps[]` entry is `{appId, config, problems}`
 with the absolute `config` path. The top-level `problems` holds root problems: a scheduled minute
 that two apps of the root share, named with the minute and the apps (with `APP`, only those
@@ -60,6 +61,9 @@ Exit status is 0 on success, 1 for invalid configuration, a failed precondition 
 read, 2 for a usage error or an unexpected failure, and 3 for a refusal. Errors and refused
 delivery requests go to stderr prefixed `delivery-kit:`.
 
+- **Usage:** an unknown command or option, a missing or extra positional, an `APP` that is not an
+  app ID, a missing `--key`, and an invalid `--root`, `--notify`, `--reason` or `--timeout` exit
+  2 with usage on stderr.
 - **App resolution:** a missing Coordination Kit CLI, a version outside `>=20.0.0 <21.0.0` or
   an unreadable `role list` exits 1. An `APP` that `role list` does not report, or reports with
   a null `path`, exits 3 with one stderr JSON line `{"app": APP, "error": CODE}`, where `CODE` is
@@ -100,42 +104,23 @@ in the caller's own records.
 
 ## Command semantics
 
-- `status [APP]` prints `{"schema": 1, "apps", "runner"}` and creates no state. `runner` is the
-  root runner report: `status`, `identity` (null or only the PID), `identity_status`,
-  `runner_lock_held`, `loop_lock_held`, `provenance` and `state` (`<root>/.delivery-kit`), plus
-  `idle`, `drained` and `deployment_receipt_blockers` (each prefixed with its app ID and a colon)
-  over every delivery app, also with `APP`. `apps` holds the report of `APP`, or of every
-  delivery app, described below. `status` exits 0 when an app's configuration has problems.
-- Each `apps[]` entry has `appId`, absolute `config`, `repo` (the checkout from `role list`) and
-  `state` (the app's bus), the configuration `problems`, and the app runner fields below.
-  An unreadable `ci/`, `requests/` or `gate-failed/` directory is a blocker, never an empty one,
-  and a corrupt `runner.identity.json` reports `identity_status` `unreadable` with the
-  `identity_unreadable` blocker. The app runner loads `delivery-kit.json` once at startup;
-  `config_status` is `loaded` while the file still matches, `changed` when it differs (the runner
-  keeps the loaded copy until an idle restart), `unknown` when either digest is unavailable, and
-  `null` without a current runner. The `identity` field is null when no identity record can be
-  read and otherwise contains only the PID. Use `identity_status` and the lock fields to assess
-  whether that PID is current. Control observations report their state, SHA and timestamp.
-  Instance tokens stay in the runner state and `runner.started` messages for attestation.
-  `outbox_pending` counts the [Coordination Kit messages](runner.md#delivery-messages) waiting to
-  be sent, or is null when `outbox/` cannot be read. `outbox_parked` counts the messages
-  Coordination Kit refused for good in `outbox/parked/`, or is null when it cannot be read.
-  Pending and parked messages never hold back `idle` or `drained`, which are based on local
-  delivery state. An unreadable or invalid `deploy-pending` or `deploy/prepared.json` is listed
-  with its path and reason in `deployment_receipt_blockers` and `idle_blockers`. Missing receipts
-  are allowed. A valid pending deployment remains an ordinary drain blocker. A running delivery
-  adds `active_delivery`, and a pending or started delivery request adds `request_pending:KEY` or
-  `request_started:KEY`; an unreadable receipt adds `request_unreadable:STEM` with its file name
-  stem. An unmigrated legacy `bus/events` outbox, which keeps the app runner from starting, adds
-  `events_legacy_outbox`, or `events_legacy_outbox_unreadable` when it cannot be checked.
+- `status [APP]` prints `{"schema": 1, "apps", "runner"}`, creates no state and exits 0 even
+  when an app's configuration has problems. `apps` holds the report of `APP`, or of every
+  delivery app ([App status](#app-status)). `runner` is the root runner report: `status`,
+  `identity` (null or only the PID), `identity_status`, `runner_lock_held`, `loop_lock_held`,
+  `provenance` ([Status provenance](runner.md#status-provenance)) and `state`
+  (`<root>/.delivery-kit`), plus `idle`, `drained` and `deployment_receipt_blockers` (each
+  prefixed with its app ID and a colon) over every delivery app, also with `APP`.
 - `deliver` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
   `-`. Reusing a key returns its existing receipt, `{head, key, state}` plus the outcome fields
-  once the runner finishes it. An invalid key exits 1. Omitting `--key` exits 2.
+  once the runner finishes it ([Delivery request receipts](state.md#delivery-request-receipts)).
+  An invalid key exits 1, and so does a new key when the `main` HEAD is already pushed or its
+  gate already failed. Omitting `--key` exits 2.
 - `pause` and `resume` persist the desired state approved for the app. Each changes admission
   for subsequent deliveries without starting a runner or terminating an active batch. `pause`
   requires `--reason`; `resume` records `resumed` when `--reason` is omitted. A reason must be
-  non-blank and at most 4096 characters. Stdout is the desired record as one JSON line, with
-  `requester` null.
+  non-blank and at most 4096 characters; another reason exits 2. Stdout is the desired record
+  as one JSON line, with `requester` null.
 - `stop [--timeout SECONDS]`: waits up to `SECONDS` (default 900) until every app is idle and
   drained, then sends `SIGTERM` to the root `runner.json` PID while that PID holds the root
   runner identity token. After the stop action it waits up to another 150 s for the root
@@ -153,13 +138,56 @@ in the caller's own records.
 - `start [--notify ADDR]...`: exits 1 and starts nothing while either root lock is held or a
   deployment receipt of any app is unreadable or invalid. Spawns the running Delivery Kit CLI as
   `run --root ROOT`, with the absolute Coordination Kit root and the same `--notify` values,
-  detached from the root, with output appended to `<root>/.delivery-kit/runner.out`. Stdout is
-  one JSON line `{schema, method, pid, started, status}` with `method` `spawn`, `started` true
-  and `status` `{running, idle}`. After the launch call returns, the command waits up to 30 s to
+  detached, in the root directory, with output appended to `<root>/.delivery-kit/runner.out`.
+  Stdout is one JSON line `{schema, method, pid, started, status}` with `method` `spawn`,
+  `started` true and `status` `{running, idle}`. After the launch call returns, the command waits up to 30 s to
   attest startup. It exits 1 if attestation fails or the root runner exits during startup.
+
+### App status
+
+Each `apps[]` entry of `status` reports one app from its bus:
+
+| Field                                          | Content                                                                                                                                               |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `appId`, `config`, `repo`, `state`             | The app ID, the absolute `delivery-kit.json` path, the checkout from `role list` and the app's bus directory.                                         |
+| `problems`                                     | Configuration problems, as text.                                                                                                                      |
+| `status`, `runner_lock_held`, `loop_lock_held` | `running` or `not running`, and whether the app runner holds each bus lock.                                                                           |
+| `identity`, `identity_status`                  | Null or only the app runner PID, and `current`, `unattested`, `stale`, `absent` or `unreadable`.                                                      |
+| `config_status`                                | `loaded`, `changed`, `unknown` or null, described below.                                                                                              |
+| `control`                                      | Desired and observed delivery control ([State](state.md#desired-and-observed-delivery-control)).                                                      |
+| `delivery`                                     | CI and deployment for the last push ([Recent delivery status](runner.md#recent-delivery-status)).                                                     |
+| `gate_failed`                                  | The commit SHAs in `gate-failed/`.                                                                                                                    |
+| `outbox_pending`, `outbox_parked`              | [Messages](runner.md#delivery-messages) waiting to be sent, and messages Coordination Kit refused for good in `outbox/parked/`; null when unreadable. |
+| `idle`, `drained`, `idle_blockers`             | Both true when `idle_blockers`, listed below, is empty.                                                                                               |
+| `deployment_receipt_blockers`                  | The deployment receipt entries of `idle_blockers`.                                                                                                    |
+
+`identity_status` is `current` when `runner.lock` is held with the identity record's token,
+`unattested` when it is held with another token and `stale` when it is free. Use it and the lock
+fields to assess whether the PID is current. Instance tokens stay in the runner state and
+`runner.started` messages for attestation. The app runner loads `delivery-kit.json` once at
+startup; `config_status` is `loaded` while the file still matches, `changed` when it differs
+(the runner keeps the loaded copy until an idle restart), `unknown` when either digest is
+unavailable, and null without a current runner.
+
+Each idle blocker is local delivery state. Pending and parked messages never hold back `idle` or
+`drained`, and missing deployment receipts are allowed.
+
+| Blocker                                                                      | Cause                                                                                                                                    |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `active_delivery`                                                            | A delivery is running.                                                                                                                   |
+| `request_pending:KEY`, `request_started:KEY`                                 | A delivery request is pending or started.                                                                                                |
+| `request_unreadable:STEM`                                                    | A request receipt, named by its file name stem, cannot be read.                                                                          |
+| `ci_watch:SHA`                                                               | A CI watch is pending or running.                                                                                                        |
+| `ci_watch_unrecorded:SHA`                                                    | The last push has no CI record.                                                                                                          |
+| `deploy_retry_pending`                                                       | A valid `deploy-pending` receipt awaits its deployment.                                                                                  |
+| `deploy_KIND_STATE: PATH (REASON)`                                           | `deploy/prepared.json` (`prepared`) or `deploy-pending` (`pending`) is `unreadable` or `invalid`. Also in `deployment_receipt_blockers`. |
+| `identity_unreadable`                                                        | `runner.identity.json` cannot be read; `identity_status` is `unreadable`.                                                                |
+| `ci_dir_unreadable`, `requests_dir_unreadable`, `gate_failed_dir_unreadable` | The `ci/`, `requests/` or `gate-failed/` directory cannot be read. An unreadable directory never counts as empty.                        |
+| `events_legacy_outbox`, `events_legacy_outbox_unreadable`                    | An unmigrated legacy `bus/events` outbox, which keeps the app runner from starting, or one that cannot be checked.                       |
 
 ## Moved commands
 
-The `inbox`, `message`, `ledger`, `harness`, `protocol`, `claude` and `codex` groups moved to
-Coordination Kit in 5.0. From 8.0, their former Delivery Kit forms exit 2 with standard usage.
-See the command mapping in [Upgrading to 5.0](../guides/upgrading.md#upgrading-to-50).
+The `inbox`, `message`, `ledger`, `harness`, `protocol`, `claude` and `codex` groups are
+Coordination Kit commands. Their former Delivery Kit forms are usage errors (exit 2). See the
+command mapping in
+[Upgrading to 5.0](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/upgrading.md#upgrading-to-50).

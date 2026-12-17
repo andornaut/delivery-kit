@@ -4,22 +4,23 @@ The public Node build API for exact source identity.
 
 ## Public build API
 
-The library API is a Node build and operations tool, not an API for the running game. Import its
+The library API is a Node build and operations tool, not an API for the running app. Import its
 explicit subpath `@andornaut/delivery-kit/build/source-identity`.
 
-The registry, transport, accounting and protocol subpaths and their unprefixed aliases moved to
-`@andornaut/coordination-kit/build/registry`, `/build/transport`, `/build/accounting` and
-`/build/protocol` in Delivery Kit 5.0 ([upgrading to 5.0](../guides/upgrading.md#upgrading-to-50)).
-Coordination Kit 3.0 removed the transport, accounting and protocol subpaths. See the current
+Delivery Kit exports no registry, transport, accounting or protocol subpaths; they moved to
+Coordination Kit in Delivery Kit 5.0
+([Upgrading to 5.0](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/upgrading.md#upgrading-to-50)).
+See the current
 [Coordination Kit libraries](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/libraries.md).
 
 There is no root barrel, wildcard export, public runtime API or public test API. Fixtures,
 harnesses and private modules are not exported. The `./package.json` export is package metadata,
-not a game API. The CLI remains the operator entry point.
+not an app API. The CLI remains the operator entry point.
 
 ## Source identity library
 
-Import `snapshotSourceIdentity`, `restoreSourceIdentity` and their manifest/status types from
+Import `snapshotSourceIdentity`, `restoreSourceIdentity`, `SourceIdentityError` and the
+`SourceIdentityManifest`, `SourceIdentityEntry` and `SourceIdentityStatus` types from
 `@andornaut/delivery-kit/build/source-identity`. These synchronous helpers preserve an exact Git
 commit for an independently copied source tree; they do not copy working files or run a gate.
 
@@ -28,13 +29,15 @@ commit for an independently copied source tree; they do not copy working files o
   file inventory, including `.gitignore` when tracked. Filename checks are defence in depth: callers must
   approve file contents too. Omitted tracked paths, forbidden paths, gitlinks and symbolic links
   fail closed. Regular files, executable files and trees are supported.
-- The new artifact directory must be outside the source checkout. It contains `identity.json`
+- The new artifact directory must not exist, must be outside the source checkout and must have
+  a real parent directory, where the snapshot creates its temporary files. It contains `identity.json`
   and `objects.pack`: the exact raw commit, recursive current tree and blobs, without parent
   commit objects, refs, tags, configuration, remote URLs, credentials, source index or alternates.
-  The manifest records `commit`, `tree`, exact entries/objects, `packSha256`,
-  `sourceFingerprint` and `digest`. Source changes during capture invalidate the result.
+  The manifest records `schema` (1), `commit`, `tree`, exact `entries` and `objects`,
+  `packSha256`, `sourceFingerprint` and `digest`. Source changes during capture invalidate the result.
 - `restoreSourceIdentity({ workRoot, artifactDir }, { expectedCommit, expectedTree, expectedDigest })`
-  requires an existing isolated writable directory without Git metadata. Obtain all three pins
+  requires an existing isolated writable directory without Git metadata, with a writable parent
+  for temporary files. Obtain all three pins
   from the trusted producer receipt, not by trusting the artifact being checked. Restore verifies
   the manifest, pack and exact object inventory, creates real detached Git HEAD with that commit
   as its sole shallow boundary, and reads the index without checking out files. It never repairs

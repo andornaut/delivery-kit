@@ -8,7 +8,7 @@ bundled into `dist/cli.js`. The bundle imports only
 | -------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `make`, `make check` | Complete verification: root and contract types, lint, one build, contracts, unit tests and package inspection |
 | `make lint`          | Root and contract types, Prettier, ESLint and Markdown lint                                                   |
-| `make test`          | Build once, then run the complete native contract suite and unit tests                                        |
+| `make test`          | Build once, then run the complete native contract suite, unit tests and workflow fixtures                     |
 | `make build`         | Build, then package inspection                                                                                |
 
 Every target runs in the stock Node image pinned in `.nvmrc`. The container binds the checkout
@@ -37,10 +37,10 @@ Remove it when upstream resolves the patched version without an override.
 | `npm run contract`      | Build, contract types and the complete native contract suite.                                |
 | `npm run package:check` | Inspect the extracted CLI, source identity API and strict NodeNext declarations.             |
 
-Full verification also runs the protected workflow fixtures. To run them on their own, use
-`npm run test:cloudflare-workflow` in the same isolated Node environment. The command installs
-the workflow's frozen tool dependencies with lifecycle scripts disabled and exercises the
-admission, provenance and Build Output contract with fixtures.
+`make check`, `make test` and unscoped `npm run verify` also run the protected workflow
+fixtures. To run them on their own, use `npm run test:cloudflare-workflow` in the same isolated
+Node environment. The command installs the workflow's frozen tool dependencies with lifecycle
+scripts disabled and exercises the admission, provenance and Build Output contract with fixtures.
 
 Explicit source or contract paths passed to `npm run verify --` select the corresponding
 suite; unscoped filters apply to both. Standalone `npm run contract -- --lock` regenerates

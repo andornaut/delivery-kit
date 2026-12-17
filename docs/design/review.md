@@ -1,9 +1,10 @@
 # Review
 
-Coordination Kit owns review routes, briefs, inbox inventory and native delivery, and runs
-independently. The runner sends delivery events to it as messages through its installed CLI.
+Coordination Kit owns role messaging, inbox reads and wakes, and runs independently. Delivery Kit
+schedules no reviews. The runner sends delivery events to Coordination Kit as messages through its
+installed CLI.
 
-Reference: [review](../reference/review.md), [coordination-kit review](https://github.com/andornaut/coordination-kit/blob/main/docs/design/review.md).
+Reference: [review](../reference/review.md), [coordination-kit messages](https://github.com/andornaut/coordination-kit/blob/main/docs/design/messages.md).
 
 ## Work items
 

@@ -2,9 +2,26 @@
 
 Every case under `cases/` runs against the built bundle.
 
-Fixture defaults: the fake `gh` reports the default required check (`Test`) completed and successful unless a case scripts it, because a delivery deploys only after CI passes. Every command runs from a Coordination Kit root with a fake Coordination Kit 20 CLI module at `node_modules/@andornaut/coordination-kit/dist/cli.js`. It answers `--version --json`, answers `role list` with the fixture app and its checkout (or `config-missing`, exit 3, without `coordination-kit.json`), records each call's argv, body and agent session variables, stores each key once, and can fail sends with exit 1, refuse a recipient with exit 3 and a JSON error code, or hang sends. The fixture app's checkout holds `delivery-kit.json`; the root runner keeps its state in the root's `.delivery-kit/` and the app's bus in `.delivery-kit/apps/<id>/bus`. Every command runs with `TZ=America/Toronto`. The adapter runs the built bundle, passes the fixture app as `APP` only to the app commands, and replays the app's `runner.log` as resident output; cases read events from its `bus: event` lines. The fake `docker` allows only the gate logs to be copied out of a gate container.
+Fixture defaults:
 
-The message cases check `runner.started`, sends to the app and `--notify` recipients with `--default-role` on each app address but not on a role address, one key per recipient, no second send when `--notify` names the app itself, a single version check, no session environment, retries after failed sends without duplicate messages, parking of a refused recipient's message after one send while the other recipient's message is delivered, with `status` counts, resumption of messages left in the outbox by an earlier runner, `start` passing the absolute root and `--notify` values to the detached runner, a `stop` that does not wait for a hung send, and an app left unstarted with an unmigrated 6.0 outbox. `run` and `status` exit 1 without an installed Coordination Kit or with Coordination Kit 19 and exit 3 for `config-missing`; `status APP` exits 3 for an unlisted app (`unknown-app`) or an app without a path (`app-path-missing`); none touches state.
+- The fake `gh` reports the default required check (`Test`) completed and successful unless a case scripts it, because a delivery deploys only after CI passes.
+- Every command runs from a Coordination Kit root with `TZ=America/Toronto` and a fake Coordination Kit 20 CLI module at `node_modules/@andornaut/coordination-kit/dist/cli.js`. The fake answers `--version --json`, answers `role list` with the fixture app and its checkout (or `config-missing`, exit 3, without `coordination-kit.json`), records each call's argv, body and agent session variables and stores each key once. It can fail sends with exit 1, refuse a recipient with exit 3 and a JSON error code, or hang sends.
+- The fixture app's checkout holds `delivery-kit.json`. The root runner keeps its state in the root's `.delivery-kit/` and the app's bus in `.delivery-kit/apps/<id>/bus`.
+- The adapter runs the built bundle, passes the fixture app as `APP` only to the app commands, and replays the app's `runner.log` as resident output; cases read events from its `bus: event` lines.
+- The fake `docker` allows only the gate logs to be copied out of a gate container.
+
+The message cases check:
+
+- `runner.started`.
+- Sends to the app and `--notify` recipients, with `--default-role` on each app address but not on a role address, one key per recipient, and no second send when `--notify` names the app itself.
+- A single version check and no session environment.
+- Retries after failed sends without duplicate messages.
+- Parking of a refused recipient's message after one send while the other recipient's message is delivered, with `status` counts.
+- Resumption of messages left in the outbox by an earlier runner.
+- `start` passing the absolute root and `--notify` values to the detached runner.
+- A `stop` that does not wait for a hung send.
+- An app left unstarted with an unmigrated 6.0 outbox.
+- `run` and `status` exiting 1 without an installed Coordination Kit or with Coordination Kit 19 and 3 for `config-missing`, and `status APP` exiting 3 for an unlisted app (`unknown-app`) or an app without a path (`app-path-missing`); none touches state.
 
 Decisions the cases assert:
 
@@ -21,4 +38,4 @@ Decisions the cases assert:
 - Docs-only deliveries: departure "a range under docs/ pushes without a gate container, watches CI and never deploys" expects one push, no gate container, no deployment and the completion inputs: `gate_skipped` (gate, skipped), `push` (ok), `deploy_skipped` (skipped) and `ci_success` (ok), with no `gate_passed` or `complete` line.
 - Legacy deployment records: departure "a retained %s local upload record fails closed and stays for the operator to clear" seeds a sealed or worktree pending record from an earlier release and expects one `deploy_failure` (deploy, failed) that tells the operator to clear it, the record and its inputs unchanged, no deployment and no GitHub observation.
 
-fsync calls themselves are not observable from outside the process without syscall tracing (the offline image has no `strace`). The durable-write cases assert the observable half of the durable primitive: replacement by rename (a new inode) and no leftover temporary files.
+fsync calls themselves are not observable from outside the process without syscall tracing. The durable-write cases assert the observable half of the durable primitive: replacement by rename (a new inode) and no leftover temporary files.

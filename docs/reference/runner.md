@@ -22,8 +22,8 @@ executes deliveries.
 ## Delivery messages
 
 The runner sends each delivery event as a Coordination Kit message through the installed CLI at
-the Coordination Kit root. It runs the running Node binary with the CLI file and an argument array, without
-a shell:
+the Coordination Kit root. It runs the running Node binary with the CLI file and an argument
+array, without a shell:
 
 ```sh
 node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
@@ -83,7 +83,8 @@ in `src/state/events.ts`.
 
 - **Fields:** `schema`, `id`, `appId`, `kind`, `type`, `key`, `at`, `sha`, `status`,
   `detail` and `work`. The event ID is the SHA-256 hex digest of `${appId}\n${type}\n${key}`.
-  `sha` is the key when it is a commit SHA or is set explicitly for `attempt-captured`. `at` is
+  `sha` is the key when the key is a commit SHA. The runner sets it explicitly for
+  `attempt-captured` and for `deploy_failure` keys that add a run or `:legacy` suffix. `at` is
   UTC to the second. `detail` carries the operator-facing text; one that does not fit is cut at
   a character boundary and ends in `[truncated]`.
 - **Deduplication:** the runner records each (type, key) at most once while it runs. Across
@@ -102,8 +103,8 @@ in `src/state/events.ts`.
   `attempt-captured` retains its attempt key and records the full SHA after the gate verifies the
   immutable source snapshot, before executing a gate. A docs-only delivery records the SHA
   selected for the pinned push after preflight, identified as docs-only in the event detail.
-  Idle scheduled minutes, stale requests and failures before capture have no capture event. Gate, push, CI
-  and deploy outcomes retain their own evidence.
+  Idle scheduled minutes, stale requests and failures before capture have no capture event.
+  Gate, push, CI and deploy outcomes retain their own evidence.
 - **COMPLETE:** a consumer projection with a unique `(app ID, complete, sha)` key, formed
   when the gate passes (`gate_passed`) or a docs-only range skips it (`gate_skipped`), push and CI
   succeed and the deploy status is `ok` or `skipped`. The runner records no `complete` event.
@@ -133,17 +134,8 @@ in `src/state/events.ts`.
 `deploy.mode` `none`. `scheduled-delivery-status` reports each scheduled minute when
 `reports.scheduledTicks` is true. A null status is progress or a notice, not an outcome.
 
-### Earlier event files
-
-Delivery Kit 15 no longer writes `bus/events.jsonl` or reads `events.cursor`. An upgraded bus
-keeps `events.jsonl`, `events.cursor`, `events.quarantine.jsonl`, rotated
-`events.<epoch>.jsonl` files and `events.imported-<epoch>/` archives untouched, and the runner
-and `status` ignore them.
-
-### Unmigrated 6.0 outbox
-
-An app with a `bus/events` outbox directory is not started, and its bus stays unchanged. Use the
-[6.1.2 migration bridge](../guides/upgrading.md#upgrading-to-80) to import and drain it.
+Event files from earlier releases, and an unmigrated `bus/events` outbox that keeps an app from
+starting, are described in [State](state.md#earlier-event-files).
 
 ## Supervision
 
@@ -192,26 +184,20 @@ Coordination Kit.
 ## Runner record
 
 At startup the root runner, and each app runner in its bus, writes `runner.json` with `schema`,
-`pid`, `startedAt`, `version`, `cliPath`, `cliSha256` and `integrity` (null). The older
-bundled-version fields remain null in new runner records. Apps do not pin Delivery Kit: the
-package installed in the root, which the root runner runs, is the only Delivery Kit.
-
-## Retired selected admission
-
-Before using ordinary startup in a previously enrolled checkout, finish the
-owner-controlled offline retirement and preserve its historical records. The
-CLI refuses dispatch while a Delivery Kit admission pin remains.
+`pid`, `startedAt`, `version`, `cliPath` and `cliSha256`, plus the retired fields
+`coordinationKitVersion` and `integrity`, which are always null. The runner reads no app pin:
+it runs only the package installed in the root.
 
 ## Recent delivery status
 
 Each `apps[]` entry of the `status` response includes `delivery` for that app.
 
-| Field               | Recorded value                                                                           |
-| ------------------- | ---------------------------------------------------------------------------------------- |
-| `push_sha`          | The last pushed commit.                                                                  |
-| `ci`                | The watch state for `push_sha`, including pending, running, success, failure or timeout. |
-| `deployment`        | The outcome for `push_sha`: pending, success, failure, skipped or disabled.              |
-| `last_deployed_sha` | The latest successful deployment stamp, which may precede `push_sha`.                    |
+| Field               | Recorded value                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| `push_sha`          | The last pushed commit.                                                                         |
+| `ci`                | The watch state for `push_sha`: pending, running, success, failure, timeout or unauthenticated. |
+| `deployment`        | The outcome for `push_sha`: pending, success, failure, skipped or disabled.                     |
+| `last_deployed_sha` | The latest successful deployment stamp, which may precede `push_sha`.                           |
 
 Each value is null when its evidence is unavailable. CI and deployment for the
 last push are independent. An older successful deployment can remain current
@@ -244,7 +230,7 @@ while CI or deployment for a newer push is pending or failed.
   installed/resident digests independently verifies a published archive. No archive verifier or
   adoption-record attestation is consumed by this report.
 
-A provenance match does not establish readiness or authorise replacement. Inspect the existing
+A provenance match does not establish readiness or authorize replacement. Inspect the existing
 configuration, control, lock, idle and drain fields separately. Status performs no repair,
 runner replacement or scheduling action.
 
@@ -258,9 +244,9 @@ cherry-pick, rewrite or revert. Each scheduled or requested delivery, under `dep
    push, then retries any pending deployment whose CI has passed. A requested delivery first
    reads the local branch named by `git.main`, verifies its captured SHA and keeps that SHA.
 2. For a scheduled delivery, reads the local branch named by `git.main` in the canonical
-   checkout. Reads the remote counterpart with `git ls-remote` in both cases.
-   The read has a 25-second deadline that covers Git and its transport.
-   A timeout records a blocked preflight before gate admission.
+   checkout. Reads the remote counterpart with `git ls-remote` in both cases, with a 25-second
+   deadline that covers Git and its transport. An unreadable local branch reports
+   `blocked-main`; a failed or timed-out remote read reports `blocked-fetch`.
 3. Skips when HEAD is the remote `main` or the last pushed SHA, or has a `gate-failed/<sha>`
    record. Nothing new means nothing is delivered.
 4. Waits while the one-minute load is at or above `loadLimit`, re-checking it every 60 seconds
@@ -287,37 +273,40 @@ metadata when adding or removing a gate worktree and can update the remote-track
 - **Docs-only range:** when every path changed from the remote `main` to HEAD starts with `docs/`
   (both sides of a rename count) and no deployment is pending, the delivery starts no gate
   container. It pushes the exact SHA as in step 7, records `last-deploy-skipped.sha`, reports
-  `deploy_skipped` and watches CI as usual; that range is never deployed. The `push` and
-  `complete` reports say the gate was skipped. An unknown range (no remote `main`, or a remote
-  commit missing locally), an empty diff or a pending deployment of an earlier push is delivered with
-  the full gate, so the gated push supersedes the pending deployment. The prefix is fixed, not
-  configured.
-- **Gate infrastructure:** when Docker is unavailable, the image cannot be pulled, the container
-  cannot be created or started, install fails with an npm network code (`E5xx`, `ETIMEDOUT`,
-  `ECONNRESET`, `ECONNREFUSED`, `EAI_AGAIN`, `ENOTFOUND`, `ESOCKETTIMEDOUT`), a passing install
-  skipped an optional package that `package-lock.json` lists for the container's platform (see
-  [Gate container](#gate-container)), the network cannot be
-  detached, more than loopback remains, copying the deployment outputs fails or the worktree
-  fingerprint changes, the delivery reports `blocked-gate` with the cause. It writes no
-  `gate-failed` record and retries the same SHA at the next delivery.
+  `deploy_skipped` and watches CI as usual; that range is never deployed. The `gate_skipped`
+  event and the `push` detail say the gate was skipped. An unknown range (no remote `main`, or a
+  remote commit missing locally), an empty diff or a pending deployment of an earlier push is
+  delivered with the full gate, so the gated push supersedes the pending deployment. The prefix
+  is fixed, not configured.
+- **Gate infrastructure:** the delivery reports `blocked-gate` with the cause, writes no
+  `gate-failed` record and retries the same SHA at the next delivery when:
+  - Docker is unavailable, the image cannot be pulled, or the container cannot be created or
+    started;
+  - copying the source into the container, or source identity validation, fails;
+  - install fails with an npm network code (`E5xx`, `ETIMEDOUT`, `ECONNRESET`, `ECONNREFUSED`,
+    `EAI_AGAIN`, `ENOTFOUND`, `ESOCKETTIMEDOUT`);
+  - a passing install skipped an optional package that `package-lock.json` lists for the
+    container's platform ([Gate container](#gate-container));
+  - the network cannot be detached, or more than loopback remains;
+  - copying the logs out fails, the worktree fingerprint changes or container removal cannot be
+    confirmed.
 - **CI:** polls the check runs of the exact pushed commit through the existing `gh` login, or the
   public GitHub API (User-Agent `delivery-kit`) when `gh` is not installed. Only the runs named in
   `requiredNames` decide the result, from the latest run of each name: the watch fails once a
   required run completes with a conclusion other than `success`, `neutral` or `skipped`, and
   passes once every required run has completed and passed. Runs of other names, such as a
   third-party integration's check, are recorded in `ci/<sha>.json` and the log but never fail or
-  hold the watch. `requiredNames` must not be empty. A workflow that skips jobs by changed paths
-  lists its path-classification job in `requiredNames`, and its skippable jobs run unless that
-  job explicitly reports a docs-only change, because a skipped required run counts as passing.
-  delivery-kit's own workflow uses `!cancelled() && needs.changes.outputs.code != 'false'`.
-  `ci/<sha>.json` marks each run `required`. A failure names the failed required runs, and a timeout names the required checks with no run and
-  those still incomplete. The watch polls at least once, even past its deadline. A watch that
-  reaches `timeoutSeconds` reports the status as unknown
-  (`ci_timeout`), and a refused GitHub
+  hold the watch. `ci/<sha>.json` marks each run `required`. A workflow that skips jobs by
+  changed paths lists its path-classification job in `requiredNames`, and its skippable jobs run
+  unless that job explicitly reports a docs-only change, because a skipped required run counts as
+  passing. delivery-kit's own workflow uses `!cancelled() && needs.changes.outputs.code != 'false'`.
+  A failure names the failed required runs, and a timeout names the required checks with no run
+  and those still incomplete. The watch polls at least once, even past its deadline. A watch that
+  reaches `timeoutSeconds` reports the status as unknown (`ci_timeout`), and a refused GitHub
   authentication stops the watch with `ci_auth_failed`. The next delivery restarts either watch,
   so a pending deployment still runs once CI passes.
-- **Deployment:** a deployable Cloudflare delivery runs the configured local checks with the
-  `build` step omitted. It records the deployment intent before pushing and atomically
+- **Deployment:** under `deploy.mode` `cloudflare` the gate omits the step named `build`. A
+  deployable Cloudflare delivery records the deployment intent before pushing and atomically
   advances main and the lightweight `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies
   both refs before promoting an interrupted push. GitHub Actions builds and uploads the admitted
   artifact. The minute observer reports confirmed admission, build or deployment failures for
@@ -388,7 +377,7 @@ build-ID override or consumer-specific identity environment is required.
 
 Installers may change only `core.hooksPath` in the generated Git configuration; all other
 configuration and source-identity fields remain pinned. Validation disables hooks and
-fsmonitor only for its own Git commands, leaving installer and category configuration untouched.
+fsmonitor through the environment of its own Git commands only.
 
 After a gate the host attempts to copy the logs and remove the container, including after a
 failure or timeout. A passing gate compares Git status and the contents of the files it reports

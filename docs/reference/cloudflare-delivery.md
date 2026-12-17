@@ -1,11 +1,12 @@
 # Protected Cloudflare delivery
 
-An app includes the [caller fixture](https://github.com/andornaut/delivery-kit/blob/v10.0.0/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
+An app includes the [caller fixture](https://github.com/andornaut/delivery-kit/blob/main/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
 at .github/workflows/delivery-artifact.yml and replaces its placeholder pin
 with an approved full Delivery Kit commit. It calls .github/workflows/cloudflare-delivery.yml
-on main pushes. Keep the outer job name Protected delivery and the inner names
-Build delivery artifact and Deploy to Cloudflare. The runner observes the
-qualified job names.
+on main pushes. The callable accepts no other caller path, and the runner refuses a gated
+commit without that file. Keep the caller job name Protected delivery: the runner observes the
+qualified names of the callable's jobs, Protected delivery / Check delivery admission, Build
+delivery artifact and Deploy to Cloudflare.
 
 ## Caller interface
 
@@ -13,14 +14,15 @@ qualified job names.
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes main and the admission marker.                                                                                            |
 | build_command      | Locked install and release build, run in the exact app checkout without production credentials.                                                                                         |
-| build_output       | Game-relative Build Output version directory that build_command writes, default .cloudflare/output/v1. Set it when the build writes elsewhere, such as under a non-root Vite root.      |
+| build_output       | App-relative Build Output version directory that build_command writes, default .cloudflare/output/v1. Set it when the build writes elsewhere, such as under a non-root Vite root.       |
 | worker_name        | Required Worker name. The Build Output must declare exactly this name.                                                                                                                  |
 | required_checks    | JSON array with workflow and jobs fields. Each workflow is a filename in .github/workflows. Defaults to AI attributions in ai-attributions.yml and Changes, Lint, and Test in test.yml. |
 
 Before building, the callable verifies that the required workflow files exist and that
 the listed job names match the admitted commit's effective `ci.requiredNames`.
-The callable uses the Games Workspace profile defaults when the app selects
-that profile and omits the list. An explicit list takes precedence.
+When the app selects the [`standard-ci` profile](configuration.md#standard-ci-profile)
+and omits `ci.requiredNames`, the callable uses the profile's names. An explicit list takes
+precedence.
 It checks names against completed exact-commit runs when those runs are available and
 stable. The protected deploy validates the actual jobs and checks even if those runs
 were still pending before the build. Update both definitions together when required
@@ -61,8 +63,7 @@ on main. Marker retention stays with the operator and runner.
 The build uploads the validated Build Output directory and a root manifest
 as one immutable artifact identified by the run and producing attempt.
 Hidden assets are retained. The upload reads the output from the build
-checkout. The deploy job moves the downloaded Build Output into its deploy
-directory on the same filesystem.
+checkout.
 The deploy job validates the precise artifact ID and recorded SHA-256 against
 GitHub, verifies the successful producing job, and downloads with digest
 verification enabled. A rerun of Deploy to Cloudflare alone uses the retained
@@ -75,8 +76,8 @@ same-repository push run of each required workflow at the exact SHA. It binds
 each required job to a successful GitHub Actions check in that run's check
 suite. A failed-jobs-only rerun can reuse a successful job from an earlier
 attempt of the same run. Required jobs must succeed. Test may be skipped only in test.yml with a
-verified Changes job and a nonempty docs-only diff on the exact non-forced
-push. The check includes both sides of renames. An incomplete diff fails
+verified Changes job and a nonempty diff on the exact non-forced push whose
+every path is under `docs/`. The check includes both sides of renames. An incomplete diff fails
 to qualify the skip. The runner should admit only commits for which
 deployment is needed.
 
@@ -121,8 +122,8 @@ repository root.
 
 The validator accepts only this layout:
 
-- `config.json`, with `producer` (`name`, `version`), `settings` and
-  `buildContext`. `settings.accountId` is required and is 32 lowercase hex
+- `config.json`, with `settings`, `buildContext` and an optional `producer`
+  (`name`, `version`). `settings.accountId` is required and is 32 lowercase hex
   characters. `settings.complianceRegion` is absent or `public`.
   `buildContext.isPreview` is false and `buildContext.mode` is absent or
   `production`.
@@ -141,15 +142,15 @@ The validator accepts only this layout:
 The Worker has assets, a bundle or both. Nothing else may appear in the tree:
 no other top-level entries or Workers, no links, special or hard-linked files,
 and no `.env*`, `.dev.vars*`, `.cloudflare`, `.wrangler`, `.git`, `.github`,
-`.npmrc`, `node_modules` or TypeScript project files at any depth. Size and
-entry-count limits apply to the whole tree. The worker_name check refuses a
+`.npmrc`, `node_modules`, `tsconfig.json` or `jsconfig.json` at any depth. The
+assets and bundle together hold at most 100,000 entries and 2 GiB. The worker_name check refuses a
 Worker that the plugin named after the Vite root instead of the app.
 
 The protected job checks out the reusable workflow's repository at
 job.workflow_sha using GitHub's job context. It installs the checked-in lock
 for `cf` 1.1.0 with lifecycle scripts disabled. It validates the downloaded
-artifact again and moves the Build Output into a new directory that contains
-only `.cloudflare/output/v1/`. No app files, `.env` files or package files
+artifact again and moves the Build Output, on the same filesystem, into a new
+directory that contains only `.cloudflare/output/v1/`. No app files, `.env` files or package files
 reach that directory, and no app code runs in the protected job.
 
 cf runs from that directory with only PATH, a new empty HOME,

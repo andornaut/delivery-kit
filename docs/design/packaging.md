@@ -1,19 +1,19 @@
 # Packaging
 
 The package is `@andornaut/delivery-kit`. Its CLI and `build/source-identity` API import
-only Node built-ins. The runner never imports Coordination Kit; it runs the workspace's installed
-Coordination Kit CLI as a child process to send delivery messages. Contract cases use a fake CLI
-at that path.
+only Node built-ins. Delivery Kit never imports Coordination Kit; it runs the root's installed
+Coordination Kit CLI as a child process to resolve apps (`role list`) and send delivery messages
+(`msg send`). Contract cases use a fake CLI at that path.
 See [Developing](../guides/developing.md) for package contents, checks and release procedure.
 Public interfaces follow semver.
 
 The source is layered, and each module imports only its own group and lower layers: `src/lib/`
-(child processes, files, clock, zoned time and the test clock and load overrides),
-`src/compatibility.ts` and `src/source-identity.ts`; then `src/state/` (the bus directory's files);
-then `src/status/` (the read-only report), `src/seam/` (the coordinator CLI) and `src/gate/` (the
-gate container); then `src/runner/` (the resident process, deliveries, CI and deployment) and
-`src/supervision/` (detached runner start and guarded stop); then `src/commands/`, `src/cli.ts` and
-`src/bin.ts`. A group is a directory or a module directly in `src/`, and groups in one layer do not
+(child processes, the Coordination Kit CLI, files, clock, zoned time and the test clock and load
+overrides), `src/compatibility.ts` and `src/source-identity.ts`; then `src/state/` (the bus
+directory's files); then `src/status/` (the read-only report) and `src/gate/` (the gate
+container); then `src/runner/` (the resident process, deliveries, CI and deployment) and
+`src/supervision/` (detached runner start and guarded stop); then `src/commands/`; then
+`src/cli.ts`; then `src/bin.ts`. A group is a directory or a module directly in `src/`, and groups in one layer do not
 import each other. `src/testing/` holds test fixtures; shipped code never imports it, `scripts/` or
 `tests/`. ESLint resolves relative import and re-export paths to their top-level source groups,
 including from nested directories and type-only declarations. It rejects runtime import cycles
@@ -27,8 +27,8 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 
 Delivery Kit 15 has no workspace configuration. Coordination Kit's `role list` supplies the root
 and each app's ID and checkout, each app keeps its own `delivery-kit.json`, and all state lives
-in `<root>/.delivery-kit/`. Apps do not pin Delivery Kit; the root's installation is the only
-one. See
+in `<root>/.delivery-kit/`. The runner uses the root's installation and reads no app pin; an app
+that imports `build/source-identity` keeps a library-only pin. See
 [Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150).
 
 ## Work items
