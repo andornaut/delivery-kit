@@ -23,7 +23,7 @@ the runner only reads, naming its file by first line ID, inode and device),
 `events.quarantine.jsonl` (malformed lines a consumer set aside), `events.<epoch>.jsonl` (rotated
 logs awaiting the consumer), `events.imported-<epoch>/` (a retained 6.0 outbox archive with its
 `<sha>.state` files), `last-complete.sha` (the last commit the runner saw complete), `requests/`
-(receipts and `requests.lock`), `unblock/` (Coordination Kit delivery state),
+(receipts and `requests.lock`),
 `runner.json`, `runner.identity.json`,
 `resources.log`,
 `runner.log`, `runner.out` (the output of a runner `runner start` spawned without a unit), `codex-bus.pid` (the runner's PID), `delivery-control.json` and `control.lock`.

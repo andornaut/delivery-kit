@@ -41,8 +41,9 @@ worker-parent settings.
 
 Keep the existing Coordination Kit project configuration and state. Add the
 delivery workspace file with the app path set to `"."`. Reuse the project ID
-when sharing its delivery events. Set the state root to match the existing
-bus, for example `.coordination-kit` for `.coordination-kit/apps/<id>/bus/`.
+when sharing its delivery events. The bus is `.delivery-kit/apps/<id>/bus/`,
+or `var/apps/<id>/bus/` with `"appStateRoot": "var"`. Move a bus kept elsewhere
+while its runner is stopped.
 See the [offline migration](upgrading.md#upgrading-to-140) for existing runners.
 
 ## Validate the configuration
