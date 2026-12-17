@@ -530,10 +530,10 @@ describe("controlReport", () => {
     } as const;
   }
 
-  it("reports missing and invalid control as requiring migration", () => {
+  it("reports invalid control as requiring repair and missing control as created on claim", () => {
     expect(controlReport(live, "missing")).toMatchObject({
       desired_status: "missing",
-      migration_required: true,
+      migration_required: false,
       mismatch_reason: "control_missing",
       observed_status: "unattested",
     });

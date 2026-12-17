@@ -105,13 +105,13 @@ control; none creates a competing control file or implies permission to deliver.
 
 Each `apps[]` entry of `status` includes a `control` object:
 
-| Field                                 | Content                                                                                      |
-| ------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `desired`, `desired_status`           | The desired record or null, and `valid`, `missing` or `invalid`.                             |
-| `desired_state`, `migration_required` | `enabled`, `paused` or `unknown`, and whether explicit initialization or repair is required. |
-| `observed`, `observed_status`         | The observation or null, and `current`, `stale`, `unattested`, `missing` or `invalid`.       |
-| `mismatch`, `mismatch_reason`         | Boolean or null when comparison is unknown, plus a bounded reason code or null.              |
-| `draining`                            | Whether a current admitted batch is finishing while desired control is paused.               |
+| Field                                 | Content                                                                                |
+| ------------------------------------- | -------------------------------------------------------------------------------------- |
+| `desired`, `desired_status`           | The desired record or null, and `valid`, `missing` or `invalid`.                       |
+| `desired_state`, `migration_required` | `enabled`, `paused` or `unknown`, and whether repair of an invalid record is required. |
+| `observed`, `observed_status`         | The observation or null, and `current`, `stale`, `unattested`, `missing` or `invalid`. |
+| `mismatch`, `mismatch_reason`         | Boolean or null when comparison is unknown, plus a bounded reason code or null.        |
+| `draining`                            | Whether a current admitted batch is finishing while desired control is paused.         |
 
 `mismatch_reason` is null or one of `control_missing`, `control_invalid`, `observation_missing`,
 `observation_unattested` or `desired_enabled_observed_stopped`.

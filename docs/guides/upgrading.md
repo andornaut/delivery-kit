@@ -6,11 +6,11 @@ leave behind.
 ## Install and pin
 
 The root runner uses the Delivery Kit installed at the Coordination Kit root; apps do not pin
-it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For [Delivery Kit 15.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v15.0.0),
-use Node.js 24.21.0 or later and install the release asset.
+it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For [Delivery Kit 16.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v16.0.0),
+use Node.js 24.24.0 or later and install the release asset.
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v15.0.0/delivery-kit-15.0.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v16.0.0/delivery-kit-16.0.0.tgz
 ```
 
 Install Coordination Kit 20 at the same root. Delivery Kit 15 requires it to list the apps and
@@ -21,14 +21,14 @@ runner while every app is idle. Keep each app's bus and control state in place.
 
 ### Install Delivery Kit without npm
 
-From the Coordination Kit root, use Node.js 24.21.0 or later and keep `node_modules/` ignored. This example installs the [Delivery Kit 15.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v15.0.0)
+From the Coordination Kit root, use Node.js 24.24.0 or later and keep `node_modules/` ignored. This example installs the [Delivery Kit 16.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v16.0.0)
 into a fresh package directory. Retain the version, SHA-256 and source commit
 as the install pin.
 
 ```bash
 (
   set -eu
-  dk_version=15.0.0
+  dk_version=16.0.0
   dk_tmp=$(mktemp -d)
   trap 'rm -r -- "$dk_tmp"' EXIT
   dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
@@ -60,19 +60,24 @@ Delivery Kit 16 changes the exit-code contract and some runner state. It writes 
   root runner holds the root's locks, like `run`; it formerly exited 1. Callers that check
   Delivery Kit exit codes, such as Workspace Kit, must treat exit 1 as a runtime error.
 - **Status:** `status` drops `drained`, which always equalled `idle`, and reports the
-  `--notify` addresses. Read `idle` instead.
+  `--notify` addresses as `runner.notify`. Read `idle` instead. A missing control record reports
+  `migration_required: false`.
 - **Runner record:** the root runner and each app runner keep one `runner.json` record in place
-  of `runner.json` and `runner.identity.json`. See [State](../reference/state.md).
+  of `runner.json` and `runner.identity.json`; Delivery Kit 16 removes `runner.identity.json`
+  when it writes the record. See [State](../reference/state.md).
 - **Control record:** an app with `delivery-kit.json` and no control record gets one created as
   `enabled` when the runner first claims it, so it delivers on its schedule. An invalid or
   unreadable record still blocks delivery.
-- **Push intent:** the app runner records its intent before each push and reconciles it on the
-  next start, so a push that landed but was not recorded keeps its event and CI watch.
-- **Failed deliveries:** an unexpected error in one delivery sends a `blocked` event for the app,
+- **Push intent:** the app runner records its intent in `push-intent.json` before each push and
+  reconciles it at the next delivery, so a push that landed but was not recorded keeps its event and CI watch.
+- **Failed deliveries:** an unexpected error in one delivery sends a new `blocked-departure` event
+  for the app,
   and the app runner keeps its schedule.
-- **Forbidden paths:** a refusal names the path and is recorded against that SHA, which is not
+- **Forbidden paths:** a refusal names the path, reports `blocked-gate` and is recorded
+  against that SHA, which is not
   gated again until `main` moves. The secret-name filter matches secret files, not ordinary
-  names such as `secret-room.ts`. `.env` and `.env.*` stay refused, except `.env.example`.
+  names such as `secret-room.ts`. The source identity library throws
+  `ForbiddenTrackedPath`, a `SourceIdentityError` with `path`. `.env` and `.env.*` stay refused, except `.env.example`.
 - **Node.js:** the `engines` floor is the pinned Node.js, 24.24.0.
 
 Steps:

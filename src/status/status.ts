@@ -132,7 +132,7 @@ export function controlReport(
       desired_state: "unknown",
       desired_status: missing ? "missing" : "invalid",
       draining: false,
-      migration_required: true,
+      migration_required: !missing,
       mismatch: null,
       mismatch_reason: missing ? "control_missing" : "control_invalid",
       observed: null,
