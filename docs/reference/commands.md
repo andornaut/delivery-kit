@@ -4,12 +4,15 @@ The `delivery-kit` CLI manages delivery runners, configuration checks, status an
 
 Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, then
 `DELIVERY_KIT_ROOT`, then the working directory. Supply `--root` at most once, before the
-`--` option terminator. Select an app with `--app ID`. The separate Coordination Kit
-subprocess selector depends on the installed reader version
-([wire contract](runner.md#coordinator-cli-seam)).
-The workspace configuration determines which [authorization rules](#app-mode-authorization)
-apply.
-`check-config` checks all configured apps when no ID is supplied.
+`--` option terminator. The workspace configuration determines which
+[authorization rules](#app-mode-authorization) apply.
+
+- `check-config` checks all configured apps when `--app` is omitted.
+- `status` uses the sole configured app when both selectors are omitted. In a multi-app
+  workspace, use `--app ID`, `--scope app:ID`, or `--scope ID`. Supply only one selector.
+  The same rules apply with `--resources`.
+- `run`, `runner run`, `runner start`, `runner stop`, `control`, and `request` require
+  `--app ID` even when the workspace contains one app. Omission is a usage error (exit 2).
 
 | Command                                                                     | Purpose                                                                                                                         |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
@@ -17,7 +20,7 @@ apply.
 | `runner stop --app ID [--timeout SECONDS]`                                  | Wait until the app's runner is idle and drained, then stop it by signal.                                                        |
 | `runner start --app ID`                                                     | Start one detached resident runner for the app.                                                                                 |
 | `status [--app ID] [--resources]`                                           | Read-only runner identity, singleton, idle and drain report as one JSON line. `--resources` prints the resource report instead. |
-| `status --scope app:ID [--resources]`                                       | Select the app by scope for the same status report.                                                                             |
+| `status --scope app:ID\|ID [--resources]`                                   | Select the app by scope for the same status report.                                                                             |
 | `control --app ID --state enabled\|paused --reason TEXT [--requester ROLE]` | Persist desired delivery control with its reason and requesting role.                                                           |
 | `check-config [--app ID]`                                                   | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity.       |
 | `request --app ID --id SAFE_ID`                                             | Record an operator-authorized one-off departure of the current local `main` HEAD. The runner performs it.                       |
@@ -59,10 +62,6 @@ See [Configuration](configuration.md#optional-coordinated-adapter) and
 - `control` persists the desired state approved for the app. The command changes
   admission for subsequent departures without starting a runner or terminating an active batch.
   `reason` must be non-blank and at most 4096 characters. Stdout is the desired record as one JSON line.
-- `status --scope app:ID` and `status --scope ID` select one app with the same report as
-  `status --app ID`. Without a selector, status uses the sole configured app. Multi-app
-  workspaces require a selector. Add `--resources` to print the resource report in place
-  of JSON. Commands that change state require an explicit app.
 - `status --app ID`: an unreadable `ci/`, `requests/` or `gate-failed/` directory or event log is
   a blocker, never an empty one, and a corrupt `runner.identity.json` reports `identity_status`
   `unreadable` with the `identity_unreadable` blocker. The runner loads `delivery-kit.json` once
