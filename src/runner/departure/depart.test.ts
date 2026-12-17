@@ -800,3 +800,44 @@ describe("forbidden tracked paths", () => {
     ).toEqual([]);
   });
 });
+
+describe("push intent", () => {
+  const intent = (test: TestApp): string => join(test.app.busDir, "push-intent.json");
+
+  it("records a push that landed before an interrupted departure recorded it", async () => {
+    const { context, events, exec, kinds, started, test } = setup();
+    const head = mergeFastForward(test, "feature");
+    const interrupted: Exec = async (spec) => {
+      const result = await exec(spec);
+      return spec.command === "git" && spec.args.includes("push")
+        ? { signal: "SIGTERM", status: null, stderr: "", stdout: "" }
+        : result;
+    };
+    expect(await depart({ ...context, exec: interrupted })).toBe(1);
+    expect(originMain(test)).toBe(head);
+    expect(existsSync(context.paths.lastPushSha)).toBe(false);
+    expect(kinds()).not.toContain("push");
+    expect(existsSync(intent(test))).toBe(true);
+
+    expect(await depart(context)).toBe(0);
+    expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
+    expect(events.list.filter(([kind]) => kind === "push")).toEqual([
+      ["push", head, expect.stringContaining(head)],
+    ]);
+    expect(kinds()).toContain("deploy_disabled");
+    expect(started).toEqual([head]);
+    expect(existsSync(intent(test))).toBe(false);
+  });
+
+  it("discards an intent whose SHA the remote main does not hold", async () => {
+    const { context, kinds, started, test } = setup();
+    writeFileSync(
+      intent(test),
+      `${JSON.stringify({ deploy: true, gated: true, key: "1", schema: 1, sha: "b".repeat(40) })}\n`,
+    );
+    expect(await depart(context)).toBe(0);
+    expect(existsSync(intent(test))).toBe(false);
+    expect(kinds()).not.toContain("push");
+    expect(started).toEqual([]);
+  });
+});

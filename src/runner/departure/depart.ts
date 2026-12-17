@@ -3,13 +3,14 @@ import { join } from "node:path";
 
 import { runGate, treeFingerprint } from "../../gate/gate.ts";
 import { assertNotInterrupted, git, Interrupted } from "../../lib/exec.ts";
-import { ensureDir, writeLines } from "../../lib/files.ts";
+import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
 import { latestScheduledSlot, stamp } from "../../lib/time.ts";
 import { errorMessage } from "../../lib/values.ts";
 import { deployPendingExists } from "../../state/deployment-receipts.ts";
 import type { BlockedStage } from "../../state/events.ts";
-import { gateFailedFile } from "../../state/paths.ts";
+import { ciStatusFile, gateFailedFile } from "../../state/paths.ts";
+import { clearPushIntent, readPushIntent, writePushIntent } from "../../state/push-intent.ts";
 import type { BusContext } from "../context.ts";
 import { reportScheduledTick } from "../observation/scheduled-status.ts";
 import {
@@ -231,6 +232,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
       `${REMEDY.retry}; an operator fix is required if the remote stays unreadable`,
     );
   }
+  await reconcilePushIntent(context, attempt, remote);
   const skip = remote === head ? "remote" : skipReason(paths, head);
   if (skip !== undefined) {
     const detail =
@@ -344,14 +346,19 @@ function recordPush(context: BusContext, sha: string): void {
   writeLines(context.paths.lastPushSha, sha);
 }
 
-/** Push `head` to the remote main without force; undefined once pushed and recorded. */
+/**
+ * Push `head` to the remote main without force; undefined once pushed and recorded. The push intent
+ * written first stays until the caller has recorded the push outcome.
+ */
 async function pushHead(
   context: BusContext,
   attempt: Attempt,
-  head: string,
+  intent: { readonly sha: string; readonly gated: boolean; readonly deploy: boolean },
   admit = false,
 ): Promise<number | undefined> {
   const { app, config } = context;
+  const head = intent.sha;
+  writePushIntent(context.paths, { ...intent, key: attempt.key });
   const push = assertNotInterrupted(
     "git push",
     await context.exec({
@@ -385,32 +392,139 @@ async function pushHead(
   return undefined;
 }
 
+const DOCS_REASON = `every changed path is under ${DOCS_PREFIX}`;
+
+/** The push event detail; a recovered push is one an interrupted departure did not record. */
+function pushDetail(
+  context: BusContext,
+  head: string,
+  recovered: boolean,
+  outcome: string,
+): string {
+  const stamped = stamp(context.timezone, context.clock.now());
+  return recovered
+    ? `${stamped} recovered exact pushed SHA ${head}: main; its departure stopped before ` +
+        `recording the push; ${outcome}`
+    : `${stamped} delivered exact pushed SHA ${head}: main; ${outcome}`;
+}
+
+/** Report a docs-only push, record its skipped deployment and watch its CI. */
+function finishDocsPush(
+  context: BusContext,
+  attempt: Attempt,
+  head: string,
+  recovered: boolean,
+): void {
+  context.events.emit("gate_skipped", head, `Gate skipped for ${head}: ${DOCS_REASON}.`);
+  context.events.emit(
+    "push",
+    head,
+    pushDetail(
+      context,
+      head,
+      recovered,
+      "docs-only range, gate skipped; CI pending; no deployment.",
+    ),
+  );
+  context.log(`${attempt.when} bus: ${recovered ? "recovered the push of" : "pushed"} ${head}`);
+  skipDeploy(context, head, DOCS_REASON);
+  if (!recovered || readTrimmed(ciStatusFile(context.paths, head)) === undefined) {
+    context.startCi(head);
+  }
+}
+
+/**
+ * Report a gated push, stage its deployment and watch its CI. A recovered hosted deployment is
+ * left to the prepared-deployment recovery, which verifies its admission ref.
+ */
+async function finishGatedPush(
+  context: BusContext,
+  attempt: Attempt,
+  gated: { readonly sha: string; readonly work: string },
+  needed: boolean,
+  recovered: boolean,
+): Promise<void> {
+  const head = gated.sha;
+  context.events.emit(
+    "push",
+    head,
+    pushDetail(context, head, recovered, "full gate passed; CI pending; deployment pending."),
+  );
+  context.log(`${attempt.when} bus: ${recovered ? "recovered the push of" : "pushed"} ${head}`);
+  const hosted = needed && context.config.deploy.mode === "cloudflare";
+  try {
+    if (!recovered || !hosted) {
+      await stageDeploy(context, gated, needed);
+    }
+  } catch (error) {
+    rethrowInterrupted(error);
+    // Never leave a pushed SHA undeployed without a report.
+    updateDeliveryWork(context, attempt.activity, "failed", head);
+    const cause = errorMessage(error);
+    context.log(`bus: deployment staging failed: ${cause}`);
+    context.events.emit(
+      "deploy_failure",
+      head,
+      [
+        `Deployment of pushed ${head} could not be staged (${cause}).`,
+        "The next delivery can recover the CI deployment once its staging path is writable.",
+      ].join(" "),
+    );
+  }
+  if (!recovered || readTrimmed(ciStatusFile(context.paths, head)) === undefined) {
+    context.startCi(head);
+  }
+}
+
+/**
+ * A push intent left by an interrupted departure: when the remote main holds its SHA, record the
+ * push as if it had just completed; otherwise discard it.
+ */
+async function reconcilePushIntent(
+  context: BusContext,
+  attempt: Attempt,
+  remote: string | undefined,
+): Promise<void> {
+  const { paths } = context;
+  const intent = readPushIntent(paths);
+  if (intent === undefined) {
+    return;
+  }
+  if (intent === "invalid" || intent.sha !== remote) {
+    context.log(
+      `${attempt.when} bus: push intent ${intent === "invalid" ? "unreadable" : `for ${intent.sha}`} ` +
+        `discarded; the remote main is ${remote ?? "absent"}`,
+    );
+    clearPushIntent(paths);
+    return;
+  }
+  if (readTrimmed(paths.lastPushSha) !== intent.sha) {
+    recordPush(context, intent.sha);
+  }
+  if (intent.gated) {
+    const work = join(paths.dir, `gate-${intent.sha}`);
+    await finishGatedPush(context, attempt, { sha: intent.sha, work }, intent.deploy, true);
+  } else {
+    finishDocsPush(context, attempt, intent.sha, true);
+  }
+  clearPushIntent(paths);
+}
+
 /** A range that changes only DOCS_PREFIX paths: push the exact SHA without a gate; never deploy. */
 async function pushDocs(context: BusContext, attempt: Attempt, head: string): Promise<number> {
-  const reason = `every changed path is under ${DOCS_PREFIX}`;
-  context.log(`${attempt.when} bus delivers main ${head}; ${reason}: no gate, no deployment`);
+  context.log(`${attempt.when} bus delivers main ${head}; ${DOCS_REASON}: no gate, no deployment`);
   context.events.emit(
     "attempt-captured",
     attempt.key,
     `${attempt.when} captured main ${head} for a docs-only pinned push.`,
     head,
   );
-  const failed = await pushHead(context, attempt, head);
+  const failed = await pushHead(context, attempt, { deploy: false, gated: false, sha: head });
   if (failed !== undefined) {
     return failed;
   }
-  context.events.emit("gate_skipped", head, `Gate skipped for ${head}: ${reason}.`);
-  context.events.emit(
-    "push",
-    head,
-    [
-      `${stamp(context.timezone, context.clock.now())} delivered exact pushed SHA ${head}: main;`,
-      "docs-only range, gate skipped; CI pending; no deployment.",
-    ].join(" "),
-  );
-  context.log(`${attempt.when} bus: pushed ${head}`);
-  skipDeploy(context, head, reason);
-  context.startCi(head);
+  finishDocsPush(context, attempt, head, false);
+  clearPushIntent(context.paths);
   return 0;
 }
 
@@ -524,39 +638,14 @@ async function gateAndPush(
   const failed = await pushHead(
     context,
     attempt,
-    head,
+    { deploy: needed, gated: true, sha: head },
     needed && config.deploy.mode === "cloudflare",
   );
   if (failed !== undefined) {
     await removeWorktree(context, work);
     return failed;
   }
-  context.events.emit(
-    "push",
-    head,
-    [
-      `${stamp(context.timezone, context.clock.now())} delivered exact pushed SHA ${head}: main;`,
-      "full gate passed; CI pending; deployment pending.",
-    ].join(" "),
-  );
-  context.log(`${attempt.when} bus: pushed ${head}`);
-  try {
-    await stageDeploy(context, gated, needed);
-  } catch (error) {
-    rethrowInterrupted(error);
-    // Never leave a pushed SHA undeployed without a report.
-    updateDeliveryWork(context, attempt.activity, "failed", head);
-    const cause = errorMessage(error);
-    context.log(`bus: deployment staging failed: ${cause}`);
-    context.events.emit(
-      "deploy_failure",
-      head,
-      [
-        `Deployment of pushed ${head} could not be staged (${cause}).`,
-        "The next delivery can recover the CI deployment once its staging path is writable.",
-      ].join(" "),
-    );
-  }
-  context.startCi(head);
+  await finishGatedPush(context, attempt, gated, needed, false);
+  clearPushIntent(context.paths);
   return 0;
 }

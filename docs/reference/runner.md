@@ -275,14 +275,22 @@ cherry-pick, rewrite or revert. Each scheduled or requested delivery, under `dep
    HEAD. Nothing is gated or pushed; Tech merges the remote `main` into local `main`.
 6. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
    records `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
-7. Pushes the checked SHA to main by fast-forward. A deployable Cloudflare delivery also pushes
-   its exact admission ref in the same atomic operation. A rejected push advances neither ref.
+7. Pushes the checked SHA to main by fast-forward, after durably recording it in
+   `push-intent.json`. A deployable Cloudflare delivery also pushes its exact admission ref in the
+   same atomic operation. A rejected push advances neither ref.
 8. Stages observation, then watches CI and any protected GitHub deployment for that exact SHA.
    An eligible docs-only push writes no admission ref.
 
 The runner leaves the checked-out files and local branch untouched. Git updates worktree
 metadata when adding or removing a gate worktree and can update the remote-tracking ref on push.
 
+- **Push intent:** the runner removes `push-intent.json` once the push, its events, deployment
+  staging and CI watch are recorded. A delivery that stops after pushing, or whose push reports a
+  failure, leaves it. The next delivery, after reading the remote `main` in step 2 and before
+  step 3, records a push whose SHA the remote `main` holds as if it had just completed: it
+  updates `last-push.sha`, reports `push` (and `gate_skipped` for a docs-only range), stages or
+  skips the deployment and watches CI. Otherwise it discards the intent. A hosted Cloudflare
+  deployment is recovered by its prepared deployment record, which verifies the admission ref.
 - **Fix forward:** a red gate (install or a gate step exiting non-zero inside the running
   container) leaves `main` unpushed and records `gate-failed/<sha>`, so that SHA is never gated
   again. Red CI also requires a new commit. A failed deployment with passing CI retains its

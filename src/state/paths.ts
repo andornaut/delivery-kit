@@ -18,6 +18,8 @@ export interface BusPaths {
   readonly controlLock: string;
   readonly lastPush: string;
   readonly lastPushSha: string;
+  /** The push a departure is about to make, until its outcome is recorded. */
+  readonly pushIntent: string;
   readonly lastDeploy: string;
   readonly lastDeploySha: string;
   readonly lastDeploySkippedSha: string;
@@ -75,6 +77,7 @@ export function busPaths(dir: string): BusPaths {
     loopLock: at("loop.lock"),
     outboxDir: at("outbox"),
     outboxParkedDir: join(dir, "outbox", "parked"),
+    pushIntent: at("push-intent.json"),
     requestsDir: at("requests"),
     requestsLock: join(dir, "requests", "requests.lock"),
     resourcesLog: at("resources.log"),

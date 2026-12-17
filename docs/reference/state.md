@@ -30,6 +30,9 @@ The app bus holds:
 - `last-push`, `last-push.sha`, `last-deploy`, `last-deploy.sha`, `last-deploy-skipped.sha` and
   `last-deploy-disabled.sha` (the last push whose deployment `deploy.mode` `none` disabled).
 - `last-complete.sha`: the last commit the runner saw complete.
+- `push-intent.json`: the push a delivery is about to make (`schema` 1, `sha`, the delivery's
+  event `key`, `gated` and `deploy`), written before the push and removed once its outcome is
+  recorded ([Deliveries](runner.md#deliveries)).
 - `outbox/`: pending [Coordination Kit messages](runner.md#delivery-messages), one `<key>.json`
   body each, and `outbox/parked/` with each refused message's unchanged `<key>.json` body and
   `<key>.cause` record.
