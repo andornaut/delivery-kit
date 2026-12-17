@@ -9,7 +9,7 @@ const VALUES: Readonly<Record<string, string>> = {
   id: "SAFE_ID",
   reason: "TEXT",
   requester: "ROLE",
-  scope: "app:ID",
+  scope: "app:ID|ID",
   state: "enabled|paused",
   timeout: "SECONDS",
 };
