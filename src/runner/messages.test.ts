@@ -273,9 +273,7 @@ interface Harness {
   readonly clock: ReturnType<typeof manualClock>;
 }
 
-const TECH = `${GAME}/tech`;
-
-function harness(notify: readonly string[] = [TECH]): Harness {
+function harness(notify: readonly string[] = ["games-workspace"]): Harness {
   const test = makeGame();
   const lines: string[] = [];
   const sent: PendingMessage[] = [];
@@ -324,7 +322,7 @@ async function until(predicate: () => boolean): Promise<void> {
 
 describe("DeliveryMessages", () => {
   it("records one message per recipient and sends each from the outbox", async () => {
-    const h = harness([TECH, "games-workspace", TECH, "games-workspace/game-coordinator"]);
+    const h = harness(["games-workspace", GAME, "games-workspace/game-coordinator"]);
     const stop = new AbortController();
     const messages = h.messages({ signal: stop.signal });
     messages.open();
@@ -335,18 +333,18 @@ describe("DeliveryMessages", () => {
     await messages.delivering;
     const id = eventId(GAME, "push", SHA);
     expect(h.sent.map(({ key, to }) => [key, to])).toEqual([
-      [messageKey(id, TECH), TECH],
+      [messageKey(id, GAME), GAME],
       [messageKey(id, "games-workspace"), "games-workspace"],
       [messageKey(id, "games-workspace/game-coordinator"), "games-workspace/game-coordinator"],
     ]);
-    const recipients = `${TECH}, games-workspace, games-workspace/game-coordinator`;
+    const recipients = `${GAME}, games-workspace, games-workspace/game-coordinator`;
     expect(h.lines[0]).toBe(`bus: Coordination Kit 20.0.0 messaging on; recipients ${recipients}`);
     expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(1);
-    expect(h.lines).toContain(`bus: message ${messageKey(id, TECH)} to ${TECH} sent`);
+    expect(h.lines).toContain(`bus: message ${messageKey(id, GAME)} to ${GAME} sent`);
   });
 
   it("retries a failed send with bounded backoff and treats a duplicate as stored", async () => {
-    const h = harness();
+    const h = harness([]);
     h.outcomes.push({ failed: "exit 1: busy" }, { failed: "exit 1: busy" }, "duplicate");
     const stop = new AbortController();
     const messages = h.messages({ signal: stop.signal });
@@ -354,22 +352,22 @@ describe("DeliveryMessages", () => {
     await until(() => h.sent.length === 3 && pendingMessages(h.paths).length === 0);
     stop.abort();
     await messages.delivering;
-    const key = messageKey(eventId(GAME, "ci_success", SHA), TECH);
+    const key = messageKey(eventId(GAME, "ci_success", SHA), GAME);
     expect(h.sent.map((message) => message.key)).toEqual([key, key, key]);
     expect(h.lines).toEqual(
       expect.arrayContaining([
-        `bus: message ${key} to ${TECH} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS)} s`,
-        `bus: message ${key} to ${TECH} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS * 2)} s`,
-        `bus: message ${key} to ${TECH} already stored`,
+        `bus: message ${key} to ${GAME} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS)} s`,
+        `bus: message ${key} to ${GAME} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS * 2)} s`,
+        `bus: message ${key} to ${GAME} already stored`,
       ]),
     );
     expect(h.clock.time).toBeGreaterThanOrEqual(1_800_000_000 + RETRY_MIN_SECONDS * 3);
   });
 
   it("parks a refused message once and keeps delivering the others", async () => {
-    const h = harness([TECH, "games-workspace/missing", "games-workspace"]);
+    const h = harness(["games-workspace/missing", "games-workspace"]);
     const id = eventId(GAME, "push", SHA);
-    const keys = [TECH, "games-workspace/missing", "games-workspace"].map((to) =>
+    const keys = [GAME, "games-workspace/missing", "games-workspace"].map((to) =>
       messageKey(id, to),
     );
     const [delivered, refused, usage] = keys as [string, string, string];
@@ -406,7 +404,7 @@ describe("DeliveryMessages", () => {
     });
     expect(h.lines).toEqual(
       expect.arrayContaining([
-        `bus: message ${delivered} to ${TECH} sent`,
+        `bus: message ${delivered} to ${GAME} sent`,
         `bus: message ${refused} to games-workspace/missing parked: unknown-recipient`,
         `bus: message ${usage} to games-workspace parked: exit 2`,
       ]),
@@ -418,7 +416,7 @@ describe("DeliveryMessages", () => {
   });
 
   it("caps the backoff", async () => {
-    const h = harness();
+    const h = harness([]);
     for (let index = 0; index < 8; index += 1) {
       h.outcomes.push({ failed: "exit 1" });
     }
@@ -435,10 +433,10 @@ describe("DeliveryMessages", () => {
   });
 
   it("resumes a message written before a crash and sends it once", async () => {
-    const h = harness();
+    const h = harness([]);
     // A runner without a send loop stops between writing the outbox and sending.
     h.messages().emit("push", SHA, "pushed");
-    const key = messageKey(eventId(GAME, "push", SHA), TECH);
+    const key = messageKey(eventId(GAME, "push", SHA), GAME);
     expect(pendingMessages(h.paths).map((message) => message.key)).toEqual([key]);
     const body = readFileSync(pendingMessages(h.paths)[0]?.file ?? "", "utf8");
     const stop = new AbortController();
@@ -452,7 +450,7 @@ describe("DeliveryMessages", () => {
   });
 
   it("stops at shutdown during a send and keeps the message pending", async () => {
-    const h = harness();
+    const h = harness([]);
     const stop = new AbortController();
     h.outcomes.push(
       new Promise((resolve) => {
@@ -468,25 +466,10 @@ describe("DeliveryMessages", () => {
     expect(h.lines.some((line) => line.startsWith("bus: message "))).toBe(false);
   });
 
-  it("logs each event and queues nothing without recipients", async () => {
-    const h = harness([]);
-    const stop = new AbortController();
-    const messages = h.messages({ signal: stop.signal });
-    messages.emit("push", SHA, "pushed");
-    stop.abort();
-    await messages.delivering;
-    expect(h.lines[0]).toBe(
-      "bus: Coordination Kit 20.0.0 messaging on; recipients none; events are logged only",
-    );
-    expect(h.lines[1]).toMatch(/^bus: event not sent: \{"schema":1,/u);
-    expect(pendingMessages(h.paths)).toEqual([]);
-    expect(h.sent).toEqual([]);
-  });
-
   it("logs each event and sends nothing while messaging is off", () => {
     const h = harness();
     const id = eventId(GAME, "push", SHA);
-    enqueueMessage(h.paths, messageKey(id, TECH), "{}\n");
+    enqueueMessage(h.paths, messageKey(id, GAME), "{}\n");
     const messages = h.messages({ on: false, signal: new AbortController().signal });
     messages.emit("push", SHA, "pushed");
     expect(h.lines[0]).toBe(

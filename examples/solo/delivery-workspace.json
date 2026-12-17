@@ -4,8 +4,7 @@
   "apps": {
     "reports": {
       "name": "Reports",
-      "path": ".",
-      "notify": ["reports/tech"]
+      "path": "."
     }
   }
 }

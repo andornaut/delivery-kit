@@ -6,7 +6,6 @@ import { loadavg } from "node:os";
 import { type Clock, systemClock } from "../lib/clock.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
-import { appRecipients } from "../lib/workspace.ts";
 import { type EventType, type RunnerStarted, startedDetail } from "../state/events.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";
 import { DeliveryMessages } from "./messages.ts";
@@ -38,7 +37,6 @@ interface DeliveryApplication {
   readonly repo: string;
   readonly configFile: string;
   readonly busDir: string;
-  readonly notify?: readonly string[];
 }
 
 export interface BusContext {
@@ -120,7 +118,7 @@ export function busContext(
           clock,
           env: options.env ?? process.env,
           log,
-          notify: appRecipients(layout.config, game),
+          notify: layout.config.notify ?? [],
           paths,
           repo: game.repo,
           root: layout.root,

@@ -24,8 +24,6 @@ export interface DeliveryApp {
   readonly repo: string;
   readonly configFile: string;
   readonly busDir: string;
-  /** Coordination Kit addresses that receive this app's delivery messages. */
-  readonly notify: readonly string[];
 }
 
 export interface DeliveryWorkspace {
@@ -58,12 +56,11 @@ function appEntries(
     const at = `/apps/${id}`;
     if (
       !checkName(issues, at, APP_ID, id) ||
-      !checkObject(issues, at, { optional: ["notify"], required: ["name", "path"] }, raw)
+      !checkObject(issues, at, { required: ["name", "path"] }, raw)
     ) {
       continue;
     }
     const { name, path } = raw;
-    const notify = notifyAddresses(issues, `${at}/notify`, raw.notify);
     const goodName = checkName(issues, `${at}/name`, null, name);
     const goodPath = checkPath(issues, `${at}/path`, path);
     if (!goodName || !goodPath) {
@@ -82,33 +79,25 @@ function appEntries(
     repos.add(repo);
     entries.push([
       id,
-      { appId: id, busDir, configFile: join(repo, "delivery-kit.json"), id, name, notify, repo },
+      { appId: id, busDir, configFile: join(repo, "delivery-kit.json"), id, name, repo },
     ]);
   }
   return Object.fromEntries(entries);
 }
 
-/** An optional `notify` list at `at`: unique Coordination Kit addresses. */
-function notifyAddresses(issues: Issues, at: string, value: unknown): string[] {
+/** The optional `notify` list: unique Coordination Kit addresses. */
+function notifyAddresses(issues: Issues, value: unknown): string[] {
   if (value === undefined) {
     return [];
   }
-  if (!checkArray(issues, at, { unique: true }, value)) {
+  if (!checkArray(issues, "/notify", { unique: true }, value)) {
     return [];
   }
   let valid = true;
   value.forEach((address, index) => {
-    valid = checkName(issues, `${at}/${index}`, MESSAGE_ADDRESS, address) && valid;
+    valid = checkName(issues, `/notify/${index}`, MESSAGE_ADDRESS, address) && valid;
   });
   return valid ? (value as string[]) : [];
-}
-
-/** An app's message recipients: the workspace `notify` list, then the app's, once each. */
-export function appRecipients(
-  workspace: { readonly notify?: readonly string[] },
-  app: { readonly notify?: readonly string[] },
-): string[] {
-  return [...new Set([...(workspace.notify ?? []), ...(app.notify ?? [])])];
 }
 
 export function readDeliveryWorkspace(root: string): DeliveryWorkspace | undefined {
@@ -138,7 +127,7 @@ export function readDeliveryWorkspace(root: string): DeliveryWorkspace | undefin
         issues.add("/appStateRoot", 'must be "var" when provided');
       }
     }
-    notify = notifyAddresses(issues, "/notify", value.notify);
+    notify = notifyAddresses(issues, value.notify);
     if (value.schema !== 1) {
       issues.add("/schema", "must be 1");
     }

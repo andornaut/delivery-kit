@@ -34,18 +34,17 @@ distinct ID and repository path per app and run one resident per app.
 
 Keep `delivery-workspace.json` beside `coordination-kit.json` and install
 Coordination Kit 20 in the same root. Configure the same app ID in both tools.
-List the receiving roles under `apps.<id>.notify` in `delivery-workspace.json`,
-such as `"notify": ["example/tech"]`. The runner sends each delivery event to
-them as a Coordination Kit message. Without recipients it only logs events. See
+The runner sends each delivery event to that app as a Coordination Kit message;
+add `notify` addresses in `delivery-workspace.json` for other recipients. See
 [Delivery messages](../reference/runner.md#delivery-messages).
 
 ## Add delivery to an existing standalone Coordination Kit project
 
 Keep the existing Coordination Kit project configuration and state. Add the
 delivery workspace file with the app path set to `"."`. Reuse the project ID
-and list the roles that receive delivery messages in the app's `notify`. The bus
-is `.delivery-kit/apps/<id>/bus/`, or `var/apps/<id>/bus/` with
-`"appStateRoot": "var"`. Move a bus kept elsewhere while its runner is stopped.
+so delivery messages reach the project. The bus is `.delivery-kit/apps/<id>/bus/`,
+or `var/apps/<id>/bus/` with `"appStateRoot": "var"`. Move a bus kept elsewhere
+while its runner is stopped.
 See the [offline migration](upgrading.md#upgrading-to-140) for existing runners.
 
 ## Validate the configuration

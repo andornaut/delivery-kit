@@ -26,10 +26,9 @@ attributes each message to the `delivery-kit` sender alone.
   `>=20.0.0 <21.0.0`. It logs `bus: Coordination Kit VERSION messaging on; recipients ...`.
   Otherwise it logs `bus: Coordination Kit messaging off (REASON); events are logged only` once
   and sends nothing until the next start.
-- **Recipients:** each address in the top-level and then the app's
-  [`notify`](configuration.md#workspace-configuration) list, once each. The app ID is not added
-  implicitly. With no recipients the startup line ends `recipients none; events are logged only`
-  and each event is logged as `bus: event not sent: ...`. There is no worker-parent routing.
+- **Recipients:** the event's app ID, which Coordination Kit resolves to the app's default role,
+  and each address in the workspace [`notify`](configuration.md#workspace-configuration) list,
+  once each. There is no worker-parent routing.
 - **Keys:** one message per (event, recipient). The key is the event ID, a colon and the address
   with its `/` replaced by `.`, for example `ID:games-workspace.game-coordinator`. Coordination
   Kit derives the message ID from the sender and key, so each recipient needs its own key. Keys

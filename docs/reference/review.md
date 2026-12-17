@@ -9,7 +9,7 @@ Delivery Kit does not schedule periodic reviews.
 ## Messages
 
 The runner sends each delivery event as a Coordination Kit message to the
-top-level and the app's `notify` addresses in `delivery-workspace.json`. It needs
+event's app and every `notify` address in `delivery-workspace.json`. It needs
 `coordination-kit.json` at the workspace root and an installed Coordination Kit
 20 CLI; otherwise it logs each event to `runner.log` and sends nothing. Pending
 messages never hold back local drain, `stop` or startup. See
