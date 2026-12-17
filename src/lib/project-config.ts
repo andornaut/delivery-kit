@@ -5,6 +5,7 @@
 // eslint-disable-next-line delivery-kit/source-layers
 import standardCiProfile from "../../.github/cloudflare-delivery/profile.json" with { type: "json" };
 import type { GitSettings } from "./checkout.ts";
+import { parseCron } from "./cron.ts";
 import { readJson } from "./durable.ts";
 import {
   checkArray,
@@ -32,8 +33,8 @@ export interface ProjectSettings {
   /** The app ID: its Coordination Kit address and event `appId`. */
   readonly app: string;
   readonly schedule: {
-    /** The minutes past each hour, `00` to `59`, of scheduled deliveries, in system local time. */
-    readonly minutes: readonly string[];
+    /** A 5-field cron expression of scheduled deliveries, in system local time. */
+    readonly cron: string;
   };
   /**
    * Any image and any install command: a Node-only image with `npm ci` is as valid as any other.
@@ -72,7 +73,6 @@ const RESOURCE_LIMITS = { cpus: 4, loadLimit: 30, memoryMiB: 8192 } as const;
 
 /** An app ID: lowercase letters, digits and hyphens, 1 to 64 characters. */
 export const APP_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
-const MINUTE_PATTERN = /^[0-5][0-9]$/;
 const STEP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const CHECK_NAME_PATTERN = /^[^|]{1,128}$/;
 const IMAGE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}$/;
@@ -92,28 +92,29 @@ function checkCommand(issues: Issues, at: string, value: unknown, allowEmpty = f
   }
 }
 
+/** Schedule keys Delivery Kit removed, with what replaces each. */
+const CRON_POINTER = `replaced by schedule.cron in Delivery Kit 17; ["00"] becomes "0 * * * *"`;
+const REMOVED_SCHEDULE: Readonly<Record<string, string>> = {
+  departures: CRON_POINTER,
+  minutes: CRON_POINTER,
+  timezone: "removed in Delivery Kit 15; scheduled minutes use the system time zone",
+};
+
 function checkSchedule(issues: Issues, value: unknown): void {
-  // A renamed or removed key gets a pointer instead of an unknown-key report.
-  const renamed = isRecord(value) && Object.hasOwn(value, "departures");
-  if (renamed) {
-    issues.add("/schedule/departures", "renamed to schedule.minutes in Delivery Kit 15");
+  // A removed key gets a pointer instead of an unknown-key report.
+  const removed = Object.keys(REMOVED_SCHEDULE).filter(
+    (key) => isRecord(value) && Object.hasOwn(value, key),
+  );
+  for (const key of removed) {
+    issues.add(`/schedule/${key}`, REMOVED_SCHEDULE[key] as string);
   }
-  const zoned = isRecord(value) && Object.hasOwn(value, "timezone");
-  if (zoned) {
-    issues.add(
-      "/schedule/timezone",
-      "removed in Delivery Kit 15; scheduled minutes use the system time zone",
-    );
-  }
-  const shape = {
-    optional: [...(renamed ? ["departures"] : []), ...(zoned ? ["timezone"] : [])],
-    required: ["minutes"],
-  };
-  if (checkObject(issues, "/schedule", shape, value)) {
-    if (checkArray(issues, "/schedule/minutes", { nonEmpty: true, unique: true }, value.minutes)) {
-      value.minutes.forEach((minute, index) =>
-        checkString(issues, `/schedule/minutes/${index}`, MINUTE_PATTERN, minute),
-      );
+  if (checkObject(issues, "/schedule", { optional: removed, required: ["cron"] }, value)) {
+    if (checkString(issues, "/schedule/cron", null, value.cron)) {
+      try {
+        parseCron(value.cron);
+      } catch (error) {
+        issues.add("/schedule/cron", error instanceof Error ? error.message : String(error));
+      }
     }
   }
 }

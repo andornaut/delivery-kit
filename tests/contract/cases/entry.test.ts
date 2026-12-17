@@ -9,7 +9,7 @@ import type { Workspace } from "../lib/workspace.ts";
 function minimal(ws: Workspace): void {
   ws.config = {
     schema: 1,
-    schedule: { minutes: ["00"] },
+    schedule: { cron: "0 * * * *" },
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     deploy: { mode: "none", skipPattern: "" },
@@ -91,7 +91,7 @@ suite("entry", () => {
   contract("check names the removal of schedule.timezone", async () => {
     const ws = workspace();
     minimal(ws);
-    ws.config.schedule = { minutes: ["00"], timezone: "America/Toronto" };
+    ws.config.schedule = { cron: "0 * * * *", timezone: "America/Toronto" };
     const result = await execute(impl.check(ws));
     expect(result.code).toBe(EXIT_INVALID);
     expect(result.stderr).toContain(
@@ -100,12 +100,13 @@ suite("entry", () => {
     expect(ws.effects()).toEqual([]);
   });
 
-  contract("check names schedule.minutes for the renamed schedule.departures key", async () => {
+  contract("check names schedule.cron for the removed schedule.minutes key", async () => {
     const ws = workspace();
     minimal(ws);
-    ws.config.schedule = { departures: ["00"] };
+    ws.config.schedule = { minutes: ["00"] };
     const result = await execute(impl.check(ws));
-    const renamed = "/schedule/departures: renamed to schedule.minutes in Delivery Kit 15";
+    const renamed =
+      '/schedule/minutes: replaced by schedule.cron in Delivery Kit 17; ["00"] becomes "0 * * * *"';
     expect(result.code).toBe(EXIT_INVALID);
     expect(result.stderr).toContain(renamed);
     expect(JSON.parse(result.stdout)).toMatchObject({

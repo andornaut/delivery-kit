@@ -145,9 +145,9 @@ describe("validateProjectConfig", () => {
         "/resources/loadLimit",
       ],
       [
-        "invalid scheduled minutes",
-        (c: Json) => (section(c, "schedule").minutes = ["60"]),
-        "/schedule/minutes/0",
+        "an invalid cron expression",
+        (c: Json) => (section(c, "schedule").cron = "60 * * * *"),
+        "/schedule/cron",
       ],
       ["a missing app ID", (c: Json) => delete c.app, "/app"],
       ["an invalid app ID", (c: Json) => (c.app = "Archie"), "/app"],
@@ -186,16 +186,29 @@ describe("validateProjectConfig", () => {
     }
   });
 
-  it("names the replacement for the renamed schedule.departures key", () => {
-    const issues = issuesFor((c: Json) => {
-      const schedule = section(c, "schedule");
-      schedule.departures = schedule.minutes;
-      delete schedule.minutes;
-    });
-    expect(issues).toEqual([
-      "/schedule/departures: renamed to schedule.minutes in Delivery Kit 15",
-      "/schedule/minutes: is required",
+  it.each(["departures", "minutes"])(
+    "names schedule.cron for the removed schedule.%s key",
+    (key) => {
+      const issues = issuesFor((c: Json) => {
+        const schedule = section(c, "schedule");
+        schedule[key] = ["00"];
+        delete schedule.cron;
+      });
+      expect(issues).toEqual([
+        `/schedule/${key}: replaced by schedule.cron in Delivery Kit 17; ["00"] becomes "0 * * * *"`,
+        "/schedule/cron: is required",
+      ]);
+    },
+  );
+
+  it("names the problem in an invalid cron expression", () => {
+    const cron = (value: unknown) => issuesFor((c: Json) => (section(c, "schedule").cron = value));
+    expect(cron("0 0 * * *")).toEqual([]);
+    expect(cron("0 * * *")).toEqual([
+      "/schedule/cron: needs 5 fields (minute hour day-of-month month day-of-week)",
     ]);
+    expect(cron("0 0 31 2 *")).toEqual(["/schedule/cron: matches no calendar date"]);
+    expect(cron(["0 * * * *"])).toEqual(["/schedule/cron: must be a non-empty string"]);
   });
 
   it("names the source of the removed name and git keys", () => {

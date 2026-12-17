@@ -2,6 +2,7 @@
 import { join } from "node:path";
 
 import { runGate, treeFingerprint } from "../../gate/gate.ts";
+import { cronOf } from "../../lib/cron.ts";
 import { assertNotInterrupted, git, Interrupted } from "../../lib/exec.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
@@ -141,9 +142,8 @@ async function departAdmitted(context: BusContext, options: DepartOptions): Prom
       return 1;
     }
     const now = context.clock.now();
-    const { minutes } = context.config.schedule;
     const { timezone } = context;
-    const slot = latestScheduledSlot(timezone, minutes, now);
+    const slot = latestScheduledSlot(timezone, cronOf(context.config.schedule.cron), now);
     const attempt: Attempt = {
       activity,
       key: requestKey === undefined ? String(now) : `request-${requestKey}`,

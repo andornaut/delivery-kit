@@ -52,9 +52,10 @@ delivered branch is `main`. It also compares Delivery Kit reusable workflow and 
 each checkout's `.github/workflows/` to the running package's `SOURCE_COMMIT`. Use the same
 full commit SHA in each hosted call. It prints
 `{"schema": 1, "apps", "ok", "problems"}`. Each `apps[]` entry is `{appId, config, problems}`
-with the absolute `config` path. The top-level `problems` holds root problems: a scheduled minute
-that two apps of the root share, named with the minute and the apps (with `APP`, only those
-involving `APP`). Each problem is text and is repeated on stderr prefixed `delivery-kit:`. It
+with the absolute `config` path. The top-level `problems` holds root problems: one for each set
+of apps whose schedules share a minute of the week on some date, naming the first shared minute and
+the count, such as `schedule minute Mon 09:00 of the week is used by A, B (5 shared minutes of
+the week)`. With `APP`, it holds only those involving `APP`. Each problem is text and is repeated on stderr prefixed `delivery-kit:`. It
 exits 0 with no problems, 1 with any problem and 2 for a usage error. A configuration that cannot
 be read or fails validation is reported as a problem.
 

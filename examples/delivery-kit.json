@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "app": "catalog",
-  "schedule": { "minutes": ["00"] },
+  "schedule": { "cron": "0 * * * *" },
   "gate": {
     "image": "node:24.21.0",
     "install": "npm ci",

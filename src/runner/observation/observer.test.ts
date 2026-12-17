@@ -12,7 +12,7 @@ describe("observer", () => {
     const clock = manualClock(TWENTY - 60);
     const events = recordingEvents();
     const test = makeApp((config) => {
-      (config.schedule as Record<string, unknown>).minutes = ["20", "50"];
+      (config.schedule as Record<string, unknown>).cron = "20,50 * * * *";
     });
     const context = testContext(test, { clock, events });
     const controller = new AbortController();
@@ -39,7 +39,7 @@ describe("observer", () => {
     const order: string[] = [];
     const events = recordingEvents();
     const test = makeApp((config) => {
-      (config.schedule as Record<string, unknown>).minutes = ["20"];
+      (config.schedule as Record<string, unknown>).cron = "20 * * * *";
     });
     const context = testContext(test, { clock, events });
     const controller = new AbortController();
@@ -64,7 +64,7 @@ describe("observer", () => {
     const clock = manualClock(TWENTY - 60);
     const events = recordingEvents();
     const test = makeApp((config) => {
-      (config.schedule as Record<string, unknown>).minutes = ["20"];
+      (config.schedule as Record<string, unknown>).cron = "20 * * * *";
       (config.reports as Record<string, unknown>).scheduledTicks = false;
     });
     const context = testContext(test, { clock, events });

@@ -18,7 +18,7 @@ import { type Workspace, writeJson } from "../lib/workspace.ts";
 
 /** An app whose only departure (minute 05) is never reached. */
 function idle(ws: Workspace): void {
-  ws.config.schedule = { minutes: ["05"] };
+  ws.config.schedule = { cron: "5 * * * *" };
 }
 
 function types(ws: Workspace): string[] {
@@ -85,7 +85,7 @@ suite("messages", () => {
   contract("each event reaches the app and every --notify address once per key", async () => {
     const ws = workspace();
     idle(ws);
-    ws.config.schedule = { minutes: ["00"] };
+    ws.config.schedule = { cron: "0 * * * *" };
     ws.config.reports = { scheduledTicks: true };
     impl.offer(ws, []);
     // The app's own ID and a repeated address add no second send.
@@ -310,7 +310,7 @@ suite("messages", () => {
       const ws = workspace();
       ws.config = {
         schema: 1,
-        schedule: { minutes: ["00"] },
+        schedule: { cron: "0 * * * *" },
         gate: { image: "unused", install: "", steps: [] },
         resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
         deploy: { mode: "none", skipPattern: "" },

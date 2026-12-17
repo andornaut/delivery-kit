@@ -1,5 +1,6 @@
 // Wall-clock arithmetic in a named time zone. Epoch values are whole seconds. The runner uses the
 // system time zone; stored timestamps stay UTC.
+import { type Cron, cronDay, cronMatches, type WallClock } from "./cron.ts";
 
 /** The process's local IANA time zone, from TZ or the system setting. */
 export function systemTimeZone(): string {
@@ -60,17 +61,103 @@ export function stamp(timezone: string, epoch: number): string {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${String(p.minute).padStart(2, "0")} ${p.zone}`;
 }
 
-function sortedMinutes(scheduled: readonly string[]): number[] {
-  return scheduled.map((minute) => Number.parseInt(minute, 10)).sort((a, b) => a - b);
+/** How far a schedule search looks: past the eight-year gap between leap days around 2100. */
+const SEARCH_SECONDS = 9 * 366 * 86_400;
+
+interface Wall extends WallClock {
+  /** Seconds the wall clock is ahead of UTC. */
+  readonly offset: number;
 }
 
-/** Seconds until the next scheduled minute after `now`. */
-export function untilNext(timezone: string, scheduled: readonly string[], now: number): number {
-  const { minute, second } = zonedParts(timezone, now);
-  const position = minute * 60 + second;
-  const sorted = sortedMinutes(scheduled).map((value) => value * 60);
-  const next = sorted.find((value) => value > position);
-  return next === undefined ? 3600 - position + (sorted[0] ?? 0) : next - position;
+function wall(timezone: string, epoch: number): Wall {
+  const p = zonedParts(timezone, epoch);
+  const [year, month, day, hour] = [p.year, p.month, p.day, p.hour].map(Number) as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  const local = Date.UTC(year, month - 1, day, hour, p.minute, p.second) / 1000;
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return { day, hour, minute: p.minute, month, offset: local - epoch, weekday };
+}
+
+/**
+ * Whether the wall-clock minute at `epoch` already occurred earlier, in the hour a daylight saving
+ * change repeats. One transition within three hours is assumed.
+ */
+function repeatedMinute(timezone: string, epoch: number): boolean {
+  const before = wall(timezone, epoch - 3 * 3600).offset;
+  const offset = wall(timezone, epoch).offset;
+  return before > offset && wall(timezone, epoch - (before - offset)).offset === before;
+}
+
+/**
+ * Whether the whole minute at `epoch` is a scheduled slot: its wall-clock minute matches `cron` and
+ * did not already occur in a repeated hour. A wall-clock time a daylight saving change skips never
+ * occurs, so it never runs.
+ */
+export function isScheduledSlot(timezone: string, cron: Cron, epoch: number): boolean {
+  return (
+    epoch % 60 === 0 && cronMatches(cron, wall(timezone, epoch)) && !repeatedMinute(timezone, epoch)
+  );
+}
+
+/** Whole minutes from a wall-clock minute to the next later minute in `cron`, else to the hour. */
+function minutesToNext(cron: Cron, minute: number): number {
+  for (let next = minute + 1; next < 60; next += 1) {
+    if (cron.minutes.has(next)) {
+      return next - minute;
+    }
+  }
+  return 60 - minute;
+}
+
+/** The first scheduled slot after `after`, or undefined within the search span. */
+function nextSlot(timezone: string, cron: Cron, after: number): number | undefined {
+  const end = after + SEARCH_SECONDS;
+  let at = after - (((after % 60) + 60) % 60) + 60;
+  while (at <= end) {
+    const now = wall(timezone, at);
+    const intoDay = now.hour * 60 + now.minute;
+    if (!cronDay(cron, now.day, now.month, now.weekday)) {
+      // Stop three hours short of midnight, so a daylight saving change never skips a day start.
+      at += (1440 - intoDay > 180 ? 1440 - intoDay - 180 : 60 - now.minute) * 60;
+    } else if (!cron.hours.has(now.hour)) {
+      at += (60 - now.minute) * 60;
+    } else if (cron.minutes.has(now.minute) && !repeatedMinute(timezone, at)) {
+      return at;
+    } else {
+      at += minutesToNext(cron, now.minute) * 60;
+    }
+  }
+  return undefined;
+}
+
+/** The latest scheduled slot at or before `now`, or undefined within the search span. */
+function previousSlot(timezone: string, cron: Cron, now: number): number | undefined {
+  const end = now - SEARCH_SECONDS;
+  let at = now - (((now % 60) + 60) % 60);
+  while (at >= end) {
+    const then = wall(timezone, at);
+    const intoDay = then.hour * 60 + then.minute;
+    if (!cronDay(cron, then.day, then.month, then.weekday)) {
+      // Stop three hours after midnight, so a daylight saving change never skips a day end.
+      at -= (intoDay > 180 ? intoDay - 180 : then.minute + 1) * 60;
+    } else if (!cron.hours.has(then.hour)) {
+      at -= (then.minute + 1) * 60;
+    } else if (cron.minutes.has(then.minute) && !repeatedMinute(timezone, at)) {
+      return at;
+    } else {
+      at -= 60;
+    }
+  }
+  return undefined;
+}
+
+/** Seconds until the next scheduled slot after `now`. */
+export function untilNext(timezone: string, cron: Cron, now: number): number {
+  return (nextSlot(timezone, cron, now) ?? now + SEARCH_SECONDS) - now;
 }
 
 /**
@@ -81,35 +168,16 @@ export function untilMinuteAfter(reading: number, now: number): number {
   return Math.min(60, Math.max(0, reading - (reading % 60) + 60 - now));
 }
 
-/** The most recent scheduled delivery time at or before `now`. */
-export function latestScheduledSlot(
-  timezone: string,
-  scheduled: readonly string[],
-  now: number,
-): number {
-  const { minute, second } = zonedParts(timezone, now);
-  const hour = now - minute * 60 - second;
-  let latest = 0;
-  for (const at of sortedMinutes(scheduled)) {
-    let candidate = hour + at * 60;
-    if (candidate > now) {
-      candidate -= 3600;
-    }
-    latest = Math.max(latest, candidate);
-  }
-  return latest;
+/** The most recent scheduled slot at or before `now`; `now` when there is none. */
+export function latestScheduledSlot(timezone: string, cron: Cron, now: number): number {
+  return previousSlot(timezone, cron, now) ?? now;
 }
 
-/** Every whole-minute slot in (after, now] whose wall-clock minute is one of `selected`. */
-export function minuteSlots(
-  timezone: string,
-  selected: readonly number[],
-  after: number,
-  now: number,
-): number[] {
+/** Every scheduled slot in (after, now]. */
+export function minuteSlots(timezone: string, cron: Cron, after: number, now: number): number[] {
   const slots: number[] = [];
   for (let cursor = after - (after % 60) + 60; cursor <= now; cursor += 60) {
-    if (selected.includes(zonedParts(timezone, cursor).minute)) {
+    if (isScheduledSlot(timezone, cron, cursor)) {
       slots.push(cursor);
     }
   }

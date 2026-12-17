@@ -13,7 +13,7 @@ import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 function quiet(ws: Workspace): void {
   ws.config = {
     schema: 1,
-    schedule: { minutes: ["00"] },
+    schedule: { cron: "0 * * * *" },
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     deploy: { mode: "none", skipPattern: "" },

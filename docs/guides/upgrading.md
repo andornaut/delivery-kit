@@ -53,7 +53,8 @@ run the configuration check before starting the root runner.
 
 ## Upgrading to 17.0
 
-Delivery Kit 17 takes the app's display name and Git settings from their sources. It requires
+Delivery Kit 17 takes the app's display name and Git settings from their sources and schedules
+deliveries with a cron expression. It requires
 Coordination Kit 20.3 (`>=20.3.0 <21.0.0`), the first release whose `role list` reports each
 app's display name. It writes no migration.
 
@@ -64,6 +65,10 @@ app's display name. It writes no migration.
   its remote HEAD names and the GitHub repository comes from the remote's URL
   ([Git settings](../reference/configuration.md#git-settings)). `delivery-kit.json` `git`
   fails `check` as removed.
+- **Schedule:** `schedule.cron`, one 5-field cron expression in the system time zone, replaces
+  `schedule.minutes`, which fails `check` with a pointer to `schedule.cron`. `check` reports apps
+  of one root that share any minute of the week, and the runner log line `bus: scheduled ...`
+  shows the expression.
 
 Steps:
 
@@ -72,7 +77,10 @@ Steps:
    run `npm ci`.
 3. Set `apps.<id>.name` in `coordination-kit.json` for each app whose display name differs from
    its app ID.
-4. Delete `name` and `git` from each app's `delivery-kit.json`.
+4. Delete `name` and `git` from each app's `delivery-kit.json`, and replace `schedule.minutes`
+   with `schedule.cron`: `"minutes": ["00"]` becomes `"cron": "0 * * * *"`, `["10"]` becomes
+   `"10 * * * *"` and `["20"]` becomes `"20 * * * *"`. List several minutes in one field, such
+   as `"0,30 * * * *"`.
 5. Make sure each app checkout has exactly one remote, with a GitHub URL, and a remote HEAD:
    `git remote set-head origin --auto` sets it from the remote. The delivered branch is the one
    it names; Cloudflare delivery requires `main`.
@@ -146,7 +154,7 @@ Delivery Kit 15 writes no migration. Move each root by hand while its runners ar
    from `apps.<id>.name`), and remove `schedule.timezone` if present: scheduled minutes use the
    system time zone, and the key fails `check` as removed. Rename `schedule.departures` to
    `schedule.minutes`, for example `"schedule": { "minutes": ["00"] }`. The old key fails
-   `check` with `/schedule/departures: renamed to schedule.minutes in Delivery Kit 15`. Give
+   `check`. Give
    the apps of one root distinct minutes.
 4. Move each app's Delivery Kit 14 bus from `var/apps/<id>/bus` under the root to
    `.delivery-kit/apps/<id>/bus`, and ignore `.delivery-kit/` (or `/.*-kit/`) in the root

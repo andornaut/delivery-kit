@@ -3,7 +3,7 @@
 Run one root runner per Coordination Kit root with `delivery-kit run` in the foreground or
 `delivery-kit start` for detached supervision. The root runner hosts one app runner per delivery
 app ([Commands](commands.md)) in its process. Each app runner loads its app's `delivery-kit.json`
-and uses its delivery schedule (`schedule.minutes`, in the system time zone) and the periodic
+and uses its delivery schedule (`schedule.cron`, in the system time zone) and the periodic
 local resource sampler, with its own bus, locks, receipts, control, outbox and messages. Use
 `deliver APP --key KEY` for an authorized one-off against exact local main. The app runner
 executes deliveries.
@@ -20,8 +20,9 @@ executes deliveries.
   delivery only. The app runner logs it with its stack, reports `blocked-departure` with the
   error and keeps its schedule. After a failed request, pending requests wait for the next
   scheduled minute. A runner that stops for any other reason is not restarted.
-- **Time:** scheduled minutes and day boundaries use the system time zone. Stored timestamps are
-  UTC.
+- **Time:** the cron schedule and day boundaries use the system time zone. A local time that a
+  daylight saving change skips does not run, and a matching minute of a repeated hour runs once,
+  at its first occurrence. Stored timestamps are UTC.
 
 ## Delivery messages
 
@@ -137,7 +138,8 @@ in `src/state/events.ts`.
 `blocked-gate` is a gate that could not run; a forbidden tracked path refusal also records the
 SHA as failed. `blocked-departure` is an unexpected error that
 ended one delivery; the next delivery tries again. `deploy_disabled` reports a push under
-`deploy.mode` `none`. `scheduled-delivery-status` reports each scheduled minute when
+`deploy.mode` `none`. `scheduled-delivery-status` reports each scheduled minute, keyed by its
+epoch second, when
 `reports.scheduledTicks` is true. A null status is progress or a notice, not an outcome.
 
 Event files from earlier releases, and an unmigrated `bus/events` outbox that keeps an app from

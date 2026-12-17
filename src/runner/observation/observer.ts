@@ -1,5 +1,6 @@
 // The runner's per-minute observer: the pre-pass refresh and scheduled-slot reports. It never
 // replays a missed slot.
+import { cronOf } from "../../lib/cron.ts";
 import { minuteSlots, untilMinuteAfter } from "../../lib/time.ts";
 import type { BusContext } from "../context.ts";
 import { deliveryRunnerReady } from "../session.ts";
@@ -9,8 +10,8 @@ import { readSlotState, reportScheduledTick, slotDetail } from "./scheduled-stat
 function observe(context: BusContext, after: number, now: number): void {
   const { config } = context;
   if (config.reports.scheduledTicks) {
-    const minutes = config.schedule.minutes.map((minute) => Number.parseInt(minute, 10));
-    for (const slot of minuteSlots(context.timezone, minutes, after, now)) {
+    const cron = cronOf(config.schedule.cron);
+    for (const slot of minuteSlots(context.timezone, cron, after, now)) {
       reportScheduledTick(context, slot, slotDetail(readSlotState(context.paths), slot));
     }
   }

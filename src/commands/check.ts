@@ -4,6 +4,7 @@
 import { type AppLocation, appMismatch } from "../lib/app.ts";
 import { checkoutGit } from "../lib/checkout.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../lib/cli.ts";
+import { cronOf, type SharedMinute, sharedWeekMinutes } from "../lib/cron.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { loadProjectConfig, type ProjectSettings } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
@@ -45,18 +46,19 @@ function checkApp(source: string | null, location: AppLocation): Checked {
   return { config, location, problems };
 }
 
-/** Each scheduled minute that more than one app uses, naming the apps, sorted by minute. */
-export function sharedMinutes(apps: readonly Checked[]): { minute: string; apps: string[] }[] {
-  const users = new Map<string, string[]>();
-  for (const { config, location } of apps) {
-    for (const minute of config?.schedule.minutes ?? []) {
-      users.set(minute, [...(users.get(minute) ?? []), location.id]);
-    }
-  }
-  return [...users]
-    .filter(([, ids]) => ids.length > 1)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([minute, ids]) => ({ apps: ids, minute }));
+/** The minutes of the week that apps share, by the apps that share them. */
+function sharedMinutes(apps: readonly Checked[]): SharedMinute[] {
+  return sharedWeekMinutes(
+    apps.flatMap(({ config, location }) =>
+      config === undefined ? [] : [{ cron: cronOf(config.schedule.cron), id: location.id }],
+    ),
+  );
+}
+
+/** The root problem for apps that share minutes of the week, naming the first shared minute. */
+function sharedProblem(shared: SharedMinute): string {
+  const more = shared.count === 1 ? "" : ` (${shared.count} shared minutes of the week)`;
+  return `schedule minute ${shared.minute} of the week is used by ${shared.ids.join(", ")}${more}`;
 }
 
 /**
@@ -82,8 +84,8 @@ export const check: Handler = (io, root, args) => {
   const source = toolRoot === undefined ? null : packageIdentity(toolRoot).sourceCommit;
   const checked = all.map((location) => checkApp(source, location));
   const problems = sharedMinutes(checked)
-    .filter((shared) => app === undefined || shared.apps.includes(app))
-    .map((shared) => `schedule minute ${shared.minute} is used by ${shared.apps.join(", ")}`);
+    .filter((shared) => app === undefined || shared.ids.includes(app))
+    .map(sharedProblem);
   const ids = new Set(selected.map((location) => location.id));
   const apps = checked
     .filter(({ location }) => ids.has(location.id))

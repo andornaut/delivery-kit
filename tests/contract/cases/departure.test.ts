@@ -17,7 +17,6 @@ import {
 import { at, LOAD_WAIT_SECONDS, sleep } from "../lib/time.ts";
 import { SHA, type Workspace } from "../lib/workspace.ts";
 
-const EVERY_MINUTE = Array.from({ length: 60 }, (_, m) => String(m).padStart(2, "0"));
 const GATE_ATTEMPTS = `gate-logs/gate-${SHA.slice(0, 12)}`;
 
 /** The gate outputs 1.0 copies out of its container with docker cp. */
@@ -30,10 +29,8 @@ function copiedOut(ws: Workspace): string[] {
 }
 
 /** Keep reports local and default to a delivery every virtual minute. */
-function bus(ws: Workspace, options: { minutes?: string[]; github?: string } = {}): void {
-  ws.config.schedule = {
-    minutes: options.minutes ?? EVERY_MINUTE,
-  };
+function bus(ws: Workspace, options: { cron?: string; github?: string } = {}): void {
+  ws.config.schedule = { cron: options.cron ?? "* * * * *" };
   ws.setGithub(options.github ?? "fixture/project");
 }
 
@@ -194,7 +191,7 @@ suite("departure", () => {
     "restart leaves prepared deployment pending without its exact admission ref",
     async () => {
       const ws = workspace();
-      bus(ws, { minutes: ["00"] });
+      bus(ws, { cron: "0 * * * *" });
       attachRemote(ws);
       const sha = commitWorkflow(ws);
       const marker = admissionRef(sha);
@@ -231,7 +228,7 @@ suite("departure", () => {
     "a restart observes a protected GitHub deployment ending in %s",
     async (outcome) => {
       const ws = workspace();
-      bus(ws, { minutes: ["00"] });
+      bus(ws, { cron: "0 * * * *" });
       const sha = commitWorkflow(ws);
       serveDeployment(ws, sha, outcome === "success" ? "absent" : "waiting", 1);
       impl.offer(ws, ["bus/feature"]);
@@ -283,7 +280,7 @@ suite("departure", () => {
     "a staging fault after admission recovers the deployment intent on restart",
     async () => {
       const ws = workspace();
-      bus(ws, { minutes: ["00"] });
+      bus(ws, { cron: "0 * * * *" });
       attachRemote(ws);
       const sha = commitWorkflow(ws);
       const { receipt } = serveDeployment(ws, sha);
@@ -316,7 +313,7 @@ suite("departure", () => {
     "a retained %s local upload record fails closed and stays for the operator to clear",
     async (format) => {
       const ws = workspace();
-      bus(ws, { minutes: ["00"] });
+      bus(ws, { cron: "0 * * * *" });
       const inputs = seedLegacyPending(ws, format);
       const record = ws.read("deploy-pending");
       const runner = await departOnce(ws, () => kinds(ws).includes("deploy_failure"));

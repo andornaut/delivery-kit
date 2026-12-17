@@ -15,9 +15,9 @@ import { admissionRef, commitWorkflow, serveDeployment } from "../lib/protected-
 import { at } from "../lib/time.ts";
 import { githubCheckout, type Workspace, writeJson } from "../lib/workspace.ts";
 
-function configure(ws: Workspace, minutes: string[]): void {
+function configure(ws: Workspace, cron: string): void {
   ws.setGithub(`fixture/${ws.app}`);
-  ws.config.schedule = { minutes };
+  ws.config.schedule = { cron };
   ws.config.deploy = { mode: "none" };
   ws.config.reports = { scheduledTicks: true };
 }
@@ -71,7 +71,7 @@ suite("apps", () => {
     const ws = workspace({ deliveryState: null, app: "catalog" });
     expect(ws.state).toBe(join(ws.coordinationRoot, ".delivery-kit", "apps", "catalog", "bus"));
     ws.listApps({ catalog: ws.repo }, { catalog: "Catalog Game" });
-    configure(ws, ["17"]);
+    configure(ws, "17 * * * *");
     ws.config.deploy = { mode: "cloudflare" };
     const head = commitWorkflow(ws);
     serveDeployment(ws, head);
@@ -121,7 +121,7 @@ suite("apps", () => {
     "the root runner starts and stops without writing into the app checkout",
     async () => {
       const ws = workspace();
-      configure(ws, ["00"]);
+      configure(ws, "0 * * * *");
       ws.setClock(at(1), 1);
       let stopped = false;
       try {
@@ -161,7 +161,7 @@ suite("apps", () => {
     "one root runner hosts every delivery app and a broken app leaves the others running",
     async () => {
       const ws = workspace();
-      configure(ws, ["00"]);
+      configure(ws, "0 * * * *");
       writeJson(ws.configFile, nodeConfig(ws));
       // A second delivery app shares minute 00; a listed app without delivery-kit.json is ignored.
       const second = join(ws.root, "second");
@@ -170,7 +170,9 @@ suite("apps", () => {
       githubCheckout(second, "fixture/second");
       writeJson(join(second, "delivery-kit.json"), { ...nodeConfig(ws), app: "second" });
       ws.listApps({ [ws.app]: ws.repo, plain, second });
-      const shared = `schedule minute 00 is used by ${ws.app}, second`;
+      const shared =
+        `schedule minute Sun 00:00 of the week is used by ${ws.app}, second` +
+        " (168 shared minutes of the week)";
       const check = await execute(impl.bare(ws, ["check"]));
       expect(check.code).toBe(EXIT_INVALID);
       expect(JSON.parse(check.stdout)).toMatchObject({
@@ -213,7 +215,7 @@ suite("apps", () => {
     "a Delivery Kit 14 bus moved to <root>/.delivery-kit/apps/<id>/bus is used",
     async () => {
       const ws = workspace({ deliveryState: null, app: "catalog" });
-      configure(ws, ["42"]);
+      configure(ws, "42 * * * *");
       // A Delivery Kit 14 workspace kept this app's bus in var/apps/<id>/bus.
       const old = join(ws.coordinationRoot, "var", "apps", ws.app, "bus");
       rmSync(ws.state, { force: true, recursive: true });
@@ -264,7 +266,7 @@ suite("apps", () => {
 
   contract("APP on the runner commands and the removed path options are usage errors", async () => {
     const ws = workspace();
-    configure(ws, ["00"]);
+    configure(ws, "0 * * * *");
     const before = ws.list();
     for (const words of [
       ["deliver"],

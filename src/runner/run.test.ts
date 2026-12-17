@@ -161,7 +161,7 @@ describe("scheduled-slot reports", () => {
     const test = makeApp((config) => {
       (config.deploy as Record<string, unknown>).mode = "none";
       (config.reports as Record<string, unknown>).scheduledTicks = true;
-      (config.schedule as Record<string, unknown>).minutes = ["20"];
+      (config.schedule as Record<string, unknown>).cron = "20 * * * *";
     });
     const clock = steppedClock(slot - 30);
     const events = recordingEvents();

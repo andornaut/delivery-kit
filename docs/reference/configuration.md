@@ -17,11 +17,18 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
 - `app`: the app's Coordination Kit app ID, a lowercase letter or digit followed by up to 63
   lowercase letters, digits or hyphens. It must equal the app ID that `role list` reports for the
   checkout.
-- `schedule`: `minutes`, a non-empty list of unique two-digit minute strings such as `"00"`, the
-  minutes past each hour of scheduled deliveries in the system time zone. Apps of one root must
-  not share a minute; `check` reports a shared one. The key `departures`, renamed to `minutes` in
-  Delivery Kit 15, is rejected with a pointer to `schedule.minutes`, and the key `timezone`,
-  removed in Delivery Kit 15, is rejected as removed.
+- `schedule`: `cron`, one standard 5-field cron expression of scheduled deliveries in the system
+  time zone, such as `"0 * * * *"` for minute 00 of each hour. The fields are minute (0 to 59),
+  hour (0 to 23), day of month (1 to 31), month (1 to 12) and day of week (0 to 7, where 0 and 7
+  are Sunday). Each field takes numbers, `*`, ranges `a-b`, lists `a,b` and `/` steps on `*`
+  or a range, such as `*/15` or `9-17/2`; names such as `JAN` or `MON`, `@` nicknames and a
+  seconds field are rejected, as is an expression that matches no date. When both day fields are
+  restricted (neither is `*`), a day matches if either matches. A local time that a daylight
+  saving change skips does not run, and a matching minute of a repeated hour runs once. Apps of
+  one root must not share a minute of the week on any date; `check` reports the first shared
+  minute. The keys `minutes` and `departures` are rejected with a pointer to `schedule.cron`
+  (`["00"]` becomes `"0 * * * *"`), and the key `timezone`, removed in Delivery Kit 15, is
+  rejected as removed.
 - `gate`: `image`, `install` and ordered `steps` (`name`, `run`). The image needs `sh`, `git`,
   `tar`, `ls` and `tail`. After a passing install, the optional-package check needs `node` if
   the supported npm lock lists optional packages. The install must leave every optional package

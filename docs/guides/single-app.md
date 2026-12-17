@@ -10,7 +10,8 @@ Delivery Kit is installed and keeps its state in `.delivery-kit/`.
 
 Install Delivery Kit at the root and add each app's
 [delivery configuration](../reference/configuration.md). Set the app ID, gate commands, required CI
-checks and deployment mode for the actual project. Scheduled minutes use the system time zone.
+checks, deployment mode and `schedule.cron` for the actual project. The cron schedule uses the
+system time zone.
 The display name comes from Coordination Kit (`apps.<id>.name`, the app ID by default). The
 remote, delivered branch and GitHub repository come from the app checkout, which needs exactly one
 remote with a GitHub URL and a remote HEAD (`git remote set-head origin --auto`); see
@@ -29,7 +30,7 @@ ID:
 {
   "schema": 1,
   "app": "example",
-  "schedule": { "minutes": ["00"] }
+  "schedule": { "cron": "0 * * * *" }
 }
 ```
 
@@ -42,8 +43,8 @@ events.
 ## An existing Coordination Kit workspace
 
 Each app that `role list` reports with a path can have delivery. Commit `delivery-kit.json` in
-that app's checkout with `app` set to its Coordination Kit app ID and a scheduled minute no other
-app of the root uses. Install Delivery Kit and Coordination Kit 20.3 at the Coordination Kit root
+that app's checkout with `app` set to its Coordination Kit app ID and a `schedule.cron` that
+shares no minute with another app of the root. Install Delivery Kit and Coordination Kit 20.3 at the Coordination Kit root
 and ignore `.delivery-kit/` there; Delivery Kit writes nothing into the app checkout except gate
 and Git metadata. One root runner runs every delivery app; restart it to add the new app. Each app
 runner sends each delivery event to its app's default role. Add other recipients, such as the
@@ -65,7 +66,7 @@ node node_modules/@andornaut/delivery-kit/dist/cli.js check example
 ```
 
 Without the app ID, `check` validates every delivery app of the root and reports scheduled
-minutes that apps share. Review the [runner commands](../reference/commands.md) before starting
+minutes of the week that apps share. Review the [runner commands](../reference/commands.md) before starting
 delivery.
 
 ## Start
@@ -76,6 +77,6 @@ Start the root runner from the Coordination Kit root:
 node node_modules/@andornaut/delivery-kit/dist/cli.js start
 ```
 
-The runner enables each new app the first time it claims it and delivers at its scheduled
-minutes. Run `pause APP --reason TEXT` to stop delivering an app, before `start` to keep a new
+The runner enables each new app the first time it claims it and delivers at the minutes its cron
+expression names. Run `pause APP --reason TEXT` to stop delivering an app, before `start` to keep a new
 app from delivering at all, and `resume APP` to deliver again.

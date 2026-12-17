@@ -1,3 +1,4 @@
+import { cronOf } from "../../lib/cron.ts";
 import { ensureDir, truncate, writeLines } from "../../lib/files.ts";
 import { untilNext } from "../../lib/time.ts";
 import type { BusContext } from "../context.ts";
@@ -67,17 +68,15 @@ export async function departureLoop(
   allowDeparture: () => boolean = () => true,
 ): Promise<void> {
   const { config, paths } = context;
-  const { minutes } = config.schedule;
+  const cron = cronOf(config.schedule.cron);
   const { timezone } = context;
   const store = requestStore(context);
   ensureDir(paths.dir);
-  context.log(
-    `bus: scheduled ${minutes.join(" ")} (${timezone}), deployment route ${config.deploy.mode}`,
-  );
+  context.log(`bus: scheduled ${cron.text} (${timezone}), deployment route ${config.deploy.mode}`);
   truncate(paths.activeDeparture);
   try {
     await recoverRequests(store);
-    let next = context.clock.now() + untilNext(timezone, minutes, context.clock.now());
+    let next = context.clock.now() + untilNext(timezone, cron, context.clock.now());
     // A failed request is not retried before the next scheduled slot.
     let requestsFrom = 0;
     while (!signal.aborted) {
@@ -101,7 +100,7 @@ export async function departureLoop(
         if (served) {
           now = context.clock.now();
           if (now >= next) {
-            next = now + untilNext(timezone, minutes, now);
+            next = now + untilNext(timezone, cron, now);
           }
           continue;
         }
@@ -111,7 +110,7 @@ export async function departureLoop(
       }
       // An active operation may cross deadlines. Never replay a missed scheduled slot.
       if (step === "missed") {
-        next = now + untilNext(timezone, minutes, now);
+        next = now + untilNext(timezone, cron, now);
         continue;
       }
       if (!signal.aborted && allowDeparture()) {
@@ -126,7 +125,7 @@ export async function departureLoop(
         }
       }
       now = context.clock.now();
-      next = now + untilNext(timezone, minutes, now);
+      next = now + untilNext(timezone, cron, now);
     }
   } finally {
     truncate(paths.activeDeparture);

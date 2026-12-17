@@ -50,8 +50,8 @@ export interface AppConfig {
   name?: unknown;
   /** Removed in Delivery Kit 17: the Git settings come from the checkout. */
   git?: unknown;
-  /** `departures` is the key Delivery Kit 15 renamed to `minutes`. */
-  schedule?: { departures?: unknown; minutes?: unknown; timezone?: unknown };
+  /** `minutes` and the older `departures` are keys Delivery Kit 17 replaced with `cron`. */
+  schedule?: { cron?: unknown; departures?: unknown; minutes?: unknown; timezone?: unknown };
   gate?: { image?: unknown; install?: unknown; steps?: unknown };
   /** `maxWorkers` is a removed key that check rejects as unknown. */
   resources?: { cpus?: unknown; maxWorkers?: unknown; loadLimit?: unknown; memoryMiB?: unknown };
@@ -76,7 +76,7 @@ export interface AppOptions {
 function defaultConfig(): AppConfig {
   return {
     schema: 1,
-    schedule: { minutes: ["00", "20", "40"] },
+    schedule: { cron: "0,20,40 * * * *" },
     gate: {
       image: "unused",
       install: "npm ci",
