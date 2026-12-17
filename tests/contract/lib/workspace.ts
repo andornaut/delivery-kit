@@ -8,12 +8,13 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -26,7 +27,7 @@ function objectId(type: string, body: Buffer | string): string {
   return createHash("sha1").update(`${type} ${bytes.length}\0`).update(bytes).digest("hex");
 }
 
-const FIXTURE_IGNORE = "dist/\n";
+const FIXTURE_IGNORE = "dist/\n.delivery-kit/\n";
 const FIXTURE_TREE = objectId(
   "tree",
   Buffer.concat([
@@ -43,6 +44,10 @@ const BASE = "b".repeat(40);
 /** The committed game `delivery-kit.json` (plan schema 1). Values are passed through as given. */
 export interface GameConfig {
   schema?: unknown;
+  /** The app ID; the harness fills in the fixture's game when it is absent. */
+  app?: unknown;
+  /** The display name; the harness fills in "Fixture" when it is absent. */
+  name?: unknown;
   git?: { main?: unknown; remote?: unknown; github?: unknown };
   /** `departures` is the key Delivery Kit 15 renamed to `minutes`. */
   schedule?: { departures?: unknown; minutes?: unknown; timezone?: unknown };
@@ -58,9 +63,11 @@ export type HostLoad = "ignore" | "real";
 
 export interface GameOptions {
   game?: string;
-  sameRoot?: boolean;
-  /** Add an app to this fixture's workspace, keeping a separate checkout and fake tools. */
-  alongside?: Workspace;
+  /**
+   * Keep delivery-kit.json and the state in the external root for a shared repository instead of
+   * the checkout. The harness then installs no package into the checkout.
+   */
+  external?: boolean;
   config?: GameConfig;
   /** Use native Git for remote/history operations too, instead of scripting those operations. */
   realGit?: boolean;
@@ -140,13 +147,20 @@ export class Workspace {
   readonly root: string;
   readonly home: string;
   readonly xdgState: string;
-  readonly workspaceRoot: string;
+  /** XDG_DATA_HOME for every command: the base of the external root. */
+  readonly dataHome: string;
+  /** The Coordination Kit root: every command runs here, with the fake Coordination Kit installed. */
+  readonly coordinationRoot: string;
   readonly fakeDir: string;
   readonly fakeBin: string;
   readonly game: string;
   readonly repo: string;
+  readonly external: boolean;
+  readonly configFile: string;
   readonly state: string;
   config: GameConfig;
+  /** Options every `run` and `start` gets: --notify. */
+  runnerOptions: string[] = [];
   readonly realGit: boolean;
   /**
    * Harness-only fixture flag, never written to delivery-kit.json. "ignore" (the default)
@@ -159,27 +173,23 @@ export class Workspace {
 
   constructor(options: GameOptions = {}) {
     // Short paths keep Unix socket names under the 108-byte limit.
-    this.root = mkdtempSync(join(tmpdir(), "dk-"));
+    this.root = realpathSync(mkdtempSync(join(tmpdir(), "dk-")));
     this.home = join(this.root, "home");
     this.xdgState = join(this.home, ".local", "state");
-    this.workspaceRoot =
-      options.alongside?.workspaceRoot ??
-      (options.sameRoot ? this.root : join(this.root, "workspace"));
+    this.dataHome = join(this.root, "data");
+    this.coordinationRoot = join(this.root, "workspace");
     this.fakeDir = join(this.root, "fakes");
     this.fakeBin = join(this.fakeDir, "bin");
     this.game = options.game ?? "fixture-game";
-    // An app added alongside another keeps its checkout beside the first app's, under the shared
-    // workspace's parent.
-    this.repo = options.sameRoot
-      ? this.root
-      : join(options.alongside?.root ?? this.root, this.game);
-    this.state = join(
-      this.workspaceRoot,
-      options.sameRoot ? ".delivery-kit" : "var",
-      "apps",
-      this.game,
-      "bus",
-    );
+    this.repo = join(this.root, this.game);
+    this.external = options.external ?? false;
+    // The external root is keyed by the real path of the checkout's Git common directory.
+    const key = createHash("sha256").update(join(this.repo, ".git")).digest("hex");
+    const external = join(this.dataHome, "delivery-kit", "projects", key);
+    this.configFile = this.external
+      ? join(external, "delivery-kit.json")
+      : join(this.repo, "delivery-kit.json");
+    this.state = this.external ? join(external, "bus") : join(this.repo, ".delivery-kit", "bus");
     this.config = options.config ?? defaultConfig();
     this.realGit = options.realGit ?? false;
     this.hostLoad = options.hostLoad ?? "ignore";
@@ -188,11 +198,12 @@ export class Workspace {
     // Docker would create a missing bind source as root; consumers keep this cache in state.
     mkdirSync(join(this.state, "npm-cache"));
     this.installFakes();
+    this.installCoordinationKit();
+    this.listApps({ [this.game]: this.repo });
     // CI reports the default required check green unless a case scripts gh: every delivery
     // watches CI before deploying.
     const gh = { default: [{ conclusion: "success", id: 1, name: "Test", status: "completed" }] };
     this.setControl(this.realGit ? { gh, git: { real: true } } : { gh });
-    this.writeWorkspace(options);
     if (options.deliveryState !== null)
       this.adoptDeliveryControl(options.deliveryState ?? "enabled");
     this.initRealGit();
@@ -207,27 +218,6 @@ export class Workspace {
       writeFileSync(path, `#!/bin/sh\nexec '${process.execPath}' '${script}' ${tool} "$@"\n`);
       chmodSync(path, 0o755);
     }
-  }
-
-  private writeWorkspace(options: GameOptions): void {
-    const path = join(this.workspaceRoot, "delivery-workspace.json");
-    const catalog = options.alongside
-      ? JSON.parse(readFileSync(path, "utf8"))
-      : {
-          schema: 1,
-          timezone: "America/Toronto",
-          ...(options.sameRoot ? {} : { appStateRoot: "var" }),
-          apps: {},
-        };
-    catalog.apps[this.game] = {
-      name: "Fixture",
-      path: relative(this.workspaceRoot, this.repo) || ".",
-    };
-    writeJson(path, catalog);
-  }
-
-  get configFile(): string {
-    return join(this.repo, "delivery-kit.json");
   }
 
   /** Seed this fixture's approved control state without changing production defaults. */
@@ -369,6 +359,7 @@ export class Workspace {
       GIT_COMMITTER_NAME: "Fixture",
       GIT_COMMITTER_EMAIL: "fixture@example.invalid",
       GIT_CONFIG_NOSYSTEM: "1",
+      XDG_DATA_HOME: this.dataHome,
     };
     if (process.env.NODE_OPTIONS === "--no-experimental-sqlite") {
       env.NODE_OPTIONS = process.env.NODE_OPTIONS;
@@ -461,11 +452,12 @@ export class Workspace {
   }
 
   /**
-   * Install the fake Coordination Kit CLI at the workspace's node_modules path, with its control
-   * (`version`, `fail`, `hang`) and, unless `config` is false, `coordination-kit.json`.
+   * Install the fake Coordination Kit CLI at the coordination root's node_modules path, with its
+   * control (`version`, `fail`, `hang`, `refuse`) and, unless `config` is false,
+   * `coordination-kit.json`. Every fixture starts with one installed.
    */
   installCoordinationKit(control: CoordinationKitControl = {}, config = true): void {
-    const pkg = join(this.workspaceRoot, "node_modules", "@andornaut", "coordination-kit");
+    const pkg = join(this.coordinationRoot, "node_modules", "@andornaut", "coordination-kit");
     writeJson(join(pkg, "package.json"), {
       name: "@andornaut/coordination-kit",
       type: "module",
@@ -476,8 +468,19 @@ export class Workspace {
       join(pkg, "dist", "cli.js"),
       `import ${JSON.stringify(join(HERE, "fake-coordination-kit.mjs"))};\n`,
     );
-    if (config) writeJson(join(this.workspaceRoot, "coordination-kit.json"), { schema: 1 });
+    rmSync(join(this.coordinationRoot, "coordination-kit.json"), { force: true });
+    if (config) writeJson(join(this.coordinationRoot, "coordination-kit.json"), { schema: 2 });
     this.coordinationKit(control);
+  }
+
+  /** The apps `role list` reports: app ID to checkout path, or null for an app without one. */
+  listApps(apps: Record<string, string | null>): void {
+    writeJson(join(this.fakeDir, "coordination-kit-apps.json"), apps);
+  }
+
+  /** Pass each address to every later `run` and `start` as `--notify`. */
+  notify(addresses: string[]): void {
+    for (const address of addresses) this.runnerOptions.push("--notify", address);
   }
 
   /** Replace the fake Coordination Kit's control. */

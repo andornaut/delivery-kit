@@ -1,6 +1,6 @@
-// delivery-kit command dispatcher. Every command is one verb followed by its APP positional.
-// Every command resolves the workspace from --root, DELIVERY_KIT_ROOT or the working directory,
-// in that order.
+// delivery-kit command dispatcher. Every command is one verb followed by its APP positional, the
+// Coordination Kit app ID. The Coordination Kit root is --root, else a nonempty
+// COORDINATION_KIT_ROOT, else the working directory, as the coordination-kit CLI resolves it.
 import { check } from "./commands/check.ts";
 import { pause, resume } from "./commands/control.ts";
 import { deliver } from "./commands/deliver.ts";
@@ -10,6 +10,7 @@ import { status } from "./commands/status.ts";
 import { start, stop } from "./commands/supervise.ts";
 import { VERSION } from "./compatibility.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
+import { coordinationRoot } from "./lib/coordination.ts";
 import { dumpsJson } from "./lib/json.ts";
 import { errorMessage } from "./lib/values.ts";
 const APP_COMMANDS = ["status", "check", "deliver", "pause", "resume"] as const;
@@ -24,7 +25,7 @@ function commandLines(commands: readonly Command[]): string[] {
 
 /** Help text, generated from each command's parser options. */
 export const USAGE = [
-  "usage: delivery-kit COMMAND [APP] [options] [--root WORKSPACE_ROOT]",
+  "usage: delivery-kit COMMAND APP [options] [--root DIR]",
   "",
   "App operations:",
   ...commandLines(APP_COMMANDS),
@@ -41,8 +42,9 @@ export const USAGE = [
   "  --version         print the version",
   "  --version --json  print the version as one JSON line",
   "",
-  "Set the workspace root once with --root DIR or --root=DIR before --.",
-  "The default is DELIVERY_KIT_ROOT, then the working directory.",
+  "APP is a Coordination Kit app ID. Its checkout comes from coordination-kit role list.",
+  "Set the Coordination Kit root once with --root DIR or --root=DIR before --.",
+  "The default is COORDINATION_KIT_ROOT, then the working directory.",
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
@@ -109,7 +111,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     io.err(`delivery-kit: ${extracted.error}\n${USAGE}Hint: Use --root DIR or --root=DIR once.\n`);
     return EXIT_USAGE;
   }
-  const root = extracted.root ?? io.env.DELIVERY_KIT_ROOT ?? io.cwd;
+  const root = coordinationRoot(io.env, io.cwd, extracted.root);
   const [word] = args;
   if (word === "help" || word === "--help") {
     const topic = word === "help" ? args.slice(1) : [];

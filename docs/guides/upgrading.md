@@ -12,13 +12,13 @@ use Node.js 24.21.0 or later and install the release asset.
 npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v13.0.0/delivery-kit-13.0.0.tgz
 ```
 
-Coordination Kit is installed separately in the workspace root. Delivery Kit 15
-sends delivery messages through it when present ([Upgrading to 15.0](#upgrading-to-150)).
+Coordination Kit 20 is installed separately at the Coordination Kit root. Delivery Kit 15
+requires it to resolve each app and send delivery messages ([Upgrading to 15.0](#upgrading-to-150)).
 For the 10.x bundle and historical ranges, see the [10.0 upgrade](#upgrading-to-100).
 
 For an app-local package upgrade, change that app's pin and lockfile, run
-`npm ci`, then replace its runner while idle and drained. Keep its workspace selector, bus
-paths and control state in place.
+`npm ci`, then replace its runner while idle and drained. Keep its bus and control state in
+place.
 
 ### Install Delivery Kit without npm
 
@@ -50,65 +50,78 @@ as the install pin.
 )
 ```
 
-Continue with [standalone delivery setup](single-app.md#delivery-kit-alone) and
+Continue with [single-app setup](single-app.md#a-lone-repository) and
 run the configuration check before starting a runner.
 
 ## Upgrading to 15.0
 
-Delivery Kit 15 sends each delivery event as a Coordination Kit message instead of
-appending it to `bus/events.jsonl`, takes the app as a positional argument on every command
-and uses one delivery vocabulary. Messaging requires Coordination Kit 20
-(`>=20.0.0 <21.0.0`) installed at the workspace root's
-`node_modules/@andornaut/coordination-kit/` beside `coordination-kit.json`.
-Without either, or with another version, the runner sends nothing and logs each
-event to `runner.log`. See [Delivery messages](../reference/runner.md#delivery-messages).
+Delivery Kit 15 addresses each app by its Coordination Kit app ID, has no workspace
+configuration, sends each delivery event as a Coordination Kit message instead of appending it
+to `bus/events.jsonl`, and uses one delivery vocabulary. It requires Coordination Kit 20
+(`>=20.0.0 <21.0.0`) installed at the Coordination Kit root's
+`node_modules/@andornaut/coordination-kit/`, and takes each app's checkout from
+`coordination-kit role list`. See [Commands](../reference/commands.md) and
+[Delivery messages](../reference/runner.md#delivery-messages).
+
+Delivery Kit 15 writes no migration. Move each app by hand while its runner is stopped:
 
 1. Drain each runner with the installed Delivery Kit 14: `runner stop --app ID`.
-2. Install Coordination Kit 20 in the workspace root, then pin Delivery Kit 15
-   in each app and run `npm ci`.
-3. In each app's `delivery-kit.json`, rename `schedule.departures` to `schedule.minutes`, for
-   example `"schedule": { "minutes": ["00"], "timezone": "America/Toronto" }`. The old key fails
-   `check` with `/schedule/departures: renamed to schedule.minutes in Delivery Kit 15`.
-4. Optionally add `"notify": ["APP" or "APP/ROLE", ...]` to
-   `delivery-workspace.json` for workspace-wide recipients, such as the
-   coordinator. Each app's own messages always go to its app ID. Run `check`.
-5. Update every caller to the commands below, then start each runner with `start APP`. Verify
-   `runner.log` reports `messaging on` with the expected recipients, and that `status APP`
-   reports `outbox_pending` returning to 0 and `outbox_parked` at 0.
+2. Install Coordination Kit 20 at the Coordination Kit root, then pin Delivery Kit 15 in each
+   app and run `npm ci`. Confirm `role list` reports each app ID with its checkout path.
+3. In each app's `delivery-kit.json`, add `"app"` (the app ID) and `"name"` (the display name
+   from `apps.<id>.name`), and set `schedule.timezone` (formerly the workspace `timezone`, now
+   required). Rename `schedule.departures` to `schedule.minutes`, for example
+   `"schedule": { "minutes": ["00"], "timezone": "America/Toronto" }`. The old key fails `check`
+   with `/schedule/departures: renamed to schedule.minutes in Delivery Kit 15`.
+4. Add `.delivery-kit/` to each app repository's `.gitignore`, then move the app's Delivery
+   Kit 14 bus, such as `var/apps/<id>/bus` or `.delivery-kit/apps/<id>/bus` under the old
+   workspace root, to `<checkout>/.delivery-kit/bus`. For a
+   [shared repository](../reference/configuration.md#shared-repository), move both
+   `delivery-kit.json` and the bus to the external project root instead. Delivery Kit 15 uses the
+   moved control, request receipts, outbox and runner records unchanged and ignores bus files it
+   no longer uses.
+5. Delete `delivery-workspace.json`; steps 3 and 4 replace its app map, `timezone` and
+   `appStateRoot`. Each runner messages its own app. Give other recipients, such as the
+   coordinator, with `--notify ADDR` on each `start`
+   ([Message recipients](../reference/commands.md#message-recipients)).
+6. Run `check APP`, update every caller to the commands below, then start each runner with
+   `start APP`. Verify `runner.log` reports `messaging on` with the expected recipients, and that
+   `status APP` reports the moved `state` path, `outbox_pending` returning to 0 and
+   `outbox_parked` at 0.
 
 ### Command changes
 
-Every command takes the app as its `APP` positional. The removed forms exit 2 with standard
-usage; there are no aliases.
+Every command takes the app as its `APP` positional and the Coordination Kit root from
+`--root`, `COORDINATION_KIT_ROOT` or the working directory. `DELIVERY_KIT_ROOT` is not read. The
+removed forms exit 2 with standard usage; there are no aliases.
 
-| Delivery Kit 14                                                   | Delivery Kit 15                             |
-| ----------------------------------------------------------------- | ------------------------------------------- |
-| `status --app ID`                                                 | `status APP`                                |
-| `status` (sole app) and `apps`                                    | `status` (every app, with `path` and `bus`) |
-| `check-config [--app ID]`                                         | `check [APP]`                               |
-| `request --app ID --id SAFE_ID`                                   | `deliver APP --key KEY`                     |
-| `control --app ID --state paused --reason TEXT --requester ROLE`  | `pause APP --reason TEXT`                   |
-| `control --app ID --state enabled --reason TEXT --requester ROLE` | `resume APP [--reason TEXT]`                |
-| `runner start --app ID`                                           | `start APP`                                 |
-| `runner stop --app ID [--timeout SECONDS]`                        | `stop APP [--timeout SECONDS]`              |
-| `run --app ID`                                                    | `run APP`                                   |
-| `runner --help`, `help runner`                                    | `help start`, `help stop`                   |
+| Delivery Kit 14                                                   | Delivery Kit 15                |
+| ----------------------------------------------------------------- | ------------------------------ |
+| `status --app ID`                                                 | `status APP`                   |
+| `status` (sole app) and `apps`                                    | `status APP` for each app      |
+| `check-config [--app ID]`                                         | `check APP`                    |
+| `request --app ID --id SAFE_ID`                                   | `deliver APP --key KEY`        |
+| `control --app ID --state paused --reason TEXT --requester ROLE`  | `pause APP --reason TEXT`      |
+| `control --app ID --state enabled --reason TEXT --requester ROLE` | `resume APP [--reason TEXT]`   |
+| `runner start --app ID`                                           | `start APP [--notify ADDR]...` |
+| `runner stop --app ID [--timeout SECONDS]`                        | `stop APP [--timeout SECONDS]` |
+| `run --app ID`                                                    | `run APP [--notify ADDR]...`   |
+| `runner --help`, `help runner`                                    | `help start`, `help stop`      |
 
-- `status` with no `APP` prints `{"schema": 1, "apps": [...]}`, sorted by app ID. Each entry is
-  the object `status APP` prints plus `path` and `bus`, the absolute repository and bus paths
-  the removed `apps` command listed. `apps` also listed `name`; read it from
-  `delivery-workspace.json`. In a one-app workspace, plain `status` formerly printed that app's
-  object; it now prints the envelope.
+- There is no all-apps form. List apps with `coordination-kit role list` and run `status APP`
+  for each; it adds the absolute `config`, `repo` and `state` paths. Read `name` from the
+  app's `delivery-kit.json`.
 - `deliver` keys are 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and `-`. Any
   former `SAFE_ID` is a valid key. The same key returns the same receipt.
 - `pause` and `resume` take no requester. The control record stores `requester` as null; a
   record written by Delivery Kit 14 keeps its requester until the next `pause` or `resume`.
   `resume` records the reason `resumed` when `--reason` is omitted.
-- `start` spawns `run APP`.
+- `start` spawns the running CLI as `run APP --root ROOT` with the same `--notify` values.
 - Every command that agents and kits parse prints one JSON line on stdout; see
   [command output](../reference/commands.md#output). `check` formerly printed
   `delivery-kit: configuration accepted (IDS)` and now prints
-  `{"schema": 1, "ok": BOOL, "apps": [{"appId", "problems"}]}`, also when a problem exits 1.
+  `{"schema": 1, "appId", "config", "ok", "problems", "repo", "state"}`, also when a problem
+  exits 1.
   Problems are still repeated on stderr. `--version --json` prints `{"version": VERSION}`;
   `--version`, `help` and `run` stay text.
 
@@ -145,7 +158,7 @@ upgrade, then remove the files when that consumer no longer reads them.
 `outbox_pending` and `outbox_parked`. Pending and parked messages never hold back drain or
 `stop`. A message Coordination Kit refuses for good (exit 2 or 3, such as
 `unknown-recipient`) is parked in `bus/outbox/parked/` and never retried automatically. Fix
-the cause, such as a `notify` address, then move its body back into `outbox/` to retry; see
+the cause, such as a `--notify` address, then move its body back into `outbox/` to retry; see
 [Delivery messages](../reference/runner.md#delivery-messages). The
 `delivery.deployment` value `disabled` now comes from
 `last-deploy-disabled.sha`, so a push recorded before the upgrade reports null

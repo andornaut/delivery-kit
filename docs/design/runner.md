@@ -1,20 +1,21 @@
 # Runner
 
-One resident runner per game runs from that game's own `node_modules`. It holds `runner.lock`
+One resident runner per app runs from the Delivery Kit CLI that started it. It holds `runner.lock`
 and `loop.lock`, so a second runner is refused. Runner state and gate worktrees live under its
 bus directory. The delivery loop, the per-minute observer (scheduled delivery reports), the
 resource sampler and the CI watches run in-process. A missed scheduled minute is never replayed. The runner sends each event as a Coordination Kit message
-through the workspace's installed CLI, from a durable outbox in its bus with a background send
+through the installed Coordination Kit CLI, from a durable outbox in its bus with a background send
 loop; pending messages never hold back drain. Every start records `runner.started` with its
 identity token.
 
-Delivery Kit reads only `delivery-workspace.json` and each app's `delivery-kit.json`.
+Delivery Kit reads only the app's `delivery-kit.json`. `src/lib/coordination.ts` resolves the
+app's checkout through Coordination Kit `role list`, and `src/lib/app.ts` locates its
+configuration and bus.
 
 Gate orchestration lives in `src/gate/gate.ts`. The workspace module stages and verifies
 source and copies out the logs. The container module owns Docker invocation and diagnostics.
 `src/state/events.ts` owns the event schema and message keys, `src/state/outbox.ts` the pending
-and parked message files and `src/runner/messages.ts` Coordination Kit detection, sending,
-retries and parking.
+and parked message files and `src/runner/messages.ts` sending, retries and parking.
 
 Reference: [runner](../reference/runner.md), [configuration](../reference/configuration.md), [state](../reference/state.md).
 

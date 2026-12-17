@@ -28,10 +28,7 @@ import { bindDeliveryRunner, settleDeliveryRunner, unbindDeliveryRunner } from "
 function pinGuard(context: BusContext, loaded: PinIdentity): () => void {
   let reported: string | undefined;
   return () => {
-    const mismatch = pinMismatch(
-      loaded,
-      deliveryInstallation(context.layout.root, context.game.repo).identity,
-    );
+    const mismatch = pinMismatch(loaded, deliveryInstallation(context.game.repo).identity);
     if (mismatch === undefined) {
       return;
     }
@@ -46,8 +43,6 @@ function pinGuard(context: BusContext, loaded: PinIdentity): () => void {
 export class RunnerRefused extends Error {}
 
 interface RunnerOptions {
-  /** Recheck app-mode authority before claiming a request or admitting a scheduled slot. */
-  readonly authorizeDeparture?: () => void | Promise<void>;
   /** Synchronous incarnation fence, checked immediately before admission. */
   readonly allowDeparture?: () => boolean;
   /** The loaded bundle, for the pin guard; defaults to the running script. */
@@ -109,7 +104,7 @@ export async function runRunner(
   }
   const cliPath = options.cliPath ?? realpathSync(process.argv[1] ?? "");
   const toolRoot = dirname(dirname(cliPath));
-  const installation = deliveryInstallation(context.layout.root, context.game.repo);
+  const installation = deliveryInstallation(context.game.repo);
   const startup = loadedIdentity(context.game.repo, VERSION, cliPath);
   const loaded = installation.archive
     ? { ...startup, integrity: installation.identity.integrity }
@@ -121,7 +116,7 @@ export async function runRunner(
       loaded.sourceCommit !== installation.identity.sourceCommit ||
       pinMismatch(loaded, installation.identity) !== undefined)
   ) {
-    throw new RunnerRefused("loaded Delivery Kit does not match the selected workspace archive");
+    throw new RunnerRefused("loaded Delivery Kit does not match the app's archive pin");
   }
   ensureDir(context.paths.dir);
   const locks = holdSingleton(context);
@@ -209,8 +204,7 @@ export async function runRunner(
         context,
         guard,
         async () => {
-          await options.authorizeDeparture?.();
-          const current = deliveryInstallation(context.layout.root, context.game.repo);
+          const current = deliveryInstallation(context.game.repo);
           if (
             (installation.archive || current.archive) &&
             (!current.archive ||
@@ -218,7 +212,7 @@ export async function runRunner(
               current.identity.sourceCommit !== loaded.sourceCommit ||
               pinMismatch(loaded, current.identity) !== undefined)
           ) {
-            throw new RunnerRefused("workspace archive selection changed; replace the idle runner");
+            throw new RunnerRefused("archive pin changed; replace the idle runner");
           }
         },
         signal,

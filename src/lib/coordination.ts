@@ -1,0 +1,154 @@
+// The Coordination Kit installation Delivery Kit requires: its root, its CLI and the app checkouts
+// its `role list` reports. Delivery Kit addresses apps by ID and never by path.
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { join, resolve } from "node:path";
+
+import { isFile } from "./files.ts";
+import { errorMessage, isRecord } from "./values.ts";
+
+export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
+export const SUPPORTED_RANGE = ">=20.0.0 <21.0.0";
+const SUPPORTED_MAJOR = 20;
+const TIMEOUT_MS = 30_000;
+const EXIT_REFUSED = 3;
+/** Agent session identity; a child never inherits it, so the store attributes it to the sender. */
+const SESSION_ENV: ReadonlySet<string> = new Set(["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]);
+
+/** The environment of a Coordination Kit child: the caller's, without session identity. */
+export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !SESSION_ENV.has(name)));
+}
+
+/** Whether `version` is a release in the supported range. */
+export function supportedVersion(version: string): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/u.exec(version);
+  return match !== null && Number(match[1]) === SUPPORTED_MAJOR;
+}
+
+/**
+ * The Coordination Kit root, as the coordination-kit CLI resolves it: `--root`, else a nonempty
+ * `COORDINATION_KIT_ROOT`, else the working directory.
+ */
+export function coordinationRoot(
+  env: NodeJS.ProcessEnv,
+  cwd: string,
+  explicit: string | undefined,
+): string {
+  return resolve(cwd, explicit ?? (env.COORDINATION_KIT_ROOT || "."));
+}
+
+/** A usable Coordination Kit installation. */
+export interface CoordinationKit {
+  readonly root: string;
+  readonly cli: string;
+  readonly version: string;
+}
+
+/** A refusal with a Coordination Kit style error code, such as `unknown-app`. */
+export class CoordinationRefusal extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function firstLine(text: string): string {
+  return text.trim().split("\n")[0]?.slice(0, 200) ?? "";
+}
+
+function runCli(
+  env: NodeJS.ProcessEnv,
+  kit: { readonly cli: string; readonly root: string },
+  args: readonly string[],
+): SpawnSyncReturns<string> {
+  return spawnSync(process.execPath, [kit.cli, "--root", kit.root, ...args], {
+    cwd: kit.root,
+    encoding: "utf8",
+    env: childEnv(env),
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: TIMEOUT_MS,
+  });
+}
+
+function failure(command: string, result: SpawnSyncReturns<string>): Error {
+  const cause = result.error?.message ?? firstLine(result.stderr);
+  return new Error(`Coordination Kit ${command} exited ${String(result.status)}: ${cause}`);
+}
+
+/** The installed CLI at `root`, checked with `--version --json`. Throws when it is unusable. */
+export function openCoordinationKit(env: NodeJS.ProcessEnv, root: string): CoordinationKit {
+  const cli = join(root, COORDINATION_KIT_CLI);
+  if (!isFile(cli)) {
+    throw new Error(`Coordination Kit is not installed: ${cli} is missing`);
+  }
+  const result = runCli(env, { cli, root }, ["--version", "--json"]);
+  if (result.status !== 0) {
+    throw failure("version check", result);
+  }
+  let version: unknown;
+  try {
+    version = (JSON.parse(result.stdout) as { version?: unknown }).version;
+  } catch {
+    version = undefined;
+  }
+  if (typeof version !== "string") {
+    throw new Error("Coordination Kit version check reported no version");
+  }
+  if (!supportedVersion(version)) {
+    throw new Error(`Coordination Kit ${version} is outside ${SUPPORTED_RANGE}`);
+  }
+  return { cli, root, version };
+}
+
+/** The `error` code of a Coordination Kit refusal's stderr, or undefined. */
+function refusalCode(stderr: string): string | undefined {
+  for (const line of stderr.trim().split("\n").reverse()) {
+    try {
+      const error = (JSON.parse(line) as { error?: unknown } | null)?.error;
+      if (typeof error === "string") {
+        return error;
+      }
+    } catch {
+      // Not the JSON refusal line.
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The checkout of `app` from `role list`: its `apps[].path`, resolved against the reported `root`
+ * when relative. An unknown app (`unknown-app`), a null path (`app-path-missing`) and a
+ * Coordination Kit refusal such as `config-missing` throw a CoordinationRefusal; any other failure
+ * throws an Error.
+ */
+export function appCheckout(env: NodeJS.ProcessEnv, kit: CoordinationKit, app: string): string {
+  const result = runCli(env, kit, ["role", "list"]);
+  if (result.status === EXIT_REFUSED) {
+    const code = refusalCode(result.stderr) ?? "refused";
+    throw new CoordinationRefusal(code, `Coordination Kit role list refused: ${code}`);
+  }
+  if (result.status !== 0) {
+    throw failure("role list", result);
+  }
+  let listed: unknown;
+  try {
+    listed = JSON.parse(result.stdout);
+  } catch (error) {
+    throw new Error(`Coordination Kit role list printed no JSON: ${errorMessage(error)}`, {
+      cause: error,
+    });
+  }
+  if (!isRecord(listed) || typeof listed.root !== "string" || !Array.isArray(listed.apps)) {
+    throw new Error("Coordination Kit role list reported no root and apps");
+  }
+  const entry: unknown = listed.apps.find((value) => isRecord(value) && value.app === app);
+  if (!isRecord(entry)) {
+    throw new CoordinationRefusal("unknown-app", `unknown app: ${app}`);
+  }
+  if (typeof entry.path !== "string" || entry.path === "") {
+    throw new CoordinationRefusal("app-path-missing", `app ${app} has no path`);
+  }
+  return resolve(listed.root, entry.path);
+}

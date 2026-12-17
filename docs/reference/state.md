@@ -3,16 +3,19 @@
 Where delivery-kit keeps mutable state, how it writes it durably, and the persistent delivery control record.
 
 Coordination Kit owns the registry, route, review and message state. These paths live under
-the workspace's ignored `.coordination-kit/` directory.
+the Coordination Kit root's ignored `.coordination-kit/` directory.
 
 - `registry.json` and `registry.lock`.
 - `route.json` for the review route.
 - `handoffs/<scope>/` for checkpoints the registry references.
 - `reviews/` for review and inbox snapshots, health history, acknowledgements and retentions.
 
-Delivery Kit stores its bus under `.delivery-kit/apps/<id>/bus/` by default.
-Set `"appStateRoot": "var"` to keep `var/apps/<id>/bus/`.
-See [workspace configuration](configuration.md#workspace-configuration).
+Delivery Kit stores each app's bus in `<checkout>/.delivery-kit/bus/` beside the checkout's
+`delivery-kit.json`, or in `bus/` under the external project root for a
+[shared repository](configuration.md#shared-repository). `status` and `check` print the
+absolute path as `state`. The bus ignores files it does not use, so a Delivery Kit 14 bus moved
+there keeps its control, receipts, outbox and runner records
+([Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150)).
 
 The bus holds `runner.lock`, `loop.lock`, `departure.lock`,
 `active-departure` (the running delivery's start epoch, empty when none), `gate-failed/`,
@@ -139,3 +142,15 @@ the receipt for the key equal to its ID, and `deliver`, the runner and `status` 
 `key` and `delivery_exit`. The runner's next write of such a receipt keeps its file name and
 stores the Delivery Kit 15 fields. A receipt that mixes both sets of fields, or whose name
 matches neither its key's SHA-256 nor its key, is invalid.
+
+## Repository writes
+
+Apart from gate runs, Delivery Kit changes only these parts of the app repository:
+
+- In-checkout configuration keeps the bus in the ignored `.delivery-kit/` directory.
+- Each delivery adds and later removes a detached gate worktree under the bus, which writes Git's
+  worktree metadata under `.git/worktrees/`.
+- A push of the exact commit updates the remote-tracking ref for `git.main` in `.git`, and a
+  Cloudflare admission pushes an admission tag to the remote.
+
+With a shared repository's external configuration the working tree stays clean.

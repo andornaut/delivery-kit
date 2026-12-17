@@ -3,20 +3,15 @@ import { EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
 import { testOptions } from "../lib/overrides.ts";
 import { busContext } from "../runner/context.ts";
 import { RunnerRefused, runRunner } from "../runner/run.ts";
-import { appLayout, loadLayout, resolveCommand } from "./game.ts";
+import { notifyAddresses, resolveCommand } from "./app.ts";
 
 export const run: Handler = async (io, root, args) => {
   const resolved = resolveCommand(io, root, "run", args);
   if (typeof resolved === "number") {
     return resolved;
   }
-  const { config, game, layout } = resolved;
-  const validateDelivery = () => {
-    const current = appLayout(loadLayout(layout.root), game.appId);
-    if (current.busDir !== game.busDir || current.repo !== game.repo) {
-      throw new Error("the app workspace layout changed; restart at a safe boundary");
-    }
-  };
+  const { config, game, kit, values } = resolved;
+  const routing = { kit, notify: notifyAddresses(values) };
   const controller = new AbortController();
   let exit = EXIT_OK;
   const stop = (code: number) => (): void => {
@@ -28,13 +23,8 @@ export const run: Handler = async (io, root, args) => {
   process.once("SIGINT", onInt);
   process.once("SIGTERM", onTerm);
   try {
-    await runRunner(
-      {
-        authorizeDeparture: validateDelivery,
-        signal: controller.signal,
-      },
-      (startCi, signal) =>
-        busContext({ ...testOptions(io.env), env: io.env, signal, startCi }, layout, game, config),
+    await runRunner({ signal: controller.signal }, (startCi, signal) =>
+      busContext({ ...testOptions(io.env), env: io.env, signal, startCi }, routing, game, config),
     );
   } catch (error) {
     if (error instanceof RunnerRefused) {

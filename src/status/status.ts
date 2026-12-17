@@ -203,7 +203,7 @@ export function controlReport(
  * The status report, read only from bus/. The last push needs a CI record, because every 1.x game
  * watches CI.
  */
-export function statusReport(paths: BusPaths, repo?: string, workspace?: string): StatusReport {
+export function statusReport(paths: BusPaths, repo?: string): StatusReport {
   const running = lockHeld(paths.runnerLock);
   const read = readIdentity(paths);
   const identity = read === "unreadable" ? null : read;
@@ -280,7 +280,7 @@ export function statusReport(paths: BusPaths, repo?: string, workspace?: string)
     loop_lock_held: loopHeld,
     outbox_parked: parkedCount(paths),
     outbox_pending: pendingCount(paths),
-    provenance: provenanceReport(repo, { identity, identityStatus: status, loopHeld }, workspace),
+    provenance: provenanceReport(repo, { identity, identityStatus: status, loopHeld }),
     reporter_blockers: reporters,
     runner_lock_held: running,
     status: running ? "running" : "not running",

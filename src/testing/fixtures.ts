@@ -1,22 +1,19 @@
-// Scratch delivery workspaces for tests. Every fixture lives under a fresh temporary directory.
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+// Scratch Coordination Kit roots and app checkouts for tests. Every fixture lives under a fresh
+// temporary directory.
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-function workspaceConfig(): Record<string, unknown> {
-  return {
-    appStateRoot: "var",
-    apps: {
-      "archies-dog-walks": { name: "Archie", path: "../archies-dog-walks" },
-      "chibis-way-home": { name: "Chibi", path: "../chibis-way-home" },
-    },
-    schema: 1,
-    timezone: "America/Toronto",
-  };
-}
+import { type DeliveryApp, loadApp, locateApp } from "../lib/app.ts";
+import { installFakeCoordinationKit } from "./coordination.ts";
 
-export function projectConfig(): Record<string, unknown> {
+/** The fixture apps by ID, with their display names. */
+export const FIXTURE_APPS = { "archies-dog-walks": "Archie", "chibis-way-home": "Chibi" } as const;
+export type FixtureApp = keyof typeof FIXTURE_APPS;
+
+export function projectConfig(app: FixtureApp = "archies-dog-walks"): Record<string, unknown> {
   return {
+    app,
     ci: { pollSeconds: 60, requiredNames: ["Lint", "Test"], timeoutSeconds: 1800 },
     deploy: { mode: "cloudflare", skipPattern: "\\.md$" },
     gate: {
@@ -28,6 +25,7 @@ export function projectConfig(): Record<string, unknown> {
       ],
     },
     git: { github: "owner/game", main: "main", remote: "origin" },
+    name: FIXTURE_APPS[app],
     reports: { scheduledTicks: true },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     schedule: { minutes: ["00"], timezone: "America/Toronto" },
@@ -36,26 +34,38 @@ export function projectConfig(): Record<string, unknown> {
 }
 
 interface Fixture {
-  /** The delivery workspace root. */
-  readonly root: string;
   readonly base: string;
+  /** The Coordination Kit root, listing every fixture app. */
+  readonly root: string;
+  /** Each fixture app's checkout, holding its delivery-kit.json. */
+  readonly repos: Readonly<Record<FixtureApp, string>>;
 }
 
 function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-/** A scratch tree: base/workspace with delivery-workspace.json and base/<app>/delivery-kit.json. */
+/**
+ * A scratch tree: base/workspace as the Coordination Kit root with a fake Coordination Kit, and
+ * base/<app>/delivery-kit.json for each fixture app.
+ */
 export function makeFixture(): Fixture {
-  const base = mkdtempSync(join(tmpdir(), "delivery-kit-"));
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "delivery-kit-")));
   const root = join(base, "workspace");
   mkdirSync(root);
-  writeJson(join(root, "delivery-workspace.json"), workspaceConfig());
-  for (const game of ["archies-dog-walks", "chibis-way-home"]) {
-    mkdirSync(join(base, game));
-    writeJson(join(base, game, "delivery-kit.json"), projectConfig());
+  const repos = {} as Record<FixtureApp, string>;
+  for (const app of Object.keys(FIXTURE_APPS) as FixtureApp[]) {
+    repos[app] = join(base, app);
+    mkdirSync(repos[app]);
+    writeJson(join(repos[app], "delivery-kit.json"), projectConfig(app));
   }
-  return { base, root };
+  installFakeCoordinationKit(root, repos);
+  return { base, repos, root };
+}
+
+/** The app of an in-repository checkout fixture. */
+export function fixtureApp(repo: string, app: FixtureApp = "archies-dog-walks"): DeliveryApp {
+  return loadApp(locateApp({}, repo), app).app;
 }
 
 export function writeFixtureJson(path: string, value: unknown): void {

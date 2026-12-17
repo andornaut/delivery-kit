@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { COORDINATION_KIT_CLI } from "../lib/coordination.ts";
 import { eventId, messageKey } from "../state/events.ts";
 import {
   enqueueMessage,
@@ -25,18 +26,13 @@ import {
 import { busPaths } from "../state/paths.ts";
 import { GAME, makeGame, manualClock } from "../testing/game.ts";
 import {
-  childEnv,
   cliSend,
-  COORDINATION_KIT_CLI,
   DeliveryMessages,
-  detectCoordinationKit,
-  type Messaging,
   RETRY_MAX_SECONDS,
   RETRY_MIN_SECONDS,
   type Send,
   type SendOutcome,
   sendOutcome,
-  supportedVersion,
 } from "./messages.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
@@ -93,54 +89,6 @@ function calls(root: string): { args: string[]; body: string | null; env: NodeJS
         .map((line) => JSON.parse(line) as never)
     : [];
 }
-
-describe("Coordination Kit detection", () => {
-  it("strips session identity from the child environment only", () => {
-    expect(childEnv({ ...SESSION, HOME: "/h", PATH: "/bin" })).toEqual({
-      HOME: "/h",
-      PATH: "/bin",
-    });
-  });
-
-  it("accepts only 20.x releases", () => {
-    for (const version of ["20.0.0", "20.3.11"]) {
-      expect(supportedVersion(version)).toBe(true);
-    }
-    for (const version of ["19.0.0", "21.0.0", "20.0.0-rc.1", "20.0", "v20.0.0", "120.0.0"]) {
-      expect(supportedVersion(version)).toBe(false);
-    }
-  });
-
-  it("is off without coordination-kit.json or the installed CLI", () => {
-    const root = fakeRoot("20.0.0", { config: false });
-    expect(detectCoordinationKit({}, root)).toEqual({ off: "coordination-kit.json absent" });
-    const empty = mkdtempSync(join(tmpdir(), "delivery-kit-ck-"));
-    writeFileSync(join(empty, "coordination-kit.json"), "{}\n");
-    expect(detectCoordinationKit({}, empty)).toEqual({ off: `${COORDINATION_KIT_CLI} absent` });
-    expect(calls(root)).toEqual([]);
-  });
-
-  it("checks the version once with --root and no session environment", () => {
-    const root = fakeRoot("20.1.0");
-    expect(detectCoordinationKit({ ...process.env, ...SESSION }, root)).toEqual({
-      cli: join(root, COORDINATION_KIT_CLI),
-      version: "20.1.0",
-    });
-    const [call] = calls(root);
-    expect(call?.args).toEqual(["--root", root, "--version", "--json"]);
-    expect(call?.env).not.toHaveProperty("CLAUDE_CODE_SESSION_ID");
-    expect(call?.env).not.toHaveProperty("CODEX_THREAD_ID");
-  });
-
-  it("is off for an unsupported or failed version check", () => {
-    expect(detectCoordinationKit({}, fakeRoot("19.0.0"))).toEqual({
-      off: "version 19.0.0 is outside >=20.0.0 <21.0.0",
-    });
-    expect(detectCoordinationKit({}, fakeRoot("20.0.0", { exit: 3 }))).toEqual({
-      off: "version check exited 3: refused",
-    });
-  });
-});
 
 describe("cliSend", () => {
   const message = (
@@ -285,7 +233,7 @@ describe("sendOutcome", () => {
 });
 
 interface Harness {
-  readonly messages: (options?: { signal?: AbortSignal; on?: boolean }) => DeliveryMessages;
+  readonly messages: (options?: { signal?: AbortSignal }) => DeliveryMessages;
   readonly lines: string[];
   readonly sent: PendingMessage[];
   readonly paths: ReturnType<typeof busPaths>;
@@ -304,7 +252,6 @@ function harness(notify: readonly string[] = ["games-workspace"]): Harness {
     sent.push(message);
     return (await outcomes.shift()) ?? "stored";
   };
-  const on: Messaging = { cli: "/fake/cli.js", version: "20.0.0" };
   return {
     clock,
     lines,
@@ -312,13 +259,12 @@ function harness(notify: readonly string[] = ["games-workspace"]): Harness {
       new DeliveryMessages({
         appId: GAME,
         clock,
-        detect: () => (options.on === false ? { off: "coordination-kit.json absent" } : on),
         env: {},
         log: (line) => lines.push(line),
         notify,
         paths,
         repo: test.repo,
-        root: test.layout.root,
+        kit: { cli: "/fake/cli.js", root: "/fake/root", version: "20.0.0" },
         send: () => send,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       }),
@@ -484,21 +430,5 @@ describe("DeliveryMessages", () => {
     await messages.delivering;
     expect(pendingMessages(h.paths)).toHaveLength(1);
     expect(h.lines.some((line) => line.startsWith("bus: message "))).toBe(false);
-  });
-
-  it("logs each event and sends nothing while messaging is off", () => {
-    const h = harness();
-    const id = eventId(GAME, "push", SHA);
-    enqueueMessage(h.paths, messageKey(id, GAME), "{}\n");
-    const messages = h.messages({ on: false, signal: new AbortController().signal });
-    messages.emit("push", SHA, "pushed");
-    expect(h.lines[0]).toBe(
-      "bus: Coordination Kit messaging off (coordination-kit.json absent); events are logged only",
-    );
-    expect(h.lines[1]).toBe("bus: 1 pending messages stay in the outbox until messaging is on");
-    expect(h.lines[2]).toMatch(/^bus: event not sent: \{"schema":1,/u);
-    expect(pendingMessages(h.paths)).toHaveLength(1);
-    expect(h.sent).toEqual([]);
-    expect(messages.delivering).toBeUndefined();
   });
 });

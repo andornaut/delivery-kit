@@ -1,5 +1,6 @@
-// Node adapter: `node dist/cli.js <command> <app> [options]` from the delivery workspace root, which
-// holds delivery-workspace.json. Cases are skipped until dist/cli.js exists.
+// Node adapter: `node dist/cli.js <command> <app> [options]` from the Coordination Kit root, whose
+// fake Coordination Kit lists the app's checkout. `run` and `start` also get the case's --notify
+// options. Cases are skipped until dist/cli.js exists.
 //
 // Test hooks the Node implementation honours (environment overrides, never configuration):
 // - DELIVERY_KIT_TEST_CLOCK: JSON file {epoch, realStartMs, speed}, plus optional
@@ -8,8 +9,10 @@
 // - PATH supplies fake git, docker, gh and claude.
 // - DELIVERY_KIT_TEST_LOADAVG: a decimal load reading. ws.hostLoad "ignore" sets it to 0;
 //   "real" leaves it unset, so the host's load applies.
+// - XDG_DATA_HOME is the fixture's data directory, the base of the external root.
 // - The built package is installed into the game's node_modules with a package-lock entry, so
-//   the pin guard sees the installed identity equal to the loaded one.
+//   the pin guard sees the installed identity equal to the loaded one. A shared-repository
+//   (external) fixture installs nothing into the checkout.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,6 +28,9 @@ const CLI = join(KIT_ROOT, "dist", "cli.js");
  */
 export function nodeConfig(ws: Workspace): Record<string, unknown> {
   const c = structuredClone(ws.config) as Record<string, Record<string, unknown>>;
+  const identity = c as Record<string, unknown>;
+  identity.app ??= ws.game;
+  identity.name ??= "Fixture";
   const fill = (section: string, defaults: Record<string, unknown>) => {
     c[section] = { ...defaults, ...(c[section] ?? {}) };
     for (const key of Object.keys(c[section]!))
@@ -67,19 +73,19 @@ function installPackage(ws: Workspace): void {
 }
 
 function env(ws: Workspace): Record<string, string> {
-  const base: Record<string, string> = { ...ws.baseEnv(), DELIVERY_KIT_ROOT: ws.workspaceRoot };
+  const base: Record<string, string> = ws.baseEnv();
   if (ws.hostLoad === "ignore") base.DELIVERY_KIT_TEST_LOADAVG = "0";
   return base;
 }
 
 function command(ws: Workspace, words: string[]): Command {
   writeJson(ws.configFile, nodeConfig(ws));
-  installPackage(ws);
-  // Every command is one verb followed by the app.
+  if (!ws.external) installPackage(ws);
   const [verb = "", ...rest] = words;
+  const runner = verb === "run" || verb === "start" ? ws.runnerOptions : [];
   return {
-    argv: [process.execPath, CLI, verb, ws.game, ...rest],
-    cwd: ws.workspaceRoot,
+    argv: [process.execPath, CLI, verb, ws.game, ...rest, ...runner],
+    cwd: ws.coordinationRoot,
     env: env(ws),
   };
 }
@@ -89,13 +95,13 @@ export const nodeImplementation: Implementation = {
   available: existsSync(CLI) ? true : "dist/cli.js is not built; Node cases are pending",
   help: (ws, word) => ({
     argv: [process.execPath, CLI, word],
-    cwd: ws.workspaceRoot,
+    cwd: ws.coordinationRoot,
     env: ws.baseEnv(),
   }),
   command,
   bare: (ws, words) => ({
     argv: [process.execPath, CLI, ...words],
-    cwd: ws.workspaceRoot,
+    cwd: ws.coordinationRoot,
     env: ws.baseEnv(),
   }),
   offer: (ws, branches) =>

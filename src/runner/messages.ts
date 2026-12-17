@@ -1,5 +1,5 @@
-// Delivery events as Coordination Kit messages, sent through the workspace's installed Coordination
-// Kit CLI to the event's app and every `delivery-workspace.json` `notify` address, once each:
+// Delivery events as Coordination Kit messages, sent through the installed Coordination Kit CLI of
+// the resolved root to the event's app and every `--notify` address, once each:
 // `msg send --from delivery-kit --to ADDRESS [--default-role] --key KEY --body-file FILE`. A bare
 // `APP` address carries `--default-role` and reaches the app's default role, since an app can gain
 // roles later; an `APP/ROLE` address reaches that role and goes as written. The runner records
@@ -7,13 +7,10 @@
 // backoff.
 // A usage error (exit 2) or refusal (exit 3) is permanent: the runner parks that message instead.
 // Departures never wait for a send, and shutdown leaves pending messages for the next start.
-// Without `coordination-kit.json`, an installed CLI or a supported version, the runner sends
-// nothing and logs each event.
-import { spawn, spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { spawn } from "node:child_process";
 
 import type { Clock } from "../lib/clock.ts";
-import { isFile } from "../lib/files.ts";
+import { childEnv, type CoordinationKit } from "../lib/coordination.ts";
 import { errorMessage, isoSeconds, SHA_PATTERN } from "../lib/values.ts";
 import { Completion } from "../state/completion.ts";
 import {
@@ -27,82 +24,24 @@ import {
 import {
   enqueueMessage,
   parkMessage,
-  pendingCount,
   type PendingMessage,
   pendingMessages,
   removeMessage,
 } from "../state/outbox.ts";
 import type { BusPaths } from "../state/paths.ts";
 
-export const COORDINATION_KIT_CONFIG = "coordination-kit.json";
-export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
-export const SUPPORTED_RANGE = ">=20.0.0 <21.0.0";
-const SUPPORTED_MAJOR = 20;
 /** The sender address of every delivery message. */
 export const SENDER = "delivery-kit";
 export const RETRY_MIN_SECONDS = 5;
 export const RETRY_MAX_SECONDS = 300;
-const VERSION_TIMEOUT_MS = 30_000;
 const SEND_TIMEOUT_MS = 60_000;
 /** `msg send` exits: a usage error and a refusal with a JSON `{"error": CODE}` stderr line. */
 const EXIT_USAGE = 2;
 const EXIT_REFUSED = 3;
 const ERROR_CODE = /^[a-z0-9][a-z0-9-]{0,63}$/u;
-/** Agent session identity; a send never inherits it, so the store attributes it to the sender. */
-const SESSION_ENV: ReadonlySet<string> = new Set(["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]);
-
-/** The environment of a Coordination Kit child: the runner's, without session identity. */
-export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !SESSION_ENV.has(name)));
-}
-
-/** Whether `version` is a release in the supported range. */
-export function supportedVersion(version: string): boolean {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/u.exec(version);
-  return match !== null && Number(match[1]) === SUPPORTED_MAJOR;
-}
-
-/** The usable Coordination Kit CLI, or why messaging is off. */
-export type Messaging =
-  { readonly cli: string; readonly version: string } | { readonly off: string };
 
 function firstLine(text: string): string {
   return text.trim().split("\n")[0]?.slice(0, 200) ?? "";
-}
-
-/** Check the workspace's Coordination Kit once: its configuration, CLI and version. */
-export function detectCoordinationKit(env: NodeJS.ProcessEnv, root: string): Messaging {
-  if (!isFile(join(root, COORDINATION_KIT_CONFIG))) {
-    return { off: `${COORDINATION_KIT_CONFIG} absent` };
-  }
-  const cli = join(root, COORDINATION_KIT_CLI);
-  if (!isFile(cli)) {
-    return { off: `${COORDINATION_KIT_CLI} absent` };
-  }
-  const result = spawnSync(process.execPath, [cli, "--root", root, "--version", "--json"], {
-    cwd: root,
-    encoding: "utf8",
-    env: childEnv(env),
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: VERSION_TIMEOUT_MS,
-  });
-  if (result.status !== 0) {
-    const cause = result.error?.message ?? firstLine(result.stderr ?? "");
-    return { off: `version check exited ${String(result.status)}: ${cause}` };
-  }
-  let version: unknown;
-  try {
-    version = (JSON.parse(result.stdout) as { version?: unknown }).version;
-  } catch {
-    version = undefined;
-  }
-  if (typeof version !== "string") {
-    return { off: "version check reported no version" };
-  }
-  if (!supportedVersion(version)) {
-    return { off: `version ${version} is outside ${SUPPORTED_RANGE}` };
-  }
-  return { cli, version };
 }
 
 /** A send Coordination Kit refused for good: retrying the same key cannot succeed. */
@@ -251,16 +190,15 @@ interface MessagesOptions {
   readonly paths: BusPaths;
   /** The app checkout, for the work range. */
   readonly repo: string;
-  /** The workspace root holding `coordination-kit.json` and the installed CLI. */
-  readonly root: string;
-  /** Workspace-wide recipients in addition to the app itself. */
+  /** The Coordination Kit whose CLI sends each message. */
+  readonly kit: CoordinationKit;
+  /** Recipients in addition to the app itself. */
   readonly notify: readonly string[];
   readonly clock: Clock;
   readonly env: NodeJS.ProcessEnv;
   readonly log: (line: string) => void;
   /** The resident's shutdown signal; the send loop runs only with one. */
   readonly signal?: AbortSignal;
-  readonly detect?: () => Messaging;
   readonly send?: (cli: string) => Send;
 }
 
@@ -269,7 +207,7 @@ export class DeliveryMessages {
   readonly #options: MessagesOptions;
   readonly #ids = new Set<string>();
   readonly #completion: Completion;
-  #messaging: Messaging | undefined;
+  #opened = false;
   #dirty = false;
   #wake: (() => void) | undefined;
   /** The send loop, while one runs; shutdown never awaits it. */
@@ -285,27 +223,19 @@ export class DeliveryMessages {
     return [...new Set([this.#options.appId, ...this.#options.notify])];
   }
 
-  /** Check Coordination Kit once, at runner start, and start the send loop when it is usable. */
+  /** Start the send loop once, at runner start. */
   open(): void {
-    if (this.#messaging !== undefined) {
+    if (this.#opened) {
       return;
     }
-    const { env, log, paths, root, signal } = this.#options;
-    const messaging = (this.#options.detect ?? (() => detectCoordinationKit(env, root)))();
-    this.#messaging = messaging;
-    if ("off" in messaging) {
-      log(`bus: Coordination Kit messaging off (${messaging.off}); events are logged only`);
-      const pending = pendingCount(paths);
-      if (pending !== 0) {
-        log(`bus: ${String(pending)} pending messages stay in the outbox until messaging is on`);
-      }
-      return;
-    }
-    log(
-      `bus: Coordination Kit ${messaging.version} messaging on; recipients ${this.recipients().join(", ")}`,
-    );
+    this.#opened = true;
+    const { env, kit, log, signal } = this.#options;
+    const recipients = this.recipients().join(", ");
+    log(`bus: Coordination Kit ${kit.version} messaging on; recipients ${recipients}`);
     if (signal !== undefined) {
-      const send = (this.#options.send ?? ((cli) => cliSend({ cli, env, root })))(messaging.cli);
+      const send = (this.#options.send ?? ((cli) => cliSend({ cli, env, root: kit.root })))(
+        kit.cli,
+      );
       this.delivering = this.#deliver(send, signal).catch((error: unknown) => {
         log(`bus: message delivery stopped (${errorMessage(error)}); operator review required`);
       });
@@ -336,10 +266,6 @@ export class DeliveryMessages {
       this.#ids.add(id);
       this.#completion.record(event);
       const body = formatLine(event);
-      if (this.#messaging === undefined || "off" in this.#messaging) {
-        log(`bus: event not sent: ${body.trimEnd()}`);
-        return true;
-      }
       log(`bus: event ${body.trimEnd()}`);
       for (const to of this.recipients()) {
         enqueueMessage(paths, messageKey(id, to), body);

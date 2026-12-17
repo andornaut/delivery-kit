@@ -47,9 +47,9 @@ interface Installation {
   readonly identity: PinIdentity;
 }
 
-/** Resolve the workspace archive selection, or the existing app-local npm installation. */
-export function deliveryInstallation(workspace: string, repo: string): Installation {
-  const manifestPath = join(workspace, "tool-pins.json");
+/** Resolve the app checkout's archive pin in `tool-pins.json`, or its npm installation. */
+export function deliveryInstallation(repo: string): Installation {
+  const manifestPath = join(repo, "tool-pins.json");
   if (lstatSync(manifestPath, { throwIfNoEntry: false }) !== undefined) {
     const manifest: unknown = JSON.parse(readFileSync(manifestPath, "utf8"));
     if (!isRecord(manifest) || manifest.schema !== 1 || !isRecord(manifest.packages)) {
@@ -70,7 +70,7 @@ export function deliveryInstallation(workspace: string, repo: string): Installat
       ) {
         throw new Error(`${manifestPath}: invalid Delivery Kit archive pin`);
       }
-      const scope = join(realpathSync(workspace), "node_modules", "@andornaut");
+      const scope = join(realpathSync(repo), "node_modules", "@andornaut");
       const release = join(scope, ".ck-tools", "delivery-kit", pin.sha256);
       const installed = join(release, "package");
       const cliPath = join(installed, "dist", "cli.js");
@@ -121,8 +121,8 @@ export function deliveryInstallation(workspace: string, repo: string): Installat
   };
 }
 
-export function installedIdentity(repo: string, workspace = repo): PinIdentity {
-  return deliveryInstallation(workspace, repo).identity;
+export function installedIdentity(repo: string): PinIdentity {
+  return deliveryInstallation(repo).identity;
 }
 
 /** The running code: its embedded version, startup bundle digest and metadata. */

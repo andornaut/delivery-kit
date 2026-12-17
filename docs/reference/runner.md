@@ -8,8 +8,8 @@ authorized one-off against exact local main. The resident executes deliveries.
 
 ## Delivery messages
 
-The runner sends each delivery event as a Coordination Kit message through the workspace's
-installed CLI. It runs the running Node binary with the CLI file and an argument array, without
+The runner sends each delivery event as a Coordination Kit message through the installed CLI at
+the Coordination Kit root. It runs the running Node binary with the CLI file and an argument array, without
 a shell:
 
 ```sh
@@ -18,21 +18,20 @@ node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
 ```
 
 Each app address carries `--default-role` and reaches that app's default role, because an app can
-gain roles later. A `notify` address that names a role
-([Workspace configuration](configuration.md#workspace-configuration)) goes as written, without
+gain roles later. A `--notify` address that names a role
+([Message recipients](commands.md#message-recipients)) goes as written, without
 `--default-role`.
 
 The message uses the default queue intent. The child inherits the runner's environment without
 the agent session variables `CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID`, so the store
 attributes each message to the `delivery-kit` sender alone.
 
-- **Detection:** at startup the runner checks once that `<root>/coordination-kit.json` exists,
-  that the CLI file exists and that `--root <root> --version --json` reports a `version` in
-  `>=20.0.0 <21.0.0`. It logs `bus: Coordination Kit VERSION messaging on; recipients ...`.
-  Otherwise it logs `bus: Coordination Kit messaging off (REASON); events are logged only` once
-  and sends nothing until the next start.
-- **Recipients:** the event's app ID and each address in the workspace
-  [`notify`](configuration.md#workspace-configuration) list, once each, so a `notify` entry equal
+- **Startup:** messaging is always on. Before the runner starts, the command checks that the CLI
+  file exists and that `--root <root> --version --json` reports a `version` in
+  `>=20.0.0 <21.0.0`, and resolves the app with `role list`; otherwise it exits without starting
+  ([Commands](commands.md)). The runner logs
+  `bus: Coordination Kit VERSION messaging on; recipients ...`.
+- **Recipients:** the app and each `--notify` address, once each, so a `--notify` address equal
   to the app ID adds no second send. There is no worker-parent routing.
 - **Keys:** one message per (event, recipient). The key is the event ID, a colon and the address
   with any `/` replaced by `.`, for example `ID:games-workspace`. Coordination
@@ -44,8 +43,7 @@ attributes each message to the `delivery-kit` sender alone.
   first and retries a failed key after 5 seconds, doubling to at most 300 seconds. A send
   interrupted by a crash or shutdown is retried with the same key at the next start, so it never
   duplicates a message. Deliveries never wait for a send, and `stop` and drain never wait
-  for pending messages. `status` reports the count as `outbox_pending`. While messaging is off,
-  pending files stay in place.
+  for pending messages. `status` reports the count as `outbox_pending`.
 - **Exit codes:** `msg send` exit 0 means stored, or a duplicate when stdout reports
   `"duplicate": true`. Exit 2 (usage error) and exit 3 (refused, with one stderr line
   `{"error": CODE}` such as `unknown-recipient`, `id-conflict`, `body-too-large` or
@@ -59,8 +57,7 @@ attributes each message to the `delivery-kit` sender alone.
   reports the parked count as `outbox_parked`, which never holds back `idle` or `drained`. To
   retry after fixing the cause, move `parked/<key>.json` back to `outbox/<key>.json` and remove
   `parked/<key>.cause`; the runner sends it at its next start or when the send loop next wakes.
-- **Log:** each event is also one `runner.log` line: `bus: event JSON` when messaging is on, or
-  `bus: event not sent: JSON` when it is off. Send outcomes are logged as
+- **Log:** each event is also one `runner.log` line, `bus: event JSON`. Send outcomes are logged as
   `bus: message KEY to ADDRESS sent`, `already stored`, `not sent (CAUSE); retrying in N s` or
   `parked: CODE`, where `CODE` is the refusal code or `exit N` without one. A refusal the runner
   cannot park is logged as `refused (CODE) but not parked (CAUSE); retrying in N s`.
@@ -147,11 +144,11 @@ in the resident's environment.
   being `signal` or `none`. It exits 0 when the runner stopped with both locks free,
   or when no runner was running (`method` `none`, `pid` null). On a timeout, or when the PID does
   not hold the identity, it exits 1 and leaves the runner running and untouched.
-- `start APP` exits 1 and starts nothing while either lock is held or the
-  legacy outbox check fails. It spawns the running Node binary
-  directly with the app's installed Delivery Kit CLI as `run APP`, detached in its own
-  session from the app checkout with `DELIVERY_KIT_ROOT` set and stdout and stderr appended to
-  `bus/runner.out`, creating its parent directory if needed. It waits up to 30 s for both locks,
+- `start APP [--notify ADDR]...` exits 1 and starts nothing while either lock is held or the
+  legacy outbox check fails. It spawns the running Node binary directly with the running
+  Delivery Kit CLI as `run APP --root ROOT`, passing the absolute Coordination Kit root and the
+  same `--notify` values as flags, detached in its own session from the app checkout with stdout
+  and stderr appended to `bus/runner.out`, creating its parent directory if needed. It waits up to 30 s for both locks,
   a current identity and a `runner.json` naming that PID, then prints `{schema, appId, pid, method, status}`, where
   `method` is `spawn` and `status` is `{running, idle}`. A runner
   that does not come up, or exits first, exits 1.
@@ -187,7 +184,7 @@ fields remain null in new runner records.
   loaded version, CLI digest and integrity with the current install. On a
   mismatch it logs, emits a deduplicated `pin-mismatch` event and continues on
   the loaded code until a controlled idle replacement.
-- Workspace archive installs use the Delivery Kit entry from `tool-pins.json`
+- Archive installs use the Delivery Kit entry from the app checkout's `tool-pins.json`
   and the local installed selection. The runner
   records the declared archive digest as `sha256-<hex>` after checking it
   against the installed archive. It refuses new deliveries after the selected
@@ -195,7 +192,7 @@ fields remain null in new runner records.
 
 ## Retired selected admission
 
-Before using ordinary startup in a previously enrolled workspace, finish the
+Before using ordinary startup in a previously enrolled checkout, finish the
 owner-controlled offline retirement and preserve its historical records. The
 CLI refuses dispatch while a Delivery Kit admission pin remains.
 
@@ -228,7 +225,7 @@ while CI or deployment for a newer push is pending or failed.
 }
 ```
 
-- `installed` reads the workspace archive selection or the app-local npm
+- `installed` reads the app checkout's archive selection or its npm
   installation independently of the package running the status command.
   Missing, unreadable or invalid evidence is null.
 - `resident` uses the startup pin capture bound into `runner.identity.json`, including its

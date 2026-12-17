@@ -14,19 +14,17 @@ const LOADED = {
   version: "8.3.0",
 };
 
-it("resolves a workspace archive for a nested app and refuses an altered archive", () => {
-  const workspace = mkdtempSync(join(tmpdir(), "delivery-archive-pin-"));
-  const repo = join(workspace, "app");
+it("resolves the app checkout's archive pin and refuses an altered archive", () => {
+  const repo = mkdtempSync(join(tmpdir(), "delivery-archive-pin-"));
   try {
     const archive = "selected archive";
     const sha256 = createHash("sha256").update(archive).digest("hex");
-    const scope = join(workspace, "node_modules", "@andornaut");
+    const scope = join(repo, "node_modules", "@andornaut");
     const selection = join(".ck-tools", "delivery-kit", sha256, "package");
     const installed = join(scope, selection);
     const cliPath = join(installed, "dist", "cli.js");
     const archivePath = join(installed, "..", "archive.tgz");
     mkdirSync(join(installed, "dist"), { recursive: true });
-    mkdirSync(repo);
     symlinkSync(selection, join(scope, "delivery-kit"));
     writeFileSync(archivePath, archive);
     writeFileSync(cliPath, "export {};\n");
@@ -36,7 +34,7 @@ it("resolves a workspace archive for a nested app and refuses an altered archive
       JSON.stringify({ name: "@andornaut/delivery-kit", version: LOADED.version }),
     );
     writeFileSync(
-      join(workspace, "tool-pins.json"),
+      join(repo, "tool-pins.json"),
       JSON.stringify({
         packages: {
           "@andornaut/delivery-kit": {
@@ -50,18 +48,18 @@ it("resolves a workspace archive for a nested app and refuses an altered archive
       }),
     );
 
-    const selectionResult = deliveryInstallation(workspace, repo);
+    const selectionResult = deliveryInstallation(repo);
     expect(selectionResult).toMatchObject({
       archive: true,
       cliPath,
       identity: { integrity: `sha256-${sha256}`, sourceCommit: LOADED.sourceCommit },
     });
     writeFileSync(archivePath, "altered archive");
-    expect(() => deliveryInstallation(workspace, repo)).toThrow("does not match its archive pin");
-    rmSync(join(workspace, "tool-pins.json"));
-    expect(() => deliveryInstallation(workspace, workspace)).toThrow("has no Delivery Kit pin");
+    expect(() => deliveryInstallation(repo)).toThrow("does not match its archive pin");
+    rmSync(join(repo, "tool-pins.json"));
+    expect(() => deliveryInstallation(repo)).toThrow("has no Delivery Kit pin");
   } finally {
-    rmSync(workspace, { force: true, recursive: true });
+    rmSync(repo, { force: true, recursive: true });
   }
 });
 

@@ -5,9 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
 import { readDeliveryControl } from "../state/control.ts";
-import { makeFixture, writeFixtureJson } from "../testing/fixtures.ts";
+import { fixtureApp, makeFixture } from "../testing/fixtures.ts";
 import { controlReason, DEFAULT_RESUME_REASON } from "./control.ts";
-import { appLayout, loadLayout } from "./game.ts";
 
 const GAME = "archies-dog-walks";
 
@@ -16,19 +15,19 @@ async function run(root: string, ...argv: string[]) {
   let err = "";
   const code = await main(
     {
-      cwd: "/nonexistent",
+      cwd: root,
       env: {},
       err: (text) => (err += text),
       out: (text) => (out += text),
     },
-    ["--root", root, ...argv],
+    argv,
   );
   return { code, err, out };
 }
 
 function fixture() {
-  const { root } = makeFixture();
-  const store = { dir: appLayout(loadLayout(root), GAME).busDir };
+  const { repos, root } = makeFixture();
+  const store = { dir: fixtureApp(repos[GAME]).busDir };
   return { file: join(store.dir, "delivery-control.json"), root, store };
 }
 
@@ -78,19 +77,16 @@ describe("pause and resume", () => {
     expect(readDeliveryControl(test.store).desired.reason).toBe("window open");
   });
 
-  it("writes single-app control under the default state root", async () => {
-    const root = join(makeFixture().base, GAME);
-    writeFixtureJson(join(root, "delivery-workspace.json"), {
-      schema: 1,
-      timezone: "UTC",
-      apps: { [GAME]: { name: "Archie", path: "." } },
-    });
-    expect((await run(root, "pause")).code).toBe(2);
-    expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
+  it("writes control under .delivery-kit/bus in the checkout", async () => {
+    const { repos, root } = makeFixture();
+    const repo = repos[GAME];
+    expect((await run(root, "pause", GAME)).code).toBe(2);
+    expect(existsSync(join(repo, ".delivery-kit"))).toBe(false);
     expect((await run(root, "pause", GAME, "--reason", "hold")).code).toBe(0);
-    expect(
-      readDeliveryControl({ dir: join(root, ".delivery-kit", "apps", GAME, "bus") }).desired,
-    ).toMatchObject({ requester: null, state: "paused" });
+    expect(readDeliveryControl({ dir: join(repo, ".delivery-kit", "bus") }).desired).toMatchObject({
+      requester: null,
+      state: "paused",
+    });
   });
 
   it("increments revisions on explicit updates and refuses to overwrite a corrupt pause", async () => {

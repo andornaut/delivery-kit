@@ -1,22 +1,24 @@
-// Test fixtures for the bus: a scratch delivery workspace whose game is a real Git checkout with a
-// bare origin, fake docker and gh children, recorded events and a manual clock.
+// Test fixtures for the bus: a scratch app that is a real Git checkout with a bare origin, fake
+// docker and gh children, recorded events and a manual clock.
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { appLayout, type Layout, loadLayout } from "../commands/game.ts";
+import type { DeliveryApp } from "../lib/app.ts";
 import type { Clock } from "../lib/clock.ts";
 import { type Exec, type ExecResult, type ExecSpec, spawnExec } from "../lib/exec.ts";
 import { type ProjectConfig, validateProjectConfig } from "../lib/project-config.ts";
-import type { DeliveryApp } from "../lib/workspace.ts";
 import { type BusContext, busContext, type Events } from "../runner/context.ts";
 import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "../runner/post-push/remote-deploy.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import type { RunnerStarted } from "../state/events.ts";
-import { makeFixture, projectConfig } from "./fixtures.ts";
+import { fixtureApp, makeFixture, projectConfig } from "./fixtures.ts";
 
 export const GAME = "archies-dog-walks";
+
+/** A Coordination Kit for contexts that never send: they have no send loop. */
+export const TEST_KIT = { cli: "/nonexistent/cli.js", root: "/nonexistent", version: "20.0.0" };
 
 // Commits in fixtures need an identity; children inherit it from the environment.
 Object.assign(process.env, {
@@ -300,7 +302,8 @@ export function gateDocker(fake: GateFake = {}): FakeChild {
 
 export interface TestGame {
   readonly base: string;
-  readonly layout: Layout;
+  /** The Coordination Kit root, listing the game. */
+  readonly root: string;
   readonly game: DeliveryApp;
   readonly config: ProjectConfig;
   readonly origin: string;
@@ -311,11 +314,12 @@ export interface TestGame {
 export function makeGame(
   overrides: (config: Record<string, Record<string, unknown>>) => void = () => undefined,
 ): TestGame {
-  const { base, root } = makeFixture();
+  const { base, repos, root } = makeFixture();
   const config = projectConfig() as Record<string, Record<string, unknown>>;
   overrides(config);
-  const layout = loadLayout(root);
-  const game = appLayout(layout, GAME);
+  // Gate cases use the checkout itself as the gate source, which may hold only tracked files, so
+  // the bus stays outside it.
+  const game = { ...fixtureApp(repos[GAME]), busDir: join(base, "bus") };
   writeFileSync(game.configFile, `${JSON.stringify(config, null, 2)}\n`);
   const origin = join(base, "origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -339,7 +343,7 @@ export function makeGame(
       state: "enabled",
     },
   );
-  return { base, config: validateProjectConfig(config), game, layout, origin, repo: game.repo };
+  return { base, config: validateProjectConfig(config), game, origin, repo: game.repo, root };
 }
 
 export interface ContextParts {
@@ -367,7 +371,7 @@ export function testContext(
       log: (line) => lines.push(line),
       ...(parts.startCi === undefined ? {} : { startCi: parts.startCi }),
     },
-    test.layout,
+    { kit: TEST_KIT, notify: [] },
     test.game,
     test.config,
   );

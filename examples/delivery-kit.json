@@ -1,5 +1,7 @@
 {
   "schema": 1,
+  "app": "catalog",
+  "name": "Catalog",
   "git": { "main": "main", "remote": "origin", "github": "owner/catalog" },
   "schedule": { "minutes": ["00"], "timezone": "America/Toronto" },
   "gate": {

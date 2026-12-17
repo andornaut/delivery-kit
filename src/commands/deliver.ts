@@ -6,7 +6,7 @@ import { spawnExec } from "../lib/exec.ts";
 import { errorMessage } from "../lib/values.ts";
 import { captureRequest } from "../runner/departure/requests.ts";
 import { busPaths } from "../state/paths.ts";
-import { resolveCommand } from "./game.ts";
+import { option, resolveCommand } from "./app.ts";
 import { commandUsage } from "./spec.ts";
 
 export const deliver: Handler = async (io, root, args) => {
@@ -14,7 +14,7 @@ export const deliver: Handler = async (io, root, args) => {
   if (typeof resolved === "number") {
     return resolved;
   }
-  const { key } = resolved.values;
+  const key = option(resolved.values, "key");
   if (typeof key !== "string") {
     io.err(`delivery-kit: deliver requires --key KEY\n${commandUsage("deliver")}\n`);
     return EXIT_USAGE;

@@ -13,7 +13,7 @@ const DELIVERY_REFERENCE =
   /^andornaut\/delivery-kit\/\.github\/(?:actions|workflows)\/[^@]+(?:@(.*))?$/iu;
 
 /** Check reusable workflow and action calls in the app's hosted workflows. */
-export function hostedPinProblems(workspace: string, repo: string): string[] {
+export function hostedPinProblems(repo: string): string[] {
   const directory = join(repo, ".github", "workflows");
   let names: string[];
   try {
@@ -54,7 +54,7 @@ export function hostedPinProblems(workspace: string, repo: string): string[] {
   if (references.length === 0) {
     return problems;
   }
-  const source = installedIdentity(repo, workspace).sourceCommit;
+  const source = installedIdentity(repo).sourceCommit;
   if (source === null) {
     return [...problems, `${repo}: installed Delivery Kit has no exact SOURCE_COMMIT`];
   }

@@ -1,11 +1,12 @@
 // Delivery events as Coordination Kit messages: the runner.started identity, sends to the app and
-// `notify` recipients with `--default-role` on each bare `APP` and per-recipient keys, retries
-// without duplicates, resumption of pending messages, parking of a refused recipient's message, no
-// sends without coordination-kit.json or a supported version, a stop that never waits for a send,
-// no session environment in the child, and refusal of an unmigrated 6.0 outbox. The fake
-// Coordination Kit CLI sits at the workspace's node_modules path.
+// `--notify` recipients with `--default-role` on each bare `APP` and per-recipient keys, retries
+// without duplicates, resumption of pending messages, parking of a refused recipient's message, a
+// stop that never waits for a send, options that `start` passes to the detached runner, no
+// session environment in the child, refusal of an unmigrated 6.0 outbox, and refusal to run or
+// report without a usable Coordination Kit or a resolvable app. The fake Coordination Kit CLI sits
+// at the coordination root's node_modules path.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
@@ -54,12 +55,6 @@ async function status(ws: Workspace): Promise<Record<string, unknown>> {
   return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
-/** Add workspace-wide recipients to delivery-workspace.json. */
-function notify(ws: Workspace, addresses: string[]): void {
-  const path = join(ws.workspaceRoot, "delivery-workspace.json");
-  writeJson(path, { ...JSON.parse(readFileSync(path, "utf8")), notify: addresses });
-}
-
 suite("messages", () => {
   const workspace = workspaces();
 
@@ -88,14 +83,14 @@ suite("messages", () => {
     });
   });
 
-  contract("each event reaches the app and every notify address once per key", async () => {
+  contract("each event reaches the app and every --notify address once per key", async () => {
     const ws = workspace();
     idle(ws);
     ws.config.schedule = { minutes: ["00"], timezone: "America/Toronto" };
     ws.config.reports = { scheduledTicks: true };
     impl.offer(ws, []);
-    // The app's own ID in `notify` adds no second send to the app.
-    notify(ws, ["games-workspace", ws.game, "games-workspace/game-coordinator"]);
+    // The app's own ID and a repeated address add no second send.
+    ws.notify(["games-workspace", ws.game, "games-workspace/game-coordinator", "games-workspace"]);
     ws.installCoordinationKit();
     ws.env = { ...ws.env, CLAUDE_CODE_SESSION_ID: "session", CODEX_THREAD_ID: "thread" };
     const recipients = [ws.game, "games-workspace", "games-workspace/game-coordinator"];
@@ -121,7 +116,8 @@ suite("messages", () => {
       });
     }
     const calls = ws.coordinationKitCalls();
-    expect(calls[0]!.args).toEqual(["--root", ws.workspaceRoot, "--version", "--json"]);
+    expect(calls[0]!.args).toEqual(["--root", ws.coordinationRoot, "--version", "--json"]);
+    expect(calls[1]!.args).toEqual(["--root", ws.coordinationRoot, "role", "list"]);
     expect(calls.filter((call) => call.args.includes("--version"))).toHaveLength(1);
     for (const call of calls) expect(call.session).toEqual([]);
     const tick = ws.events().find((event) => event.type === "scheduled-delivery-status")!;
@@ -211,7 +207,7 @@ suite("messages", () => {
       const ws = workspace();
       idle(ws);
       const missing = "games-workspace/missing";
-      notify(ws, [missing]);
+      ws.notify([missing]);
       ws.installCoordinationKit({ refuse: { [missing]: "unknown-recipient" } });
       const runner = start(ws);
       let delivered = "";
@@ -259,117 +255,133 @@ suite("messages", () => {
 
   contract.each([
     {
-      case: "without coordination-kit.json",
-      version: "20.0.0",
-      config: false,
-      reason: "coordination-kit.json absent",
+      case: "without an installed Coordination Kit",
+      setup: (ws: Workspace) =>
+        rmSync(join(ws.coordinationRoot, "node_modules"), { force: true, recursive: true }),
+      code: EXIT_INVALID,
+      stderr: "delivery-kit: Coordination Kit is not installed",
     },
     {
       case: "with Coordination Kit 19",
-      version: "19.0.0",
-      config: true,
-      reason: "version 19.0.0 is outside >=20.0.0 <21.0.0",
+      setup: (ws: Workspace) => ws.installCoordinationKit({ version: "19.0.0" }),
+      code: EXIT_INVALID,
+      stderr: "delivery-kit: Coordination Kit 19.0.0 is outside >=20.0.0 <21.0.0",
     },
-  ])("nothing is sent $case and each event is logged", async ({ config, reason, version }) => {
+    {
+      case: "without coordination-kit.json",
+      setup: (ws: Workspace) => ws.installCoordinationKit({}, false),
+      code: EXIT_REFUSED,
+      stderr: '"error": "config-missing"}',
+    },
+    {
+      case: "for an app Coordination Kit does not list",
+      setup: (ws: Workspace) => ws.listApps({ other: ws.repo }),
+      code: EXIT_REFUSED,
+      stderr: '"error": "unknown-app"}',
+    },
+    {
+      case: "for an app without a path",
+      setup: (ws: Workspace) => ws.listApps({ [ws.game]: null }),
+      code: EXIT_REFUSED,
+      stderr: '"error": "app-path-missing"}',
+    },
+  ])("run and status refuse $case before touching state", async ({ code, setup, stderr }) => {
     const ws = workspace();
     idle(ws);
-    ws.config.schedule = { minutes: ["00"], timezone: "America/Toronto" };
-    ws.config.reports = { scheduledTicks: true };
-    impl.offer(ws, []);
-    ws.installCoordinationKit({ version }, config);
-    const runner = await startRunnerAt(ws, at(59, 58), 30);
-    try {
-      await runner.until(() => types(ws).includes("scheduled-delivery-status"));
-    } finally {
-      await runner.stop();
+    setup(ws);
+    const before = ws.list();
+    for (const command of [impl.run(ws), impl.status(ws)]) {
+      const result = await execute(command);
+      expect(result).toMatchObject({ code, stdout: "" });
+      expect(result.stderr).toContain(stderr);
     }
-    const output = runner.output().stdout;
-    const off = `bus: Coordination Kit messaging off (${reason}); events are logged only`;
-    expect(output.split(off)).toHaveLength(2);
-    expect(output).toMatch(
-      /^bus: event not sent: \{"schema":1,.*"type":"scheduled-delivery-status"/mu,
-    );
-    expect(output).not.toMatch(/^bus: event \{/mu);
     expect(sends(ws)).toEqual([]);
-    expect(ws.coordinationKitCalls()).toHaveLength(config ? 1 : 0);
-    expect(ws.exists("outbox")).toBe(false);
-    expect(ws.exists("events.jsonl")).toBe(false);
-    const report = await status(ws);
-    expect(report).toMatchObject({ drained: true, outbox_pending: 0, reporter_blockers: [] });
-    for (const field of ["events", "coordination_kit", "coordinator_cli", "observer_adoption"]) {
-      expect(report).not.toHaveProperty(field);
-    }
+    expect(ws.list()).toEqual(before);
+    expect(ws.calls()).toEqual([]);
   });
 
-  contract("stop never waits for a send, and the next start resumes it", async () => {
-    const ws = workspace();
-    ws.config = {
-      schema: 1,
-      git: { main: "main", remote: "origin", github: "" },
-      schedule: { minutes: ["00"], timezone: "UTC" },
-      gate: { image: "unused", install: "", steps: [] },
-      resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
-      deploy: { mode: "none", skipPattern: "" },
-      reports: {},
-    };
-    ws.setClock(at(1), 1);
-    ws.installCoordinationKit({ hang: 300 });
-    const pids = (): number[] => ws.coordinationKitCalls().map((call) => call.pid);
-    try {
-      const started = await cli(ws, ["start"]);
-      expect(started.code, started.stderr).toBe(0);
-      const deadline = Date.now() + 60_000;
-      while (sends(ws).length === 0 && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-      expect(sends(ws)).toHaveLength(1);
-      const before = Date.now();
-      const stopped = await cli(ws, ["stop", "--timeout", "120"]);
-      expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
-      expect(JSON.parse(stopped.stdout)).toMatchObject({ locksFree: true, stopped: true });
-      expect(Date.now() - before).toBeLessThan(60_000);
-      expect(ws.coordinationKitStore()).toEqual({});
-      expect(await status(ws)).toMatchObject({ drained: true, outbox_pending: 1 });
-      for (const pid of pids()) {
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // Already gone.
+  contract(
+    "stop never waits for a send, the next start resumes it, and start passes its options",
+    async () => {
+      const ws = workspace();
+      ws.config = {
+        schema: 1,
+        git: { main: "main", remote: "origin", github: "" },
+        schedule: { minutes: ["00"], timezone: "UTC" },
+        gate: { image: "unused", install: "", steps: [] },
+        resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
+        deploy: { mode: "none", skipPattern: "" },
+        reports: {},
+      };
+      ws.setClock(at(1), 1);
+      ws.installCoordinationKit({ hang: 300 });
+      ws.notify(["games-workspace"]);
+      const pids = (): number[] => ws.coordinationKitCalls().map((call) => call.pid);
+      try {
+        const started = await cli(ws, ["start"]);
+        expect(started.code, started.stderr).toBe(0);
+        const deadline = Date.now() + 60_000;
+        while (sends(ws).length === 0 && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
         }
-      }
+        expect(sends(ws)).toHaveLength(1);
+        const before = Date.now();
+        const stopped = await cli(ws, ["stop", "--timeout", "120"]);
+        expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
+        expect(JSON.parse(stopped.stdout)).toMatchObject({ locksFree: true, stopped: true });
+        expect(Date.now() - before).toBeLessThan(60_000);
+        expect(ws.coordinationKitStore()).toEqual({});
+        expect(await status(ws)).toMatchObject({ drained: true, outbox_pending: 2 });
+        for (const pid of pids()) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            // Already gone.
+          }
+        }
 
-      ws.coordinationKit({});
-      const again = await cli(ws, ["start"]);
-      expect(again.code, again.stderr).toBe(0);
-      const resumed = Date.now() + 60_000;
-      while (Object.keys(ws.coordinationKitStore()).length < 2 && Date.now() < resumed) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-      const final = await cli(ws, ["stop", "--timeout", "120"]);
-      expect(final.code, final.stdout + final.stderr).toBe(0);
-    } finally {
-      for (const pid of pids()) {
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          // Already gone.
+        ws.coordinationKit({});
+        const again = await cli(ws, ["start"]);
+        expect(again.code, again.stderr).toBe(0);
+        const resumed = Date.now() + 60_000;
+        while (
+          (Object.keys(ws.coordinationKitStore()).length < 4 || ws.list("outbox").length > 0) &&
+          Date.now() < resumed
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        const final = await cli(ws, ["stop", "--timeout", "120"]);
+        expect(final.code, final.stdout + final.stderr).toBe(0);
+      } finally {
+        for (const pid of pids()) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            // Already gone.
+          }
+        }
+        if (ws.exists("runner.identity.json")) {
+          try {
+            process.kill(Number(ws.readJson("runner.identity.json").pid), "SIGKILL");
+          } catch {
+            // Already gone.
+          }
         }
       }
-      if (ws.exists("runner.identity.json")) {
-        try {
-          process.kill(Number(ws.readJson("runner.identity.json").pid), "SIGKILL");
-        } catch {
-          // Already gone.
-        }
+      const started = ws.events().filter((event) => event.type === "runner.started");
+      expect(started).toHaveLength(2);
+      // The detached runners received --coordination-root and --notify from start.
+      expect(Object.keys(ws.coordinationKitStore()).sort()).toEqual(
+        started
+          .flatMap((event) => [ws.game, "games-workspace"].map((to) => key(String(event.id), to)))
+          .sort(),
+      );
+      for (const call of ws.coordinationKitCalls()) {
+        expect(call.args.slice(0, 2)).toEqual(["--root", ws.coordinationRoot]);
       }
-    }
-    const started = ws.events().filter((event) => event.type === "runner.started");
-    expect(started).toHaveLength(2);
-    expect(Object.keys(ws.coordinationKitStore()).sort()).toEqual(
-      started.map((event) => key(String(event.id), ws.game)).sort(),
-    );
-    expect(ws.list("outbox")).toEqual([]);
-  });
+      expect(ws.list("outbox")).toEqual([]);
+    },
+  );
 
   contract("both startup paths refuse an unmigrated outbox before writing bus state", async () => {
     const ws = workspace();

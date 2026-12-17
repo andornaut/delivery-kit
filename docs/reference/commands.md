@@ -1,82 +1,99 @@
 # Commands
 
 The `delivery-kit` CLI manages delivery runners, configuration checks, status and delivery
-requests. Every command is one verb followed by its `APP` positional, the app ID from
-`delivery-workspace.json`.
+requests. Every command is one verb followed by its `APP` positional, a Coordination Kit app ID.
+There is no all-apps form; a caller that manages several apps runs one command per app.
 
-Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, then
-`DELIVERY_KIT_ROOT`, then the working directory. Supply `--root` at most once, before the
-`--` option terminator. The workspace configuration determines which
-[authorization rules](#app-mode-authorization) apply.
+Delivery Kit requires Coordination Kit 20. Each command resolves the Coordination Kit root from
+`--root DIR` or `--root=DIR`, then a nonempty `COORDINATION_KIT_ROOT`, then the working
+directory, the same order the Coordination Kit CLI uses. Supply `--root` at most once, before the
+`--` option terminator. The command then runs
+`<root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root>`, first with
+`--version --json` and then with `role list`, and takes the app's checkout from the `path` of
+its `apps[]` entry. See [Configuration](configuration.md) for where each app keeps its
+`delivery-kit.json` and bus.
 
-- `status` and `check` cover every configured app when `APP` is omitted.
-- `deliver`, `pause`, `resume`, `start`, `stop` and `run` require `APP` even when the workspace
-  contains one app. Omission is a usage error (exit 2).
-
-| Command                          | Purpose                                                                                                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `status [APP]`                   | Read-only runner identity, singleton, idle and drain report as one JSON line, for one app or every app.                   |
-| `check [APP]`                    | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity. |
-| `deliver APP --key KEY`          | Record a user-authorized one-off delivery of the current local `main` HEAD. The runner performs it.                       |
-| `pause APP --reason TEXT`        | Persist paused delivery control with its reason.                                                                          |
-| `resume APP [--reason TEXT]`     | Persist enabled delivery control with its reason.                                                                         |
-| `start APP`                      | Start one detached resident runner for the app.                                                                           |
-| `stop APP [--timeout SECONDS]`   | Wait until the app's runner is idle and drained, then stop it by signal.                                                  |
-| `run APP`                        | The resident runner for one app, in the foreground.                                                                       |
-| `help`, `--help`, `--version`    | Usage and version.                                                                                                        |
-| `COMMAND --help`, `help COMMAND` | Show the syntax and purpose of one command.                                                                               |
+| Command                          | Purpose                                                                                             |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `status APP`                     | Read-only runner identity, singleton, idle and drain report as one JSON line.                       |
+| `check APP`                      | Validate the app's `delivery-kit.json` and hosted workflow pins, with no network or container use.  |
+| `deliver APP --key KEY`          | Record a user-authorized one-off delivery of the current local `main` HEAD. The runner performs it. |
+| `pause APP --reason TEXT`        | Persist paused delivery control with its reason.                                                    |
+| `resume APP [--reason TEXT]`     | Persist enabled delivery control with its reason.                                                   |
+| `start APP [--notify ADDR]...`   | Start one detached resident runner for the app.                                                     |
+| `stop APP [--timeout SECONDS]`   | Wait until the app's runner is idle and drained, then stop it by signal.                            |
+| `run APP [--notify ADDR]...`     | The resident runner for one app, in the foreground.                                                 |
+| `help`, `--help`, `--version`    | Usage and version.                                                                                  |
+| `COMMAND --help`, `help COMMAND` | Show the syntax and purpose of one command.                                                         |
 
 ## Output
 
 Every command that agents and kits parse prints one JSON line on stdout. Errors, refusals and
 usage go to stderr with the exit codes below, and stdout stays empty unless noted.
 
-| Command                       | Stdout                                                                                          |
-| ----------------------------- | ----------------------------------------------------------------------------------------------- |
-| `status APP`                  | JSON: the app's status object.                                                                  |
-| `status`                      | JSON: `{"schema": 1, "apps": [...]}`, each entry the `status APP` object plus `path` and `bus`. |
-| `check [APP]`                 | JSON: `{"schema": 1, "ok": BOOL, "apps": [{"appId", "problems"}]}`, also when it exits 1.       |
-| `deliver APP --key KEY`       | JSON: the delivery request receipt.                                                             |
-| `pause APP`, `resume APP`     | JSON: the desired control record.                                                               |
-| `start APP`                   | JSON: `{schema, appId, pid, method, status}`.                                                   |
-| `stop APP`                    | JSON: `{schema, appId, pid, method, stopped, locksFree}`, also when it exits 1.                 |
-| `run APP`                     | Nothing: the resident writes text log lines to `bus/runner.log`.                                |
-| `--version --json`            | JSON: `{"version": VERSION}`.                                                                   |
-| `--version`, `help`, `--help` | Text, for people.                                                                               |
+| Command                       | Stdout                                                                            |
+| ----------------------------- | --------------------------------------------------------------------------------- |
+| `status APP`                  | JSON: the app's status object plus absolute `config`, `repo` and `state`.         |
+| `check APP`                   | JSON: `{schema, appId, config, ok, problems, repo, state}`, also when it exits 1. |
+| `deliver APP --key KEY`       | JSON: the delivery request receipt.                                               |
+| `pause APP`, `resume APP`     | JSON: the desired control record.                                                 |
+| `start APP`                   | JSON: `{schema, appId, pid, method, status}`.                                     |
+| `stop APP`                    | JSON: `{schema, appId, pid, method, stopped, locksFree}`, also when it exits 1.   |
+| `run APP`                     | Nothing: the resident writes text log lines to `bus/runner.log`.                  |
+| `--version --json`            | JSON: `{"version": VERSION}`.                                                     |
+| `--version`, `help`, `--help` | Text, for people.                                                                 |
 
-`check` reads the selected [workspace configuration](configuration.md#workspace-configuration)
-and the selected app configurations.
-It also compares Delivery Kit reusable workflow and action calls within
-`.github/workflows/` to the installed package's `SOURCE_COMMIT`. Use the same
-full commit SHA in each hosted call. It prints `{"schema": 1, "ok": BOOL, "apps": [...]}` with
-one `{"appId", "problems"}` entry per checked app, sorted by app ID, where `problems` lists
-each problem as text, and repeats each problem on stderr prefixed `delivery-kit:`. Any problem
-exits 1. An unreadable or invalid `delivery-workspace.json` exits 1 with nothing on stdout, and
-an unknown `APP` exits 2.
+`check APP` validates the app's `delivery-kit.json`, including that its `app` field equals
+`APP`. It also compares Delivery Kit reusable workflow and action calls within
+`.github/workflows/` to the installed package's `SOURCE_COMMIT`. Use the same full commit SHA
+in each hosted call. It prints `{"schema": 1, "appId", "config", "ok", "problems", "repo",
+"state"}`, where `config`, `repo` and `state` are absolute paths and `problems` lists each
+problem as text, and repeats each problem on stderr prefixed `delivery-kit:`. It exits 0 with no
+problems, 1 with any problem and 2 for a usage error. A configuration that cannot be read or
+fails validation is reported as a problem.
 
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition or an unavailable
-read, 2 for a usage error or an unexpected failure, and 3 for a refused `run` (held singleton locks or an
-unmigrated legacy outbox). `run` exits 130 on `SIGINT` and 143 on `SIGTERM`. Errors, a
-refused runner start and a refused delivery request go to stderr prefixed `delivery-kit:`. The
-main help groups app operations, runner supervision and foreground execution. Use
+read, 2 for a usage error or an unexpected failure, and 3 for a refusal. Errors and refused
+delivery requests go to stderr prefixed `delivery-kit:`.
+
+- **App resolution:** a missing Coordination Kit CLI, a version outside `>=20.0.0 <21.0.0` or
+  an unreadable `role list` exits 1. An `APP` that `role list` does not report, or reports with
+  a null `path`, exits 3 with one stderr JSON line `{"app": APP, "error": CODE}`, where `CODE` is
+  `unknown-app` or `app-path-missing`. A Coordination Kit refusal (exit 3, such as
+  `config-missing` or `config-invalid`) exits 3 with the same line and code.
+- **Configuration:** a missing `delivery-kit.json` exits 1 and names both places it can live. An
+  invalid one, or one whose `app` differs from `APP`, exits 1 for every command except `check`,
+  which reports it as a problem.
+- **Runner:** `run` exits 3 for held singleton locks or an unmigrated legacy outbox, 130 on
+  `SIGINT` and 143 on `SIGTERM`.
+
+The main help groups app operations, runner supervision and foreground execution. Use
 `help stop` for the stop syntax and default timeout. The forms removed in 15.0 (`apps`,
-`check-config`, `request`, `control`, the `runner` group and `--app`) are usage errors (exit 2);
-see [Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150).
+`check-config`, `request`, `control`, the `runner` group, `--app`, `--repo`, `--state`,
+`--config` and `--coordination-root`) are usage errors (exit 2); see
+[Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150).
+
+## Message recipients
+
+The runner sends every delivery event to `APP`, the app it runs, as a bare app address with
+`--default-role`, so it reaches that app's default role. `run` and `start` accept repeatable
+`--notify ADDR` for other recipients, such as `--notify games-workspace`. A bare app address
+also carries `--default-role`. The `APP/ROLE` form names one role and goes as written. Each
+name is a lowercase letter or digit followed by up to 63 lowercase letters, digits or hyphens;
+another form exits 2. Repeated addresses send once, and an address equal to `APP` adds no
+second send. Messaging cannot be turned off. See [Delivery messages](runner.md#delivery-messages).
 
 ## App-mode authorization
 
-Trusted local access to the workspace authorizes operations. Use the account
-with access to the configured repositories, bus paths and existing Git and
-GitHub authentication. `pause` and `resume` record no requester; attribute a
-change in the reason or in the caller's own records.
+Trusted local access to the app checkout and the Coordination Kit root authorizes operations.
+Use the account with access to the repository, its bus and existing Git and GitHub
+authentication. `pause` and `resume` record no requester; attribute a change in the reason or
+in the caller's own records.
 
 ## Command semantics
 
-- `status` with no `APP` prints `{"schema": 1, "apps": [...]}` with one entry per configured
-  app, sorted by app ID. Each entry is exactly the object `status APP` prints, plus `path` and
-  `bus`, the absolute app repository and bus directory from the validated
-  `delivery-workspace.json`. An invalid workspace or app configuration exits 1 and prints
-  nothing on stdout.
+- `status APP` and `check APP` print absolute `config` (the `delivery-kit.json` in use), `repo`
+  (the checkout from `role list`) and `state` (the bus directory). Neither creates state.
 - `deliver` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
   `-`. Reusing a key returns its existing receipt, `{head, key, state}` plus the outcome fields
   once the runner finishes it. An invalid key exits 1. Omitting `--key` exits 2.
@@ -120,9 +137,10 @@ change in the reason or in the caller's own records.
   [Supervision](runner.md#supervision).
 - `run APP`: exits 3 before writing runner state if the legacy outbox check fails. A
   refused singleton start also exits 3.
-- `start APP`: exits 1 and starts nothing while either lock is held, a deployment
-  receipt is unreadable or invalid, or the legacy outbox check fails. Spawns
-  the app's installed Delivery Kit CLI as `run APP`, detached, with output appended to
+- `start APP [--notify ADDR]...`: exits 1 and starts nothing while either lock is held, a
+  deployment receipt is unreadable or invalid, or the legacy outbox check fails. Spawns the
+  running Delivery Kit CLI as `run APP --root ROOT`, with the absolute Coordination Kit root and
+  the same `--notify` values, detached from the app checkout, with output appended to
   `bus/runner.out`. Stdout is one JSON line `{schema, appId, pid, method, status}` with
   `method` `spawn` and `status`
   `{running, idle}`. After the launch call returns, the command waits up to

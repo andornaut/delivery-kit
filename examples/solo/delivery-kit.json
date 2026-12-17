@@ -1,7 +1,9 @@
 {
   "schema": 1,
+  "app": "reports",
+  "name": "Reports",
   "git": { "main": "main", "remote": "origin", "github": "owner/reports" },
-  "schedule": { "minutes": ["00"] },
+  "schedule": { "minutes": ["00"], "timezone": "UTC" },
   "gate": {
     "image": "node:24.21.0",
     "install": "npm ci",

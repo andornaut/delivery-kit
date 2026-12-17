@@ -1,60 +1,74 @@
 # Single-app setup
 
-- [Delivery Kit alone](#delivery-kit-alone) for delivery from the app checkout.
-- [One app with Coordination Kit](#one-app-with-coordination-kit) for delivery messages.
-- [An existing standalone Coordination Kit project](#add-delivery-to-an-existing-standalone-coordination-kit-project) to add delivery in the same checkout.
+Delivery Kit addresses an app by its Coordination Kit app ID and takes the app's checkout from
+Coordination Kit `role list`. Every setup therefore needs a Coordination Kit 20 root.
 
-Use the app's primary Git checkout as the Delivery Kit workspace root. Pin
-Delivery Kit in the app and add its [delivery configuration](../reference/configuration.md).
-Set the app name, gate commands, Git branch and remote, required CI checks,
-and deployment mode for the actual project. Use the app's installed CLI for
-the examples.
+- [A lone repository](#a-lone-repository) becomes a one-app Coordination Kit workspace.
+- [An existing Coordination Kit workspace](#an-existing-coordination-kit-workspace) adds delivery
+  for one of its apps.
+- [A shared repository](#shared-repository) keeps Delivery Kit files out of the checkout.
 
-## Delivery Kit alone
+Pin Delivery Kit and add its [delivery configuration](../reference/configuration.md). Set the
+app ID and name, timezone, gate commands, Git branch and remote, required CI checks and
+deployment mode for the actual project. The examples run the installed CLI from the
+Coordination Kit root.
+
+## A lone repository
 
 [Install and pin Delivery Kit](upgrading.md#install-and-pin), or use the
-[verified archive without npm](upgrading.md#install-delivery-kit-without-npm).
-Commit `delivery-workspace.json` with the app at `.`.
+[verified archive without npm](upgrading.md#install-delivery-kit-without-npm), and install
+Coordination Kit 20 in the same checkout. Run `coordination-kit init` there to make the checkout
+a one-app workspace, then commit `delivery-kit.json` with the same app ID:
 
 ```json
 {
   "schema": 1,
-  "timezone": "America/Toronto",
-  "apps": {
-    "example": { "name": "Example", "path": "." }
-  }
+  "app": "example",
+  "name": "Example",
+  "schedule": { "minutes": ["00"], "timezone": "America/Toronto" }
 }
 ```
 
-Set `reports.scheduledTicks` to control scheduled delivery status events. Ignore
-the generated `.delivery-kit/` directory. For several apps, configure a
-distinct ID and repository path per app and run one resident per app.
+Fill in the remaining required sections (see the
+[solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)).
+Add `.delivery-kit/` to `.gitignore`; the bus lives there. Set `reports.scheduledTicks` to
+control scheduled delivery status events.
 
-## One app with Coordination Kit
+## An existing Coordination Kit workspace
 
-Keep `delivery-workspace.json` beside `coordination-kit.json` and install
-Coordination Kit 20 in the same root. Configure the same app ID in both tools.
-The runner sends each delivery event to that app's default role as a
-Coordination Kit message; add other app IDs, such as `games-workspace`, to
-`notify` in `delivery-workspace.json` for other recipients. See
-[Delivery messages](../reference/runner.md#delivery-messages).
+Each app that `role list` reports with a path can have delivery. Commit `delivery-kit.json` in
+that app's checkout with `app` set to its Coordination Kit app ID, ignore `.delivery-kit/` there,
+and run one resident per app. Install Delivery Kit and Coordination Kit 20 at the Coordination
+Kit root. The runner sends each delivery event to the app's default role. Add other recipients,
+such as the workspace coordinator, with `--notify` on `start`:
 
-## Add delivery to an existing standalone Coordination Kit project
+```sh
+node node_modules/@andornaut/delivery-kit/dist/cli.js start example --notify games-workspace
+```
 
-Keep the existing Coordination Kit project configuration and state. Add the
-delivery workspace file with the app path set to `"."`. Reuse the project ID
-so delivery messages reach the project. The bus is `.delivery-kit/apps/<id>/bus/`,
-or `var/apps/<id>/bus/` with `"appStateRoot": "var"`. Move a bus kept elsewhere
-while its runner is stopped.
-See the [offline migration](upgrading.md#upgrading-to-140) for existing runners.
+A recipient can be a bare app ID or, for one specific role, `APP/ROLE`. See
+[Message recipients](../reference/commands.md#message-recipients).
+
+## Shared repository
+
+For a repository whose other maintainers do not want Delivery Kit files, leave
+`delivery-kit.json` out of the checkout. Delivery Kit then reads it from an external project root
+keyed by the repository's Git common directory, and keeps the bus there. Run `check` once to
+print the expected path in its error, then create the file there:
+
+```sh
+node node_modules/@andornaut/delivery-kit/dist/cli.js check example
+```
+
+Install Delivery Kit and Coordination Kit at a Coordination Kit root outside the repository. See
+[Shared repository](../reference/configuration.md#shared-repository).
 
 ## Validate the configuration
 
-From the app checkout, use the same validation command for every setup:
+From the Coordination Kit root, use the same validation command for every setup:
 
 ```sh
-node node_modules/@andornaut/delivery-kit/dist/cli.js --root "$PWD" check example
+node node_modules/@andornaut/delivery-kit/dist/cli.js check example
 ```
 
-Review the [runner commands](../reference/commands.md) before enabling a
-delivery schedule.
+Review the [runner commands](../reference/commands.md) before enabling a delivery schedule.

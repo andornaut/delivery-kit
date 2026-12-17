@@ -1,12 +1,14 @@
-// Runner start spawns the installed CLI detached. Runner stop signals the fixture runner.
-import { readFileSync, rmSync } from "node:fs";
+// Runner start spawns the running CLI detached with the absolute Coordination Kit root. Runner stop
+// signals the fixture runner.
+import { readFileSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
 import { expect } from "vitest";
 
 import { cli } from "../lib/adapter.ts";
 import { CASE_TIMEOUT_MS, contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
 import { at } from "../lib/time.ts";
-import type { Workspace } from "../lib/workspace.ts";
+import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
 function quiet(ws: Workspace): void {
   ws.config = {
@@ -63,7 +65,14 @@ suite("runner lifecycle", () => {
         });
         if (process.platform === "linux") {
           const argv = readFileSync(`/proc/${String(pid)}/cmdline`, "utf8").split("\0");
-          expect(argv.slice(-3)).toEqual(["run", ws.game, ""]);
+          expect(argv.slice(1)).toEqual([
+            realpathSync(join(KIT_ROOT, "dist", "cli.js")),
+            "run",
+            ws.game,
+            "--root",
+            ws.coordinationRoot,
+            "",
+          ]);
         }
         expect(ws.readJson("runner.json").pid).toBe(pid);
         expect(ws.exists("runner.out")).toBe(true);
@@ -73,6 +82,12 @@ suite("runner lifecycle", () => {
         expect(again.stderr).toContain("already running; nothing started");
         expect(ws.readJson("runner.identity.json").pid).toBe(pid);
 
+        // Let the runner.started messages drain before stopping.
+        const drained = Date.now() + 60_000;
+        const sent = () => Object.keys(ws.coordinationKitStore()).length === 1;
+        while ((!sent() || ws.list("outbox").length > 0) && Date.now() < drained) {
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
         const stopped = await cli(ws, ["stop", "--timeout", "120"]);
         expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
         expect(JSON.parse(stopped.stdout)).toEqual({
@@ -84,8 +99,9 @@ suite("runner lifecycle", () => {
           stopped: true,
         });
         stoppedCleanly = true;
-        // Without Coordination Kit the runner logs its events and writes no event log.
+        // The runner logs and sends its events and writes no event log.
         expect(ws.events().map((event) => event.type)).toContain("runner.started");
+        expect(Object.keys(ws.coordinationKitStore())).toHaveLength(1);
         expect(ws.exists("events.jsonl")).toBe(false);
         const status = JSON.parse((await cli(ws, ["status"])).stdout) as Record<string, unknown>;
         expect([status.runner_lock_held, status.loop_lock_held]).toEqual([false, false]);

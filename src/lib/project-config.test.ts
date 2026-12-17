@@ -150,6 +150,14 @@ describe("validateProjectConfig", () => {
         (c: Json) => (section(c, "schedule").minutes = ["60"]),
         "/schedule/minutes/0",
       ],
+      ["a missing app ID", (c: Json) => delete c.app, "/app"],
+      ["an invalid app ID", (c: Json) => (c.app = "Archie"), "/app"],
+      ["a missing display name", (c: Json) => delete c.name, "/name"],
+      [
+        "a missing time zone",
+        (c: Json) => delete section(c, "schedule").timezone,
+        "/schedule/timezone",
+      ],
       [
         "unknown time zones",
         (c: Json) => (section(c, "schedule").timezone = "Mars/Base"),

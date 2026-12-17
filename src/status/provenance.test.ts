@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
-import { appLayout, loadLayout } from "../commands/game.ts";
 import { PACKAGE } from "../compatibility.ts";
 import { holdLock } from "../lib/lock.ts";
 import {
@@ -17,7 +16,7 @@ import {
 import { recordIdentity } from "../state/identity.ts";
 import { busPaths } from "../state/paths.ts";
 import { loadedIdentity } from "../state/pin.ts";
-import { makeFixture } from "../testing/fixtures.ts";
+import { fixtureApp, makeFixture } from "../testing/fixtures.ts";
 import { statusReport } from "./status.ts";
 
 const SOURCE = "a".repeat(40);
@@ -35,8 +34,8 @@ function install(repo: string, version = "3.0.1", cli = "build A", source = SOUR
 }
 
 function fixture() {
-  const { root } = makeFixture();
-  const game = appLayout(loadLayout(root), "archies-dog-walks");
+  const { repos, root } = makeFixture();
+  const game = fixtureApp(repos["archies-dog-walks"]);
   const bus = busPaths(game.busDir);
   mkdirSync(bus.dir, { recursive: true });
   const cli = install(game.repo);

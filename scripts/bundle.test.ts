@@ -36,7 +36,7 @@ describe("dist/cli.js", () => {
       2,
       [
         "delivery-kit: run requires APP",
-        "usage: delivery-kit run APP",
+        "usage: delivery-kit run APP [--notify ADDR]...",
         "Hint: Run delivery-kit run --help for accepted syntax.",
         "",
       ].join("\n"),

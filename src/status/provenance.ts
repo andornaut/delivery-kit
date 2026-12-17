@@ -44,7 +44,6 @@ function compare(resident: string | null, installed: string | null): Comparison 
 export function provenanceReport(
   repo: string | undefined,
   attestation: Attestation,
-  workspace?: string,
 ): ProvenanceReport {
   const { identity, identityStatus, loopHeld } = attestation;
   const startup = evidence(identity);
@@ -53,7 +52,7 @@ export function provenanceReport(
   let current = null;
   if (repo !== undefined) {
     try {
-      current = installedIdentity(repo, workspace);
+      current = installedIdentity(repo);
     } catch {
       // A malformed or uninstalled archive selection provides no installed identity.
     }

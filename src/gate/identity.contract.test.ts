@@ -15,11 +15,10 @@ import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { appLayout, loadLayout } from "../commands/game.ts";
 import type { Exec, ExecResult, ExecSpec } from "../lib/exec.ts";
 import { validateProjectConfig } from "../lib/project-config.ts";
 import { busContext } from "../runner/context.ts";
-import { makeFixture, projectConfig } from "../testing/fixtures.ts";
+import { fixtureApp, makeFixture, projectConfig } from "../testing/fixtures.ts";
 import { noVerification, runGate } from "./gate.ts";
 
 const roots: string[] = [];
@@ -178,10 +177,9 @@ function dockerFilesystem(root: string) {
 }
 
 function fixture() {
-  const layoutFixture = makeFixture();
-  roots.push(layoutFixture.base);
-  const layout = loadLayout(layoutFixture.root);
-  const game = appLayout(layout, "archies-dog-walks");
+  const appFixture = makeFixture();
+  roots.push(appFixture.base);
+  const game = fixtureApp(appFixture.repos["archies-dog-walks"]);
   git(game.repo, ["init", "--template=", "--initial-branch=main"]);
   writeFileSync(join(game.repo, ".gitignore"), "dist/\nnode_modules/\n");
   writeFileSync(join(game.repo, "source.txt"), "first source\n");
@@ -221,7 +219,12 @@ process.stdout.write(JSON.stringify({commit,tree,detached,commits,workingTreeMat
   const root = mkdtempSync(join(tmpdir(), "gate-identity-"));
   roots.push(root);
   const docker = dockerFilesystem(root);
-  const context = busContext({ exec: docker.exec, log: () => {} }, layout, game, config);
+  const context = busContext(
+    { exec: docker.exec, log: () => {} },
+    { kit: { cli: "/nonexistent/cli.js", root: "/nonexistent", version: "20.0.0" }, notify: [] },
+    game,
+    config,
+  );
   const logs = join(root, "logs");
   mkdirSync(logs);
   return {

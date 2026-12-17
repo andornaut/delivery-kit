@@ -43,10 +43,9 @@ export interface Lifecycle {
 interface SpawnSpec {
   readonly node: string;
   readonly cliPath: string;
-  readonly appId: string;
+  /** The CLI arguments: `run` and its options. */
+  readonly args: readonly string[];
   readonly cwd: string;
-  /** The workspace root, passed to the runner as DELIVERY_KIT_ROOT. */
-  readonly workspaceRoot: string;
   /** bus/runner.out: the runner's stdout and stderr are appended here. */
   readonly output: string;
   readonly env: NodeJS.ProcessEnv;
@@ -176,12 +175,12 @@ export class StartRefused extends Error {}
 
 /**
  * Refuse startup while either lock is held, when a deployment receipt is unreadable or invalid,
- * or when the legacy outbox check fails. Spawn the game's installed CLI detached.
+ * or when the legacy outbox check fails. Spawn the given CLI detached.
  * Resolve once both locks and a current runner.json identity attest startup, within START_WAIT_SECONDS.
  */
 export async function startRunner(
   lifecycle: Lifecycle,
-  target: Target & { readonly spawn: Omit<SpawnSpec, "output" | "appId"> },
+  target: Target & { readonly spawn: Omit<SpawnSpec, "output"> },
 ): Promise<StartResult> {
   const { appId, paths } = target;
   const report = lifecycle.status();
@@ -199,9 +198,9 @@ export async function startRunner(
     throw new StartRefused(legacy.detail);
   }
   if (!lifecycle.fileExists(target.spawn.cliPath)) {
-    throw new StartRefused(`${target.spawn.cliPath} is missing; run npm ci in the app checkout`);
+    throw new StartRefused(`${target.spawn.cliPath} is missing`);
   }
-  const child = lifecycle.spawnRunner({ ...target.spawn, appId, output: paths.runnerOut });
+  const child = lifecycle.spawnRunner({ ...target.spawn, output: paths.runnerOut });
   const deadline = lifecycle.now() + START_WAIT_SECONDS * 1000;
   for (;;) {
     const report = lifecycle.status();
@@ -245,10 +244,10 @@ export function systemLifecycle(paths: BusPaths, repo: string): Lifecycle {
       ensureDir(dirname(spec.output));
       const output = openSync(spec.output, "a", 0o600);
       try {
-        const child = spawn(spec.node, [spec.cliPath, "run", spec.appId], {
+        const child = spawn(spec.node, [spec.cliPath, ...spec.args], {
           cwd: spec.cwd,
           detached: true,
-          env: { ...spec.env, DELIVERY_KIT_ROOT: spec.workspaceRoot },
+          env: spec.env,
           stdio: ["ignore", output, output],
         });
         let exited = false;

@@ -1,50 +1,58 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { main, USAGE } from "./cli.ts";
-import { appLayout, loadLayout } from "./commands/game.ts";
 import { commandUsage } from "./commands/spec.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "./lib/cli.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./lib/cli.ts";
+import { installFakeCoordinationKit } from "./testing/coordination.ts";
 import { makeFixture, projectConfig, writeFixtureJson } from "./testing/fixtures.ts";
 
+const APP = "archies-dog-walks";
 const CHECK_HINT = "Hint: Run delivery-kit check --help for accepted syntax.\n";
 
-async function run(
-  root: string,
+async function invokeWith(
+  io: { readonly cwd?: string; readonly env?: NodeJS.ProcessEnv },
   ...argv: string[]
 ): Promise<{ code: number; out: string; err: string }> {
-  return invoke("--root", root, ...argv);
-}
-
-async function invoke(...argv: string[]) {
   let out = "";
   let err = "";
   const code = await main(
-    { cwd: "/nonexistent", env: {}, err: (text) => (err += text), out: (text) => (out += text) },
+    {
+      cwd: io.cwd ?? "/nonexistent",
+      env: io.env ?? {},
+      err: (text) => (err += text),
+      out: (text) => (out += text),
+    },
     argv,
   );
   return { code, err, out };
 }
 
+const invoke = (...argv: string[]) => invokeWith({}, ...argv);
+const run = (root: string, ...argv: string[]) => invoke("--root", root, ...argv);
+
 describe("check", () => {
-  it("accepts delivery-workspace.json and every app without reading coordination-kit.json", async () => {
-    const { root } = makeFixture();
-    writeFileSync(join(root, "coordination-kit.json"), "not JSON\n");
-    const result = await run(root, "check");
+  it("validates the app's delivery-kit.json and prints its paths", async () => {
+    const { repos, root } = makeFixture();
+    const repo = repos[APP];
+    const result = await run(root, "check", APP);
+    const config = join(repo, "delivery-kit.json");
+    const state = join(repo, ".delivery-kit", "bus");
     expect(result).toEqual({
       code: EXIT_OK,
       err: "",
       out:
-        '{"schema": 1, "ok": true, "apps": [{"appId": "archies-dog-walks", "problems": []}, ' +
-        '{"appId": "chibis-way-home", "problems": []}]}\n',
+        `{"schema": 1, "appId": "${APP}", "config": "${config}", "ok": true, "problems": [], ` +
+        `"repo": "${repo}", "state": "${state}"}\n`,
     });
+    expect(existsSync(join(repo, ".delivery-kit"))).toBe(false);
   });
 
   it("checks hosted Delivery Kit workflow and action pins against the installed source", async () => {
-    const { base, root } = makeFixture();
-    const app = join(base, "chibis-way-home");
+    const { repos, root } = makeFixture();
+    const app = repos["chibis-way-home"];
     const workflow = join(app, ".github/workflows/test.yml");
     const installed = join(app, "node_modules/@andornaut/delivery-kit");
     mkdirSync(join(app, ".github/workflows"), { recursive: true });
@@ -73,10 +81,10 @@ describe("check", () => {
   });
 
   it("rejects a non-main Cloudflare branch and supports it when deployment is disabled", async () => {
-    const { base, root } = makeFixture();
-    const path = join(base, "chibis-way-home/delivery-kit.json");
+    const { repos, root } = makeFixture();
+    const path = join(repos["chibis-way-home"], "delivery-kit.json");
     const config = {
-      ...projectConfig(),
+      ...projectConfig("chibis-way-home"),
       git: { github: "owner/game", main: "release", remote: "origin" },
     };
     writeFixtureJson(path, config);
@@ -84,149 +92,175 @@ describe("check", () => {
     const problem = `${path}: /git/main: hosted Cloudflare delivery requires refs/heads/main`;
     expect(result.code).toBe(EXIT_INVALID);
     expect(result.err).toBe(`delivery-kit: ${problem}\n`);
-    expect(JSON.parse(result.out)).toEqual({
-      apps: [{ appId: "chibis-way-home", problems: [problem] }],
+    expect(JSON.parse(result.out)).toMatchObject({
+      appId: "chibis-way-home",
       ok: false,
-      schema: 1,
+      problems: [problem],
     });
 
     writeFixtureJson(path, { ...config, deploy: { mode: "none" } });
-    expect(await run(root, "check", "chibis-way-home")).toMatchObject({
-      code: EXIT_OK,
-      err: "",
+    expect(await run(root, "check", "chibis-way-home")).toMatchObject({ code: EXIT_OK, err: "" });
+  });
+
+  it("reports a delivery-kit.json that names another app", async () => {
+    const { repos, root } = makeFixture();
+    const path = join(repos[APP], "delivery-kit.json");
+    writeFixtureJson(path, projectConfig("chibis-way-home"));
+    const problem = `${path}: /app: is chibis-way-home, not the addressed app ${APP}`;
+    const result = await run(root, "check", APP);
+    expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${problem}\n` });
+    expect(JSON.parse(result.out)).toMatchObject({ appId: APP, ok: false, problems: [problem] });
+    expect(await run(root, "status", APP)).toEqual({
+      code: EXIT_INVALID,
+      err: `delivery-kit: ${problem}\n`,
+      out: "",
     });
   });
 
   it.each(["project", "recipient", "workerParents"])(
     "rejects the removed reports.%s key",
     async (key) => {
-      const { base, root } = makeFixture();
+      const { repos, root } = makeFixture();
       const config = projectConfig();
       (config.reports as Record<string, unknown>)[key] = key === "workerParents" ? [] : "Chibi";
-      writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), config);
-      const result = await run(root, "check");
+      writeFixtureJson(join(repos[APP], "delivery-kit.json"), config);
+      const result = await run(root, "check", APP);
       expect(result.code).toBe(EXIT_INVALID);
       expect(result.err).toContain(`/reports/${key}`);
       expect(JSON.parse(result.out)).toMatchObject({
-        apps: [{ problems: [] }, { problems: [expect.stringContaining(`/reports/${key}`)] }],
+        appId: APP,
         ok: false,
+        problems: [expect.stringContaining(`/reports/${key}`)],
       });
     },
   );
 
-  it("requires delivery-workspace.json", async () => {
-    const { root } = makeFixture();
-    renameSync(join(root, "delivery-workspace.json"), join(root, "coordination-kit.json"));
-    const result = await run(root, "check");
-    expect(result).toEqual({
-      code: EXIT_INVALID,
-      err: "delivery-kit: configure delivery-workspace.json\n",
-      out: "",
-    });
-  });
-
-  it("limits checks to the selected app", async () => {
-    const { base, root } = makeFixture();
-    writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), {
-      ...projectConfig(),
-      reports: { scheduledTicks: "yes" },
-    });
-    expect((await run(root, "check")).code).toBe(EXIT_INVALID);
-    expect(await run(root, "check", "archies-dog-walks")).toMatchObject({
-      code: EXIT_OK,
-      err: "",
-    });
-    expect(await run(root, "check", "nope")).toEqual({
-      code: EXIT_USAGE,
-      err: `delivery-kit: unknown app: nope\n${CHECK_HINT}`,
-      out: "",
-    });
-    for (const argv of [["check-config"], ["check", "--app", "archies-dog-walks"]]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, ...argv), argv.join(" ")).toMatchObject({ code: EXIT_USAGE, out: "" });
-    }
+  it("exits 1 without a configuration, naming where to create one", async () => {
+    const { repos, root } = makeFixture();
+    rmSync(join(repos[APP], "delivery-kit.json"));
+    const result = await run(root, "check", APP);
+    expect(result).toMatchObject({ code: EXIT_INVALID, out: "" });
+    expect(result.err).toContain(`no ${join(repos[APP], "delivery-kit.json")}`);
   });
 });
 
-describe("app selection", () => {
-  it("prints one app's status for APP and rejects the removed selectors", async () => {
-    const { root } = makeFixture();
-    const neutral = await run(root, "status", "archies-dog-walks");
-    expect(neutral).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(JSON.parse(neutral.out)).toMatchObject({ appId: "archies-dog-walks" });
-    for (const selector of ["--app", "--scope"]) {
+describe("app resolution", () => {
+  it("requires exactly one APP and rejects the removed selectors without creating state", async () => {
+    const { repos, root } = makeFixture();
+    const commands = ["status", "check", "deliver", "pause", "resume", "start", "stop", "run"];
+    for (const command of commands) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, "status", selector, "archies-dog-walks")).toMatchObject({
+      const missing = await run(root, command);
+      expect(missing, command).toMatchObject({ code: EXIT_USAGE, out: "" });
+      expect(missing.err, command).toContain(`${command} requires APP`);
+    }
+    expect(await run(root, "check", APP, "chibis-way-home")).toEqual({
+      code: EXIT_USAGE,
+      err: `delivery-kit: unexpected argument: chibis-way-home\n${commandUsage("check")}\n${CHECK_HINT}`,
+      out: "",
+    });
+    for (const selector of ["--app", "--game", "--repo", "--state", "--config"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run(root, "pause", APP, selector, "x", "--reason", "test")).toMatchObject({
         code: EXIT_USAGE,
         err: expect.stringContaining(`Unknown option '${selector}'`),
         out: "",
       });
     }
-    expect(await run(root, "status", "archies-dog-walks", "chibis-way-home")).toMatchObject({
+    expect(await run(root, "status", "Archie")).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("unexpected argument: chibis-way-home"),
+      err: expect.stringContaining("APP Archie: must be an app ID"),
+    });
+    expect(existsSync(join(repos[APP], ".delivery-kit"))).toBe(false);
+  });
+
+  it("refuses an unknown app or one without a path as a JSON line", async () => {
+    const { repos, root } = makeFixture();
+    installFakeCoordinationKit(root, { [APP]: repos[APP], pathless: null });
+    expect(await run(root, "status", "unknown")).toEqual({
+      code: EXIT_REFUSED,
+      err: '{"app": "unknown", "error": "unknown-app"}\n',
+      out: "",
+    });
+    expect(await run(root, "check", "pathless")).toEqual({
+      code: EXIT_REFUSED,
+      err: '{"app": "pathless", "error": "app-path-missing"}\n',
+      out: "",
+    });
+    rmSync(join(root, "coordination-kit.json"));
+    expect(await run(root, "status", APP)).toEqual({
+      code: EXIT_REFUSED,
+      err: `{"app": "${APP}", "error": "config-missing"}\n`,
       out: "",
     });
   });
 
-  it("keeps APP required for mutations in single-app workspaces", async () => {
-    const root = join(makeFixture().base, "archies-dog-walks");
-    writeFixtureJson(join(root, "delivery-workspace.json"), {
-      schema: 1,
-      timezone: "UTC",
-      apps: { "archies-dog-walks": { name: "Archie", path: "." } },
+  it("exits 1 without a supported Coordination Kit", async () => {
+    const { repos, root } = makeFixture();
+    installFakeCoordinationKit(root, { [APP]: repos[APP] }, { version: "21.0.0" });
+    expect(await run(root, "status", APP)).toEqual({
+      code: EXIT_INVALID,
+      err: "delivery-kit: Coordination Kit 21.0.0 is outside >=20.0.0 <21.0.0\n",
+      out: "",
     });
-    const usage = { code: EXIT_USAGE, out: "" };
-    expect(await run(root, "deliver", "--key", "retry")).toMatchObject(usage);
-    expect(await run(root, "run")).toMatchObject(usage);
-    expect(await run(root, "stop")).toMatchObject(usage);
-    expect(await run(root, "start")).toMatchObject(usage);
-    expect(await run(root, "pause", "--reason", "hold")).toMatchObject(usage);
-    expect(await run(root, "resume")).toMatchObject(usage);
+    const empty = makeFixture().base;
+    const missing = await run(empty, "status", APP);
+    expect(missing).toMatchObject({ code: EXIT_INVALID, out: "" });
+    expect(missing.err).toContain("Coordination Kit is not installed");
   });
 
-  it.each([
-    { diagnostic: "Unknown option '--game'", selectors: ["archies-dog-walks", "--game=x"] },
-    {
-      diagnostic: "unexpected argument: chibis-way-home",
-      selectors: ["archies-dog-walks", "chibis-way-home"],
-    },
-    { diagnostic: "Unknown option '--app'", selectors: ["--app", "archies-dog-walks"] },
-  ])(
-    "rejects ambiguous selectors without creating delivery state ($diagnostic)",
-    async ({ diagnostic, selectors }) => {
-      const { root } = makeFixture();
-      const layout = loadLayout(root);
-      const result = await run(root, "pause", ...selectors, "--reason", "test");
-      expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
-      expect(result.err).toContain(diagnostic);
-      for (const game of Object.keys(layout.config.apps)) {
-        expect(existsSync(appLayout(layout, game).busDir)).toBe(false);
-      }
-      const check = await run(root, "check", ...selectors);
-      expect(check).toMatchObject({ code: EXIT_USAGE, out: "" });
-      expect(check.err).toMatch(new RegExp(`^delivery-kit: ${diagnostic}`, "u"));
-      expect(check.err.endsWith(`\n${commandUsage("check")}\n${CHECK_HINT}`)).toBe(true);
-    },
-  );
+  it("finds the root from --root, else COORDINATION_KIT_ROOT, else the working directory", async () => {
+    const { root } = makeFixture();
+    const expected = await run(root, "status", APP);
+    expect(expected.code).toBe(EXIT_OK);
+    expect(await invoke("status", APP, `--root=${root}`)).toEqual(expected);
+    expect(await invokeWith({ env: { COORDINATION_KIT_ROOT: root } }, "status", APP)).toEqual(
+      expected,
+    );
+    expect(await invokeWith({ cwd: root }, "status", APP)).toEqual(expected);
+    expect(
+      await invokeWith({ cwd: root, env: { COORDINATION_KIT_ROOT: "" } }, "status", APP),
+    ).toEqual(expected);
+    expect(await run(root, "status", APP, "--root=unused")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("--root is given more than once"),
+    });
+    expect(await run(root, "status", APP, "--", "--root=unused")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("unexpected argument: --root=unused"),
+    });
+  });
+
+  it("validates --notify addresses on the runner commands only", async () => {
+    const { root } = makeFixture();
+    for (const address of ["Games", "a/b/c", "a.b"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run(root, "run", APP, "--notify", address)).toMatchObject({
+        code: EXIT_USAGE,
+        err: expect.stringContaining(`--notify ${address}: must be APP or APP/ROLE`),
+      });
+    }
+    expect(await run(root, "status", APP, "--notify", "games-workspace")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("Unknown option '--notify'"),
+    });
+  });
 });
 
 describe("dispatcher", () => {
   it("shows syntax help for invalid runner arguments and only the cause for a startup failure", async () => {
-    const { root } = makeFixture();
-    const args = ["run", "archies-dog-walks"];
-    const syntax = await run(root, ...args, "--unknown");
+    const { repos, root } = makeFixture();
+    const syntax = await run(root, "run", APP, "--unknown");
     expect(syntax.code).toBe(EXIT_USAGE);
     expect(syntax.err).toContain("Hint: Run delivery-kit run --help");
 
-    const { busDir } = appLayout(loadLayout(root), "archies-dog-walks");
-    mkdirSync(join(busDir, "runner.lock"), { recursive: true });
-    const failure = await run(root, ...args);
+    mkdirSync(join(repos[APP], ".delivery-kit", "bus", "runner.lock"), { recursive: true });
+    const failure = await run(root, "run", APP);
     expect(failure).toMatchObject({ code: EXIT_USAGE, out: "" });
     expect(failure.err).toContain("runner.lock");
     expect(failure.err).not.toContain("--help");
-    expect(await run(root, "runner", ...args)).toMatchObject({ code: EXIT_USAGE, out: "" });
-    expect(await invoke("status", "--resources")).toMatchObject({
+    expect(await run(root, "runner", "run", APP)).toMatchObject({ code: EXIT_USAGE, out: "" });
+    expect(await invoke("status", APP, "--resources")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("Unknown option '--resources'"),
     });
@@ -236,9 +270,7 @@ describe("dispatcher", () => {
     expect(await invoke("check", "--help")).toMatchObject({
       code: EXIT_OK,
       err: "",
-      out: expect.stringContaining(
-        "validate the workspace configuration and each delivery-kit.json",
-      ),
+      out: expect.stringContaining("validate the app's delivery-kit.json and hosted workflow pins"),
     });
     expect(await invoke("stop", "--help")).toEqual({
       code: EXIT_OK,
@@ -261,72 +293,40 @@ describe("dispatcher", () => {
     }
     // After the terminator, --help is the APP positional, not a help request.
     expect(await invoke("stop", "--", "--help")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "delivery-kit: configure delivery-workspace.json\n",
+      code: EXIT_USAGE,
+      err: expect.stringContaining("APP --help: must be an app ID"),
       out: "",
     });
   });
 
-  it("accepts an inline root before the terminator and leaves later tokens alone", async () => {
-    const { root } = makeFixture();
-    const configured = await run(root, "check");
-    expect(configured.code).toBe(EXIT_OK);
-    expect(await invoke("check", `--root=${root}`)).toEqual(configured);
-    expect(await run(root, "check", "--", "--root=unused")).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("Hint: Run delivery-kit check --help"),
-      out: "",
-    });
-    expect(await run(root, "check", "--root=unused")).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("--root is given more than once"),
-      out: "",
-    });
-    expect(await invoke("check", "--root=")).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("--root needs a directory"),
-      out: "",
-    });
-  });
-
-  it("advertises app operations and rejects unknown commands", async () => {
-    const { root } = makeFixture();
-    const help = await run(root, "--help");
+  it("advertises the commands and rejects unknown commands", async () => {
+    const help = await invoke("--help");
     expect(help.code).toBe(EXIT_OK);
     expect(help.out).toContain("App operations:");
     for (const form of [
-      "status [APP]",
-      "check [APP]",
+      "status APP",
+      "check APP",
       "deliver APP --key KEY",
       "pause APP --reason TEXT",
       "resume APP [--reason TEXT]",
-      "start APP",
+      "start APP [--notify ADDR]...",
       "stop APP [--timeout SECONDS]",
-      "run APP",
+      "run APP [--notify ADDR]...",
     ]) {
       expect(help.out).toContain(`  ${form}\n`);
     }
-    for (const removed of [
-      "--app",
-      "--game",
-      "runner start",
-      "check-config",
-      "control",
-      "request ",
-    ]) {
+    for (const removed of ["--app", "--game", "--repo", "--state", "DELIVERY_KIT_ROOT"]) {
       expect(help.out, removed).not.toContain(removed);
     }
-    expect(help.out).not.toMatch(/departure|\bslot|\blane/u);
-    expect(help.out).not.toContain("moved to coordination-kit");
-    expect(await run(root, "scheduled-once")).toMatchObject({ code: EXIT_USAGE });
-    expect((await run(root, "check", "--unknown")).code).toBe(EXIT_USAGE);
+    expect(help.out).not.toMatch(/departure|\bslot|\blane|workspace/u);
+    expect(await invoke("scheduled-once")).toMatchObject({ code: EXIT_USAGE });
+    expect((await invoke("check", APP, "--unknown")).code).toBe(EXIT_USAGE);
   });
 
   it.each(["channel", "constructor", "apps"])(
     "prints standard usage for an invalid command %s",
     async (command) => {
-      const { root } = makeFixture();
-      expect(await run(root, command)).toEqual({
+      expect(await invoke(command)).toEqual({
         code: EXIT_USAGE,
         err: `${USAGE}Hint: Run delivery-kit --help for available commands.\n`,
         out: "",
@@ -344,68 +344,40 @@ describe("dispatcher", () => {
     });
     expect(await invoke("--version", "--yaml")).toMatchObject({ code: EXIT_USAGE, out: "" });
   });
-
-  it("rejects status --harness as an unknown option", async () => {
-    const { root } = makeFixture();
-    const result = await run(root, "status", "archies-dog-walks", "--harness", "codex");
-    expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
-    expect(result.err).toContain("Unknown option '--harness'");
-    expect(result.err).toContain("usage: delivery-kit status [APP]");
-  });
 });
 
-describe("status for every app", () => {
-  it("prints each app's status with its repository and bus paths, sorted by app ID", async () => {
-    const { base, root } = makeFixture();
-    const layout = loadLayout(root);
-    const result = await run(root, "status");
+describe("status", () => {
+  it("prints the app's status with absolute paths and creates no state", async () => {
+    const { repos, root } = makeFixture();
+    const repo = repos[APP];
+    const result = await run(root, "status", APP);
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(result.out.endsWith("\n")).toBe(true);
     expect(result.out.trimEnd().split("\n")).toHaveLength(1);
-    expect(result.out.startsWith('{"schema": 1, "apps": [')).toBe(true);
-    const parsed = JSON.parse(result.out) as { schema: number; apps: Record<string, unknown>[] };
-    expect(Object.keys(parsed)).toEqual(["schema", "apps"]);
-    const ids = ["archies-dog-walks", "chibis-way-home"];
-    expect(parsed.apps.map((entry) => entry.appId)).toEqual(ids);
-    for (const [index, id] of ids.entries()) {
-      // eslint-disable-next-line no-await-in-loop
-      const single = JSON.parse((await run(root, "status", id)).out) as Record<string, unknown>;
-      const { bus, path, ...rest } = parsed.apps[index]!;
-      expect(rest).toEqual(single);
-      expect(path).toBe(appLayout(layout, id).repo);
-      expect(bus).toBe(join(root, "var", "apps", id, "bus"));
-      expect(String(path).startsWith("/")).toBe(true);
-      expect(single).toMatchObject({
-        identity: null,
-        loop_lock_held: false,
-        runner_lock_held: false,
-        status: "not running",
-      });
-    }
-    expect(existsSync(join(root, "var"))).toBe(false);
-    // The environment root applies when --root is absent.
-    let out = "";
-    const code = await main(
-      {
-        cwd: base,
-        env: { DELIVERY_KIT_ROOT: root },
-        err: () => undefined,
-        out: (text) => (out += text),
-      },
-      ["status"],
-    );
-    expect([code, out]).toEqual([EXIT_OK, result.out]);
+    expect(JSON.parse(result.out)).toMatchObject({
+      appId: APP,
+      config: join(repo, "delivery-kit.json"),
+      identity: null,
+      loop_lock_held: false,
+      repo,
+      runner_lock_held: false,
+      state: join(repo, ".delivery-kit", "bus"),
+      status: "not running",
+    });
+    expect(existsSync(join(repo, ".delivery-kit"))).toBe(false);
   });
 
-  it("exits 1 for an invalid workspace or app configuration", async () => {
-    const { base, root } = makeFixture();
-    writeFixtureJson(join(base, "chibis-way-home/delivery-kit.json"), { schema: 1 });
-    const app = await run(root, "status");
-    expect(app).toMatchObject({ code: EXIT_INVALID, out: "" });
-    expect(app.err).toContain("chibis-way-home");
-    writeFileSync(join(root, "delivery-workspace.json"), '{"schema":2}\n');
-    const invalid = await run(root, "status");
-    expect(invalid).toMatchObject({ code: EXIT_INVALID, out: "" });
-    expect(invalid.err).toMatch(/^delivery-kit: .*delivery-workspace\.json is invalid/u);
+  it("exits 1 for an invalid app configuration", async () => {
+    const { repos, root } = makeFixture();
+    writeFixtureJson(join(repos[APP], "delivery-kit.json"), { schema: 1 });
+    const result = await run(root, "status", APP);
+    expect(result).toMatchObject({ code: EXIT_INVALID, out: "" });
+    expect(result.err).toContain("delivery-kit.json is invalid");
+  });
+
+  it("rejects --harness as an unknown option", async () => {
+    const result = await run(makeFixture().root, "status", APP, "--harness", "codex");
+    expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
+    expect(result.err).toContain("Unknown option '--harness'");
+    expect(result.err).toContain("usage: delivery-kit status APP");
   });
 });

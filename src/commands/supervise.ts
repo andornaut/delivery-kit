@@ -1,9 +1,10 @@
 // start APP and stop APP: start one detached runner or stop it after draining.
+import { realpathSync } from "node:fs";
+
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
-import { deliveryInstallation } from "../state/pin.ts";
 import {
   StartRefused,
   startRunner,
@@ -11,7 +12,7 @@ import {
   stopRunner,
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
-import { resolveCommand } from "./game.ts";
+import { notifyAddresses, option, resolveCommand } from "./app.ts";
 import { commandUsage } from "./spec.ts";
 
 /** `--timeout` in seconds: 1 to 9999999, or the default when it is omitted; undefined otherwise. */
@@ -29,7 +30,7 @@ export const stop: Handler = async (io, root, args) => {
     return resolved;
   }
   const { game, values } = resolved;
-  const timeout = stopTimeout(values.timeout);
+  const timeout = stopTimeout(option(values, "timeout"));
   if (timeout === undefined) {
     io.err(
       `delivery-kit: --timeout must be a positive whole number of seconds\n${commandUsage("stop")}\n`,
@@ -46,16 +47,24 @@ export const stop: Handler = async (io, root, args) => {
   return result.stopped && result.locksFree ? EXIT_OK : EXIT_INVALID;
 };
 
+/** The detached runner's arguments: `run APP` with the absolute root and the --notify values. */
+export function runArguments(root: string, app: string, notify: readonly string[]): string[] {
+  return ["run", app, "--root", root, ...notify.flatMap((address) => ["--notify", address])];
+}
+
 export const start: Handler = async (io, root, args) => {
   const resolved = resolveCommand(io, root, "start", args);
   if (typeof resolved === "number") {
     return resolved;
   }
-  const { game, layout } = resolved;
+  const { game, kit, values } = resolved;
   const paths = busPaths(game.busDir);
   let cliPath: string;
   try {
-    cliPath = deliveryInstallation(layout.root, game.repo).cliPath;
+    if (io.entry === undefined) {
+      throw new Error("the running CLI entry is unknown");
+    }
+    cliPath = realpathSync(io.entry);
   } catch (error) {
     io.err(`delivery-kit: start: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
@@ -66,11 +75,11 @@ export const start: Handler = async (io, root, args) => {
       appId: game.id,
       paths,
       spawn: {
+        args: runArguments(kit.root, game.id, notifyAddresses(values)),
         cliPath,
         cwd: game.repo,
         env: io.env,
         node: process.execPath,
-        workspaceRoot: layout.root,
       },
     });
     io.out(`${dumpsJson(result)}\n`);

@@ -1,0 +1,51 @@
+// A fake Coordination Kit installation for unit tests: `--version --json` and `role list` answer
+// from fake-coordination-kit.json at the root, as Coordination Kit 20 prints them.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import { COORDINATION_KIT_CLI } from "../lib/coordination.ts";
+
+const FAKE_CLI = [
+  'import { existsSync, readFileSync } from "node:fs";',
+  'const root = new URL("../../../../", import.meta.url);',
+  'const fake = JSON.parse(readFileSync(new URL("fake-coordination-kit.json", root), "utf8"));',
+  "const args = process.argv.slice(4);",
+  'if (args[0] === "--version") {',
+  '  console.log(JSON.stringify({ schema: 1, version: fake.version, distSha256: "0" }));',
+  '} else if (args[0] === "role" && args[1] === "list") {',
+  '  if (!existsSync(new URL("coordination-kit.json", root))) {',
+  '    process.stderr.write(JSON.stringify({ error: "config-missing" }) + "\\n");',
+  "    process.exit(3);",
+  "  }",
+  "  const rootPath = process.argv[3];",
+  "  console.log(JSON.stringify({ revision: 1, root: rootPath, stateDir: rootPath,",
+  "    codexControlSocket: null, apps: fake.apps, roles: [] }));",
+  "} else {",
+  "  process.exit(2);",
+  "}",
+  "",
+].join("\n");
+
+/**
+ * Install a fake Coordination Kit at `root` that reports `version` and lists `apps` (app ID to
+ * absolute checkout path, or null), with coordination-kit.json unless `config` is false.
+ */
+export function installFakeCoordinationKit(
+  root: string,
+  apps: Readonly<Record<string, string | null>>,
+  options: { readonly version?: string; readonly config?: boolean } = {},
+): void {
+  const cli = join(root, COORDINATION_KIT_CLI);
+  mkdirSync(dirname(cli), { recursive: true });
+  writeFileSync(cli, FAKE_CLI);
+  if (options.config !== false) {
+    writeFileSync(join(root, "coordination-kit.json"), '{"schema": 2}\n');
+  }
+  writeFileSync(
+    join(root, "fake-coordination-kit.json"),
+    JSON.stringify({
+      apps: Object.entries(apps).map(([app, path]) => ({ app, path })),
+      version: options.version ?? "20.0.0",
+    }),
+  );
+}

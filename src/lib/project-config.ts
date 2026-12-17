@@ -1,5 +1,5 @@
-// A game's committed delivery-kit.json. It holds project values only: no conversation IDs,
-// absolute paths or secret material.
+// An app's committed delivery-kit.json: its ID, display name and delivery settings. It holds
+// project values only: no conversation IDs, absolute paths or secret material.
 // The pinned callable uses this same profile without installing the CLI.
 // eslint-disable-next-line delivery-kit/source-layers
 import standardCiProfile from "../../.github/cloudflare-delivery/profile.json" with { type: "json" };
@@ -27,12 +27,16 @@ type DeployMode = "cloudflare" | "none";
 
 export interface ProjectConfig {
   readonly schema: 1;
+  /** The app ID: its Coordination Kit address and event `appId`. */
+  readonly app: string;
+  /** The display name in operator-facing event details. */
+  readonly name: string;
   readonly git: { readonly main: string; readonly remote: string; readonly github: string };
   readonly schedule: {
     /** The minutes past each hour, `00` to `59`, of scheduled deliveries. */
     readonly minutes: readonly string[];
-    /** Defaults to the workspace timezone when omitted. */
-    readonly timezone?: string;
+    /** The IANA timezone of the scheduled minutes. */
+    readonly timezone: string;
   };
   /**
    * Any image and any install command: a Node-only image with `npm ci` is as valid as any other.
@@ -64,6 +68,8 @@ export interface ProjectConfig {
 /** Configuration ceilings for gate execution and one-minute load admission. */
 const RESOURCE_LIMITS = { cpus: 4, loadLimit: 30, memoryMiB: 8192 } as const;
 
+/** An app ID: lowercase letters, digits and hyphens, 1 to 64 characters. */
+export const APP_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const BRANCH_PATTERN = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/;
 const GITHUB_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
 const MINUTE_PATTERN = /^[0-5][0-9]$/;
@@ -101,8 +107,8 @@ function checkSchedule(issues: Issues, value: unknown): void {
     issues.add("/schedule/departures", "renamed to schedule.minutes in Delivery Kit 15");
   }
   const shape = {
-    optional: renamed ? ["timezone", "departures"] : ["timezone"],
-    required: ["minutes"],
+    optional: renamed ? ["departures"] : [],
+    required: ["minutes", "timezone"],
   };
   if (checkObject(issues, "/schedule", shape, value)) {
     if (checkArray(issues, "/schedule/minutes", { nonEmpty: true, unique: true }, value.minutes)) {
@@ -110,9 +116,7 @@ function checkSchedule(issues: Issues, value: unknown): void {
         checkString(issues, `/schedule/minutes/${index}`, MINUTE_PATTERN, minute),
       );
     }
-    if (value.timezone !== undefined) {
-      checkTimezone(issues, "/schedule/timezone", value.timezone);
-    }
+    checkTimezone(issues, "/schedule/timezone", value.timezone);
   }
 }
 
@@ -210,7 +214,7 @@ function checkReports(issues: Issues, value: unknown): void {
   }
 }
 
-const SECTIONS = ["schema", "git", "schedule", "gate", "deploy", "reports"];
+const SECTIONS = ["schema", "app", "name", "git", "schedule", "gate", "deploy", "reports"];
 const PROFILE = standardCiProfile.name;
 
 function applyProfile(value: Json): Json {
@@ -259,6 +263,8 @@ export function validateProjectConfig(
   if (checkShape(issues, value)) {
     const config = value.profile === PROFILE ? applyProfile(value) : value;
     resolved = config;
+    checkName(issues, "/app", APP_ID, config.app);
+    checkName(issues, "/name", null, config.name);
     checkGit(issues, config.git);
     checkSchedule(issues, config.schedule);
     checkGate(issues, config.gate);

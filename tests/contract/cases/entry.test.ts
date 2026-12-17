@@ -10,7 +10,7 @@ function minimal(ws: Workspace): void {
   ws.config = {
     schema: 1,
     git: { main: "main", remote: "origin", github: "" },
-    schedule: { minutes: ["00"] },
+    schedule: { minutes: ["00"], timezone: "UTC" },
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     deploy: { mode: "none", skipPattern: "" },
@@ -92,14 +92,15 @@ suite("entry", () => {
   contract("check names schedule.minutes for the renamed schedule.departures key", async () => {
     const ws = workspace();
     minimal(ws);
-    ws.config.schedule = { departures: ["00"] };
+    ws.config.schedule = { departures: ["00"], timezone: "UTC" };
     const result = await execute(impl.check(ws));
     const renamed = "/schedule/departures: renamed to schedule.minutes in Delivery Kit 15";
     expect(result.code).toBe(EXIT_INVALID);
     expect(result.stderr).toContain(renamed);
     expect(JSON.parse(result.stdout)).toMatchObject({
-      apps: [{ appId: ws.game, problems: [expect.stringContaining(renamed)] }],
+      appId: ws.game,
       ok: false,
+      problems: [expect.stringContaining(renamed)],
       schema: 1,
     });
     expect(ws.calls()).toEqual([]);

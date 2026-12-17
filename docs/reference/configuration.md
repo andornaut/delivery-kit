@@ -1,78 +1,43 @@
 # Configuration
 
-DK15 reads `delivery-workspace.json` at the workspace root and
-`delivery-kit.json` in each app repository. Configuration contains paths and
-settings. Use existing local Git and GitHub authentication for credentials.
+Each app has one `delivery-kit.json`. Coordination Kit supplies the app's ID and checkout
+([Commands](commands.md)); Delivery Kit has no workspace configuration. Configuration contains
+paths and settings. Use existing local Git and GitHub authentication for credentials.
 
-## Workspace configuration
+## Where configuration and state live
 
-```json
-{
-  "schema": 1,
-  "timezone": "UTC",
-  "appStateRoot": "var",
-  "notify": ["games-workspace"],
-  "apps": {
-    "example": { "name": "Example app", "path": "../example" }
-  }
-}
-```
+- **In the checkout:** when `<checkout>/delivery-kit.json` exists, Delivery Kit uses it and keeps
+  the bus in `<checkout>/.delivery-kit/bus/`. Commit `delivery-kit.json` and add `.delivery-kit/`
+  to the repository's `.gitignore`.
+- **Shared repository:** otherwise Delivery Kit uses the external project root
+  `<data>/delivery-kit/projects/<key>/`, with configuration in `delivery-kit.json` and the bus in
+  `bus/` there. See [Shared repository](#shared-repository).
 
-Use an IANA timezone and a non-empty map of unique app IDs and repository paths.
-Set `path` to `"."` for the workspace checkout or use a relative path to an app
-under the workspace. In a shared checkout layout, use a direct sibling path such
-as `../example`. Keep sibling repositories under the workspace's parent.
-Use canonical paths to existing checkouts and avoid symlinks that escape the
-allowed layout. Absolute paths and duplicate repository targets are invalid.
+With neither file, a command exits 1 and names both paths. `status` and `check` print the
+absolute `config`, `repo` and `state` paths in use.
 
-The bus path is `<workspace>/<appStateRoot>/apps/<id>/bus/`.
-The default state root is `.delivery-kit`. Use `"appStateRoot": "var"` to retain
-an existing canonical `var/apps/<id>/bus/`. Keep the state root local to the
-workspace and the mutable state out of Git.
+## Shared repository
 
-The optional `notify` array lists Coordination Kit app addresses, such as
-`games-workspace`, that receive every app's delivery messages in addition to
-the app itself. Each reaches that app's default role
-([Delivery messages](runner.md#delivery-messages)). A sender that needs one
-specific role can use the accepted `APP/ROLE` form, which the runner sends as
-written. An entry equal to the sending app's own ID adds no second send. Each
-app or role name is a lowercase letter or digit followed by up to 63 lowercase
-letters, digits or hyphens. Duplicates are invalid. The default is no
-workspace recipients.
-
-`coordination-kit.json` can sit beside `delivery-workspace.json`. Each tool
-owns its configuration. When it is present and the workspace installs
-Coordination Kit 20, the runner sends
-[delivery messages](runner.md#delivery-messages) through that CLI. Match app
-IDs in both tools. See the [DK15 upgrade](../guides/upgrading.md#upgrading-to-150).
-
-## Standalone delivery workspace
-
-For an app at the workspace root, set its path to `"."` and omit
-`appStateRoot` for the default. See [Single-app setup](../guides/single-app.md).
-
-## Optional coordinated adapter
-
-This section name is retained for DK13 links. DK15 uses the
-[workspace configuration](#workspace-configuration) directly. Message delivery
-is described in [Review and messages](review.md).
-
-### App mode
-
-Each configured app has its own delivery settings, bus and singleton locks.
-Use `check` to validate all apps or `check APP` to check one.
+Use external configuration for a repository whose maintainers do not want Delivery Kit files in
+it. `<data>` is `XDG_DATA_HOME` when it is an absolute path, else `$HOME/.local/share`. `<key>` is
+the SHA-256 hex digest of the real path of the checkout's Git common directory
+(`git rev-parse --path-format=absolute --git-common-dir`), so every worktree of one repository
+shares one configuration and bus. Delivery Kit writes nothing into the checkout's working tree;
+see [repository writes](state.md#repository-writes).
 
 ## App `delivery-kit.json`
 
 Each app uses schema 1. See the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)
 or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/blob/main/examples/delivery-kit.json).
 
+- `app`: the app's Coordination Kit app ID, a lowercase letter or digit followed by up to 63
+  lowercase letters, digits or hyphens. It must equal the `APP` a command addresses.
+- `name`: the app's display name, used in event details. Coordination Kit does not supply one.
 - `git`: `main`, `remote` and `github` (the GitHub `owner/name`). Cloudflare delivery requires
   `git.main` to be `main`. `check` and deliveries that need a deployment reject other
   branches before a gate starts.
 - `schedule`: `minutes`, a non-empty list of unique two-digit minute strings such as `"00"`, the
-  minutes past each hour of scheduled deliveries, and `timezone`, which defaults to the workspace
-  timezone. The key `departures`, renamed to `minutes` in Delivery Kit 15, is rejected with a
+  minutes past each hour of scheduled deliveries, and `timezone`, a required IANA timezone. The key `departures`, renamed to `minutes` in Delivery Kit 15, is rejected with a
   pointer to `schedule.minutes`.
 - `gate`: `image`, `install` and ordered `steps` (`name`, `run`). The image needs `sh`, `git`,
   `tar`, `ls` and `tail`. After a passing install, the optional-package check needs `node` if
@@ -108,9 +73,9 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   changes only `docs/` paths skips the gate and deployment when there is no pending deployment.
   This shortcut applies independently of `skipPattern` ([Deliveries](runner.md#deliveries)).
 - `reports`: `scheduledTicks` (a boolean) records a `scheduled-delivery-status` event at each
-  scheduled minute. The display name comes from `apps.<id>.name`. The removed `project`,
-  `recipient` and `workerParents` keys are rejected as unknown. Configure workspace-wide
-  recipients with `notify` in `delivery-workspace.json`.
+  scheduled minute. The removed `project`, `recipient` and `workerParents` keys are rejected as
+  unknown. Give other message recipients with `--notify` on `run` or `start`
+  ([Message recipients](commands.md#message-recipients)).
 
 ### Games Workspace profile
 

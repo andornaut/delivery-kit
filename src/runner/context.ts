@@ -4,6 +4,7 @@ import { appendFileSync } from "node:fs";
 import { loadavg } from "node:os";
 
 import { type Clock, systemClock } from "../lib/clock.ts";
+import type { CoordinationKit } from "../lib/coordination.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
 import { type EventType, type RunnerStarted, startedDetail } from "../state/events.ts";
@@ -11,23 +12,12 @@ import { type BusPaths, busPaths } from "../state/paths.ts";
 import { DeliveryMessages } from "./messages.ts";
 
 export interface Events {
-  /** Check Coordination Kit at runner start and start sending pending messages. */
+  /** Start sending pending messages at runner start. */
   open(): void;
   /** Record one event at most once per (type, key) for this runner. */
   emit(type: EventType, key: string, message: string, sha?: string): void;
   /** Record `runner.started` for this start, keyed by the runner token. */
   started(key: string, started: RunnerStarted): void;
-}
-
-/** Application configuration with its resolved schedule timezone. */
-type BusConfig = ProjectConfig & {
-  readonly schedule: ProjectConfig["schedule"] & { readonly timezone: string };
-};
-
-/** Resolved workspace inputs consumed by the delivery runner. */
-interface DeliveryWorkspace {
-  readonly root: string;
-  readonly config: { readonly notify?: readonly string[]; readonly timezone: string };
 }
 
 /** Resolved application paths and display identity consumed by delivery. */
@@ -39,10 +29,15 @@ interface DeliveryApplication {
   readonly busDir: string;
 }
 
+/** The Coordination Kit that sends delivery messages, and the recipients after the app. */
+export interface MessageRouting {
+  readonly kit: CoordinationKit;
+  readonly notify: readonly string[];
+}
+
 export interface BusContext {
-  readonly layout: DeliveryWorkspace;
   readonly game: DeliveryApplication;
-  readonly config: BusConfig;
+  readonly config: ProjectConfig;
   readonly paths: BusPaths;
   readonly exec: Exec;
   readonly clock: Clock;
@@ -60,7 +55,7 @@ export interface BusContext {
 }
 
 /**
- * Events sent as Coordination Kit messages, or logged when messaging is off. A failure is logged
+ * Events sent as Coordination Kit messages. A failure is logged
  * and never stops a departure. The detail keeps the operator-facing `<game name> bus: ` prefix.
  */
 function busEvents(messages: DeliveryMessages, gameName: string): Events {
@@ -95,21 +90,17 @@ interface ContextOptions {
 
 export function busContext(
   options: ContextOptions,
-  layout: DeliveryWorkspace,
+  routing: MessageRouting,
   game: DeliveryApplication,
   config: ProjectConfig,
 ): BusContext {
   const paths = busPaths(game.busDir);
   const log = options.log ?? fileLog(paths.runnerLog);
-  const schedule = {
-    ...config.schedule,
-    timezone: config.schedule.timezone ?? layout.config.timezone,
-  };
   const clock = options.clock ?? systemClock;
   return {
     base: `${config.git.remote}/${config.git.main}`,
     clock,
-    config: { ...config, schedule },
+    config,
     events:
       options.events ??
       busEvents(
@@ -117,18 +108,17 @@ export function busContext(
           appId: game.id,
           clock,
           env: options.env ?? process.env,
+          kit: routing.kit,
           log,
-          notify: layout.config.notify ?? [],
+          notify: routing.notify,
           paths,
           repo: game.repo,
-          root: layout.root,
           ...(options.signal === undefined ? {} : { signal: options.signal }),
         }),
         game.name,
       ),
     exec: options.exec ?? spawnExec,
     game,
-    layout,
     loadAverage: options.loadAverage ?? defaultLoad,
     log,
     paths,

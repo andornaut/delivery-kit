@@ -8,11 +8,12 @@ Delivery Kit does not schedule periodic reviews.
 
 ## Messages
 
-The runner sends each delivery event as a Coordination Kit message to the
-event's app and every `notify` address in `delivery-workspace.json`. It needs
-`coordination-kit.json` at the workspace root and an installed Coordination Kit
-20 CLI; otherwise it logs each event to `runner.log` and sends nothing. Pending
-messages never hold back local drain, `stop` or startup. See
+The runner sends each delivery event as a Coordination Kit message to its app
+and every `--notify` address given to `run` or `start`
+([Message recipients](commands.md#message-recipients)). Messaging is always on:
+Delivery Kit requires an installed Coordination Kit 20 CLI at the Coordination
+Kit root, and also logs each event to `runner.log`. Pending messages never hold
+back local drain, `stop` or startup. See
 [Delivery messages](runner.md#delivery-messages) for keys, bodies and retries.
 
 CI and deploy events retain separate outcomes for the exact pushed commit.

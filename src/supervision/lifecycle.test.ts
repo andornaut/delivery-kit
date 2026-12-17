@@ -79,7 +79,7 @@ function fake(
       return Promise.resolve();
     },
     spawnRunner(spec) {
-      lifecycle.calls.push(`spawn ${spec.node} ${spec.cliPath} ${spec.appId} ${spec.cwd}`);
+      lifecycle.calls.push(`spawn ${spec.node} ${spec.cliPath} ${spec.args.join(" ")} ${spec.cwd}`);
       return { exited: () => options.exited ?? false, pid: options.spawnedPid ?? PID };
     },
     status: () => (options.status === undefined ? lifecycle.current : options.status(lifecycle)),
@@ -198,11 +198,11 @@ function startTarget(t = target()) {
   return {
     ...t,
     spawn: {
+      args: ["run", GAME, "--root", "/workspace"],
       cliPath: "/game/node_modules/@andornaut/delivery-kit/dist/cli.js",
       cwd: "/game",
       env: {},
       node: "/usr/bin/node",
-      workspaceRoot: "/workspace",
     },
   };
 }
@@ -330,7 +330,9 @@ describe("runner start", () => {
       schema: 1,
       status: { idle: true, running: true },
     });
-    expect(lifecycle.calls).toEqual([`spawn /usr/bin/node ${t.spawn.cliPath} ${GAME} /game`]);
+    expect(lifecycle.calls).toEqual([
+      `spawn /usr/bin/node ${t.spawn.cliPath} run ${GAME} --root /workspace /game`,
+    ]);
   });
 
   it("does not accept a stale runner.json from an earlier runner", async () => {

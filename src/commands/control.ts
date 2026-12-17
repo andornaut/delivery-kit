@@ -5,7 +5,7 @@ import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
 import { setDesiredDelivery } from "../state/control.ts";
-import { resolveCommand } from "./game.ts";
+import { option, resolveCommand } from "./app.ts";
 import { commandUsage } from "./spec.ts";
 
 /** The reason resume records when none is given. */
@@ -25,7 +25,7 @@ function setState(state: "enabled" | "paused"): Handler {
     if (typeof resolved === "number") {
       return resolved;
     }
-    const given = resolved.values.reason;
+    const given = option(resolved.values, "reason");
     const reason =
       given === undefined && state === "enabled" ? DEFAULT_RESUME_REASON : controlReason(given);
     if (reason === undefined) {
