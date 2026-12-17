@@ -19,7 +19,6 @@ interface Report {
   identity: Record<string, unknown> | null;
   idle: boolean;
   idle_blockers: string[];
-  drained: boolean;
   outbox_parked: number | null;
   outbox_pending: number | null;
   queued_branches: number;
@@ -93,7 +92,7 @@ suite("status", () => {
     },
   );
 
-  contract("a stale record with a free lock is not running, idle and drained", async () => {
+  contract("a stale record with a free lock is not running and idle", async () => {
     const ws = workspace();
     quiet(ws);
     const runner = await started(ws);
@@ -105,7 +104,8 @@ suite("status", () => {
       false,
       "stale",
     ]);
-    expect(result.idle && result.drained).toBe(true);
+    expect(result.idle).toBe(true);
+    expect(result).not.toHaveProperty("drained");
   });
 
   contract("a held lock with the matching token is running with its record", async () => {
@@ -181,7 +181,6 @@ suite("status", () => {
         `ci_watch_unrecorded:${"d".repeat(40)}`,
       ]);
       expect(blockers.slice(4).sort()).toEqual([`request_pending:${key}`, "request_started:one"]);
-      expect(result.drained).toBe(false);
     } finally {
       await loop.release();
     }
@@ -193,12 +192,7 @@ suite("status", () => {
     ws.write("events.jsonl", '{"schema":1}\n{"schema"');
     ws.write("events.cursor", "{");
     const result = await report(ws);
-    expect([result.idle, result.drained, result.outbox_pending, result.outbox_parked]).toEqual([
-      true,
-      true,
-      0,
-      0,
-    ]);
+    expect([result.idle, result.outbox_pending, result.outbox_parked]).toEqual([true, 0, 0]);
     expect(result).not.toHaveProperty("events");
     expect(result).not.toHaveProperty("reporter_blockers");
     expect(result).not.toHaveProperty("observer_adoption");

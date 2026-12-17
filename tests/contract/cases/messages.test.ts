@@ -156,7 +156,7 @@ suite("messages", () => {
       `bus: Coordination Kit 20.0.0 messaging on; recipients ${recipients.join(", ")}`,
     );
     expect(ws.list("outbox")).toEqual([]);
-    expect(await status(ws)).toMatchObject({ drained: true, outbox_pending: 0 });
+    expect(await status(ws)).toMatchObject({ idle: true, outbox_pending: 0 });
   });
 
   contract("a failed or interrupted send is retried without a duplicate message", async () => {
@@ -246,7 +246,7 @@ suite("messages", () => {
       ).toHaveLength(2);
       expect(output).not.toContain(`bus: message ${refused} to ${missing} not sent`);
       expect(await status(ws)).toMatchObject({
-        drained: true,
+        idle: true,
         outbox_parked: 1,
         outbox_pending: 0,
       });
@@ -336,7 +336,7 @@ suite("messages", () => {
         expect(JSON.parse(stopped.stdout)).toMatchObject({ locksFree: true, stopped: true });
         expect(Date.now() - before).toBeLessThan(60_000);
         expect(ws.coordinationKitStore()).toEqual({});
-        expect(await status(ws)).toMatchObject({ drained: true, outbox_pending: 2 });
+        expect(await status(ws)).toMatchObject({ idle: true, outbox_pending: 2 });
         for (const pid of pids()) {
           try {
             process.kill(pid, "SIGKILL");

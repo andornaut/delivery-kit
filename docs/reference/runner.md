@@ -68,7 +68,7 @@ attributes each message to the `delivery-kit` sender alone.
   refusal code or null), `stderr` (the first stderr line, at most 200 printable characters, when
   there is no code, otherwise null) and `parkedAt`, then renames the unchanged body to
   `bus/outbox/parked/<key>.json`. A later event with a parked key is not queued again. `status`
-  reports the parked count as `outbox_parked`, which never holds back `idle` or `drained`. To
+  reports the parked count as `outbox_parked`, which never holds back `idle`. To
   retry after fixing the cause, move `parked/<key>.json` back to `outbox/<key>.json` and remove
   `parked/<key>.cause`; the runner sends it at its next start or when the send loop next wakes.
 - **Log:** each event is also one `runner.log` line, `bus: event JSON`. Send outcomes are logged as
@@ -142,8 +142,8 @@ starting, are described in [State](state.md#earlier-event-files).
 `start` inherits the caller's environment. Git push and `gh` authentication must work
 in the root runner's environment. Both commands act on the root runner in `<root>/.delivery-kit/`.
 
-- `stop [--timeout SECONDS]` polls `status` (default timeout 900 s) until every app is idle and
-  drained: no active delivery, deploy retry, CI watch or pending delivery request. It never waits
+- `stop [--timeout SECONDS]` polls `status` (default timeout 900 s) until every app is idle: no
+  active delivery, deploy retry, CI watch or pending delivery request. It never waits
   for pending Coordination Kit messages. It then sends `SIGTERM` to the PID in the root
   `runner.json`, but only while the root `runner.lock` holds the token `runner.json` records for
   that PID, so a recycled PID is never signalled. It waits up to 150 s for both root
@@ -169,7 +169,7 @@ admit only one root runner.
 Upgrade or replace a supervised root runner in a quiet window:
 
 1. Install the new Delivery Kit in the root and run `npm ci`.
-2. Run `stop`, which waits until every app is idle and drained.
+2. Run `stop`, which waits until every app is idle.
 3. Run `start`.
 4. Verify exactly one holder of each root lock with `status` (`runner.runner_lock_held`,
    `runner.loop_lock_held`, `runner.identity_status` `current`), and each app's locks in `apps`.
@@ -194,6 +194,7 @@ record, `runner.json`, then writes its `token` into `runner.lock`:
 | `version`, `source_commit`            | The loaded Delivery Kit version and its `SOURCE_COMMIT`, or null.                     |
 | `cli_path`, `cli_sha256`, `tool_root` | The loaded `dist/cli.js`, its SHA-256 at startup, and its package directory.          |
 | `config`, `config_sha256`             | The app's `delivery-kit.json` and its SHA-256 as loaded, or null for the root runner. |
+| `notify`                              | The root runner's `--notify` addresses, or null for an app runner.                    |
 | `state_dir`                           | The directory that holds the record.                                                  |
 
 `status` attests the record only while `runner.lock` is held with its `token`. The runner reads
@@ -333,7 +334,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   rejects the request. An unavailable ref is a main-read failure. Pending requests start in key
   order. Their events use the key `request-KEY`.
   The `deliver` command, runner and status validate the receipt against its file name and
-  captured SHA. An invalid receipt is preserved and blocks a drained status. See
+  captured SHA. An invalid receipt is preserved and blocks an idle status. See
   [state](state.md#delivery-request-receipts) for the receipt format.
 
 ## Gate container

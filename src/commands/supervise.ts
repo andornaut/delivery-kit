@@ -1,5 +1,4 @@
-// start and stop: start the root's one detached runner, or stop it once every app is idle and
-// drained.
+// start and stop: start the root's one detached runner, or stop it once every app is idle.
 import { realpathSync } from "node:fs";
 
 import { deliveryApps, kitStateDir } from "../lib/app.ts";

@@ -110,7 +110,7 @@ Each `apps[]` entry of `status` includes a `control` object:
 | `draining`                            | Whether a current admitted batch is finishing while desired control is paused.               |
 
 `mismatch_reason` is null or one of `control_missing`, `control_invalid`, `observation_missing`,
-`observation_invalid`, `observation_unattested` or `desired_enabled_observed_stopped`.
+`observation_unattested` or `desired_enabled_observed_stopped`.
 
 The nested records keep their SHA, timestamps and revisions; `observed` omits the runner token.
 A paused runner draining a current batch has `mismatch: false`; an enabled runner attested as

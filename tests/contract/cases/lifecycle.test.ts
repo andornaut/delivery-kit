@@ -1,5 +1,5 @@
 // Runner start spawns the root runner from the running CLI, detached, with the absolute
-// Coordination Kit root. Runner stop signals it once every app is idle and drained.
+// Coordination Kit root. Runner stop signals it once every app is idle.
 import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -47,7 +47,7 @@ suite("runner lifecycle", () => {
     { bus: "an existing bus directory", deliveryState: "enabled", desiredState: "enabled" },
     { bus: "no bus directory", deliveryState: null, desiredState: "unknown" },
   ] as const)(
-    "start spawns one runner with $bus and stop stops it once idle and drained",
+    "start spawns one runner with $bus and stop stops it once idle",
     async ({ deliveryState, desiredState }) => {
       const ws = workspace({ deliveryState });
       quiet(ws);

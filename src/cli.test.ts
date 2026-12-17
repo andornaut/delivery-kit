@@ -321,7 +321,7 @@ describe("dispatcher", () => {
       out: [
         "usage: delivery-kit stop [--timeout SECONDS]",
         "",
-        "wait until every app is idle and drained, then stop the root runner",
+        "wait until every app is idle, then stop the root runner",
         "",
         "The default timeout is 900 seconds.",
         "",
@@ -408,8 +408,8 @@ describe("status", () => {
     expect(result.out.trimEnd().split("\n")).toHaveLength(1);
     expect(result.out.startsWith('{"schema": 1, ')).toBe(true);
     const report = JSON.parse(result.out);
+    expect(report.runner).not.toHaveProperty("drained");
     expect(report.runner).toMatchObject({
-      drained: true,
       idle: true,
       identity: null,
       loop_lock_held: false,

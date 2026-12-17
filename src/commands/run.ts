@@ -27,7 +27,7 @@ export const run: Handler = async (io, root, args) => {
   process.once("SIGTERM", onTerm);
   try {
     await runRoot(
-      { signal: controller.signal },
+      { notify: routing.notify, signal: controller.signal },
       busPaths(kitStateDir(listing)),
       deliveryApps(listing),
       (app, config, startCi, signal) =>

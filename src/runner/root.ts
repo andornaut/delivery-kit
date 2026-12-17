@@ -36,6 +36,8 @@ interface RootOptions {
   readonly cliPath?: string;
   /** One root runner log line; defaults to appending to runner.log in the root state. */
   readonly log?: (line: string) => void;
+  /** The `--notify` addresses, recorded in runner.json. */
+  readonly notify?: readonly string[];
 }
 
 /** Each app runner's context, built from its loaded configuration. */
@@ -67,6 +69,7 @@ export async function runRoot(
         cliPath,
         cliSha256: loaded.cliSha256,
         config: null,
+        notify: options.notify ?? [],
         pid: process.pid,
         sourceCommit: loaded.sourceCommit,
         toolRoot: toolRootOf(cliPath),

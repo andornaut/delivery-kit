@@ -23,7 +23,7 @@ root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](
 | `pause APP --reason TEXT`        | Persist paused delivery control with its reason.                                                    |
 | `resume APP [--reason TEXT]`     | Persist enabled delivery control with its reason.                                                   |
 | `start [--notify ADDR]...`       | Start the detached root runner.                                                                     |
-| `stop [--timeout SECONDS]`       | Wait until every app is idle and drained, then stop the root runner by signal.                      |
+| `stop [--timeout SECONDS]`       | Wait until every app is idle, then stop the root runner by signal.                                  |
 | `run [--notify ADDR]...`         | The root runner, in the foreground.                                                                 |
 | `help`, `--help`, `--version`    | Usage and version.                                                                                  |
 | `COMMAND --help`, `help COMMAND` | Show the syntax and purpose of one command.                                                         |
@@ -109,9 +109,10 @@ in the caller's own records.
   when an app's configuration has problems. `apps` holds the report of `APP`, or of every
   delivery app ([App status](#app-status)). `runner` is the root runner report: `status`,
   `identity` (null or only the PID), `identity_status`, `runner_lock_held`, `loop_lock_held`,
-  `provenance` ([Status provenance](runner.md#status-provenance)) and `state`
-  (`<root>/.delivery-kit`), plus `idle`, `drained` and `deployment_receipt_blockers` (each
-  prefixed with its app ID and a colon) over every delivery app, also with `APP`.
+  `notify` (the `--notify` addresses of a `current` runner, otherwise null), `provenance`
+  ([Status provenance](runner.md#status-provenance)) and `state` (`<root>/.delivery-kit`),
+  plus `idle` and `deployment_receipt_blockers` (each prefixed with its app ID and a colon)
+  over every delivery app, also with `APP`.
 - `deliver` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
   `-`. Reusing a key returns its existing receipt, `{head, key, state}` plus the outcome fields
   once the runner finishes it ([Delivery request receipts](state.md#delivery-request-receipts)).
@@ -122,8 +123,8 @@ in the caller's own records.
   requires `--reason`; `resume` records `resumed` when `--reason` is omitted. A reason must be
   non-blank and at most 4096 characters; another reason exits 2. Stdout is the desired record
   as one JSON line, with `requester` null.
-- `stop [--timeout SECONDS]`: waits up to `SECONDS` (default 900) until every app is idle and
-  drained, then sends `SIGTERM` to the root `runner.json` PID while that PID holds the root
+- `stop [--timeout SECONDS]`: waits up to `SECONDS` (default 900) until every app is idle,
+  then sends `SIGTERM` to the root `runner.json` PID while that PID holds the root
   runner identity token. After the stop action it waits up to another 150 s for the root
   `runner.lock` and `loop.lock` to be free. The result is one JSON line
   `{schema, locksFree, method, pid, stopped}` with `method` `signal` or `none`. Exit 0 when
@@ -159,7 +160,7 @@ Each `apps[]` entry of `status` reports one app from its bus:
 | `delivery`                                     | CI and deployment for the last push ([Recent delivery status](runner.md#recent-delivery-status)).                                                     |
 | `gate_failed`                                  | The commit SHAs in `gate-failed/`.                                                                                                                    |
 | `outbox_pending`, `outbox_parked`              | [Messages](runner.md#delivery-messages) waiting to be sent, and messages Coordination Kit refused for good in `outbox/parked/`; null when unreadable. |
-| `idle`, `drained`, `idle_blockers`             | Both true when `idle_blockers`, listed below, is empty.                                                                                               |
+| `idle`, `idle_blockers`                        | True when `idle_blockers`, listed below, is empty.                                                                                                    |
 | `deployment_receipt_blockers`                  | The deployment receipt entries of `idle_blockers`.                                                                                                    |
 
 `identity_status` is `current` when `runner.lock` is held with the identity record's token,
@@ -170,8 +171,8 @@ startup; `config_status` is `loaded` while the file still matches, `changed` whe
 (the runner keeps the loaded copy until an idle restart), `unknown` when either digest is
 unavailable, and null without a current runner.
 
-Each idle blocker is local delivery state. Pending and parked messages never hold back `idle` or
-`drained`, and missing deployment receipts are allowed.
+Each idle blocker is local delivery state. Pending and parked messages never hold back `idle`,
+and missing deployment receipts are allowed.
 
 | Blocker                                                                      | Cause                                                                                                                                    |
 | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |

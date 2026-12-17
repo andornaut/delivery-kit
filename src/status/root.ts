@@ -1,5 +1,5 @@
 // The root status: the root runner's singleton and identity report plus each delivery app's
-// read-only bus report. The runner is idle and drained when every app is.
+// read-only bus report. The runner is idle when every app is.
 import type { AppLocation } from "../lib/app.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";
 import { deliverySummary } from "./delivery.ts";
@@ -28,7 +28,7 @@ export function appReport(app: ReportedApp) {
 
 export type AppReport = ReturnType<typeof appReport>;
 
-/** The root runner report with `idle`, `drained` and the deployment receipt blockers of `apps`. */
+/** The root runner report with `idle` and the deployment receipt blockers of `apps`. */
 export function rootRunnerReport(
   paths: BusPaths,
   toolRoot: string | undefined,
@@ -39,7 +39,6 @@ export function rootRunnerReport(
     deployment_receipt_blockers: apps.flatMap((app) =>
       app.deployment_receipt_blockers.map((blocker) => `${app.appId}: ${blocker}`),
     ),
-    drained: apps.every((app) => app.drained),
     idle: apps.every((app) => app.idle),
     state: paths.dir,
   };

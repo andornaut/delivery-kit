@@ -71,7 +71,7 @@ export const SPECS = {
     arguments: "[--timeout SECONDS]",
     details: `The default timeout is ${STOP_TIMEOUT_SECONDS} seconds.`,
     options: { timeout: { type: "string" } },
-    summary: "wait until every app is idle and drained, then stop the root runner",
+    summary: "wait until every app is idle, then stop the root runner",
   },
 } as const satisfies Readonly<
   Record<

@@ -27,7 +27,7 @@ export const status: Handler = (io, root, args) => {
   const report = (location: (typeof selected)[number]) =>
     appReport({ location, problems: configProblems(location) });
   const apps = selected.map(report);
-  // The runner is idle and drained only when every delivery app is, whichever app is selected.
+  // The runner is idle only when every delivery app is, whichever app is selected.
   const all = app === undefined ? apps : selectedApps(listing, undefined).map(report);
   const runner = rootRunnerReport(busPaths(kitStateDir(listing)), runningToolRoot(io), all);
   // The envelope leads with its schema, as the published contract lists it.

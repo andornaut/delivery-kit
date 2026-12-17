@@ -32,6 +32,7 @@ it("writes one runner record, binds its token into runner.lock and drops the 15.
     cli_sha256: "a".repeat(64),
     config: null,
     config_sha256: null,
+    notify: null,
     pid: 42,
     schema: 2,
     source_commit: null,

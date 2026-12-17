@@ -22,7 +22,6 @@ const PID = 4242;
 
 const STOPPED: RunnerStatus = {
   deployment_receipt_blockers: [],
-  drained: true,
   identity: null,
   identity_status: "stale",
   idle: true,
@@ -33,7 +32,6 @@ const STOPPED: RunnerStatus = {
 function runningStatus(fields: Partial<RunnerStatus> = {}): RunnerStatus {
   return {
     deployment_receipt_blockers: [],
-    drained: true,
     identity: { pid: PID, token: "t" },
     identity_status: "current",
     idle: true,
@@ -108,7 +106,7 @@ describe("runner stop", () => {
     expect(lifecycle.calls).toEqual([]);
   });
 
-  it("waits until idle and drained, then signals the identity holder and waits for the locks", async () => {
+  it("waits until idle, then signals the identity holder and waits for the locks", async () => {
     let polls = 0;
     const lifecycle = fake({
       onKill: (self) => {
@@ -119,12 +117,9 @@ describe("runner stop", () => {
         if (self.calls.length > 0) {
           return self.current;
         }
-        // A departure and then undrained events keep it busy for the first polls.
-        if (polls <= 2) {
-          return runningStatus({ drained: false, idle: false });
-        }
+        // A departure and then a CI watch keep it busy for the first polls.
         if (polls <= 4) {
-          return runningStatus({ drained: false });
+          return runningStatus({ idle: false });
         }
         return runningStatus();
       },
@@ -141,9 +136,9 @@ describe("runner stop", () => {
     expect(polls).toBeGreaterThan(5);
   });
 
-  it("leaves a runner that never becomes idle and drained untouched at the timeout", async () => {
+  it("leaves a runner that never becomes idle untouched at the timeout", async () => {
     const lifecycle = fake();
-    lifecycle.current = runningStatus({ drained: false, idle: false });
+    lifecycle.current = runningStatus({ idle: false });
     expect(await stopRunner(lifecycle, target(), 60)).toEqual({
       locksFree: false,
       method: "none",
@@ -243,7 +238,6 @@ describe("deployment receipt drain", () => {
       const report = statusReport(t.paths);
       expect(report).toMatchObject({
         deployment_receipt_blockers: [blocker],
-        drained: false,
         idle: false,
         idle_blockers: [blocker],
       });

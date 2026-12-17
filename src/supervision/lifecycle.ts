@@ -1,4 +1,4 @@
-// Start the root's one detached runner, or signal it once every app is idle and drained.
+// Start the root's one detached runner, or signal it once every app is idle.
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -15,14 +15,13 @@ export const START_WAIT_SECONDS = 30;
 export const EXIT_WAIT_SECONDS = 150;
 const POLL_MS = 1000;
 
-/** The summary each status poll needs: the root runner's locks and identity, and every app's drain. */
+/** The summary each status poll needs: the root runner's locks and identity, and every app's idleness. */
 export interface RunnerStatus {
   readonly runner_lock_held: boolean;
   readonly loop_lock_held: boolean;
   readonly identity_status: string;
   readonly identity: Record<string, unknown> | null;
   readonly idle: boolean;
-  readonly drained: boolean;
   readonly deployment_receipt_blockers: readonly string[];
 }
 
@@ -103,7 +102,7 @@ async function locksFreed(lifecycle: Lifecycle, deadline: number): Promise<boole
 }
 
 /**
- * Wait until the runner is idle and drained, then send SIGTERM
+ * Wait until the runner is idle, then send SIGTERM
  * to the PID in runner.json, and wait for both locks to be free. On a timeout, or when the PID no
  * longer holds the runner identity, the runner is left untouched. An unreadable or invalid
  * deployment receipt refuses the stop immediately, including when both locks are already free.
@@ -128,7 +127,7 @@ export async function stopRunner(
         stopped: false,
       });
     }
-    if (!running(report) || report.drained) {
+    if (!running(report) || report.idle) {
       break;
     }
     if (lifecycle.now() >= deadline) {

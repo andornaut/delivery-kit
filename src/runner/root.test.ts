@@ -42,8 +42,11 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
   const log = (line: string) => lines.push(line);
   const controller = new AbortController();
   const clock = manualClock(Date.UTC(2026, 10, 4, 3, 15, 0) / 1000);
-  const running = runRoot({ cliPath, log, signal: controller.signal }, paths, [good, broken], () =>
-    testContext(test, { clock }),
+  const running = runRoot(
+    { cliPath, log, notify: ["games-workspace"], signal: controller.signal },
+    paths,
+    [good, broken],
+    () => testContext(test, { clock }),
   );
   const app = busPaths(test.app.busDir);
   await until(() => lockHeld(app.loopLock));
@@ -54,6 +57,7 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
   ]);
   expect(JSON.parse(readFileSync(paths.runnerJson, "utf8"))).toMatchObject({
     config: null,
+    notify: ["games-workspace"],
     pid: process.pid,
     state_dir: paths.dir,
   });

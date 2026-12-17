@@ -17,7 +17,7 @@ import { enqueueMessage, parkMessage } from "../state/outbox.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
 import { makeApp } from "../testing/app.ts";
 import { deliverySummary } from "./delivery.ts";
-import { controlReport, identityStatus, statusReport } from "./status.ts";
+import { controlReport, identityStatus, runnerReport, statusReport } from "./status.ts";
 
 function paths() {
   return busPaths(makeApp().app.busDir);
@@ -294,7 +294,6 @@ describe("status report", () => {
     writeFileSync(join(bus.dir, "delivery-control.json"), '{"desired":{"state":"paused"}}');
     expect(statusReport(bus)).toMatchObject({
       idle: true,
-      drained: true,
       control: {
         desired_state: "unknown",
         desired_status: "invalid",
@@ -329,6 +328,27 @@ describe("status report", () => {
     expect(running.identity).toEqual({ pid: 42 });
     lock.release();
     expect(statusReport(bus).identity_status).toBe("stale");
+  });
+
+  it("reports a current root runner's --notify addresses and never a drained field", () => {
+    const bus = paths();
+    const lock = holdLock(bus.runnerLock);
+    recordIdentity(bus, {
+      cliPath: "/t/dist/cli.js",
+      config: null,
+      notify: ["games-workspace", "ada/tech"],
+      pid: 42,
+      sourceCommit: null,
+      toolRoot: "/t",
+      version: "16.0.0",
+    });
+    expect(runnerReport(bus, undefined)).toMatchObject({
+      identity_status: "current",
+      notify: ["games-workspace", "ada/tech"],
+    });
+    expect(statusReport(bus)).not.toHaveProperty("drained");
+    lock.release();
+    expect(runnerReport(bus, undefined)).toMatchObject({ identity_status: "stale", notify: null });
   });
 
   it("reports whether the configuration on disk is the one the runner loaded", () => {
@@ -368,7 +388,6 @@ describe("status report", () => {
     mkdirSync(bus.gateFailedDir);
     writeFileSync(join(bus.gateFailedDir, "c".repeat(40)), "failed\n");
     expect(statusReport(bus)).toMatchObject({
-      drained: false,
       idle: false,
       idle_blockers: [
         "active_delivery",
@@ -387,7 +406,6 @@ describe("status report", () => {
   it("reports pending and parked messages without letting them block drain", () => {
     const bus = paths();
     expect(statusReport(bus)).toMatchObject({
-      drained: true,
       outbox_parked: 0,
       outbox_pending: 0,
     });
@@ -403,7 +421,6 @@ describe("status report", () => {
     });
     writeFileSync(join(bus.outboxDir, "unrelated.txt"), "");
     expect(statusReport(bus)).toMatchObject({
-      drained: true,
       idle: true,
       outbox_parked: 1,
       outbox_pending: 2,
@@ -413,7 +430,6 @@ describe("status report", () => {
       chmodSync(bus.outboxParkedDir, 0o000);
       try {
         expect(statusReport(bus)).toMatchObject({
-          drained: true,
           outbox_parked: null,
           outbox_pending: 2,
         });
@@ -423,7 +439,6 @@ describe("status report", () => {
       chmodSync(bus.outboxDir, 0o000);
       try {
         expect(statusReport(bus)).toMatchObject({
-          drained: true,
           outbox_parked: null,
           outbox_pending: null,
         });
@@ -439,7 +454,6 @@ describe("status report", () => {
     writeFileSync(bus.ciDir, "");
     writeFileSync(bus.runnerJson, "{not json");
     expect(statusReport(bus)).toMatchObject({
-      drained: false,
       identity: null,
       identity_status: "unreadable",
       idle: false,

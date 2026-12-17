@@ -43,7 +43,6 @@ function configStatus(identity: Record<string, unknown>): "changed" | "loaded" |
 
 interface StatusReport {
   readonly deployment_receipt_blockers: readonly string[];
-  readonly drained: boolean;
   readonly idle: boolean;
   readonly idle_blockers: string[];
   readonly [key: string]: unknown;
@@ -54,7 +53,6 @@ type MismatchReason =
   | "control_missing"
   | "control_invalid"
   | "observation_missing"
-  | "observation_invalid"
   | "observation_unattested"
   | "desired_enabled_observed_stopped";
 
@@ -198,7 +196,18 @@ export function controlReport(
   };
 }
 
-/** The root runner's singleton and identity report, with its provenance against `toolRoot`. */
+/** The `--notify` addresses a runner record lists, or null when it lists none. */
+function recordedNotify(identity: Record<string, unknown>): string[] | null {
+  const { notify } = identity;
+  return Array.isArray(notify) && notify.every((address) => typeof address === "string")
+    ? (notify as string[])
+    : null;
+}
+
+/**
+ * The root runner's singleton and identity report, with its provenance against `toolRoot` and
+ * the `--notify` addresses of a current runner.
+ */
 export function runnerReport(
   paths: BusPaths,
   toolRoot: string | undefined,
@@ -206,6 +215,7 @@ export function runnerReport(
   readonly identity: { readonly pid: number | null } | null;
   readonly identity_status: IdentityStatus;
   readonly loop_lock_held: boolean;
+  readonly notify: readonly string[] | null;
   readonly provenance: ProvenanceReport;
   readonly runner_lock_held: boolean;
   readonly status: "not running" | "running";
@@ -220,6 +230,7 @@ export function runnerReport(
       identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null },
     identity_status: status,
     loop_lock_held: loopHeld,
+    notify: status === "current" && identity !== null ? recordedNotify(identity) : null,
     provenance: provenanceReport(toolRoot, { identity, identityStatus: status, loopHeld }),
     runner_lock_held: running,
     status: running ? "running" : "not running",
@@ -296,7 +307,6 @@ export function statusReport(paths: BusPaths): StatusReport {
       readControl(paths),
     ),
     deployment_receipt_blockers: deployment.blockers,
-    drained: blockers.length === 0,
     gate_failed: gateFailed ?? [],
     identity:
       identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null },
