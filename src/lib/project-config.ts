@@ -56,12 +56,7 @@ export interface ProjectConfig {
   };
   readonly deploy: { readonly mode: DeployMode; readonly skipPattern?: string };
   readonly reports: {
-    /** Legacy display name. Reports use the coordinator's configured game name. */
-    readonly project?: string;
     readonly scheduledTicks: boolean;
-    /** A registered role key, for example "operator". */
-    readonly recipient: string;
-    readonly workerParents: readonly string[];
   };
 }
 
@@ -73,10 +68,7 @@ const GITHUB_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
 const MINUTE_PATTERN = /^[0-5][0-9]$/;
 const STEP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const CHECK_NAME_PATTERN = /^[^|]{1,128}$/;
-const PROJECT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 const IMAGE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}$/;
-// A role key: `<game>/<role>` or a shared role name.
-const ROLE_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}(\/[a-z0-9][a-z0-9-]{0,63})?$/;
 // An inline assignment of secret-like material in a command, such as `TOKEN=x npm ci`.
 const INLINE_SECRET_PATTERN =
   /(^|\s)[A-Za-z_]*(SECRET|TOKEN|PASSW|API_?KEY|CREDENTIAL)[A-Za-z_]*=/i;
@@ -206,22 +198,8 @@ function checkDeploy(issues: Issues, value: unknown): void {
 }
 
 function checkReports(issues: Issues, value: unknown): void {
-  const shape = {
-    optional: ["project"],
-    required: ["scheduledTicks", "recipient", "workerParents"],
-  };
-  if (!checkObject(issues, "/reports", shape, value)) {
-    return;
-  }
-  if (Object.hasOwn(value, "project")) {
-    checkName(issues, "/reports/project", PROJECT_PATTERN, value.project);
-  }
-  checkBoolean(issues, "/reports/scheduledTicks", value.scheduledTicks);
-  checkName(issues, "/reports/recipient", ROLE_NAME_PATTERN, value.recipient);
-  if (checkArray(issues, "/reports/workerParents", { unique: true }, value.workerParents)) {
-    value.workerParents.forEach((parent, index) =>
-      checkName(issues, `/reports/workerParents/${index}`, ROLE_NAME_PATTERN, parent),
-    );
+  if (checkObject(issues, "/reports", { required: ["scheduledTicks"] }, value)) {
+    checkBoolean(issues, "/reports/scheduledTicks", value.scheduledTicks);
   }
 }
 

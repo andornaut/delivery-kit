@@ -1,13 +1,8 @@
-// Scratch workspace shared by both implementation adapters: a game-coordinator root with a fake
-// coordinator-installed coordination-kit CLI, one or more game checkouts, scratch HOME and XDG
-// state, and fake external tools on PATH.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
   chmodSync,
-  copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -55,39 +50,14 @@ export interface GameConfig {
   resources?: { cpus?: unknown; maxWorkers?: unknown; loadLimit?: unknown; memoryMiB?: unknown };
   ci?: { requiredNames?: unknown; pollSeconds?: unknown; timeoutSeconds?: unknown };
   deploy?: { mode?: unknown; skipPattern?: unknown };
-  reports?: {
-    project?: unknown;
-    scheduledTicks?: unknown;
-    recipient?: unknown;
-    workerParents?: unknown;
-  };
+  reports?: { scheduledTicks?: unknown };
 }
 
 export type HostLoad = "ignore" | "real";
 
-export interface RoleRecord {
-  ownership?: string;
-  conversations: { claude?: string | null; codex?: string | null };
-  [key: string]: unknown;
-}
-
-export interface Registry {
-  schema: 1;
-  revision: number;
-  harness: "claude" | "codex";
-  roles: Record<string, RoleRecord>;
-  [key: string]: unknown;
-}
-
 export interface GameOptions {
-  /** Key in the coordinator `coordination-kit.json` apps map. */
   game?: string;
-  /** Compatibility labels for explicit fixture authorization. Both use the canonical layout. */
-  layout?: "apps" | "migrated-apps";
-  name?: string;
-  roles?: string[];
-  /** Shared role keys for a new coordinator; omit to use the default shared roles. */
-  sharedRoles?: string[];
+  sameRoot?: boolean;
   /** Add an app to this fixture's coordinator, keeping a separate checkout and fake tools. */
   alongside?: Workspace;
   config?: GameConfig;
@@ -147,23 +117,6 @@ export interface Call {
   cwd: string;
 }
 
-/** The coordinator root's coordination-kit CLI, which the runner spawns for reviews and events. */
-export const COORDINATOR_CLI = join(
-  "node_modules",
-  "@andornaut",
-  "coordination-kit",
-  "dist",
-  "cli.js",
-);
-
-/** One call recorded by the fake CLI or the opt-in tracer for the installed CLI. */
-export interface CoordinatorCall {
-  args: string[];
-  cwd: string;
-  execPath: string;
-  root: string;
-}
-
 export class Workspace {
   readonly root: string;
   readonly home: string;
@@ -172,7 +125,6 @@ export class Workspace {
   readonly fakeDir: string;
   readonly fakeBin: string;
   readonly game: string;
-  readonly layout: "legacy" | "apps" | "migrated-apps";
   readonly repo: string;
   readonly state: string;
   config: GameConfig;
@@ -191,13 +143,12 @@ export class Workspace {
     this.root = mkdtempSync(join(tmpdir(), "dk-"));
     this.home = join(this.root, "home");
     this.xdgState = join(this.home, ".local", "state");
-    this.coordinator = options.alongside?.coordinator ?? join(this.root, "game-coordinator");
+    this.coordinator = options.alongside?.coordinator ?? (options.sameRoot ? this.root : join(this.root, "workspace"));
     this.fakeDir = join(this.root, "fakes");
     this.fakeBin = join(this.fakeDir, "bin");
     this.game = options.game ?? "fixture-game";
-    this.layout = options.alongside?.layout ?? options.layout ?? "legacy";
-    this.repo = join(this.root, this.game);
-    this.state = join(this.coordinator, "var", "apps", this.game, "bus");
+    this.repo = options.sameRoot ? this.root : join(this.root, this.game);
+    this.state = join(this.coordinator, options.sameRoot ? ".delivery-kit" : "var", "apps", this.game, "bus");
     this.config = options.config ?? defaultConfig();
     this.realGit = options.realGit ?? false;
     this.hostLoad = options.hostLoad ?? "ignore";
@@ -210,7 +161,7 @@ export class Workspace {
     // watches CI before deploying.
     const gh = { default: [{ conclusion: "success", id: 1, name: "Test", status: "completed" }] };
     this.setControl(this.realGit ? { gh, git: { real: true } } : { gh });
-    this.writeCoordinator(options);
+    this.writeWorkspace(options);
     if (options.deliveryState !== null)
       this.adoptDeliveryControl(options.deliveryState ?? "enabled");
     this.initRealGit();
@@ -227,148 +178,13 @@ export class Workspace {
     }
   }
 
-  private writeCoordinator(options: GameOptions): void {
-    writeFileSync(
-      join(this.coordinator, "fixture-delivery-adapter.mjs"),
-      `process.env.DELIVERY_FIXTURE_AUTH = ${JSON.stringify(this.layout === "legacy" ? "implicit" : "explicit")};\n` +
-        `await import(${JSON.stringify(join(HERE, "delivery-fixture.mjs"))});\n`,
-    );
-    writeJson(join(this.coordinator, "delivery-adapter.json"), {
-      path: "fixture-delivery-adapter.mjs",
-      schema: 1,
-    });
-    const entry = {
-      name: options.name ?? "Fixture",
-      path: relative(this.coordinator, this.repo),
-      roles: options.roles ?? ["art", "gameplay", "tech"],
-    };
-    if (options.alongside !== undefined) {
-      const entries = this.coordinatorConfig().apps as Record<string, unknown>;
-      this.updateCoordinatorConfig({ apps: { ...entries, [this.game]: entry } });
-      return;
-    }
-    writeJson(join(this.coordinator, "coordination-kit.json"), {
-      schema: 1,
-      timezone: "America/Toronto",
-      wakeMinutes: [20, 50],
-      appStateRoot: "var",
-      apps: { [this.game]: entry },
-      kits: {},
-      sharedRoles: options.sharedRoles ?? [
-        "game-coordinator",
-        "art-kit",
-        "delivery-kit",
-        "game-kit",
-      ],
-    });
-    this.writeRegistry({ schema: 1, revision: 1, harness: "claude", roles: {} });
-    this.installCoordinatorCli();
-  }
-
-  /**
-   * Install the fake coordination-kit CLI (lib/fake-coordination-kit.mjs) at the coordinator
-   * root. Unscripted, every review is skipped with nothing-due and every ingest consumes the event
-   * log per the cursor contract.
-   */
-  installCoordinatorCli(): void {
-    const cli = join(this.coordinator, COORDINATOR_CLI);
-    mkdirSync(dirname(cli), { recursive: true });
-    copyFileSync(join(HERE, "fake-coordination-kit.mjs"), cli);
-    writeJson(join(dirname(dirname(cli)), "package.json"), {
-      name: "@andornaut/coordination-kit",
-      type: "module",
-      version: "18.0.0",
-    });
-  }
-
-  /** Install the pinned contract fixture release, including its CLI. */
-  installReleasedCoordinatorCli(): void {
-    // File authority requires an actual primary Git checkout with ignored runtime paths.
-    if (!existsSync(join(this.coordinator, ".git"))) {
-      execFileSync("/usr/bin/git", ["-C", this.coordinator, "init", "-q", "-b", "main"], {
-        env: this.baseEnv(),
-      });
-      writeFileSync(join(this.coordinator, ".gitignore"), "/var/\n/.coordination-kit/\n");
-    }
-    const target = join(this.coordinator, "node_modules", "@andornaut", "coordination-kit");
-    rmSync(target, { force: true, recursive: true });
-    cpSync(join(HERE, "..", "node_modules", "@andornaut", "coordination-kit"), target, {
-      recursive: true,
-    });
-  }
-
-  /** Remove the coordinator CLI, as `npm ci` at the root briefly does. */
-  removeCoordinatorCli(): void {
-    rmSync(join(this.coordinator, COORDINATOR_CLI), { force: true });
-  }
-
-  /** Script the fake coordination-kit CLI; the control fields are in its header. */
-  scriptCoordinator(control: Record<string, unknown>): void {
-    writeJson(join(this.coordinator, "fake-coordination-kit", "control.json"), control);
-  }
-
-  coordinatorCalls(): CoordinatorCall[] {
-    const path = join(this.coordinator, "fake-coordination-kit", "calls.jsonl");
-    if (!existsSync(path)) return [];
-    return readFileSync(path, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as CoordinatorCall);
-  }
-
-  /** Update coordinator `coordination-kit.json` fields (for example `wakeMinutes`). */
-  updateCoordinatorConfig(change: Record<string, unknown>): void {
-    const path = join(this.coordinator, "coordination-kit.json");
-    writeJson(path, { ...JSON.parse(readFileSync(path, "utf8")), ...change });
-  }
-
-  coordinatorConfig(): Record<string, unknown> {
-    return JSON.parse(readFileSync(join(this.coordinator, "coordination-kit.json"), "utf8"));
-  }
-
-  /**
-   * Write .coordination-kit/registry.json, completing the 1.0 schema fields a case leaves out. Role keys
-   * without a game prefix are registered as shared roles in coordination-kit.json, as the skills do.
-   */
-  writeRegistry(registry: Registry): void {
-    const roles = Object.fromEntries(
-      Object.entries(registry.roles).map(([key, role]) => [
-        key,
-        { ownership: "active", worktree: ".", ...role },
-      ]),
-    );
-    const complete = {
-      updatedAt: "2026-11-04T03:00:00Z",
-      host: { nativeProjectId: "fixture-project", root: "." },
-      operations: {},
-      transfers: [],
-      ...registry,
-      roles,
-    };
-    writeJson(join(this.coordinator, ".coordination-kit", "registry.json"), complete);
-    if (this.layout !== "legacy") return;
-    const config = this.coordinatorConfig();
-    const shared = new Set(config.sharedRoles as string[]);
-    for (const key of Object.keys(roles)) if (!key.includes("/")) shared.add(key);
-    writeJson(join(this.coordinator, "coordination-kit.json"), {
-      ...config,
-      sharedRoles: [...shared],
-    });
-  }
-
-  registry(): Registry {
-    return JSON.parse(
-      readFileSync(join(this.coordinator, ".coordination-kit", "registry.json"), "utf8"),
-    );
-  }
-
-  get routeFile(): string {
-    return join(this.coordinator, ".coordination-kit", "route.json");
-  }
-
-  /** Write .coordination-kit/route.json: a schema 1 role-name route, or raw text for a malformed one. */
-  writeRoute(route: unknown): void {
-    writeFileSync(this.routeFile, typeof route === "string" ? route : JSON.stringify(route));
+  private writeWorkspace(options: GameOptions): void {
+    const path = join(this.coordinator, "delivery-workspace.json");
+    const catalog = options.alongside
+      ? JSON.parse(readFileSync(path, "utf8"))
+      : { schema: 1, timezone: "America/Toronto", ...(options.sameRoot ? {} : { appStateRoot: "var" }) , apps: {} };
+    catalog.apps[this.game] = { name: "Fixture", path: relative(this.coordinator, this.repo) || "." };
+    writeJson(path, catalog);
   }
 
   get configFile(): string {
@@ -607,16 +423,6 @@ export class Workspace {
           return [];
         }
       });
-  }
-
-  /** The events the fake coordination-kit CLI ingested, oldest first. */
-  ingested(): Array<Record<string, unknown>> {
-    const path = join(this.coordinator, "fake-coordination-kit", "ingested.jsonl");
-    if (!existsSync(path)) return [];
-    return readFileSync(path, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
   }
 
   cleanup(): void {

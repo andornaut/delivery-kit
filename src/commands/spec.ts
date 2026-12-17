@@ -12,12 +12,12 @@ export const SPECS = {
     details: "With no --app, check every app in the workspace.",
     options: APP_OPTIONS,
     summary:
-      "validate the workspace configuration, optional registry and route, and each delivery-kit.json",
+      "validate the workspace configuration and each delivery-kit.json",
   },
   control: {
-    arguments: "--app ID --state enabled|paused --reason TEXT [--requester ROLE]",
+    arguments: "--app ID --state enabled|paused --reason TEXT --requester ROLE",
     details:
-      "Coordinated workspaces default to the configured bus owner. Standalone control requires --requester.",
+      "Supply --requester for attribution.",
     options: {
       ...APP_OPTIONS,
       reason: { type: "string" },

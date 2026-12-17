@@ -1,142 +1,20 @@
 # Resident runner
 
-Launch one resident per app from the app's canonical checkout, using its installed Delivery Kit.
-In app mode, launch from the active bus owner's environment with the
-[registered binding](commands.md#app-mode-authorization).
-
-```bash
-cd /absolute/path/to/app \
-  && DELIVERY_KIT_ROOT=/absolute/path/to/workspace setsid node node_modules/@andornaut/delivery-kit/dist/cli.js run --app APP_ID
-```
-
-The runner holds `runner.lock` and `loop.lock` (a second runner is refused), records its identity,
-and runs the scheduled and requested departure loop, the per-minute observer (scheduled reviews,
-scheduled-slot reports and event ingests), the 1800 s resource sampler and the CI watches
-in-process. The schedule needs no external timer or cron entry. A missed scheduled slot is
-never replayed. See [Supervision](#supervision) for runner replacement.
-
-The observer wakes at the start of each minute after its previous clock reading, so a pass that
-runs past a minute boundary still reviews that minute's slot. A slot whose whole minute passes
-during one pass is skipped, not replayed.
-
-The observer reports scheduled slots when `scheduledTicks` is set. For coordinated
-review scheduling, ingestion and retries, see [Scheduled reviews](review.md#scheduled-reviews).
-
-A departure slot's `scheduled-status` report comes from whichever of the observer and that slot's
-departure appends it first. The observer compares the start epoch in `active-departure` with the
-slot start. A departure that started at or after the slot is reported as checking `main`, with
-any attempt reported separately. An earlier start or an unreadable epoch is reported as a
-departure still checking or finishing.
-
-The recipient's instruction contract for every caller-configured scheduled review pass is:
-
-- Inventory registered parent queues, verified workers' queues and ready worker handoffs across
-  all registered apps, kits and shared roles. Classify every original backlog item, including
-  independent work. This is a recipient obligation, not an automatic backlog drain or a guarantee
-  that one snapshot contains every role's payloads.
-- Report unavailable visibility explicitly, including unavailable Claude native target queues and
-  worker visibility; never infer an empty backlog from unavailable data. Refused native historical
-  worker-queue access remains unknown. Report capability limits and require owner reconciliation
-  without bypassing refusals or forcing session loads.
-- Acknowledge only exact unchanged originals with evidence of actual handling or supersession.
-  Native or channel acceptance records transport only.
-- Retain guarded items and unanswered decisions with their owner, reason and next review boundary.
-  Never interrupt or clear an unanswered question, or treat silence as an answer.
-- Use native live delivery only for confirmed unblockers; send ordinary independent work through
-  the normal queue. Preserve recipient guards, exact-payload validation, inventory semantics and
-  existing deduplication.
-- Report disposition counts and remaining item IDs. An item still unhandled or repeatedly deferred
-  across two distinct scheduled slots is a starvation failure: report its ID, blocker, required
-  owner and next action.
-
-This contract changes no cadence, routing or runtime capability.
-
-To replace a runner: record its identity, stop it while idle, start one runner, verify exactly one
-holder of each lock with `status` and `runner.json`, then observe the next normal slot. A
-replacement resumes every CI watch whose `ci/<sha>.status` is still running, with its original
-deadline. A `pending` status, or a last push with no CI status, starts a watch with a new deadline.
-
-A second direct `run` while another runner holds `runner.lock` or `loop.lock` exits 3 and leaves
-the holder's identity intact.
+Run one resident per app with `delivery-kit run --app ID` in the foreground
+or `delivery-kit runner start --app ID` for detached supervision. The resident
+loads the configured app and uses the existing departure schedule and the
+periodic local resource sampler. Use `request --app ID --id SAFE_ID` for an
+authorized one-off against exact local main. The resident executes departures.
 
 ## Coordinator CLI seam
 
-The runner invokes the selected adapter with its own Node binary and workspace root.
-The child inherits the runner's environment and uses that root as both `--root` and its
-working directory. The supplied adapter forwards these calls to the workspace-installed
-Coordination Kit CLI.
-
-| Call                                      | When                                                                   |
-| ----------------------------------------- | ---------------------------------------------------------------------- |
-| `review deliver --app APP_ID --slot SLOT` | At a due `wakeMinutes` slot or to retry a retained compaction deferral |
-| `events ingest --app APP_ID`              | Once per observer pass and after each appended event                   |
-| `--version --json`                        | At startup and before a call that needs a fresh CLI identity           |
-
-The runner probes the selected adapter before each review and ingest call. A failed call
-leaves its outcome unconfirmed.
-
-`SLOT` is the slot's minute start in ISO 8601 with the workspace timezone's offset, such as
-`2026-11-18T16:30:00-05:00`, so the two daylight-saving fold slots at one wall minute differ. Each
-review or ingest call prints one JSON line on stdout with `schema` 1, its `kind`, the echoed
-app identifier `appId`, `status` (`delivered`,
-`deferred` or `skipped`), `reason`, free-text `detail` and `cli` `{version, distSha256}`. An ingest
-result has kind `events-ingest`. Its status is `delivered` when it ingested lines, `skipped`
-with `no-events` when nothing was new, and `deferred` with a reason otherwise. It may add counts, each a non-negative integer when present: `ingested`,
-`quarantined`, `completed` (COMPLETE reports formed), `delivered` (lines committed) and `held` (1
-while a torn tail is pending). The runner parses the JSON, not its key order, ignores fields it
-does not define and never parses `detail`.
-
-The reader requires the exact `appId` and, for reviews, the exact echoed `slot`.
-
-A delivered result may carry a null `reason`. Recognised reason tokens are `route-unavailable`,
-`recipient-unavailable`, `recipient-busy`, `question-pending`, `held`, `receipt-ambiguous`,
-`already-delivered`, `nothing-due`, `no-events`, `cli-error` and `compaction-reserved`. An unknown token such as
-`in-flight` is a deferral. The runner adds `cli-unavailable` and `cli-version` for its own
-deferrals. Coordination Kit reuses any result recorded under `bus/unblock/review-deliver/` for
-a repeated call. A busy slot lock or a store compaction reservation can defer without recording
-a result. The runner never passes `--capture`. The version probe returns a separate JSON object
-with `schema` 1, `version` and `distSha256`.
-
-- **No delivery claimed:** a missing result, a nonzero exit (an internal failure exits 1 with no
-  stdout and one `coordination-kit:` stderr line, which the runner logs), a line that is not one
-  JSON object, a second stdout line, a wrong `schema`, `kind`, app ID or `slot`, a timeout and an
-  abort claim nothing. The runner logs them and continues; none stops a departure, prevents runner
-  start or ends the runner. On an ambiguous outcome, inspect Coordination Kit's slot receipt to
-  reconcile delivery.
-- **Timeout:** each spawn has a 45 s deadline. A pass can cross a minute boundary,
-  especially when it also retries a reserved slot. On timeout or shutdown the runner kills the
-  child's whole process group. The seam runs independently of departures and outside `departure.lock`.
-- **Missing CLI:** while the file is missing, for example during `npm ci` at the root, reviews
-  and ingests defer with reason `cli-unavailable`. The next call after the install finishes
-  reaches the CLI again.
-- **Range:** coordinated delivery accepts Coordination Kit `>=18.0.0 <19.0.0`. An unsupported CLI defers
-  with reason `cli-version`, and while the last seen CLI is out of range the runner asks only for
-  its version until a supported install answers. Departures continue.
-- **Identity:** the runner logs `bus: coordinator CLI VERSION (dist sha256 SHA256), inside RANGE`
-  (or `is outside RANGE; reviews and event delivery defer`) at startup and whenever a result
-  carries a different identity, since `npm ci` can replace the CLI under a live runner. It records
-  the last identity and the time it saw it in `bus/seam.json`. `status --app ID` reports it,
-  read-only, as `coordinator_cli`: `{version, distSha256, seenAt, supported}`, all null before the
-  runner has seen a result. Runner identity records keep the Delivery Kit package identity.
-
-Review lines in `runner.log`:
-
-| Result                          | Line                                                                |
-| ------------------------------- | ------------------------------------------------------------------- |
-| `delivered`                     | `bus: scheduled review WAKE: DETAIL`                                |
-| `deferred`, or an unknown token | `bus: review deferred: REASON: DETAIL`, also written to stderr      |
-| `skipped`                       | `bus: scheduled review WAKE: skipped REASON: DETAIL`                |
-| no delivery claimed             | `bus: scheduled review WAKE unavailable (WHY); no delivery claimed` |
-
-`WAKE` is the slot start in epoch seconds. An ingest logs `bus: event ingest deferred: REASON:
-DETAIL` or `bus: event ingest failed: WHY; no delivery claimed` once until its outcome changes,
-and nothing for a delivered or skipped ingest. At most one ingest runs at a time; a request during
-one runs one more after it.
+DK14 uses its local event log as the external integration boundary.
+See [Events](review.md#events) for independent consumption.
 
 ## Event log
 
 The runner alone appends to its [resolved bus](state.md) at `bus/events.jsonl`.
-The workspace CLI's `events ingest` reads it. The schema lives in `src/state/events.ts`.
+An external Coordination Kit consumer can read it. The schema lives in `src/state/events.ts`.
 
 - **Lines:** one JSON object per line, terminated by `\n`. The file is opened with `O_APPEND`;
   each line is a single `write()` under 4096 bytes, then `fsync`. A `detail` that does not fit is
@@ -149,11 +27,10 @@ The workspace CLI's `events ingest` reads it. The schema lives in `src/state/eve
   keeps it across rotations for the lifetime of the runner. Coordination Kit's store deduplicates
   previously ingested IDs. A failed append logs
   `bus: event TYPE KEY not appended to events.jsonl (...); operator review required` to
-  `runner.log` and stderr and never stops a departure. Every appended event requests an ingest.
-- **`runner.started`:** appended at each start once the startup probe settles, keyed by the
+  `runner.log` and stderr and never stops a departure.
+- **`runner.started`:** appended at each start with the
   runner token when available. Its `detail` is a JSON string with `token`, `deliveryKitVersion`
-  and `cliSha256` for the running Delivery Kit. `coordinationKitVersion` and `distSha256` come
-  from the coordinator CLI probe and are null when the probe found no identity.
+  and `cliSha256` for the running Delivery Kit.
 - **`work`:** on a deploy event with status `ok` or `skipped`, the work IDs whose
   `docs/work/<id>.md` front matter is `status: done` at this SHA but not at the last complete SHA,
   from `git` in the app checkout; `[]` when none, null when either commit is unknown. A commit is
@@ -205,11 +82,9 @@ when `firstId` equals that file's first line ID or, when `firstId` is null, when
 first line ID and its inode and device match. The offset counts only for the file the cursor
 names; the runner and `status` parse every field strictly.
 
-In coordinated delivery, `status` reports a non-empty log as drained when the cursor names the live `events.jsonl` and
-its `offset` equals the file's size, with no rotated log or torn line. An absent or empty log
-can be drained without a cursor if there are no event blockers.
-Standalone runner drain excludes unconsumed bytes and rotated logs. Other event blockers
-still apply.
+External ingest has caught up when the cursor names the live file, its
+offset equals the file size and no rotated file or torn line is pending.
+Unconsumed bytes and rotated files alone do not prevent local delivery drain.
 
 A cursor naming a rotated log adds `events_cursor_rotated`, and one naming no file present
 `events_cursor_unmatched`. Ingest finds the file the cursor names, finishes it from `offset` and
@@ -281,45 +156,10 @@ Upgrade or replace a supervised runner in a quiet window:
 
 ## Observer adoption
 
-Every runner start appends `runner.started`, keyed by the new identity token, once the startup
-CLI probe settles ([Event log](#event-log)). That line is the runner's identity record: the
-observer has adopted the running runner once the coordinator CLI has ingested it. There is no
-separate adoption record, owner attestation or identity-change event.
-
-`status --app ID` reports `observer_adoption`, read only from `bus/` (no coordinator store, work
-protocol or registry read):
-
-- The record is the latest complete `runner.started` line in `events.jsonl`, or in the newest
-  rotated `events.<epoch>.jsonl` when `events.jsonl` has none. Its token is the `token` field of
-  its detail.
-- `current`: the record carries the running runner's token (`identity_status` `current`),
-  the last seen coordinator CLI in `bus/seam.json` is in range for the workspace mode, and
-  `events.cursor` names the record's file (by `firstId`, or inode and device for a file without
-  one) with an offset past the record's line.
-- `stale`: the record carries a different token, for example a previous runner's while the new
-  one's probe has not settled.
-- `unknown`: anything else.
-
-`observer_adoption_reason` is null only for `current`:
-
-| Reason               | Status    | Cause                                                                      |
-| -------------------- | --------- | -------------------------------------------------------------------------- |
-| `runner_not_current` | `unknown` | No running runner with a current identity                                  |
-| `log_unreadable`     | `unknown` | `events.jsonl`, the bus directory or the newest rotated log is unreadable  |
-| `no_runner_started`  | `unknown` | No complete `runner.started` line where the record is read                 |
-| `token_differs`      | `stale`   | The record's token is not the running runner's                             |
-| `cli_unseen`         | `unknown` | `bus/seam.json` holds no coordinator CLI identity                          |
-| `cli_out_of_range`   | `unknown` | The last seen coordinator CLI is outside the workspace mode's range        |
-| `not_ingested`       | `unknown` | The cursor is absent, invalid, names another file or stops before the line |
-
-Departures, reviews and ingest never depend on the field; it records nothing, changes nothing
-and authorises no replacement.
+Verify resident identity and both singleton locks with `status --app ID`.
+Verify external consumer progress separately using the event log and cursor.
 
 ## Pin guard
-
-Delivery Kit ships no Coordination Kit code. The consumer adapter can invoke
-a compatible external Coordination Kit CLI using the
-[Coordinator CLI seam](#coordinator-cli-seam).
 
 At startup the runner writes `bus/runner.json` with `schema`, `pid`, `startedAt`,
 `version`, `cliPath`, `cliSha256` and `integrity`. The older bundled-version
@@ -331,7 +171,7 @@ fields remain null in new runner records.
   mismatch it logs, emits a deduplicated `pin-mismatch` event and continues on
   the loaded code until a controlled idle replacement.
 - Workspace archive installs use the Delivery Kit entry from `tool-pins.json`
-  and the selection made by `coordination-kit tools install`. The runner
+  and the local installed selection. The runner
   records the declared archive digest as `sha256-<hex>` after checking it
   against the installed archive. It refuses new departures after the selected
   installation changes, pending controlled idle replacement.
@@ -340,7 +180,7 @@ fields remain null in new runner records.
 
 Before using ordinary startup in a previously enrolled workspace, finish the
 owner-controlled offline retirement and preserve its historical records. The
-CLI and adapter refuse dispatch while a Delivery Kit admission pin remains.
+CLI refuses dispatch while a Delivery Kit admission pin remains.
 
 ## Recent delivery status
 
@@ -389,15 +229,7 @@ A provenance match does not establish readiness or authorise replacement. Inspec
 configuration, control, lock, idle and reporter/drain fields separately. Status performs no repair,
 registry update, runner replacement or scheduling action.
 
-Reporter drain is separate from recipient inbox health. Use `status --app ID` to read
-`events`, `reporter_blockers` and `drained`; an idle runner can still have uningested events.
-delivery-kit has no reporter-event list, reconciliation or ingest command. The resident observer
-requests coordination-kit's `events ingest`, which advances the cursor only past lines it has
-stored. Recipient inbox acknowledgements and common-message reconciliation do not change the
-cursor. Installing a newer CLI or adopting its generic inbox does not prove an older resident's
-reporters drained.
-A persisted review snapshot proves collection, not reminder delivery. Adapter availability and
-local inbox health do not attest a resident reporter, native bridge or scheduled wake.
+Inspect external ingest progress independently of local delivery drain.
 
 ## Departures
 

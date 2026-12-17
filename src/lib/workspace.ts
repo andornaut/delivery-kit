@@ -1,5 +1,5 @@
-// Resolve a Delivery Kit workspace with no Coordination Kit configuration.
-import { lstatSync, realpathSync } from "node:fs";
+// Resolve the workspace paths owned by Delivery Kit.
+import { realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { readJsonIfExists } from "./durable.ts";
@@ -31,12 +31,7 @@ export interface StandaloneWorkspace {
   readonly config: {
     readonly apps: Readonly<Record<string, DeliveryApp>>;
     readonly timezone: string;
-    readonly wakeMinutes: readonly number[];
   };
-}
-
-function existing(path: string): boolean {
-  return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 }
 
 function checkPath(issues: Issues, at: string, value: unknown): value is string {
@@ -46,7 +41,7 @@ function checkPath(issues: Issues, at: string, value: unknown): value is string 
   );
 }
 
-function appEntries(issues: Issues, value: Json, root: string): Record<string, DeliveryApp> {
+function appEntries(issues: Issues, value: Json, root: string, stateRoot: string): Record<string, DeliveryApp> {
   const entries: [string, DeliveryApp][] = [];
   const repos = new Set<string>();
   for (const [id, raw] of Object.entries(value)) {
@@ -64,12 +59,12 @@ function appEntries(issues: Issues, value: Json, root: string): Record<string, D
       continue;
     }
     const repo = realpathSync(resolve(root, path));
-    const within = relative(root, repo);
+    const within = relative(stateRoot === "var" ? resolve(root, "..") : root, repo);
     if (isAbsolute(within) || within === ".." || within.startsWith(`..${sep}`)) {
-      issues.add(`${at}/path`, "must resolve inside the standalone workspace");
+      issues.add(`${at}/path`, "must resolve inside the workspace or its configured app directory");
       continue;
     }
-    const busDir = join(root, ".delivery-kit", "apps", id, "bus");
+    const busDir = join(root, stateRoot, "apps", id, "bus");
     if (repos.has(repo)) {
       issues.add(`${at}/path`, "duplicates an earlier repository");
     }
@@ -89,16 +84,15 @@ export function readStandaloneWorkspace(root: string): StandaloneWorkspace | und
   if (value === undefined) {
     return undefined;
   }
-  // A standalone file cannot replace an existing coordinated workspace or its operator guard.
-  for (const name of ["coordination-kit.json", "config.json"]) {
-    if (existing(join(workspace, name))) {
-      throw new Error(`${configFile}: cannot select standalone delivery alongside ${name}`);
-    }
-  }
   const issues = new Issues();
   let timezone = "UTC";
+  let stateRoot = ".delivery-kit";
   let apps: Record<string, DeliveryApp> = {};
-  if (checkObject(issues, "", { required: ["schema", "timezone", "apps"] }, value)) {
+  if (checkObject(issues, "", { optional: ["appStateRoot"], required: ["schema", "timezone", "apps"] }, value)) {
+    if (value.appStateRoot !== undefined) {
+      if (value.appStateRoot === "var") stateRoot = "var";
+      else issues.add("/appStateRoot", 'must be "var" when provided');
+    }
     if (value.schema !== 1) {
       issues.add("/schema", "must be 1");
     }
@@ -110,12 +104,12 @@ export function readStandaloneWorkspace(root: string): StandaloneWorkspace | und
     } else if (Object.keys(value.apps).length === 0) {
       issues.add("/apps", "must not be empty");
     } else {
-      apps = appEntries(issues, value.apps as Json, realpathSync(workspace));
+      apps = appEntries(issues, value.apps as Json, realpathSync(workspace), stateRoot);
     }
   }
   issues.throwIfAny(configFile);
   return {
-    config: { apps, timezone, wakeMinutes: [] },
+    config: { apps, timezone },
     configFile,
     mode: "delivery",
     root: workspace,

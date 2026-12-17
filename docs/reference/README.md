@@ -8,7 +8,7 @@ The operator and API contracts for Delivery Kit, with links to the corresponding
 | [configuration.md](configuration.md)           | Workspace and app configuration, including schedules, gates and deployment |
 | [registry.md](registry.md)                     | Registry role bindings and delivery ownership                              |
 | [messages.md](messages.md)                     | Common role messaging in Coordination Kit                                  |
-| [review.md](review.md)                         | Scheduled review calls, bus events and remedies                            |
+| [review.md](review.md)                         | External event consumption and review ownership                            |
 | [state.md](state.md)                           | State layout, durable writes and delivery control                          |
 | [Cloudflare delivery](cloudflare-delivery.md)  | Reusable GitHub build, protected deploy and producer setup                 |
 | [runner.md](runner.md)                         | Runner operation, supervision, pin checks, departures and gate containers  |

@@ -16,9 +16,7 @@ import {
 import { at, LOAD_WAIT_SECONDS, sleep } from "../lib/time.ts";
 import { SHA, type Workspace } from "../lib/workspace.ts";
 
-const RECIPIENT = "00000000-0000-4000-8000-000000000001";
-const EVERY_MINUTE = Array.from({ length: 60 }, (_, m) => String(m).padStart(2, "0"));
-const GATE_ATTEMPTS = `gate-logs/gate-${SHA.slice(0, 12)}`;
+
 
 /** The gate outputs 1.0 copies out of its container with docker cp. */
 function copiedOut(ws: Workspace): string[] {
@@ -32,22 +30,14 @@ function copiedOut(ws: Workspace): string[] {
 /** Keep reports local and default to a departure every virtual minute. */
 function bus(
   ws: Workspace,
-  options: { departures?: string[]; github?: string; reports?: boolean } = {},
+  options: { departures?: string[]; github?: string; } = {},
 ): void {
   ws.config.schedule = {
     departures: options.departures ?? EVERY_MINUTE,
     timezone: "America/Toronto",
   };
   ws.config.git = { main: "main", remote: "origin", github: options.github ?? "fixture/project" };
-  if (options.reports ?? true) {
-    ws.writeRegistry({
-      schema: 1,
-      revision: 1,
-      harness: "codex",
-      roles: { "game-coordinator": { conversations: { codex: RECIPIENT } } },
-    });
-    ws.config.reports = { project: "Fixture", recipient: "game-coordinator" };
-  }
+
 }
 
 function pushCalls(ws: Workspace) {
@@ -535,8 +525,6 @@ suite("departure", () => {
     async () => {
       const ws = workspace();
       bus(ws);
-      // Keep the unrelated ingest cursor writer out of the stamp cleanup assertion.
-      ws.scriptCoordinator({ ingest: { consume: false, status: "skipped" } });
       const sha = commitWorkflow(ws);
       serveDeployment(ws, sha);
       const stamps = ["last-push", "last-push.sha", "last-deploy", "last-deploy.sha"];

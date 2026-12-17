@@ -2,7 +2,6 @@
 import { parseArgs, type ParseArgsConfig } from "node:util";
 
 import { EXIT_INVALID, EXIT_USAGE, type Io } from "../lib/cli.ts";
-import { type AdapterWorkspace, readAdapterWorkspace } from "../lib/delivery-adapter.ts";
 import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import {
@@ -11,17 +10,12 @@ import {
   type StandaloneWorkspace,
 } from "../lib/workspace.ts";
 
-export type Layout = StandaloneWorkspace | AdapterWorkspace;
+export type Layout = StandaloneWorkspace;
 
-export function loadLayout(root: string, env: NodeJS.ProcessEnv): Layout {
-  const standalone = readStandaloneWorkspace(root);
-  const adapter = readAdapterWorkspace(root, env);
-  if (standalone !== undefined && adapter !== undefined) {
-    throw new Error("cannot select standalone delivery alongside an adapter");
-  }
-  const layout = standalone ?? adapter;
+export function loadLayout(root: string): Layout {
+  const layout = readStandaloneWorkspace(root);
   if (layout === undefined) {
-    throw new Error("configure delivery-workspace.json or delivery-adapter.json");
+    throw new Error("configure delivery-workspace.json");
   }
   return layout;
 }
@@ -77,7 +71,7 @@ export function resolveGame(
   }
   let layout: Layout;
   try {
-    layout = loadLayout(root, io.env);
+    layout = loadLayout(root);
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;

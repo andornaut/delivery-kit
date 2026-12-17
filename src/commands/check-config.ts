@@ -1,8 +1,5 @@
-// check-config: validate the selected workspace, registry, route and app configuration.
-import { basename } from "node:path";
-
+// check-config: validate the selected workspace and app configurations.
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
-import { adapterProblems } from "../lib/delivery-adapter.ts";
 import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { hostedBranchProblem } from "../runner/post-push/hosted-config.ts";
@@ -10,7 +7,7 @@ import { appLayout, type Layout, loadLayout, parseAppOptions } from "./game.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
 import { SPECS } from "./spec.ts";
 
-function checkGame(layout: Layout, game: string, env: NodeJS.ProcessEnv): string[] {
+function checkGame(layout: Layout, game: string): string[] {
   const entry = appLayout(layout, game);
   let config: ProjectConfig;
   try {
@@ -23,22 +20,10 @@ function checkGame(layout: Layout, game: string, env: NodeJS.ProcessEnv): string
   if (branchProblem !== undefined) {
     problems.push(`${entry.configFile}: /git/main: ${branchProblem}`);
   }
-  if (config.reports.project !== undefined && config.reports.project !== entry.name) {
-    problems.push(
-      `${entry.configFile}: /reports/project must be ${entry.name}, the name in ${basename(layout.configFile)}`,
-    );
-  }
   try {
     problems.push(...hostedPinProblems(layout.root, entry.repo));
   } catch (error) {
     problems.push(errorMessage(error));
-  }
-  if (layout.mode === "adapter") {
-    try {
-      problems.push(...adapterProblems(layout, env, game));
-    } catch (error) {
-      problems.push(errorMessage(error));
-    }
   }
   return problems;
 }
@@ -47,7 +32,7 @@ export const checkConfig: Handler = (io, root, args) => {
   const values = parseAppOptions(SPECS["check-config"].options, args);
   let layout: Layout;
   try {
-    layout = loadLayout(root, io.env);
+    layout = loadLayout(root);
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
@@ -59,13 +44,12 @@ export const checkConfig: Handler = (io, root, args) => {
       io.err(`delivery-kit: unknown app: ${game}\n`);
       return EXIT_USAGE;
     }
-    problems.push(...checkGame(layout, game, io.env));
+    problems.push(...checkGame(layout, game));
   }
   if (problems.length > 0) {
     io.err(problems.map((problem) => `delivery-kit: ${problem}\n`).join(""));
     return EXIT_INVALID;
   }
-  const mode = layout.mode === "delivery" ? "standalone delivery" : "coordinated delivery adapter";
-  io.out(`delivery-kit: configuration accepted (${games.join(", ") || "no games"}; ${mode})\n`);
+  io.out(`delivery-kit: configuration accepted (${games.join(", ")})\n`);
   return EXIT_OK;
 };

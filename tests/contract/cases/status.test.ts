@@ -1,5 +1,5 @@
 // Runner identity and the read-only status report.
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 
@@ -20,10 +20,7 @@ interface Report {
   idle_blockers: string[];
   drained: boolean;
   events: Record<string, unknown>;
-  reporter_blockers: string[];
   queued_branches: number;
-  observer_adoption: string;
-  observer_adoption_reason: string | null;
   control: {
     desired_state: string;
     desired_status: string;
@@ -73,16 +70,6 @@ function types(ws: Workspace): string[] {
   return ws.exists("events.jsonl") ? ws.events().map((event) => String(event.type)) : [];
 }
 
-/** runner.started is appended and the cursor has consumed every line of events.jsonl. */
-function ingestedStart(ws: Workspace): boolean {
-  return (
-    types(ws).includes("runner.started") &&
-    ws.exists("seam.json") &&
-    ws.exists("events.cursor") &&
-    Number(ws.readJson("events.cursor").offset) === ws.read("events.jsonl").length
-  );
-}
-
 suite("status", () => {
   const workspace = workspaces();
 
@@ -114,13 +101,6 @@ suite("status", () => {
     const ws = workspace();
     quiet(ws);
     const runner = await started(ws);
-    // runner.started is ingested before the stop, so the event log is drained.
-    await runner.until(
-      () =>
-        ws.exists("events.cursor") &&
-        Number(ws.readJson("events.cursor").offset) > 0 &&
-        Number(ws.readJson("events.cursor").offset) === ws.read("events.jsonl").length,
-    );
     await runner.stop();
     ws.write("active-departure", "");
     const result = await report(ws);
@@ -130,10 +110,6 @@ suite("status", () => {
       "stale",
     ]);
     expect(result.idle && result.drained).toBe(true);
-    expect([result.observer_adoption, result.observer_adoption_reason]).toEqual([
-      "unknown",
-      "runner_not_current",
-    ]);
   });
 
   contract("a held lock with the matching token is running with its record", async () => {
@@ -151,42 +127,6 @@ suite("status", () => {
       expect(result.identity).toEqual({ pid: runner.child.pid });
       expect(JSON.stringify(result)).not.toContain(identity.token);
       expect(ws.read("runner.lock").trim()).toBe(identity.token);
-    } finally {
-      await runner.stop();
-    }
-  });
-
-  contract(
-    "observer adoption is current once an in-range CLI has ingested this runner's runner.started",
-    async () => {
-      const ws = workspace();
-      quiet(ws);
-      const runner = await started(ws);
-      try {
-        await runner.until(() => ingestedStart(ws));
-        const result = await report(ws);
-        expect([result.observer_adoption, result.observer_adoption_reason]).toEqual([
-          "current",
-          null,
-        ]);
-      } finally {
-        await runner.stop();
-      }
-    },
-  );
-
-  contract("observer adoption is unknown while the CLI last seen is out of range", async () => {
-    const ws = workspace();
-    quiet(ws);
-    ws.scriptCoordinator({ version: "2.0.1" });
-    const runner = await started(ws);
-    try {
-      await runner.until(() => ws.exists("seam.json") && types(ws).includes("runner.started"));
-      const result = await report(ws);
-      expect([result.observer_adoption, result.observer_adoption_reason]).toEqual([
-        "unknown",
-        "cli_out_of_range",
-      ]);
     } finally {
       await runner.stop();
     }
@@ -244,89 +184,18 @@ suite("status", () => {
     }
   });
 
-  contract(
-    "an uningested, rotated or torn event log and a 6.0 outbox are not drained",
-    async () => {
-      const ws = workspace();
-      quiet(ws);
-      const line = '{"schema":1}\n';
-      ws.write("events.jsonl", line);
-      let result = await report(ws);
-      expect([result.idle, result.drained]).toEqual([true, false]);
-      expect(result.reporter_blockers).toEqual([`events_uningested:${line.length}`]);
-      // The line has no ID, so the cursor names the file by inode and device.
-      const { dev, ino } = statSync(ws.path("events.jsonl"));
-      const cursor = { at: "2026-11-18T21:30:00Z", file: "events.jsonl", lastId: null, lines: 1 };
-      ws.write(
-        "events.cursor",
-        JSON.stringify({
-          ...cursor,
-          dev,
-          firstId: null,
-          inode: ino,
-          offset: line.length,
-          schema: 1,
-        }),
-      );
-      result = await report(ws);
-      expect(result.drained).toBe(true);
-      // A cursor naming another file does not count toward the live log.
-      ws.write(
-        "events.cursor",
-        JSON.stringify({
-          ...cursor,
-          dev,
-          firstId: "f".repeat(64),
-          inode: ino,
-          offset: line.length,
-          schema: 1,
-        }),
-      );
-      result = await report(ws);
-      expect(result.drained).toBe(false);
-      expect(result.reporter_blockers).toEqual([
-        `events_uningested:${line.length}`,
-        "events_cursor_unmatched",
-      ]);
-      ws.write(
-        "events.cursor",
-        JSON.stringify({
-          ...cursor,
-          dev,
-          firstId: null,
-          inode: ino,
-          offset: line.length,
-          schema: 1,
-        }),
-      );
-      result = await report(ws);
-      expect(result.drained).toBe(true);
-      expect(result.events).toEqual({
-        cursorOffset: line.length,
-        drained: true,
-        file: ws.path("events.jsonl"),
-        rotated: [],
-        size: line.length,
-        torn: false,
-      });
-      ws.write("events.jsonl", `${line}{"torn"`);
-      ws.write("events.1800000000.jsonl", line);
-      ws.write("events/one.json", JSON.stringify({ sent: false }));
-      result = await report(ws);
-      expect(result.drained).toBe(false);
-      expect(result.reporter_blockers).toEqual([
-        "events_uningested:7",
-        "events_rotated:1",
-        "events_torn",
-        "events_legacy_outbox",
-      ]);
-      expect(result.events).toMatchObject({
-        drained: false,
-        rotated: ["events.1800000000.jsonl"],
-        torn: true,
-      });
-    },
-  );
+  contract("unconsumed events do not block operational drain", async () => {
+    const ws = workspace();
+    quiet(ws);
+    ws.write("events.jsonl", '{"schema":1}\n');
+    const result = await report(ws);
+    expect([result.idle, result.drained]).toEqual([true, true]);
+    expect(result.events).toMatchObject({ drained: false });
+    expect(result).not.toHaveProperty("observer_adoption");
+    expect(result).not.toHaveProperty("observer_adoption_reason");
+    expect(result).not.toHaveProperty("coordinator_cli");
+    expect(result).not.toHaveProperty("coordination_kit");
+  });
 
   contract("a refused duplicate start leaves the holder's identity token intact", async () => {
     const ws = workspace();

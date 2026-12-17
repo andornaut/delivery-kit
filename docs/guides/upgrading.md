@@ -19,11 +19,6 @@ For an app-local package upgrade, change that app's pin and lockfile, run
 `npm ci`, then replace its runner while idle and drained. Keep its workspace selector, bus
 paths and control state in place.
 
-A workspace adapter path change affects every runner using the selector.
-Drain and stop those runners before changing the path. Validate the workspace
-with `check-config`, start one runner per affected app and verify its identity,
-both singleton locks and the next normal delivery and review slots.
-
 ### Install Delivery Kit without npm
 
 From a standalone app checkout, use Node.js 24.21.0 or later and keep
@@ -56,6 +51,38 @@ as the install pin.
 
 Continue with [standalone delivery setup](single-app.md#delivery-kit-alone) and
 run the configuration check before starting a runner.
+
+## Upgrading to 14.0
+
+Use this offline procedure at an approved migration boundary after DK14
+integration. The installation examples above pin the published 13.0.0 archive.
+
+1. Inventory each resolved repository and bus path, app ID, desired control
+   revision and requester, outstanding request and CI/deployment receipts,
+   and the event files and consumer cursor. Record the existing schedule.
+2. Drain affected runners using the currently installed version. Verify idle
+   and drained status, stop them with `runner stop --app ID` and confirm both
+   singleton locks are free. Fence external consumers during the configuration
+   switch.
+3. Add `delivery-workspace.json` alongside any Coordination Kit configuration.
+   Preserve app IDs and the exact bus paths. Set `appStateRoot` to `"var"` for
+   canonical `var/apps/<id>/bus/`. Leave the bus and its control, locks, receipts,
+   logs and cursor in place. Replace the adapter selector with the delivery
+   workspace file and move reporting recipient and worker-parent settings
+   into Coordination Kit. Keep `reports.scheduledTicks` in the app config and
+   remove its old `project`, `recipient` and `workerParents` keys.
+4. Validate the new config and installed source. Update callers to use
+   `--app` for explicit selection, plain `status` for runner status and
+   `run --app ID` for foreground execution. The former `--scope`,
+   `--resources` and `runner run` forms are removed.
+5. Start one resident per affected app under its existing control and schedule.
+   Verify the selected source, current identity, both locks, unchanged control
+   revision and the matching bus. Resume external ingest separately and verify
+   cursor continuity. Delivery Kit continues local sampling and scheduled
+   departures. Coordination Kit handles reviews on demand.
+6. Use `control --app ID --state STATE --reason TEXT --requester ROLE` for
+   approved control changes. Use the resident's normal schedule or an approved
+   `request --app ID --id SAFE_ID` for one-offs. Do not perform manual departures.
 
 ## Upgrading to 13.0
 

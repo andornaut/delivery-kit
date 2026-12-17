@@ -1,20 +1,3 @@
-// Node 1.0 adapter shape: `node dist/cli.js <command> --app <g>` with game-coordinator as the working
-// directory. The CLI resolves coordination-kit.json, the app's delivery-kit.json and bus paths.
-// Cases are skipped until dist/cli.js exists.
-//
-// Test hooks the Node implementation must honour (environment overrides, never configuration):
-// - DELIVERY_KIT_TEST_CLOCK: JSON file {epoch, realStartMs, speed}, plus optional
-//   `clock-offsets` lines in the same directory; virtual seconds = epoch + sum(offsets) +
-//   (Date.now() - realStartMs) * speed / 1000. Timers scale by the same speed.
-// - The coordinator root holds the fake coordination-kit CLI (lib/fake-coordination-kit.mjs) at
-//   node_modules/@andornaut/coordination-kit/dist/cli.js; the runner spawns it for reviews and
-//   event delivery.
-// - PATH supplies fake git, docker, gh, claude and codex.
-// - DELIVERY_KIT_TEST_LOADAVG: a decimal load reading. ws.hostLoad "ignore" sets it to 0;
-//   "real" leaves it unset, so the host's load applies.
-// - The built package is installed into the game's node_modules with a package-lock entry, so
-//   the pin guard sees the installed identity equal to the loaded one. The fixture adapter
-//   forwards reviews and events to the coordinator installation.
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,12 +19,6 @@ export function nodeConfig(ws: Workspace): Record<string, unknown> {
       if (c[section]![key] === undefined) delete c[section]![key];
   };
   fill("ci", { requiredNames: ["Test"], pollSeconds: 60, timeoutSeconds: 1800 });
-  fill("reports", {
-    project: "Fixture",
-    scheduledTicks: false,
-    recipient: "game-coordinator",
-    workerParents: [],
-  });
   // Cases spell "no exclusions" as an empty pattern; the configuration omits the field.
   if (c.deploy?.skipPattern === "") delete c.deploy.skipPattern;
   // A slug is required and CI is always watched; an empty slug becomes the fixture slug.
@@ -82,117 +59,17 @@ function env(ws: Workspace): Record<string, string> {
   return base;
 }
 
-/**
- * A report recipient must resolve through the registry. A case that names none gets the default
- * "game-coordinator" role with a fixture conversation.
- */
-function ensureRecipient(ws: Workspace): void {
-  if (ws.config.reports?.recipient !== undefined) return;
-  const registry = ws.registry();
-  if (registry.roles["game-coordinator"]) return;
-  ws.writeRegistry({
-    ...registry,
-    roles: {
-      ...registry.roles,
-      "game-coordinator": {
-        conversations: { [registry.harness]: "00000000-0000-4000-8000-0000000000ff" },
-      },
-    },
-  });
-}
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-export type Harness = "claude" | "codex";
-
-/**
- * Register conversation IDs a fixture uses, so 1.0's registry resolves them. An ID already held
- * by a role (under `harness`) keeps that role; others get a shared role named after the ID.
- * Returns the role name of each ID, in order.
- */
-export function registerConversations(
-  ws: Workspace,
-  harness: Harness,
-  ids: readonly string[],
-): string[] {
-  const registry = ws.registry();
-  const roles = { ...registry.roles };
-  let changed = false;
-  const names = ids.map((id) => {
-    const found = Object.entries(roles).find(([, role]) => role.conversations[harness] === id);
-    if (found) return found[0];
-    const name = `c-${id}`;
-    roles[name] = { conversations: { ...(roles[name]?.conversations ?? {}), [harness]: id } };
-    changed = true;
-    return name;
-  });
-  if (changed) ws.writeRegistry({ ...registry, roles });
-  return names;
-}
-
-/**
- * Register again the `c-<id>` roles a route fixture names, for a case that rewrote the registry
- * after writing its route.
- */
-function ensureRouteRoles(ws: Workspace): void {
-  let route: unknown;
-  try {
-    route = JSON.parse(readFileSync(ws.routeFile, "utf8"));
-  } catch {
-    return;
-  }
-  if (typeof route !== "object" || route === null) return;
-  const { targets } = route as { targets?: unknown };
-  const names: unknown[] = Array.isArray(targets) ? targets : [];
-  const registry = ws.registry();
-  const missing = names.filter(
-    (name): name is string =>
-      typeof name === "string" &&
-      name.startsWith("c-") &&
-      UUID.test(name.slice(2)) &&
-      registry.roles[name] === undefined,
-  );
-  if (missing.length === 0) return;
-  // By exact name: another role may hold the same conversation since the registry was rewritten.
-  const roles = { ...registry.roles };
-  for (const name of missing)
-    roles[name] = { conversations: { [registry.harness]: name.slice(2) } };
-  ws.writeRegistry({ ...registry, roles });
-}
-
-/** Register the conversation IDs a command names (--recipient, --parent) and the process manifest. */
-function registerUsedConversations(ws: Workspace, words: string[]): void {
-  const harness = ws.registry().harness;
-  const ids = new Set<string>();
-  words.forEach((word, index) => {
-    if ((word === "--recipient" || word === "--parent") && UUID.test(words[index + 1] ?? "")) {
-      ids.add(words[index + 1]!);
-    }
-  });
-  if (ids.size) registerConversations(ws, harness, [...ids]);
-}
-
 function command(ws: Workspace, words: string[]): Command {
   writeJson(ws.configFile, nodeConfig(ws));
   installPackage(ws);
-  // The default fixture seeds implicit roles for cases that do not exercise operator authorization.
-  if (ws.layout === "legacy") {
-    ensureRecipient(ws);
-    ensureRouteRoles(ws);
-    registerUsedConversations(ws, words);
-  }
   // The runner group takes a verb; the other commands are one word.
   const width = words[0] === "runner" ? 2 : 1;
   const verb = words.slice(0, width);
   const rest = words.slice(width);
-  const requester = words.indexOf("--requester");
   return {
     argv: [process.execPath, CLI, ...verb, "--app", ws.game, ...rest],
     cwd: ws.coordinator,
-    env: {
-      ...env(ws),
-      ...(requester === -1 ? {} : { DELIVERY_FIXTURE_REQUESTER: words[requester + 1]! }),
-    },
+    env: env(ws),
   };
 }
 

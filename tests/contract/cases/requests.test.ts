@@ -8,11 +8,11 @@ import { contract, suite, workspaces } from "../lib/cases.ts";
 
 import type { Workspace } from "../lib/workspace.ts";
 
-const RECIPIENT = "00000000-0000-4000-8000-000000000001";
+
 
 function setup(
   ws: Workspace,
-  options: { reports?: boolean; mode?: "none" | "cloudflare"; remote?: string } = {},
+  options: { mode?: "none" | "cloudflare"; remote?: string } = {},
 ): void {
   ws.config = {
     schema: 1,
@@ -23,15 +23,7 @@ function setup(
     deploy: { mode: options.mode ?? "none", skipPattern: "" },
     reports: {},
   };
-  if (options.reports) {
-    ws.writeRegistry({
-      schema: 1,
-      revision: 1,
-      harness: "codex",
-      roles: { "game-coordinator": { conversations: { codex: RECIPIENT } } },
-    });
-    ws.config.reports = { project: "Fixture", recipient: "game-coordinator" };
-  }
+
 }
 
 async function capture(ws: Workspace, id: string) {

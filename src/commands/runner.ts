@@ -12,7 +12,6 @@ import {
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
 import { resolveGame } from "./game.ts";
-import { deliveryOperator } from "./operator.ts";
 import { commandUsage, SPECS } from "./spec.ts";
 
 const STOP_USAGE = commandUsage("runner stop");
@@ -31,21 +30,15 @@ export const runnerStop: Handler = async (io, root, args) => {
   if (typeof resolved === "number") {
     return resolved;
   }
-  const { game, layout, values } = resolved;
+  const { game, values } = resolved;
   const timeout = stopTimeout(values.timeout);
   if (timeout === undefined) {
     io.err(`delivery-kit: --timeout must be a positive whole number of seconds\n${STOP_USAGE}\n`);
     return EXIT_USAGE;
   }
   const paths = busPaths(game.busDir);
-  try {
-    deliveryOperator(layout, io.env, game.appId);
-  } catch (error) {
-    io.err(`delivery-kit: runner stop: ${errorMessage(error)}\n`);
-    return EXIT_INVALID;
-  }
   const result = await stopRunner(
-    systemLifecycle(paths, game.repo, layout.mode !== "delivery"),
+    systemLifecycle(paths, game.repo, false),
     { appId: game.id, paths },
     timeout,
   );
@@ -64,14 +57,13 @@ export const runnerStart: Handler = async (io, root, args) => {
   const paths = busPaths(game.busDir);
   let cliPath: string;
   try {
-    deliveryOperator(layout, io.env, game.appId, true);
     cliPath = deliveryInstallation(layout.root, game.repo).cliPath;
   } catch (error) {
     io.err(`delivery-kit: runner start: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
   }
   try {
-    const lifecycle = systemLifecycle(paths, game.repo, layout.mode !== "delivery");
+    const lifecycle = systemLifecycle(paths, game.repo, false);
     const result = await startRunner(lifecycle, {
       appId: game.id,
       paths,

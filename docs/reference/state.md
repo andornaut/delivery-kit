@@ -10,9 +10,8 @@ the workspace's ignored `.coordination-kit/` directory.
 - `handoffs/<scope>/` for checkpoints the registry references.
 - `reviews/` for review and inbox snapshots, health history, acknowledgements and retentions.
 
-Standalone delivery stores the bus under `.delivery-kit/apps/<id>/bus/`. Coordinated
-delivery uses `.coordination-kit/apps/<id>/bus/` by default and shares event log and cursor
-formats with Coordination Kit. Set `appStateRoot: "var"` to use `var/apps/<id>/bus/`.
+Delivery Kit stores its bus under `.delivery-kit/apps/<id>/bus/` by default.
+Set `"appStateRoot": "var"` to keep `var/apps/<id>/bus/`.
 See [workspace configuration](configuration.md#workspace-configuration).
 
 The bus holds `runner.lock`, `loop.lock`, `departure.lock`,
@@ -25,7 +24,7 @@ disposable detached `gate-<sha>` worktrees, `gate-logs/`, `ci/`, `deploy/`,
 6.0 outbox archive with its `<sha>.state` files), `last-complete.sha` (the last commit the
 runner saw complete), `requests/` (receipts and `requests.lock`), `unblock/` (Coordination Kit delivery state),
 `runner.json`, `runner.identity.json`,
-`seam.json` (the last coordinator CLI identity a seam result carried), `resources.log`,
+`resources.log`,
 `runner.log`, `runner.out` (the output of a runner `runner start` spawned without a unit), `codex-bus.pid` (the runner's PID), `delivery-control.json` and `control.lock`.
 
 An unmigrated `bus/events` outbox blocks startup and remains in place. Use the
@@ -107,9 +106,7 @@ locks are free and its runner token matches the identity and lock token.
 ## Adopt persistent control
 
 During an idle, drained replacement, initialize any missing desired record with the upgraded
-CLI and the approved state. Standalone control requires `--requester ROLE`. Coordinated
-control defaults to the [configured bus owner](commands.md#app-mode-authorization).
-Use `--requester ROLE` to record explicit attribution.
+CLI and the approved state. Control requires an explicit `--requester ROLE` for local attribution.
 
 ```bash
 delivery-kit control --app APP_ID --state paused \

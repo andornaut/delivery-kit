@@ -1,109 +1,54 @@
 # Configuration
 
-Each app keeps `delivery-kit.json` in its repository. Select a standalone
-workspace or a consumer-owned adapter at the workspace root. Delivery Kit
-validates the full app configuration. Coordination Kit reads the reports
-fields where an adapter integrates it.
+DK14 reads `delivery-workspace.json` at the workspace root and
+`delivery-kit.json` in each app repository. Configuration contains paths and
+settings. Use existing local Git and GitHub authentication for credentials.
 
-Configuration never holds secret values. Use the operator's existing authentication and
-credential references.
-
-## Standalone delivery workspace
-
-A standalone workspace can run Delivery Kit without a Coordination Kit
-installation or configuration. Commit `delivery-workspace.json` at the root:
+## Workspace configuration
 
 ```json
 {
   "schema": 1,
   "timezone": "UTC",
+  "appStateRoot": "var",
   "apps": {
-    "example": { "name": "Example app", "path": "." }
+    "example": { "name": "Example app", "path": "../example" }
   }
 }
 ```
 
-The workspace can contain one or several apps. Each app has a unique
-repository path within the workspace and its own
-`delivery-kit.json`. Run `delivery-kit --root WORKSPACE check-config --app example`
-to validate the setup. The account running the CLI owns standalone operations.
-Runner state goes under `.delivery-kit/apps/<id>/bus/`. The runner keeps its
-event log locally and can stop once delivery work drains without an ingest
-cursor. Keep an existing coordinated workspace on its coordinated
-configuration during migration.
+Use an IANA timezone and a non-empty map of unique app IDs and repository paths.
+Set `path` to `"."` for the workspace checkout or use a relative path to an app
+under the workspace. In a shared checkout layout, use a direct sibling path such
+as `../example`. Keep sibling repositories under the workspace's parent.
+Use canonical paths to existing checkouts and avoid symlinks that escape the
+allowed layout. Absolute paths and duplicate repository targets are invalid.
+
+The bus path is `<workspace>/<appStateRoot>/apps/<id>/bus/`.
+The default state root is `.delivery-kit`. Use `"appStateRoot": "var"` to retain
+an existing canonical `var/apps/<id>/bus/`. Keep the state root local to the
+workspace and the mutable state out of Git.
+
+`coordination-kit.json` can sit beside `delivery-workspace.json`. Each tool
+owns its configuration. Match app IDs and bus paths wherever an external
+Coordination Kit installation consumes delivery events.
+See the [DK14 migration](../guides/upgrading.md#upgrading-to-140).
+
+## Standalone delivery workspace
+
+For an app at the workspace root, set its path to `"."` and omit
+`appStateRoot` for the default. See [Single-app setup](../guides/single-app.md).
 
 ## Optional coordinated adapter
 
-For a one-app checkout, use the [single-app setup guide](../guides/single-app.md).
-
-A consumer can select its Node adapter with `delivery-adapter.json` at the
-workspace root. Set `schema` to 1 and `path` to the adapter module relative to
-that root. The module must resolve inside the workspace. A standalone file
-and an adapter cannot select the same root.
-
-The optional module at `node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs`
-uses the separately installed Coordination Kit. The workspace selects it explicitly.
-Workspace Kit is optional.
-The module supports Coordination Kit app workspaces and uses public registry,
-reports and review contracts. The packaged adapter verifies the app's configured
-bus owner and its active, unheld state.
-
-Delivery Kit invokes the module with the running Node binary and
-`--root WORKSPACE` before the adapter arguments. Commands print one JSON line
-on success:
-
-| Command                            | Schema 1 reply                                         |
-| ---------------------------------- | ------------------------------------------------------ |
-| `workspace --json`                 | `timezone`, `wakeMinutes`, `apps` keyed by app ID      |
-| `authorize --app ID [--supervise]` | `appId` and the active configured `role`               |
-| `check-config --app ID`            | `appId` and `problems`, an array of diagnostic strings |
-
-Each app supplies `name`, `repo`, `configFile` and `busDir`. Paths are normalized
-and absolute, with `configFile` at `delivery-kit.json` in the repository.
-When the coordinated workspace configuration is still present, its apps,
-paths and review schedule must match the adapter projection.
-
-Ordinary mutations rely on trusted write access to the workspace. The configured
-bus owner records operational responsibility. The adapter checks that the owner
-is active and unheld before each mutation.
-Runner startup and departure rechecks use the same contract, including the
-existing `--supervise` argument. An adapter failure, malformed reply or
-mismatched app blocks the mutation. The adapter forwards the existing
-`--version --json`, `review deliver --app ID --slot ISO_MINUTE` and
-`events ingest --app ID` subprocess contracts.
-
-## Workspace configuration
-
-These settings belong to Coordination Kit. Use the canonical `coordination-kit.json`.
-Delivery Kit validates the adapter projection against any existing coordinated configuration.
-
-Schema 1 requires `timezone` (an IANA zone), `wakeMinutes` (unique integers 0 to 59),
-`kits` (a map of kit IDs to `{path}`), `sharedRoles` (role keys) and an
-`apps` map. Paths resolve relative to the workspace root. An empty `wakeMinutes`
-schedules no review.
-
-The ignored `.coordination-kit/` directory holds registry and routing state.
+This section name is retained for DK13 links. DK14 uses the
+[workspace configuration](#workspace-configuration) directly. External event
+consumption is described in [Review and events](review.md).
 
 ### App mode
 
-Each `apps.<id>` entry has a display `name`, repository `path` and a non-empty list of
-exact registry role keys in `roles`. A solo repo can set `path` to `"."`. Role keys such as
-`operator` and `reports/operator` are used verbatim by the registry, the route and reports.
-
-Set the app's `operations.<id>.busOwner` to the active role responsible
-for delivery. Bind native conversations separately for native effects. See
-[authorization](commands.md#app-mode-authorization) for command requirements.
-
-App workspaces use `.coordination-kit/apps/<id>/bus/` by default.
-Set `"appStateRoot": "var"` to use `var/apps/<id>/bus/` with the same registry and route paths.
-For an existing workspace, see the [coordinated migration](../guides/domain-agnostic-migration.md).
-
-To try the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/config.json),
-save its workspace config as `coordination-kit.json` and its `delivery-kit.json` alongside it.
-Select an adapter as described in the [single-app setup guide](../guides/single-app.md).
-Place the example route at `.coordination-kit/route.json` and ignore `/.coordination-kit/`.
-Set the GitHub repository, CI check names and gate commands for your project. Create the
-[registry binding](registry.md) and run `delivery-kit --root WORKSPACE check-config --app reports`.
+Each configured app has its own delivery settings, bus and singleton locks.
+Use `check-config` to validate all apps or `check-config --app ID` to check one.
 
 ## App `delivery-kit.json`
 
@@ -148,14 +93,14 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   sides of a rename). A push whose every changed path matches it skips deployment. A range that
   changes only `docs/` paths skips the gate and deployment when there is no pending deployment.
   This shortcut applies independently of `skipPattern` ([Departures](runner.md#departures)).
-- `reports` requires a `scheduledTicks` boolean, a `recipient` role key and a `workerParents`
-  array of unique role keys. The recipient receives delivery reports and the scheduled reviews
-  when the app hosts the route. Enabling `scheduledTicks` adds one `scheduled-status` event
-  per departure slot. Reports use the app's `name` from the workspace configuration. The optional legacy
-  `project` must match that name when supplied. Keep it while a current or rollback reader
-  requires it. When the workspace registry exists, `check-config` resolves the recipient and each
-  worker parent as registry roles. Every listed worker parent must have a canonical conversation
-  UUID that no other listed parent shares.
+- `reports`: set `scheduledTicks` to emit a local `scheduled-status` event
+  at each departure slot. The display name comes from `apps.<id>.name`.
+  Configure recipients and worker parents in Coordination Kit when using it
+  as an external consumer.
+
+- `reports`: set `scheduledTicks` to emit a local `scheduled-status` event
+  at each departure slot. The app display name comes from `apps.<id>.name`.
+  Configure event recipients and worker parents in Coordination Kit.
 
 ### Games Workspace profile
 

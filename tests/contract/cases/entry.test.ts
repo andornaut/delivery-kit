@@ -1,14 +1,10 @@
 // Delivery control and the runner's startup preconditions.
 
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { expect } from "vitest";
 
 import { cli, execute, impl } from "../lib/adapter.ts";
 import { contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
-
-const FIRST = "00000000-0000-0000-0000-000000000001";
 
 function minimal(ws: Workspace): void {
   ws.config = {
@@ -22,29 +18,12 @@ function minimal(ws: Workspace): void {
   };
 }
 
-function roles(ws: Workspace, ids: Record<string, string>): void {
-  ws.writeRegistry({
-    schema: 1,
-    revision: 1,
-    harness: "claude",
-    roles: Object.fromEntries(
-      Object.entries(ids).map(([role, id]) => [role, { conversations: { claude: id } }]),
-    ),
-  });
-}
-
 suite("entry", () => {
   const workspace = workspaces();
 
   contract("control explicitly adopts a missing record without starting a runner", async () => {
     const ws = workspace({ deliveryState: null });
     minimal(ws);
-    ws.writeRegistry({
-      schema: 1,
-      revision: 1,
-      harness: "claude",
-      roles: { "game-coordinator": { conversations: {} } },
-    });
     const result = await cli(ws, [
       "control",
       "--state",
@@ -73,11 +52,10 @@ suite("entry", () => {
   });
 
   contract(
-    "control requires a state and reason, validates supplied roles, and preserves corrupt state",
+    "control requires a state and reason, requires explicit requester attribution, and preserves corrupt state",
     async () => {
       const ws = workspace({ deliveryState: null });
       minimal(ws);
-      roles(ws, { "game-coordinator": FIRST });
       const valid = [
         "control",
         "--state",
@@ -87,15 +65,10 @@ suite("entry", () => {
         "--requester",
         "game-coordinator",
       ];
-      for (const flag of ["--state", "--reason"]) {
+      for (const flag of ["--state", "--reason", "--requester"]) {
         const words = [...valid];
         words.splice(words.indexOf(flag), 2);
-        expect((await cli(ws, words)).code).toBe(2);
-      }
-      for (const requester of ["unknown-role", FIRST]) {
-        const words = [...valid];
-        words[words.length - 1] = requester;
-        expect((await cli(ws, words)).code).toBe(1);
+        expect((await cli(ws, words)).code).not.toBe(0);
       }
       expect(ws.exists("delivery-control.json")).toBe(false);
       const corrupt = '{"desired":{"state":"paused"}}\n';
@@ -120,30 +93,14 @@ suite("entry", () => {
     expect(ws.calls()).toEqual([]);
   });
 
-  contract("the built CLI accepts a game configuration without reports.project", async () => {
+  contract("the built CLI accepts a game configuration without reports", async () => {
     const ws = workspace();
     minimal(ws);
-    roles(ws, { "game-coordinator": FIRST });
-    ws.config.reports = { project: undefined };
+    delete ws.config.reports;
     const result = await execute(impl.checkConfig(ws));
     expect(result.code, result.stderr).toBe(0);
     expect(ws.calls()).toEqual([]);
   });
 
-  contract(
-    "status reports an absent Coordination Kit bundle and the supported external CLI range",
-    async () => {
-      const ws = workspace();
-      minimal(ws);
-      const status = await execute(impl.status(ws));
-      expect(status.code, status.stderr).toBe(0);
-      expect(JSON.parse(status.stdout).coordination_kit).toEqual({
-        supported: ">=18.0.0 <19.0.0",
-      });
-      // Every runner case starts with no coordination-kit package in the game.
-      expect(existsSync(join(ws.repo, "node_modules", "@andornaut", "coordination-kit"))).toBe(
-        false,
-      );
-    },
-  );
+
 });

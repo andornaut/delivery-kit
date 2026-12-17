@@ -19,14 +19,14 @@ Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, 
 | `runner stop --app ID [--timeout SECONDS]`                                  | Wait until the app's runner is idle and drained, then stop it by signal.                                                        |
 | `runner start --app ID`                                                     | Start one detached resident runner for the app.                                                                                 |
 | `status [--app ID]`                                           | Read-only runner identity, singleton, idle and drain report as one JSON line. |
-| `control --app ID --state enabled\|paused --reason TEXT [--requester ROLE]` | Persist desired delivery control with its reason and requesting role.                                                           |
+| `control --app ID --state enabled\|paused --reason TEXT --requester ROLE` | Persist desired delivery control with its reason and requesting role.                                                           |
 | `check-config [--app ID]`                                                   | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity.       |
 | `request --app ID --id SAFE_ID`                                             | Record an operator-authorized one-off departure of the current local `main` HEAD. The runner performs it.                       |
 | `help`, `--help`, `--version`                                               | Usage and version.                                                                                                              |
 | `COMMAND --help`                                                            | Show the syntax and purpose of one command, including a runner verb.                                                            |
 
 `check-config` reads the selected [workspace configuration](configuration.md#workspace-configuration)
-and validates its registry and route when those files are present.
+and the selected app configurations.
 It also compares Delivery Kit reusable workflow and action calls within
 `.github/workflows/` to the installed package's `SOURCE_COMMIT`. Use the same
 full commit SHA in each hosted call.
@@ -41,16 +41,11 @@ stop syntax and default timeout.
 
 ## App-mode authorization
 
-Write access to the trusted workspace authorizes ordinary delivery commands.
-In an `apps` workspace, the adapter checks that `operations.<appId>.busOwner`
-names an active role free of holds. Coordination Kit checks native bindings
-when review or event delivery actually targets a native conversation.
-
-Coordinated `control` records the explicit `--requester ROLE` when supplied
-and defaults to the configured bus owner. Standalone `control` requires
-`--requester ROLE` for attribution.
-See [Configuration](configuration.md#optional-coordinated-adapter) and
-[Supervision](runner.md#supervision).
+Trusted local access to the workspace authorizes operations. Use the account
+with access to the configured repositories, bus paths and existing Git and
+GitHub authentication. Supply `--requester ROLE` on every `control` call
+to record explicit local attribution. The label identifies the requester in
+the control record.
 
 ## Command semantics
 
@@ -70,28 +65,9 @@ See [Configuration](configuration.md#optional-coordinated-adapter) and
   and otherwise contains only the PID. Use `identity_status` and the lock fields to assess whether
   that PID is current, and `provenance` for build evidence. Control observations report their state,
   SHA and timestamp. Instance tokens stay in the runner state and event journal for attestation.
-  `observer_adoption` is `current`, `stale` or `unknown`, derived from bus/ alone: `current` when
-  the latest `runner.started` carries the running token, the cursor shows that line ingested and
-  the last seen coordinator CLI is in range, and `stale` when that token differs.
-  `observer_adoption_reason` is null for `current` and otherwise one of `runner_not_current`,
-  `log_unreadable`, `no_runner_started`, `token_differs`, `cli_unseen`, `cli_out_of_range` or
-  `not_ingested`; see [Observer adoption](runner.md#observer-adoption). `coordination_kit` reports the supported app protocol range; see [Pin guard](runner.md#pin-guard).
-  `coordinator_cli` reports the last coordinator CLI identity a seam result carried, from
-  `bus/seam.json`: `{version, distSha256, seenAt, supported}`, where `supported` tests `version`
-  against the workspace's supported CLI range, and every field is null before the runner has seen one; see
-  [Coordinator CLI seam](runner.md#coordinator-cli-seam).
-  `events` reports `{file, size, cursorOffset, rotated, torn, drained}`. `size` is 0 without a log
-  and null when unreadable. `cursorOffset` is null without a valid cursor. `rotated` lists logs
-  awaiting ingest, and `torn` is true when the last line has no newline. `events.drained` is true
-  when the log and cursor have no blockers. An absent or empty log can be drained without a
-  cursor when the bus directory is readable. Reporter blockers include `events_uningested:BYTES`,
-  `events_rotated:N`,
-  `events_torn`, `events_cursor_invalid`, `events_cursor_ahead`, `events_cursor_rotated` (the
-  cursor names a rotated log), `events_cursor_unmatched` (it names no file present),
-  `events_unreadable` and `events_dir_unreadable` (the bus directory is missing or unreadable). The reporter blocker `events_legacy_outbox`
-  indicates a 6.0 `bus/events` outbox that needs the [6.1.2 migration](../guides/upgrading.md#upgrading-to-80).
-  `events_legacy_outbox_unreadable` means the path could not be checked. Top-level `drained`
-  requires no reporter or idle blockers. See [Event log](runner.md#event-log).
+  Use `events` to inspect local event files and external consumer progress.
+  Delivery drain is based on local delivery state. Check consumer progress
+  separately before migrating a bus. See [Event log](runner.md#event-log).
   An unreadable or invalid `deploy-pending` or `deploy/prepared.json` is listed with its
   path and reason in `deployment_receipt_blockers` and `idle_blockers`. Missing receipts
   are allowed. A valid pending deployment remains an ordinary drain blocker.
@@ -114,7 +90,7 @@ See [Configuration](configuration.md#optional-coordinated-adapter) and
   the app's installed Delivery Kit CLI detached with output appended to
   `bus/runner.out`. Stdout is one JSON line `{schema, appId, pid, method, status}` with
   `method` `spawn` and `status`
-  `{running, idle, coordinator_cli}`. After the launch call returns, the command waits up to
+  `{running, idle}`. After the launch call returns, the command waits up to
   30 s to attest startup. It exits 1 if attestation fails.
 
 ## Moved commands

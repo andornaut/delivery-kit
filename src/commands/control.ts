@@ -1,4 +1,4 @@
-// Persist desired delivery state with explicit attribution or the configured app owner.
+// Persist desired delivery state with explicit attribution.
 import { mkdirSync } from "node:fs";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
@@ -6,7 +6,6 @@ import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import { resolveGame } from "./game.ts";
-import { deliveryOperator } from "./operator.ts";
 import { commandUsage, SPECS } from "./spec.ts";
 
 const USAGE = commandUsage("control");
@@ -47,17 +46,15 @@ export const control: Handler = (io, root, args) => {
     return EXIT_USAGE;
   }
   const { reason, requester, state } = input;
+  if (requester === undefined) {
+    io.err(`delivery-kit: control requires --requester ROLE\n${USAGE}\n`);
+    return EXIT_USAGE;
+  }
   try {
-    const operator = deliveryOperator(resolved.layout, io.env, resolved.game.appId);
-    const attributedRole = requester ?? operator;
-    if (attributedRole === undefined) {
-      io.err(`delivery-kit: standalone control requires --requester ROLE\n${USAGE}\n`);
-      return EXIT_USAGE;
-    }
     mkdirSync(resolved.game.busDir, { recursive: true });
     const record = setDesiredDelivery(
       { dir: resolved.game.busDir },
-      { reason, requester: attributedRole, state },
+      { reason, requester, state },
     );
     io.out(`${dumpsJson(record.desired)}\n`);
     return EXIT_OK;
