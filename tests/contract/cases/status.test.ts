@@ -19,6 +19,7 @@ interface Report {
   idle: boolean;
   idle_blockers: string[];
   drained: boolean;
+  outbox_parked: number | null;
   outbox_pending: number | null;
   queued_branches: number;
   control: {
@@ -186,7 +187,12 @@ suite("status", () => {
     ws.write("events.jsonl", '{"schema":1}\n{"schema"');
     ws.write("events.cursor", "{");
     const result = await report(ws);
-    expect([result.idle, result.drained, result.outbox_pending]).toEqual([true, true, 0]);
+    expect([result.idle, result.drained, result.outbox_pending, result.outbox_parked]).toEqual([
+      true,
+      true,
+      0,
+      0,
+    ]);
     expect(result).not.toHaveProperty("events");
     expect(result).not.toHaveProperty("observer_adoption");
     expect(result).not.toHaveProperty("observer_adoption_reason");

@@ -27,6 +27,8 @@ export interface BusPaths {
   readonly requestsLock: string;
   /** Pending Coordination Kit messages, one body file per message key. */
   readonly outboxDir: string;
+  /** Messages Coordination Kit refused for good, kept for operator review. */
+  readonly outboxParkedDir: string;
   /** The unmigrated 6.0 event outbox. Its presence blocks startup. */
   readonly legacyOutbox: string;
   /** The last SHA the runner saw complete: the base of the next deploy event's work range. */
@@ -63,6 +65,7 @@ export function busPaths(dir: string): BusPaths {
     legacyOutbox: at("events"),
     loopLock: at("loop.lock"),
     outboxDir: at("outbox"),
+    outboxParkedDir: join(dir, "outbox", "parked"),
     requestsDir: at("requests"),
     requestsLock: join(dir, "requests", "requests.lock"),
     resourcesLog: at("resources.log"),

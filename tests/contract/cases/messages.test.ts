@@ -1,8 +1,9 @@
 // Delivery events as Coordination Kit messages: the runner.started identity, sends to the app and
 // `notify` recipients with per-recipient keys, retries without duplicates, resumption of pending
-// messages, no sends without coordination-kit.json or a supported version, a stop that never waits
-// for a send, no session environment in the child, and refusal of an unmigrated 6.0 outbox. The
-// fake Coordination Kit CLI sits at the workspace's node_modules path.
+// messages, parking of a refused recipient's message, no sends without coordination-kit.json or a
+// supported version, a stop that never waits for a send, no session environment in the child, and
+// refusal of an unmigrated 6.0 outbox. The fake Coordination Kit CLI sits at the workspace's
+// node_modules path.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -181,6 +182,57 @@ suite("messages", () => {
         .at(-1)?.body,
     ).toBe('{"type":"ci_success"}\n');
   });
+
+  contract(
+    "a refused recipient's message is parked once while the others are delivered",
+    async () => {
+      const ws = workspace();
+      idle(ws);
+      const missing = "games-workspace/missing";
+      notify(ws, [missing]);
+      ws.installCoordinationKit({ refuse: { [missing]: "unknown-recipient" } });
+      const runner = start(ws);
+      let delivered = "";
+      let refused = "";
+      try {
+        await runner.until(() => types(ws).includes("runner.started"));
+        const id = String(ws.events().find((event) => event.type === "runner.started")!.id);
+        delivered = key(id, ws.game);
+        refused = key(id, missing);
+        await runner.until(
+          () =>
+            delivered in ws.coordinationKitStore() &&
+            ws.list("outbox", "parked").includes(`${refused}.json`),
+        );
+      } finally {
+        await runner.stop();
+      }
+      const refusedSends = sends(ws).filter((call) => option(call.args, "--key") === refused);
+      expect(refusedSends).toHaveLength(1);
+      expect(Object.keys(ws.coordinationKitStore())).toEqual([delivered]);
+      expect(ws.list("outbox")).toEqual(["parked"]);
+      expect(ws.list("outbox", "parked")).toEqual([`${refused}.cause`, `${refused}.json`]);
+      expect(ws.read("outbox", "parked", `${refused}.json`)).toBe(refusedSends[0]!.body);
+      expect(ws.readJson("outbox", "parked", `${refused}.cause`)).toMatchObject({
+        error: "unknown-recipient",
+        exit: 3,
+        key: refused,
+        stderr: null,
+        to: missing,
+      });
+      const output = runner.output().stdout;
+      expect(output).toContain(`bus: message ${delivered} to ${ws.game} sent`);
+      expect(
+        output.split(`bus: message ${refused} to ${missing} parked: unknown-recipient`),
+      ).toHaveLength(2);
+      expect(output).not.toContain(`bus: message ${refused} to ${missing} not sent`);
+      expect(await status(ws)).toMatchObject({
+        drained: true,
+        outbox_parked: 1,
+        outbox_pending: 0,
+      });
+    },
+  );
 
   contract.each([
     {

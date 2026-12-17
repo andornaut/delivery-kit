@@ -71,14 +71,18 @@ event to `runner.log`. See [Delivery messages](../reference/runner.md#delivery-m
 3. Replace each runner while idle and drained with `runner stop --app ID` and
    `runner start --app ID`. Verify `runner.log` reports
    `messaging on` with the expected recipients, and that `status` reports
-   `outbox_pending` returning to 0.
+   `outbox_pending` returning to 0 and `outbox_parked` at 0.
 
 The runner leaves `events.jsonl`, `events.cursor`, `events.quarantine.jsonl`,
 rotated `events.<epoch>.jsonl` files and `events.imported-<epoch>/` archives
 untouched and ignores them. Ingest any events a consumer still needs before the
 upgrade, then remove the files when that consumer no longer reads them.
 `status` drops the `events` field and the event log reporter blockers, and adds
-`outbox_pending`. Pending messages never hold back drain or `runner stop`. The
+`outbox_pending` and `outbox_parked`. Pending and parked messages never hold back drain or
+`runner stop`. A message Coordination Kit refuses for good (exit 2 or 3, such as
+`unknown-recipient`) is parked in `bus/outbox/parked/` and never retried automatically. Fix
+the cause, such as a `notify` address, then move its body back into `outbox/` to retry; see
+[Delivery messages](../reference/runner.md#delivery-messages). The
 `delivery.deployment` value `disabled` now comes from
 `last-deploy-disabled.sha`, so a push recorded before the upgrade reports null
 until the next push.

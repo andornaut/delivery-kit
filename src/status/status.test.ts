@@ -13,7 +13,7 @@ import {
 } from "../state/control.ts";
 import { eventId, messageKey } from "../state/events.ts";
 import { recordIdentity } from "../state/identity.ts";
-import { enqueueMessage } from "../state/outbox.ts";
+import { enqueueMessage, parkMessage } from "../state/outbox.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
 import { makeGame } from "../testing/game.ts";
 import { deliverySummary } from "./delivery.ts";
@@ -376,24 +376,50 @@ describe("status report", () => {
     });
   });
 
-  it("reports pending messages without letting them block drain", () => {
+  it("reports pending and parked messages without letting them block drain", () => {
     const bus = paths();
-    expect(statusReport(bus)).toMatchObject({ drained: true, outbox_pending: 0 });
+    expect(statusReport(bus)).toMatchObject({
+      drained: true,
+      outbox_parked: 0,
+      outbox_pending: 0,
+    });
     const id = eventId("fixture", "push", "a".repeat(40));
     enqueueMessage(bus, messageKey(id, "fixture"), "{}\n");
     enqueueMessage(bus, messageKey(id, "games-workspace"), "{}\n");
+    enqueueMessage(bus, messageKey(id, "missing"), "{}\n");
+    parkMessage(bus, messageKey(id, "missing"), {
+      at: "2026-12-17T00:00:00Z",
+      error: "unknown-recipient",
+      exit: 3,
+      stderr: null,
+    });
     writeFileSync(join(bus.outboxDir, "unrelated.txt"), "");
     expect(statusReport(bus)).toMatchObject({
       drained: true,
       idle: true,
+      outbox_parked: 1,
       outbox_pending: 2,
       reporter_blockers: [],
     });
     expect(statusReport(bus)).not.toHaveProperty("events");
     if (process.getuid?.() !== 0) {
+      chmodSync(bus.outboxParkedDir, 0o000);
+      try {
+        expect(statusReport(bus)).toMatchObject({
+          drained: true,
+          outbox_parked: null,
+          outbox_pending: 2,
+        });
+      } finally {
+        chmodSync(bus.outboxParkedDir, 0o755);
+      }
       chmodSync(bus.outboxDir, 0o000);
       try {
-        expect(statusReport(bus)).toMatchObject({ drained: true, outbox_pending: null });
+        expect(statusReport(bus)).toMatchObject({
+          drained: true,
+          outbox_parked: null,
+          outbox_pending: null,
+        });
       } finally {
         chmodSync(bus.outboxDir, 0o755);
       }

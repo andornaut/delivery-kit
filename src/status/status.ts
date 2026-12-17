@@ -8,7 +8,7 @@ import { unfinishedCiWatches } from "../state/ci.ts";
 import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/control.ts";
 import { deploymentReceipts } from "../state/deployment-receipts.ts";
 import { readIdentity } from "../state/identity.ts";
-import { pendingCount } from "../state/outbox.ts";
+import { parkedCount, pendingCount } from "../state/outbox.ts";
 import { type BusPaths, ciStatusFile, legacyOutboxIssue } from "../state/paths.ts";
 import { parseRequestReceipt } from "../state/request-receipts.ts";
 import { lockHeld } from "./locks.ts";
@@ -274,6 +274,7 @@ export function statusReport(paths: BusPaths, repo?: string, workspace?: string)
     idle: blockers.length === 0,
     idle_blockers: blockers,
     loop_lock_held: loopHeld,
+    outbox_parked: parkedCount(paths),
     outbox_pending: pendingCount(paths),
     provenance: provenanceReport(repo, { identity, identityStatus: status, loopHeld }, workspace),
     reporter_blockers: reporters,

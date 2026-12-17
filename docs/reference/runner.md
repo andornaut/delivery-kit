@@ -41,9 +41,24 @@ attributes each message to the `delivery-kit` sender alone.
   duplicates a message. Departures never wait for a send, and `runner stop` and drain never wait
   for pending messages. `status` reports the count as `outbox_pending`. While messaging is off,
   pending files stay in place.
+- **Exit codes:** `msg send` exit 0 means stored, or a duplicate when stdout reports
+  `"duplicate": true`. Exit 2 (usage error) and exit 3 (refused, with one stderr line
+  `{"error": CODE}` such as `unknown-recipient`, `id-conflict`, `body-too-large` or
+  `body-secret-shape`) are permanent. Exit 1, any other exit, a signal, a timeout or a spawn
+  failure is transient and retried.
+- **Parking:** the runner never retries a permanent failure. It durably writes
+  `bus/outbox/parked/<key>.cause`, a JSON record with `schema`, `key`, `to`, `exit`, `error` (the
+  refusal code or null), `stderr` (the first stderr line, at most 200 printable characters, when
+  there is no code, otherwise null) and `parkedAt`, then renames the unchanged body to
+  `bus/outbox/parked/<key>.json`. A later event with a parked key is not queued again. `status`
+  reports the parked count as `outbox_parked`, which never holds back `idle` or `drained`. To
+  retry after fixing the cause, move `parked/<key>.json` back to `outbox/<key>.json` and remove
+  `parked/<key>.cause`; the runner sends it at its next start or when the send loop next wakes.
 - **Log:** each event is also one `runner.log` line: `bus: event JSON` when messaging is on, or
   `bus: event not sent: JSON` when it is off. Send outcomes are logged as
-  `bus: message KEY to ADDRESS sent`, `already stored` or `not sent (CAUSE); retrying in N s`.
+  `bus: message KEY to ADDRESS sent`, `already stored`, `not sent (CAUSE); retrying in N s` or
+  `parked: CODE`, where `CODE` is the refusal code or `exit N` without one. A refusal the runner
+  cannot park is logged as `refused (CODE) but not parked (CAUSE); retrying in N s`.
 
 ### Message body
 
@@ -153,7 +168,7 @@ Upgrade or replace a supervised runner in a quiet window:
 ## Observer adoption
 
 `status` reports no observer adoption. Verify resident identity and both singleton locks with
-`status --app ID`, and message delivery with `outbox_pending` and Coordination Kit.
+`status --app ID`, and message delivery with `outbox_pending`, `outbox_parked` and Coordination Kit.
 
 ## Pin guard
 

@@ -1,11 +1,27 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { eventId, messageKey } from "../state/events.ts";
-import { enqueueMessage, type PendingMessage, pendingMessages } from "../state/outbox.ts";
+import {
+  enqueueMessage,
+  outboxFile,
+  parkedCauseFile,
+  parkedCount,
+  parkedFile,
+  pendingCount,
+  type PendingMessage,
+  pendingMessages,
+} from "../state/outbox.ts";
 import { busPaths } from "../state/paths.ts";
 import { GAME, makeGame, manualClock } from "../testing/game.ts";
 import {
@@ -19,6 +35,7 @@ import {
   RETRY_MIN_SECONDS,
   type Send,
   type SendOutcome,
+  sendOutcome,
   supportedVersion,
 } from "./messages.ts";
 
@@ -36,7 +53,7 @@ const FAKE_CLI = [
   "const call = JSON.stringify({ args, body, env: process.env });",
   'appendFileSync(new URL("calls.jsonl", root), call + "\\n");',
   "if (control.exit !== 0) {",
-  '  process.stderr.write("refused\\n");',
+  '  process.stderr.write(control.stderr ?? "refused\\n");',
   "  process.exit(control.exit);",
   "}",
   'if (args.includes("slow:k")) await new Promise((resolve) => setTimeout(resolve, 5000));',
@@ -51,14 +68,18 @@ const FAKE_CLI = [
  * A workspace root with a fake Coordination Kit CLI module that reports `version` and records
  * each call's argv, environment and body file to calls.jsonl.
  */
-function fakeRoot(version: string, options: { config?: boolean; exit?: number } = {}): string {
+function fakeRoot(
+  version: string,
+  options: { config?: boolean; exit?: number; stderr?: string } = {},
+): string {
   const root = mkdtempSync(join(tmpdir(), "delivery-kit-ck-"));
   if (options.config !== false) {
     writeFileSync(join(root, "coordination-kit.json"), "{}\n");
   }
   const cli = join(root, COORDINATION_KIT_CLI);
   mkdirSync(dirname(cli), { recursive: true });
-  writeFileSync(join(root, "fake.json"), JSON.stringify({ exit: options.exit ?? 0, version }));
+  const control = { exit: options.exit ?? 0, stderr: options.stderr, version };
+  writeFileSync(join(root, "fake.json"), JSON.stringify(control));
   writeFileSync(cli, FAKE_CLI);
   return root;
 }
@@ -174,6 +195,73 @@ describe("cliSend", () => {
       failed: "exit 1: refused",
     });
   });
+
+  it("reports a refusal with its error code", async () => {
+    const stderr = '{"error":"unknown-recipient"}\n';
+    const root = fakeRoot("20.0.0", { exit: 3, stderr });
+    const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
+    expect(await send(message(root, "k1"), new AbortController().signal)).toEqual({
+      refused: { error: "unknown-recipient", exit: 3, stderr: null },
+    });
+  });
+});
+
+describe("sendOutcome", () => {
+  const ended = (
+    status: number | null,
+    stderr = "",
+    stdout = "",
+    signal: NodeJS.Signals | null = null,
+  ): SendOutcome => sendOutcome({ signal, status, stderr, stdout });
+
+  it("treats exit 0 as stored, or a duplicate when stdout says so", () => {
+    expect(ended(0, "", '{"schema":1,"duplicate":false}\n')).toBe("stored");
+    expect(ended(0, "", '{"schema":1,"duplicate":true}\n')).toBe("duplicate");
+    expect(ended(0, "", "not json")).toBe("stored");
+    expect(ended(0, "", "null")).toBe("stored");
+  });
+
+  it("treats exit 1, any other exit and a signal as transient", () => {
+    expect(ended(1, "store busy\nmore\n")).toEqual({ failed: "exit 1: store busy" });
+    expect(ended(4)).toEqual({ failed: "exit 4" });
+    expect(ended(null, "", "", "SIGKILL")).toEqual({ failed: "exit SIGKILL" });
+  });
+
+  it("treats a usage error as permanent with a bounded printable stderr excerpt", () => {
+    expect(ended(2, "error: unknown option '--x'\nusage: msg send\n")).toEqual({
+      refused: { error: null, exit: 2, stderr: "error: unknown option '--x'" },
+    });
+    const long = ended(2, `bad\u0007${"x".repeat(500)}`);
+    expect(long).toEqual({ refused: { error: null, exit: 2, stderr: `bad?${"x".repeat(196)}` } });
+    expect(ended(2)).toEqual({ refused: { error: null, exit: 2, stderr: null } });
+    expect(ended(2, '{"error":"id-conflict"}\n')).toMatchObject({ refused: { error: null } });
+  });
+
+  it("treats a refusal as permanent with its JSON error code", () => {
+    for (const error of [
+      "unknown-recipient",
+      "id-conflict",
+      "body-too-large",
+      "body-secret-shape",
+    ]) {
+      expect(ended(3, `${JSON.stringify({ error })}\n`)).toEqual({
+        refused: { error, exit: 3, stderr: null },
+      });
+    }
+    expect(ended(3, 'warning: x\n{"error":"id-conflict"}\n')).toEqual({
+      refused: { error: "id-conflict", exit: 3, stderr: null },
+    });
+  });
+
+  it("keeps a refusal permanent when its stderr has no error code", () => {
+    expect(ended(3, "refused\n")).toEqual({
+      refused: { error: null, exit: 3, stderr: "refused" },
+    });
+    expect(ended(3, '{"error":"Not A Code"}\n')).toEqual({
+      refused: { error: null, exit: 3, stderr: '{"error":"Not A Code"}' },
+    });
+    expect(ended(3, '{"error":7}')).toMatchObject({ refused: { error: null, exit: 3 } });
+  });
 });
 
 interface Harness {
@@ -274,6 +362,57 @@ describe("DeliveryMessages", () => {
       ]),
     );
     expect(h.clock.time).toBeGreaterThanOrEqual(1_800_000_000 + RETRY_MIN_SECONDS * 3);
+  });
+
+  it("parks a refused message once and keeps delivering the others", async () => {
+    const h = harness(["games-workspace/missing", "games-workspace"]);
+    const id = eventId(GAME, "push", SHA);
+    const keys = [GAME, "games-workspace/missing", "games-workspace"].map((to) =>
+      messageKey(id, to),
+    );
+    const [delivered, refused, usage] = keys as [string, string, string];
+    keys.forEach((key, index) => {
+      enqueueMessage(h.paths, key, '{"type":"push"}\n');
+      utimesSync(outboxFile(h.paths, key), index + 1, index + 1);
+    });
+    h.outcomes.push(
+      "stored",
+      { refused: { error: "unknown-recipient", exit: 3, stderr: null } },
+      { refused: { error: null, exit: 2, stderr: "usage: msg send" } },
+    );
+    const stop = new AbortController();
+    const messages = h.messages({ signal: stop.signal });
+    messages.open();
+    await until(() => h.sent.length === 3 && pendingMessages(h.paths).length === 0);
+    // A new event wakes the loop to rescan the outbox; parked messages are not sent again.
+    messages.emit("ci_success", SHA, "green");
+    await until(() => h.sent.length === 6 && pendingMessages(h.paths).length === 0);
+    stop.abort();
+    await messages.delivering;
+    expect(h.sent.filter((message) => message.key === refused)).toHaveLength(1);
+    expect(h.sent.filter((message) => message.key === usage)).toHaveLength(1);
+    expect([pendingCount(h.paths), parkedCount(h.paths)]).toEqual([0, 2]);
+    expect(readFileSync(parkedFile(h.paths, refused), "utf8")).toBe('{"type":"push"}\n');
+    expect(JSON.parse(readFileSync(parkedCauseFile(h.paths, refused), "utf8"))).toEqual({
+      error: "unknown-recipient",
+      exit: 3,
+      key: refused,
+      parkedAt: "2027-01-15T08:00:00Z",
+      schema: 1,
+      stderr: null,
+      to: "games-workspace/missing",
+    });
+    expect(h.lines).toEqual(
+      expect.arrayContaining([
+        `bus: message ${delivered} to ${GAME} sent`,
+        `bus: message ${refused} to games-workspace/missing parked: unknown-recipient`,
+        `bus: message ${usage} to games-workspace parked: exit 2`,
+      ]),
+    );
+    expect(h.lines.some((line) => line.includes("retrying"))).toBe(false);
+    // A parked key is never queued again; a delivered one can be.
+    messages.emit("push", SHA, "pushed");
+    expect(pendingMessages(h.paths).map((message) => message.key)).toEqual([delivered]);
   });
 
   it("caps the backoff", async () => {

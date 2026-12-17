@@ -1,7 +1,8 @@
 // A fake Coordination Kit CLI for contract cases, installed at the workspace's
 // node_modules/@andornaut/coordination-kit/dist/cli.js. It reads DK_FAKE_DIR/coordination-kit.json
-// on every invocation: `version` for --version --json, `fail` (sends left to refuse) and `hang`
-// (seconds a send waits before storing). Each invocation appends its argv, body, PID and any agent
+// on every invocation: `version` for --version --json, `fail` (sends left to fail with exit 1),
+// `refuse` (recipient address to the error code its sends exit 3 with) and `hang` (seconds a send
+// waits before storing). Each invocation appends its argv, body, PID and any agent
 // session variables to coordination-kit-calls.jsonl. Sends store each key once in
 // coordination-kit-store.json and report a repeated key as a duplicate.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -50,6 +51,11 @@ if (args.includes("--version")) {
 if (args[2] !== "msg" || args[3] !== "send") {
   process.stderr.write(`fake coordination-kit: unexpected ${args.join(" ")}\n`);
   process.exit(2);
+}
+const refusal = control.refuse?.[option("--to")];
+if (refusal !== undefined) {
+  process.stderr.write(`${JSON.stringify({ error: refusal })}\n`);
+  process.exit(3);
 }
 if ((control.fail ?? 0) > 0) {
   writeFileSync(controlFile, JSON.stringify({ ...control, fail: control.fail - 1 }));

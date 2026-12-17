@@ -13,7 +13,8 @@ Delivery Kit reads only `delivery-workspace.json` and each app's `delivery-kit.j
 Gate orchestration lives in `src/gate/gate.ts`. The workspace module stages and verifies
 source and copies out the logs. The container module owns Docker invocation and diagnostics.
 `src/state/events.ts` owns the event schema and message keys, `src/state/outbox.ts` the pending
-message files and `src/runner/messages.ts` Coordination Kit detection, sending and retries.
+and parked message files and `src/runner/messages.ts` Coordination Kit detection, sending,
+retries and parking.
 
 Reference: [runner](../reference/runner.md), [configuration](../reference/configuration.md), [state](../reference/state.md).
 

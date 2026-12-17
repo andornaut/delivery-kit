@@ -113,8 +113,10 @@ export interface Control {
 
 export interface CoordinationKitControl {
   version?: string;
-  /** Sends left to refuse with exit 1. */
+  /** Sends left to fail with exit 1. */
   fail?: number;
+  /** Recipient address to the error code its sends are refused with (exit 3). */
+  refuse?: Record<string, string>;
   /** Seconds each send waits before storing its message. */
   hang?: number;
 }

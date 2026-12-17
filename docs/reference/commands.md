@@ -71,8 +71,10 @@ the control record.
   that PID is current, and `provenance` for build evidence. Control observations report their state,
   SHA and timestamp. Instance tokens stay in the runner state and `runner.started` messages for
   attestation. `outbox_pending` counts the [Coordination Kit messages](runner.md#delivery-messages)
-  waiting to be sent, or is null when `outbox/` cannot be read. Pending messages never hold back
-  `idle` or `drained`, which are based on local delivery state.
+  waiting to be sent, or is null when `outbox/` cannot be read. `outbox_parked` counts the
+  messages Coordination Kit refused for good in `outbox/parked/`, or is null when it cannot be
+  read. Pending and parked messages never hold back `idle` or `drained`, which are based on local
+  delivery state.
   An unreadable or invalid `deploy-pending` or `deploy/prepared.json` is listed with its
   path and reason in `deployment_receipt_blockers` and `idle_blockers`. Missing receipts
   are allowed. A valid pending deployment remains an ordinary drain blocker.

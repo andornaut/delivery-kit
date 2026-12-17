@@ -7,6 +7,10 @@ import { eventId, messageKey } from "./events.ts";
 import {
   enqueueMessage,
   outboxFile,
+  parkedCauseFile,
+  parkedCount,
+  parkedFile,
+  parkMessage,
   pendingCount,
   pendingMessages,
   removeMessage,
@@ -43,5 +47,41 @@ describe("the message outbox", () => {
     removeMessage(paths, older);
     removeMessage(paths, older);
     expect(pendingCount(paths)).toBe(1);
+  });
+
+  it("parks a refused message unchanged beside its cause and never queues its key again", () => {
+    const paths = busPaths(makeGame().game.busDir);
+    expect(parkedCount(paths)).toBe(0);
+    const refused = messageKey(ID, "games-workspace/missing");
+    const usage = messageKey(ID, "games-workspace");
+    const kept = messageKey(ID, "app");
+    enqueueMessage(paths, refused, '{"type":"push"}\n');
+    enqueueMessage(paths, usage, "{}\n");
+    enqueueMessage(paths, kept, "{}\n");
+    const at = "2026-12-17T00:00:00Z";
+    parkMessage(paths, refused, { at, error: "unknown-recipient", exit: 3, stderr: null });
+    parkMessage(paths, usage, { at, error: null, exit: 2, stderr: "usage: bad --to" });
+    expect(readFileSync(parkedFile(paths, refused), "utf8")).toBe('{"type":"push"}\n');
+    expect(JSON.parse(readFileSync(parkedCauseFile(paths, refused), "utf8"))).toEqual({
+      error: "unknown-recipient",
+      exit: 3,
+      key: refused,
+      parkedAt: at,
+      schema: 1,
+      stderr: null,
+      to: "games-workspace/missing",
+    });
+    expect(JSON.parse(readFileSync(parkedCauseFile(paths, usage), "utf8"))).toMatchObject({
+      error: null,
+      exit: 2,
+      stderr: "usage: bad --to",
+    });
+    expect(readdirSync(paths.outboxDir).sort()).toEqual([`${kept}.json`, "parked"]);
+    expect(pendingMessages(paths).map((message) => message.key)).toEqual([kept]);
+    expect([pendingCount(paths), parkedCount(paths)]).toEqual([1, 2]);
+    expect(enqueueMessage(paths, refused, "second\n")).toBe(false);
+    expect(pendingCount(paths)).toBe(1);
+    const cause = { at, error: null, exit: 2, stderr: null };
+    expect(() => parkMessage(paths, kept.slice(1), cause)).toThrow(/not a message key/u);
   });
 });

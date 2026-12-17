@@ -19,7 +19,9 @@ The bus holds `runner.lock`, `loop.lock`, `departure.lock`,
 disposable detached `gate-<sha>` worktrees, `gate-logs/`, `ci/`, `deploy/`,
 `deploy-pending`, `last-push*`, `last-deploy*` (including `last-deploy-disabled.sha`, the last
 push whose deployment `deploy.mode` `none` disabled), `outbox/` (pending
-[Coordination Kit messages](runner.md#delivery-messages), one `<key>.json` body each),
+[Coordination Kit messages](runner.md#delivery-messages), one `<key>.json` body each, and
+`outbox/parked/` with each refused message's unchanged `<key>.json` body and `<key>.cause`
+record),
 `last-complete.sha` (the last commit the runner saw complete), `requests/`
 (receipts and `requests.lock`),
 `runner.json`, `runner.identity.json`,

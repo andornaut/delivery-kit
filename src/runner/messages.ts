@@ -2,6 +2,7 @@
 // `delivery-workspace.json` `notify` address through the workspace's installed Coordination Kit CLI:
 // `msg send --from delivery-kit --to ADDRESS --key KEY --body-file FILE`. The runner records each
 // message in the bus outbox first and a background loop sends it, retrying with bounded backoff.
+// A usage error (exit 2) or refusal (exit 3) is permanent: the runner parks that message instead.
 // Departures never wait for a send, and shutdown leaves pending messages for the next start.
 // Without `coordination-kit.json`, an installed CLI or a supported version, the runner sends
 // nothing and logs each event.
@@ -22,6 +23,7 @@ import {
 } from "../state/events.ts";
 import {
   enqueueMessage,
+  parkMessage,
   pendingCount,
   type PendingMessage,
   pendingMessages,
@@ -39,6 +41,10 @@ export const RETRY_MIN_SECONDS = 5;
 export const RETRY_MAX_SECONDS = 300;
 const VERSION_TIMEOUT_MS = 30_000;
 const SEND_TIMEOUT_MS = 60_000;
+/** `msg send` exits: a usage error and a refusal with a JSON `{"error": CODE}` stderr line. */
+const EXIT_USAGE = 2;
+const EXIT_REFUSED = 3;
+const ERROR_CODE = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 /** Agent session identity; a send never inherits it, so the store attributes it to the sender. */
 const SESSION_ENV: ReadonlySet<string> = new Set(["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]);
 
@@ -96,14 +102,87 @@ export function detectCoordinationKit(env: NodeJS.ProcessEnv, root: string): Mes
   return { cli, version };
 }
 
-/** How one send ended: stored, already stored under its key, stopped by shutdown, or failed. */
-export type SendOutcome = "duplicate" | "interrupted" | "stored" | { readonly failed: string };
+/** A send Coordination Kit refused for good: retrying the same key cannot succeed. */
+export interface Refusal {
+  readonly exit: number;
+  /** The refusal's `error` code, or null when stderr carried none. */
+  readonly error: string | null;
+  /** A bounded first line of stderr when there is no `error` code, otherwise null. */
+  readonly stderr: string | null;
+}
+
+/**
+ * How one send ended: stored, already stored under its key, stopped by shutdown, failed for now
+ * (retried) or refused for good (parked).
+ */
+export type SendOutcome =
+  | "duplicate"
+  | "interrupted"
+  | "stored"
+  | { readonly failed: string }
+  | { readonly refused: Refusal };
 
 export type Send = (message: PendingMessage, signal: AbortSignal) => Promise<SendOutcome>;
 
+/** The `error` code of a refusal's stderr, or null when no line is `{"error": CODE}`. */
+function refusalCode(stderr: string): string | null {
+  for (const line of stderr.trim().split("\n").reverse()) {
+    try {
+      const error = (JSON.parse(line) as { error?: unknown } | null)?.error;
+      if (typeof error === "string" && ERROR_CODE.test(error)) {
+        return error;
+      }
+    } catch {
+      // Not the JSON refusal line.
+    }
+  }
+  return null;
+}
+
+/** A bounded, printable first line of stderr for an operator record. */
+function excerpt(stderr: string): string {
+  return firstLine(stderr).replace(/[^\x20-\x7e]/gu, "?");
+}
+
 /**
- * Send one message with the running Node binary and the installed CLI. Exit 0 means the store
- * holds the key. A shutdown stops waiting and leaves the child to finish on its own.
+ * Classify a finished `msg send`. Exit 0 is stored, or a duplicate when stdout says so. Exit 2
+ * (usage) and 3 (refused) are permanent. Any other exit or a signal is transient.
+ */
+export function sendOutcome(result: {
+  readonly status: number | null;
+  readonly signal: NodeJS.Signals | null;
+  readonly stdout: string;
+  readonly stderr: string;
+}): SendOutcome {
+  const { signal, status, stderr, stdout } = result;
+  if (status === 0) {
+    try {
+      const report = JSON.parse(stdout) as { duplicate?: unknown } | null;
+      return report?.duplicate === true ? "duplicate" : "stored";
+    } catch {
+      // Exit 0 is the success signal; the output only distinguishes a duplicate.
+      return "stored";
+    }
+  }
+  if (status === EXIT_USAGE || status === EXIT_REFUSED) {
+    const error = status === EXIT_REFUSED ? refusalCode(stderr) : null;
+    return {
+      refused: { error, exit: status, stderr: error === null ? excerpt(stderr) || null : null },
+    };
+  }
+  const cause = firstLine(stderr);
+  return { failed: `exit ${String(status ?? signal)}${cause ? `: ${cause}` : ""}` };
+}
+
+/** The code a parked message's log line names: the refusal's `error` code, or its exit. */
+function refusalLabel(refusal: Refusal): string {
+  return refusal.error ?? `exit ${String(refusal.exit)}`;
+}
+
+/**
+ * Send one message with the running Node binary and the installed CLI, classified by
+ * `sendOutcome`. A spawn failure is transient. A shutdown stops waiting and leaves the child to
+ * finish on its own.
  */
 export function cliSend(context: {
   readonly cli: string;
@@ -147,20 +226,14 @@ export function cliSend(context: {
       signal.addEventListener("abort", abort, { once: true });
       child.once("error", (error) => settle({ failed: error.message }));
       child.once("close", (status, killed) => {
-        if (status !== 0) {
-          const cause = firstLine(Buffer.concat(stderr).toString("utf8"));
-          settle({ failed: `exit ${String(status ?? killed)}${cause ? `: ${cause}` : ""}` });
-          return;
-        }
-        let duplicate = false;
-        try {
-          duplicate =
-            (JSON.parse(Buffer.concat(stdout).toString("utf8")) as { duplicate?: unknown })
-              .duplicate === true;
-        } catch {
-          // Exit 0 is the success signal; the output only distinguishes a duplicate.
-        }
-        settle(duplicate ? "duplicate" : "stored");
+        settle(
+          sendOutcome({
+            signal: killed,
+            status,
+            stderr: Buffer.concat(stderr).toString("utf8"),
+            stdout: Buffer.concat(stdout).toString("utf8"),
+          }),
+        );
       });
     });
 }
@@ -299,6 +372,15 @@ export class DeliveryMessages {
   async #deliver(send: Send, signal: AbortSignal): Promise<void> {
     const { clock, log, paths } = this.#options;
     const retries = new Map<string, { readonly at: number; readonly delay: number }>();
+    const backoff = (key: string): number => {
+      const retry = retries.get(key);
+      const delay = Math.min(
+        retry === undefined ? RETRY_MIN_SECONDS : retry.delay * 2,
+        RETRY_MAX_SECONDS,
+      );
+      retries.set(key, { at: clock.now() + delay, delay });
+      return delay;
+    };
     while (!signal.aborted) {
       this.#dirty = false;
       let pending: PendingMessage[];
@@ -320,15 +402,28 @@ export class DeliveryMessages {
         if (outcome === "interrupted" || signal.aborted) {
           return;
         }
+        const head = `bus: message ${message.key} to ${message.to}`;
+        if (typeof outcome === "object" && "failed" in outcome) {
+          const delay = backoff(message.key);
+          log(`${head} not sent (${outcome.failed}); retrying in ${String(delay)} s`);
+          continue;
+        }
         if (typeof outcome === "object") {
-          const delay = Math.min(
-            retry === undefined ? RETRY_MIN_SECONDS : retry.delay * 2,
-            RETRY_MAX_SECONDS,
-          );
-          retries.set(message.key, { at: clock.now() + delay, delay });
-          log(
-            `bus: message ${message.key} to ${message.to} not sent (${outcome.failed}); retrying in ${String(delay)} s`,
-          );
+          const label = refusalLabel(outcome.refused);
+          try {
+            parkMessage(paths, message.key, {
+              ...outcome.refused,
+              at: isoSeconds(clock.now() * 1000),
+            });
+          } catch (error) {
+            const delay = backoff(message.key);
+            log(
+              `${head} refused (${label}) but not parked (${errorMessage(error)}); retrying in ${String(delay)} s`,
+            );
+            continue;
+          }
+          retries.delete(message.key);
+          log(`${head} parked: ${label}`);
           continue;
         }
         retries.delete(message.key);
@@ -337,9 +432,7 @@ export class DeliveryMessages {
         } catch (error) {
           log(`bus: stored message ${message.key} not removed (${errorMessage(error)})`);
         }
-        log(
-          `bus: message ${message.key} to ${message.to} ${outcome === "duplicate" ? "already stored" : "sent"}`,
-        );
+        log(`${head} ${outcome === "duplicate" ? "already stored" : "sent"}`);
       }
       const keys = new Set(pending.map((message) => message.key));
       let next: number | undefined;
