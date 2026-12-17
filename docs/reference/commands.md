@@ -122,7 +122,8 @@ in the caller's own records.
   for subsequent deliveries without starting a runner or terminating an active batch. `pause`
   requires `--reason`; `resume` records `resumed` when `--reason` is omitted. A reason must be
   non-blank and at most 4096 characters; another reason exits 2. Stdout is the desired record
-  as one JSON line, with `requester` null.
+  as one JSON line, with `requester` null. Without either, the runner creates the record as
+  enabled when it first claims the app ([State](state.md#desired-and-observed-delivery-control)).
 - `stop [--timeout SECONDS]`: waits up to `SECONDS` (default 900) until every app is idle,
   then sends `SIGTERM` to the root `runner.json` PID while that PID holds the root
   runner identity token. After the stop action it waits up to another 150 s for the root

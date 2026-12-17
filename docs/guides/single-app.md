@@ -63,5 +63,17 @@ node node_modules/@andornaut/delivery-kit/dist/cli.js check example
 ```
 
 Without the app ID, `check` validates every delivery app of the root and reports scheduled
-minutes that apps share. Review the [runner commands](../reference/commands.md) before enabling a
-delivery schedule.
+minutes that apps share. Review the [runner commands](../reference/commands.md) before starting
+delivery.
+
+## Start
+
+Start the root runner from the Coordination Kit root:
+
+```sh
+node node_modules/@andornaut/delivery-kit/dist/cli.js start
+```
+
+The runner enables each new app the first time it claims it and delivers at its scheduled
+minutes. Run `pause APP --reason TEXT` to stop delivering an app, before `start` to keep a new
+app from delivering at all, and `resume APP` to deliver again.

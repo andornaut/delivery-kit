@@ -80,7 +80,10 @@ function controlStore(context: BusContext) {
   return { dir: context.paths.dir, now: () => new Date(context.clock.now() * 1000).toISOString() };
 }
 
-/** Missing control blocks admission while the existing runner continues observing. */
+/**
+ * The first claim creates missing control as enabled. Invalid or unreadable control blocks
+ * admission while the existing runner continues observing.
+ */
 export function deliveryRunnerReady(context: BusContext): boolean {
   const session = sessions.get(context);
   if (session === undefined) {

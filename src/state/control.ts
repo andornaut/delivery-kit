@@ -53,7 +53,7 @@ export class ControlMissing extends Error {
   readonly path: string;
 
   constructor(path: string) {
-    super(`${path}: delivery control is missing; explicit operator initialization required`);
+    super(`${path}: delivery control is missing`);
     this.name = "ControlMissing";
     this.path = path;
   }
@@ -236,10 +236,38 @@ export function setDesiredDelivery(
   });
 }
 
-/** Caller must hold the resident singleton locks and use a fresh token for each incarnation. */
+/** The current record, or a new enabled one when none exists. Invalid state is preserved. */
+function readOrEnable(store: ControlStore): DeliveryControl {
+  try {
+    return readDeliveryControl(store);
+  } catch (error) {
+    if (!(error instanceof ControlMissing)) {
+      throw error;
+    }
+  }
+  return {
+    activities: {},
+    desired: {
+      reason: "enabled on first claim",
+      requester: null,
+      revision: 1,
+      state: "enabled",
+      updatedAt: now(store),
+    },
+    lastFailure: null,
+    observed: null,
+    revision: 1,
+    schema: 1,
+  };
+}
+
+/**
+ * Caller must hold the resident singleton locks and use a fresh token for each incarnation. A
+ * missing record is created enabled; an invalid or unreadable one fails closed.
+ */
 export function claimDeliveryRunner(store: ControlStore, runnerToken: string): DeliveryControl {
   return locked(store, () => {
-    const current = readDeliveryControl(store);
+    const current = readOrEnable(store);
     // Reclaiming the same incarnation must not erase already admitted work.
     if (current.observed?.runnerToken === runnerToken) {
       return current;

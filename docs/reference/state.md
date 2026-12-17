@@ -94,10 +94,11 @@ ID or null; timestamps are ISO strings.
 
 `paused` prevents admission of new scheduled and requested deliveries. An already admitted gate,
 CI watch or deployment finishes. On restart, an existing CI watch can resume while paused;
-pause does not admit a new delivery to retry a deployment. Missing or invalid control fails
-closed until explicitly initialized or repaired. A legacy installation never becomes enabled
-implicitly. Readiness probes, candidates and blockers remain separate from desired control;
-none creates a competing control file or implies permission to deliver.
+pause does not admit a new delivery to retry a deployment. When the runner first claims an app
+whose record is missing, it creates it with desired `enabled`, reason `enabled on first claim`
+and a null requester. An invalid or unreadable record fails closed until repaired; the runner
+never replaces it. Readiness probes, candidates and blockers remain separate from desired
+control; none creates a competing control file or implies permission to deliver.
 
 Each `apps[]` entry of `status` includes a `control` object:
 
@@ -121,19 +122,17 @@ locks are free and its runner token matches the identity and lock token.
 
 ## Adopt persistent control
 
-During an idle, drained replacement, initialize any missing desired record with the upgraded
-CLI and the approved state.
+The runner enables an app without a control record when it first claims it. To start such an
+app paused, record the pause before the runner first starts with it:
 
 ```bash
 delivery-kit pause APP_ID --reason 'Approved initial pause'
-delivery-kit resume OTHER_APP_ID --reason 'Approved initial enablement'
 ```
 
-These are explicit adoption operations, not built-in defaults. Preserve an existing upgraded
-control record and its desired state on later upgrades. Check `status` before and after the
-authorized operator's idle replacement, including singleton identity, desired/observed control,
-drain state and blockers. Observe the next scheduled delivery; adoption starts no manual
-delivery.
+Preserve an existing control record and its desired state on later upgrades. Check `status`
+before and after the authorized operator's idle replacement, including singleton identity,
+desired/observed control, drain state and blockers. Observe the next scheduled delivery; adoption
+starts no manual delivery.
 
 ## Delivery request receipts
 

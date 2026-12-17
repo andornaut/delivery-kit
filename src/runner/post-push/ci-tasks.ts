@@ -56,7 +56,7 @@ export class CiTasks {
     this.#running.set(sha, task);
   }
 
-  /** Attach observations after an operator explicitly initializes missing control. */
+  /** Attach observations once an operator repairs control that blocked the claim. */
   refresh(context: BusContext): void {
     for (const [sha, activity] of this.#activities) {
       if (activity === undefined) {

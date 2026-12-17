@@ -70,10 +70,36 @@ function child(context: ControlStore, source: string): Promise<string> {
 }
 
 describe("persistent delivery control", () => {
+  it("creates a missing record as enabled on the first claim", () => {
+    const context = store();
+    const claimed = claimDeliveryRunner(context, TOKEN);
+    expect(claimed.desired).toEqual({
+      reason: "enabled on first claim",
+      requester: null,
+      revision: 1,
+      state: "enabled",
+      updatedAt: TIME,
+    });
+    expect(claimed.observed).toEqual({
+      runnerToken: TOKEN,
+      sha: null,
+      state: "idle",
+      updatedAt: TIME,
+    });
+    expect(readDeliveryControl(context)).toEqual(claimed);
+  });
+
+  it("keeps an invalid or unreadable record closed on claim", () => {
+    const context = store();
+    const path = join(context.dir, "delivery-control.json");
+    writeFileSync(path, "invalid\n");
+    expect(() => claimDeliveryRunner(context, TOKEN)).toThrow(ControlInvalid);
+    expect(readFileSync(path, "utf8")).toBe("invalid\n");
+  });
+
   it("fails closed without creating state, and explicit adoption leaves observation unattested", () => {
     const context = store();
     expect(() => readDeliveryControl(context)).toThrow(ControlMissing);
-    expect(() => claimDeliveryRunner(context, TOKEN)).toThrow(ControlMissing);
     expect(() =>
       beginDeliveryActivity(context, TOKEN, { id: "a", state: "checking", sha: SHA }),
     ).toThrow(ControlMissing);

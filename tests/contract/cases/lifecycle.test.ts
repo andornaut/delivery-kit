@@ -45,7 +45,7 @@ suite("runner lifecycle", () => {
 
   contract.each([
     { bus: "an existing bus directory", deliveryState: "enabled", desiredState: "enabled" },
-    { bus: "no bus directory", deliveryState: null, desiredState: "unknown" },
+    { bus: "no bus directory", deliveryState: null, desiredState: "enabled" },
   ] as const)(
     "start spawns one runner with $bus and stop stops it once idle",
     async ({ deliveryState, desiredState }) => {
@@ -119,7 +119,7 @@ suite("runner lifecycle", () => {
           runner_lock_held: false,
           status: "not running",
         });
-        // Neither command touches desired delivery control.
+        // Neither command touches desired delivery control; the runner enables a missing record.
         expect((status.control as Record<string, unknown>).desired_state).toBe(desiredState);
 
         const idle = await cli(ws, ["stop"]);

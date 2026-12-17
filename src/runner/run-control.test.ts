@@ -71,18 +71,29 @@ describe("delivery admission", () => {
     expect(readDeliveryControl({ dir: test.app.busDir }).desired.state).toBe("paused");
   });
 
-  it.each(["invalid"])("blocks %s control without enabling it", async (kind) => {
+  it("blocks invalid control without enabling it", async () => {
     const test = makeApp();
-    const path = join(test.app.busDir, "delivery-control.json");
-    if (kind === "missing") {
-      unlinkSync(path);
-    } else {
-      writeFileSync(path, "invalid\n");
-    }
+    writeFileSync(join(test.app.busDir, "delivery-control.json"), "invalid\n");
     const context = testContext(test, { exec: vi.fn(() => Promise.resolve(ok())) });
     expect(await depart(context)).toBe(1);
     expect(context.exec).not.toHaveBeenCalled();
     expect(() => readDeliveryControl({ dir: test.app.busDir })).toThrow();
+  });
+
+  it("enables missing control on the first claim and departs", async () => {
+    const test = makeApp((config) => {
+      config.deploy!.mode = "none";
+    });
+    const head = mergeFastForward(test, "feature");
+    unlinkSync(join(test.app.busDir, "delivery-control.json"));
+    const context = testContext(test, { exec: fakeExec(gateDocker()) });
+    expect(await depart(context)).toBe(0);
+    expect(gitSync(test.origin, "rev-parse", "main")).toBe(head);
+    expect(readDeliveryControl({ dir: test.app.busDir }).desired).toMatchObject({
+      reason: "enabled on first claim",
+      requester: null,
+      state: "enabled",
+    });
   });
 
   it("finishes an admitted gate and push after pause, then blocks the next departure", async () => {
