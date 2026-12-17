@@ -6,16 +6,16 @@ import { loadavg } from "node:os";
 import { type Clock, systemClock } from "../lib/clock.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
-import { EventLog } from "../state/eventlog.ts";
 import { type EventType, type RunnerStarted, startedDetail } from "../state/events.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";
+import { DeliveryMessages } from "./messages.ts";
 
 export interface Events {
-  /** Prepare the log at runner start: torn-tail repair and dedupe rebuild. */
+  /** Check Coordination Kit at runner start and start sending pending messages. */
   open(): void;
-  /** Append one event at most once per (type, key). */
+  /** Record one event at most once per (type, key) for this runner. */
   emit(type: EventType, key: string, message: string, sha?: string): void;
-  /** Append `runner.started` for this start, keyed by the runner token. */
+  /** Record `runner.started` for this start, keyed by the runner token. */
   started(key: string, started: RunnerStarted): void;
 }
 
@@ -27,7 +27,7 @@ type BusConfig = ProjectConfig & {
 /** Resolved workspace inputs consumed by the delivery runner. */
 interface DeliveryWorkspace {
   readonly root: string;
-  readonly config: { readonly timezone: string };
+  readonly config: { readonly notify?: readonly string[]; readonly timezone: string };
 }
 
 /** Resolved application paths and display identity consumed by delivery. */
@@ -60,19 +60,19 @@ export interface BusContext {
 }
 
 /**
- * Events appended to bus/events.jsonl for external consumers. A failed append is logged and
- * never stops a departure. The detail keeps the operator-facing `<game name> bus: ` prefix.
+ * Events sent as Coordination Kit messages, or logged when messaging is off. A failure is logged
+ * and never stops a departure. The detail keeps the operator-facing `<game name> bus: ` prefix.
  */
-function busEvents(log: EventLog, gameName: string): Events {
+function busEvents(messages: DeliveryMessages, gameName: string): Events {
   return {
     emit(type, key, message, sha) {
-      log.append(type, key, `${gameName} bus: ${message}`, sha);
+      messages.emit(type, key, `${gameName} bus: ${message}`, sha);
     },
     open() {
-      log.open();
+      messages.open();
     },
     started(key, started) {
-      log.append("runner.started", key, startedDetail(started));
+      messages.emit("runner.started", key, startedDetail(started));
     },
   };
 }
@@ -84,6 +84,8 @@ function fileLog(path: string): (line: string) => void {
 interface ContextOptions {
   readonly exec?: Exec;
   readonly clock?: Clock;
+  /** The environment Coordination Kit children inherit, less session identity. */
+  readonly env?: NodeJS.ProcessEnv;
   readonly events?: Events;
   readonly log?: (line: string) => void;
   readonly loadAverage?: () => number;
@@ -111,12 +113,16 @@ export function busContext(
     events:
       options.events ??
       busEvents(
-        new EventLog({
+        new DeliveryMessages({
           appId: game.id,
+          clock,
+          env: options.env ?? process.env,
           log,
-          now: () => clock.now(),
+          notify: layout.config.notify ?? [],
           paths,
           repo: game.repo,
+          root: layout.root,
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
         }),
         game.name,
       ),

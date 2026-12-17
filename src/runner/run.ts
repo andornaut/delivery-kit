@@ -1,7 +1,7 @@
 // The resident runner for one game: singleton locks, identity, the serialized scheduled and
 // requested departure loop, the 60 s observer, the 1800 s resource sampler and the
-// in-runner CI watches. Events are appended to bus/events.jsonl (state/eventlog.ts) for external
-// consumers. No timer outlives the process.
+// in-runner CI watches. Events become Coordination Kit messages (runner/messages.ts), whose send
+// loop shutdown never waits for. No timer outlives the process.
 import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -129,7 +129,7 @@ export async function runRunner(
   let residentActive = true;
   let observing = false;
   try {
-    // Before any append: torn-tail repair and dedupe rebuild.
+    // Before any event: check Coordination Kit once and resume pending messages.
     context.events.open();
     let runnerToken: string | undefined;
     try {

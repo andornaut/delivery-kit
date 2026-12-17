@@ -1,25 +1,22 @@
-import { readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 
 import { expect, it } from "vitest";
 
 import { makeGame, testContext } from "../testing/game.ts";
 
-it("labels runner events with the workspace app name", () => {
+it("labels runner events with the workspace app name and app identity", () => {
   const test = makeGame();
   const context = testContext(test, { events: "log" });
   context.events.open();
   context.events.emit("attempt", "1", "attempt detail");
 
-  const event = JSON.parse(readFileSync(context.paths.eventsLog, "utf8")) as { detail: string };
-  expect(event.detail).toBe("Archie bus: attempt detail");
-});
-
-it("writes app identity in schema-1 rows through the bus context", () => {
-  const test = makeGame();
-  const context = testContext(test, { events: "log" });
-  context.events.emit("attempt", "1", "attempt detail");
-
-  const line = readFileSync(context.paths.eventsLog, "utf8");
-  expect(JSON.parse(line)).toMatchObject({ appId: test.game.id, schema: 1 });
-  expect(line).not.toContain('"game"');
+  expect(context.lines[0]).toBe(
+    "bus: Coordination Kit messaging off (coordination-kit.json absent); events are logged only",
+  );
+  const line = context.lines.at(-1) ?? "";
+  expect(line.startsWith("bus: event not sent: {")).toBe(true);
+  const event = JSON.parse(line.slice("bus: event not sent: ".length)) as Record<string, unknown>;
+  expect(event).toMatchObject({ appId: test.game.id, detail: "Archie bus: attempt detail" });
+  expect(event).not.toHaveProperty("game");
+  expect(existsSync(context.paths.outboxDir)).toBe(false);
 });

@@ -1,16 +1,7 @@
 // Test fixtures for the bus: a scratch delivery workspace whose game is a real Git checkout with a
 // bare origin, fake docker and gh children, recorded events and a manual clock.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -22,8 +13,7 @@ import type { DeliveryApp } from "../lib/workspace.ts";
 import { type BusContext, busContext, type Events } from "../runner/context.ts";
 import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "../runner/post-push/remote-deploy.ts";
 import { setDesiredDelivery } from "../state/control.ts";
-import type { RunnerEvent, RunnerStarted } from "../state/events.ts";
-import { busPaths } from "../state/paths.ts";
+import type { RunnerStarted } from "../state/events.ts";
 import { makeFixture, projectConfig } from "./fixtures.ts";
 
 export const GAME = "archies-dog-walks";
@@ -81,18 +71,6 @@ export function recordingEvents(): RecordedEvents {
     starts,
   };
   return events;
-}
-
-/** The events bus/events.jsonl holds, oldest first; [] when it does not exist. */
-export function loggedEvents(test: TestGame): RunnerEvent[] {
-  const path = busPaths(test.game.busDir).eventsLog;
-  if (!existsSync(path)) {
-    return [];
-  }
-  return readFileSync(path, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line) as RunnerEvent);
 }
 
 interface ManualClock extends Clock {
@@ -368,7 +346,7 @@ export function makeGame(
 export interface ContextParts {
   readonly exec?: Exec;
   readonly clock?: Clock;
-  /** Defaults to recording events; "log" appends to the real bus/events.jsonl. */
+  /** Defaults to recording events; "log" uses the runner's messages, logged to `lines`. */
   readonly events?: Events | "log";
   /** A fixed one-minute load, or a source read at every load check. */
   readonly load?: number | (() => number);

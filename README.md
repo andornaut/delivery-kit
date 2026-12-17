@@ -9,9 +9,9 @@ more apps. It gates an exact commit in an isolated container, pushes it by
 fast-forward and records hosted CI and deployment outcomes. The supplied
 GitHub Actions workflow deploys admitted Cloudflare releases.
 
-DK14 configures delivery through `delivery-workspace.json`. The runner keeps its
-departure schedule and resource sampling local and writes typed bus events for
-optional external consumers such as Coordination Kit.
+DK15 configures delivery through `delivery-workspace.json`. The runner keeps its
+departure schedule and resource sampling local and sends typed delivery events
+as Coordination Kit messages when the workspace installs Coordination Kit 20.
 
 ## Documentation
 

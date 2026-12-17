@@ -1,25 +1,16 @@
-// The runner event log schema 1: one JSON object per line in bus/events.jsonl, the external
-// consumer cursor in bus/events.cursor, and the table that maps every event type the runner
-// appends to its family and status. The runner is the only writer of the log; an external
-// consumer is the only writer of the cursor. Every schema detail lives here so a contract change
-// touches one module.
+// The delivery event schema 1: the table that maps every event type the runner emits to its family
+// and status, the event ID, and the JSON body each Coordination Kit message carries. Every schema
+// detail lives here so a contract change touches one module.
 import { createHash } from "node:crypto";
 
-import { isRecord } from "../lib/values.ts";
+import { MESSAGE_ADDRESS } from "../lib/values.ts";
 
 const EVENT_SCHEMA = 1;
-export const EVENTS_FILE = "events.jsonl";
-export const CURSOR_FILE = "events.cursor";
-/** Each line, its newline included, is one write() of fewer than this many bytes. */
+/** Each body, its newline included, is fewer than this many bytes. */
 export const LINE_LIMIT = 4096;
-/** The runner rotates a fully consumed log larger than this. */
-export const ROTATE_BYTES = 1024 * 1024;
-/** A rotated log: `events.<epoch seconds>.jsonl`. The consumer deletes it; the runner never does. */
-export const ROTATED_FILE = /^events\.(\d+)\.jsonl$/u;
 export const TRUNCATED = " [truncated]";
 
 const SHA40 = /^[0-9a-f]{40}$/u;
-const SHA256 = /^[0-9a-f]{64}$/u;
 
 type EventKind = "attempt" | "ci" | "deploy" | "gate" | "push" | "runner";
 type EventStatus = "blocked" | "failed" | "ok" | "skipped" | "timeout";
@@ -71,7 +62,7 @@ export function completesDeploy(family: EventFamily): boolean {
   return family.kind === "deploy" && (family.status === "ok" || family.status === "skipped");
 }
 
-/** At most one event per (game, type, key). */
+/** At most one event per (app, type, key). */
 export function eventId(appId: string, type: string, key: string): string {
   return createHash("sha256").update(`${appId}\n${type}\n${key}`, "utf8").digest("hex");
 }
@@ -88,6 +79,23 @@ export interface RunnerEvent {
   readonly status: EventStatus | null;
   readonly detail: string;
   readonly work: readonly string[] | null;
+}
+
+/**
+ * The Coordination Kit message key for one (event, recipient) pair: the event ID, a colon and the
+ * address with its `/` replaced by `.`. Coordination Kit derives the message ID from the sender
+ * and key, so each recipient needs its own key. The key stays within `[A-Za-z0-9._:-]` and at most
+ * 194 characters.
+ */
+export function messageKey(id: string, address: string): string {
+  return `${id}:${address.replace("/", ".")}`;
+}
+
+/** The recipient a message key names, or undefined when it is not a message key. */
+export function messageAddress(key: string): string | undefined {
+  const match = /^[0-9a-f]{64}:([a-z0-9.-]+)$/u.exec(key);
+  const address = match?.[1]?.replace(".", "/");
+  return address !== undefined && MESSAGE_ADDRESS.test(address) ? address : undefined;
 }
 
 /** Build an event, deriving `sha` from a commit key when omitted. */
@@ -128,7 +136,7 @@ export function cleanDetail(text: string): string {
 }
 
 /**
- * The event as one newline-terminated line under LINE_LIMIT bytes. A detail that does not fit is
+ * The event as one newline-terminated JSON line under LINE_LIMIT bytes: a message body. A detail that does not fit is
  * cut at a character boundary and marked with TRUNCATED; the other fields are never cut.
  */
 export function formatLine(event: RunnerEvent): string {
@@ -156,98 +164,6 @@ export function formatLine(event: RunnerEvent): string {
     }
   }
   return fits(low) as string;
-}
-
-/** Read a complete schema-1 line, including types written by earlier runners. */
-export function parseLine(text: string): RunnerEvent | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
-  if (
-    !isRecord(value) ||
-    value.schema !== EVENT_SCHEMA ||
-    typeof value.id !== "string" ||
-    !SHA256.test(value.id) ||
-    typeof value.type !== "string" ||
-    typeof value.key !== "string"
-  ) {
-    return undefined;
-  }
-  if (typeof value.appId !== "string" || Object.hasOwn(value, "game")) {
-    return undefined;
-  }
-  return value as unknown as RunnerEvent;
-}
-
-/** bus/events.cursor, written atomically by an external consumer and read-only for the runner. */
-export interface EventCursor {
-  readonly schema: typeof EVENT_SCHEMA;
-  readonly file: typeof EVENTS_FILE;
-  /** Bytes of the cursor's file the consumer has read; always at a line boundary. */
-  readonly offset: number;
-  readonly lines: number;
-  readonly lastId: string | null;
-  /** The ID of the file's first line; null for a file without one, matched by inode and dev. */
-  readonly firstId: string | null;
-  readonly inode: number;
-  readonly dev: number;
-  readonly at: string;
-}
-
-function count(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) >= 0;
-}
-
-function idOrNull(value: unknown): boolean {
-  return value === null || (typeof value === "string" && SHA256.test(value));
-}
-
-/** The cursor, or undefined when the text is not a valid cursor. */
-export function parseCursor(text: string): EventCursor | undefined {
-  let value: unknown;
-  try {
-    value = JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
-  if (
-    !isRecord(value) ||
-    value.schema !== EVENT_SCHEMA ||
-    value.file !== EVENTS_FILE ||
-    !count(value.offset) ||
-    !count(value.lines) ||
-    !idOrNull(value.lastId) ||
-    !idOrNull(value.firstId) ||
-    !count(value.inode) ||
-    !count(value.dev) ||
-    typeof value.at !== "string"
-  ) {
-    return undefined;
-  }
-  return value as unknown as EventCursor;
-}
-
-/** A log file's identity as the cursor names it. */
-export interface LogIdentity {
-  readonly firstId: string | null;
-  readonly inode: number;
-  readonly dev: number;
-}
-
-/**
- * Whether the cursor refers to the file with `identity`: the same first line ID, or, for a file
- * without one, the same inode and device.
- */
-export function cursorRefersTo(cursor: EventCursor, identity: LogIdentity): boolean {
-  if (cursor.firstId !== null) {
-    return cursor.firstId === identity.firstId;
-  }
-  return (
-    identity.firstId === null && cursor.inode === identity.inode && cursor.dev === identity.dev
-  );
 }
 
 /** The `runner.started` detail, a JSON string. */

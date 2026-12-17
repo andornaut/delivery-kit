@@ -12,7 +12,8 @@ use Node.js 24.21.0 or later and install the release asset.
 npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v13.0.0/delivery-kit-13.0.0.tgz
 ```
 
-Coordination Kit is installed separately where it consumes delivery events.
+Coordination Kit is installed separately in the workspace root. Delivery Kit 15
+sends delivery messages through it when present ([Upgrading to 15.0](#upgrading-to-150)).
 For the 10.x bundle and historical ranges, see the [10.0 upgrade](#upgrading-to-100).
 
 For an app-local package upgrade, change that app's pin and lockfile, run
@@ -51,6 +52,36 @@ as the install pin.
 
 Continue with [standalone delivery setup](single-app.md#delivery-kit-alone) and
 run the configuration check before starting a runner.
+
+## Upgrading to 15.0
+
+Delivery Kit 15 sends each delivery event as a Coordination Kit message instead of
+appending it to `bus/events.jsonl`. Messaging requires Coordination Kit 20
+(`>=20.0.0 <21.0.0`) installed at the workspace root's
+`node_modules/@andornaut/coordination-kit/` beside `coordination-kit.json`.
+Without either, or with another version, the runner sends nothing and logs each
+event to `runner.log`. See [Delivery messages](../reference/runner.md#delivery-messages).
+
+1. Install Coordination Kit 20 in the workspace root, then pin Delivery Kit 15
+   in each app and run `npm ci`.
+2. Optionally add `"notify": ["APP" or "APP/ROLE", ...]` to
+   `delivery-workspace.json` for workspace-wide recipients, such as the
+   coordinator. Each app's own messages always go to its app ID. Run
+   `check-config`.
+3. Replace each runner while idle and drained with `runner stop --app ID` and
+   `runner start --app ID`. Verify `runner.log` reports
+   `messaging on` with the expected recipients, and that `status` reports
+   `outbox_pending` returning to 0.
+
+The runner leaves `events.jsonl`, `events.cursor`, `events.quarantine.jsonl`,
+rotated `events.<epoch>.jsonl` files and `events.imported-<epoch>/` archives
+untouched and ignores them. Ingest any events a consumer still needs before the
+upgrade, then remove the files when that consumer no longer reads them.
+`status` drops the `events` field and the event log reporter blockers, and adds
+`outbox_pending`. Pending messages never hold back drain or `runner stop`. The
+`delivery.deployment` value `disabled` now comes from
+`last-deploy-disabled.sha`, so a push recorded before the upgrade reports null
+until the next push.
 
 ## Upgrading to 14.0
 
@@ -371,7 +402,7 @@ Install Coordination Kit 3.1.0 at the coordinator before replacing runners with 
 7.1.0. It retains capture events without a standalone notice, reports actionable failures,
 and sends one routine COMPLETE for a successful departure. Pin the new package and replace
 each runner while idle and drained. The event schema, cursor, controls and schedule stay the
-same. See [capture evidence](../reference/runner.md#event-log).
+same. See [capture evidence](../reference/runner.md#message-body).
 
 ## Upgrading to 7.0
 
@@ -436,7 +467,7 @@ swapped. Events stay in `events.jsonl` and are ingested once both match.
 
 6.1.0 replaces the in-process event outbox with a per-game append-only event log,
 `bus/events.jsonl`, that the runner alone writes, and asks the coordinator CLI to
-`events ingest` it instead of `events flush` ([Event log](../reference/runner.md#event-log)). The runner no
+`events ingest` it instead of `events flush` ([Event log](../reference/runner.md#message-body)). The runner no
 longer tracks `<sha>.state` or emits `complete`: COMPLETE is a coordination-kit projection.
 Commands, options and exit codes are unchanged.
 

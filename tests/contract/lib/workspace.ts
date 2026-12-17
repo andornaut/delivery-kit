@@ -111,6 +111,22 @@ export interface Control {
   claude?: { exitCode?: number; agents?: unknown };
 }
 
+export interface CoordinationKitControl {
+  version?: string;
+  /** Sends left to refuse with exit 1. */
+  fail?: number;
+  /** Seconds each send waits before storing its message. */
+  hang?: number;
+}
+
+export interface CoordinationKitCall {
+  args: string[];
+  body: string | null;
+  pid: number;
+  /** The agent session variables the call saw. */
+  session: string[];
+}
+
 export interface Call {
   tool: FakeTool;
   args: string[];
@@ -430,19 +446,56 @@ export class Workspace {
     return statSync(this.path(...parts)).ino;
   }
 
-  /** The events in bus/events.jsonl, oldest first; torn and malformed lines are left out. */
+  /** The events runner.log records, oldest first, whether or not they were sent. */
   events(): Array<Record<string, unknown>> {
-    if (!this.exists("events.jsonl")) return [];
-    return this.read("events.jsonl")
+    if (!this.exists("runner.log")) return [];
+    return this.read("runner.log")
       .split("\n")
-      .slice(0, -1)
       .flatMap((line) => {
-        try {
-          return [JSON.parse(line) as Record<string, unknown>];
-        } catch {
-          return [];
-        }
+        const body = /^bus: event (?:not sent: )?(\{.*\})$/u.exec(line)?.[1];
+        return body === undefined ? [] : [JSON.parse(body) as Record<string, unknown>];
       });
+  }
+
+  /**
+   * Install the fake Coordination Kit CLI at the workspace's node_modules path, with its control
+   * (`version`, `fail`, `hang`) and, unless `config` is false, `coordination-kit.json`.
+   */
+  installCoordinationKit(control: CoordinationKitControl = {}, config = true): void {
+    const pkg = join(this.workspaceRoot, "node_modules", "@andornaut", "coordination-kit");
+    writeJson(join(pkg, "package.json"), {
+      name: "@andornaut/coordination-kit",
+      type: "module",
+      version: control.version ?? "20.0.0",
+    });
+    mkdirSync(join(pkg, "dist"), { recursive: true });
+    writeFileSync(
+      join(pkg, "dist", "cli.js"),
+      `import ${JSON.stringify(join(HERE, "fake-coordination-kit.mjs"))};\n`,
+    );
+    if (config) writeJson(join(this.workspaceRoot, "coordination-kit.json"), { schema: 1 });
+    this.coordinationKit(control);
+  }
+
+  /** Replace the fake Coordination Kit's control. */
+  coordinationKit(control: CoordinationKitControl): void {
+    writeJson(join(this.fakeDir, "coordination-kit.json"), control);
+  }
+
+  /** Every fake Coordination Kit invocation, oldest first. */
+  coordinationKitCalls(): CoordinationKitCall[] {
+    const path = join(this.fakeDir, "coordination-kit-calls.jsonl");
+    if (!existsSync(path)) return [];
+    return readFileSync(path, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as CoordinationKitCall);
+  }
+
+  /** The messages the fake Coordination Kit stored, by key. */
+  coordinationKitStore(): Record<string, { from: string; to: string }> {
+    const path = join(this.fakeDir, "coordination-kit-store.json");
+    return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
   }
 
   cleanup(): void {

@@ -17,18 +17,18 @@ See [workspace configuration](configuration.md#workspace-configuration).
 The bus holds `runner.lock`, `loop.lock`, `departure.lock`,
 `active-departure` (the running departure's start epoch, empty when none), `gate-failed/`,
 disposable detached `gate-<sha>` worktrees, `gate-logs/`, `ci/`, `deploy/`,
-`deploy-pending`, `last-push*`, `last-deploy*`,
-`events.jsonl` (the runner's event log), `events.cursor` (an external consumer's cursor, which
-the runner only reads, naming its file by first line ID, inode and device),
-`events.quarantine.jsonl` (malformed lines a consumer set aside), `events.<epoch>.jsonl` (rotated
-logs awaiting the consumer), `events.imported-<epoch>/` (a retained 6.0 outbox archive with its
-`<sha>.state` files), `last-complete.sha` (the last commit the runner saw complete), `requests/`
+`deploy-pending`, `last-push*`, `last-deploy*` (including `last-deploy-disabled.sha`, the last
+push whose deployment `deploy.mode` `none` disabled), `outbox/` (pending
+[Coordination Kit messages](runner.md#delivery-messages), one `<key>.json` body each),
+`last-complete.sha` (the last commit the runner saw complete), `requests/`
 (receipts and `requests.lock`),
 `runner.json`, `runner.identity.json`,
 `resources.log`,
 `runner.log`, `runner.out` (the output of a runner `runner start` spawned without a unit), `codex-bus.pid` (the runner's PID), `delivery-control.json` and `control.lock`.
 
-An unmigrated `bus/events` outbox blocks startup and remains in place. Use the
+Event files from earlier releases (`events.jsonl`, `events.cursor`, `events.quarantine.jsonl`,
+`events.<epoch>.jsonl` and `events.imported-<epoch>/`) stay untouched and are ignored. An
+unmigrated `bus/events` outbox directory blocks startup and remains in place. Use the
 [6.1.2 migration bridge](../guides/upgrading.md#upgrading-to-80) to import and drain it.
 
 For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and
@@ -53,8 +53,8 @@ Coordination Kit owns the external coordination state root. The legacy protocol 
 `<stateRoot>/accounting` and `<stateRoot>/transport/messages`. See the [Coordination Kit 3.0 migration](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/upgrading.md#from-21)
 for retirement and the current configuration pointer.
 
-Durable record replacement uses a temporary file, file fsync, rename and directory fsync. The
-[event log](runner.md#event-log) uses single `O_APPEND` writes followed by fsync. Locks use
+Durable record replacement uses a temporary file, file fsync, rename and directory fsync. Outbox
+messages use the same procedure, and their removal syncs the directory. Locks use
 `flock(1)`. Runners load `delivery-kit.json` from the app repository. Gates also create
 detached worktrees and use a Docker cache volume.
 

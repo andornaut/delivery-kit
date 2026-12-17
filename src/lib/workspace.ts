@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { readJsonIfExists } from "./durable.ts";
 import {
+  checkArray,
   checkName,
   checkObject,
   checkString,
@@ -11,6 +12,7 @@ import {
   Issues,
   type Json,
 } from "./validate.ts";
+import { MESSAGE_ADDRESS } from "./values.ts";
 
 const WORKSPACE_FILE = "delivery-workspace.json";
 const APP_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
@@ -29,6 +31,8 @@ export interface DeliveryWorkspace {
   readonly configFile: string;
   readonly config: {
     readonly apps: Readonly<Record<string, DeliveryApp>>;
+    /** Coordination Kit addresses that receive every app's delivery messages. */
+    readonly notify: readonly string[];
     readonly timezone: string;
   };
 }
@@ -81,6 +85,21 @@ function appEntries(
   return Object.fromEntries(entries);
 }
 
+/** The optional `notify` list: unique Coordination Kit addresses. */
+function notifyAddresses(issues: Issues, value: unknown): string[] {
+  if (value === undefined) {
+    return [];
+  }
+  if (!checkArray(issues, "/notify", { unique: true }, value)) {
+    return [];
+  }
+  let valid = true;
+  value.forEach((address, index) => {
+    valid = checkName(issues, `/notify/${index}`, MESSAGE_ADDRESS, address) && valid;
+  });
+  return valid ? (value as string[]) : [];
+}
+
 export function readDeliveryWorkspace(root: string): DeliveryWorkspace | undefined {
   const workspace = resolve(root);
   const configFile = join(workspace, WORKSPACE_FILE);
@@ -92,11 +111,12 @@ export function readDeliveryWorkspace(root: string): DeliveryWorkspace | undefin
   let timezone = "UTC";
   let stateRoot = ".delivery-kit";
   let apps: Record<string, DeliveryApp> = {};
+  let notify: string[] = [];
   if (
     checkObject(
       issues,
       "",
-      { optional: ["appStateRoot"], required: ["schema", "timezone", "apps"] },
+      { optional: ["appStateRoot", "notify"], required: ["schema", "timezone", "apps"] },
       value,
     )
   ) {
@@ -107,6 +127,7 @@ export function readDeliveryWorkspace(root: string): DeliveryWorkspace | undefin
         issues.add("/appStateRoot", 'must be "var" when provided');
       }
     }
+    notify = notifyAddresses(issues, value.notify);
     if (value.schema !== 1) {
       issues.add("/schema", "must be 1");
     }
@@ -123,7 +144,7 @@ export function readDeliveryWorkspace(root: string): DeliveryWorkspace | undefin
   }
   issues.throwIfAny(configFile);
   return {
-    config: { apps, timezone },
+    config: { apps, notify, timezone },
     configFile,
     root: workspace,
   };

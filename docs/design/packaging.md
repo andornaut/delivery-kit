@@ -1,8 +1,9 @@
 # Packaging
 
 The package is `@andornaut/delivery-kit`. Its CLI and `build/source-identity` API import
-only Node built-ins. A coordinated workspace calls its own adapter, which uses the installed
-Coordination Kit CLI. The separate contract fixture pins Coordination Kit for integration tests.
+only Node built-ins. The runner never imports Coordination Kit; it runs the workspace's installed
+Coordination Kit CLI as a child process to send delivery messages. Contract cases use a fake CLI
+at that path.
 See [Developing](../guides/developing.md) for package contents, checks and release procedure.
 Public interfaces follow semver.
 

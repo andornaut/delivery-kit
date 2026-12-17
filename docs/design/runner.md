@@ -3,17 +3,17 @@
 One resident runner per game runs from that game's own `node_modules`. It holds `runner.lock`
 and `loop.lock`, so a second runner is refused. Runner state and gate worktrees live under its
 bus directory. The departure loop, the per-minute observer (slot reports), the resource sampler
-and the CI watches run in-process. A missed slot is never replayed. The runner is the only writer
-of its append-only event log and never starts Coordination Kit or another consumer. It reads an
-external consumer's cursor back only to rotate a fully consumed log; unconsumed events never hold
-back drain. Every start appends `runner.started` with its identity token.
+and the CI watches run in-process. A missed slot is never replayed. The runner sends each event as a Coordination Kit message
+through the workspace's installed CLI, from a durable outbox in its bus with a background send
+loop; pending messages never hold back drain. Every start records `runner.started` with its
+identity token.
 
 Delivery Kit reads only `delivery-workspace.json` and each app's `delivery-kit.json`.
 
 Gate orchestration lives in `src/gate/gate.ts`. The workspace module stages and verifies
 source and copies out the logs. The container module owns Docker invocation and diagnostics.
-Status uses `src/state/eventlog-read.ts` for cursor and log queries.
-The event log writer owns append, recovery and rotation and reuses those queries.
+`src/state/events.ts` owns the event schema and message keys, `src/state/outbox.ts` the pending
+message files and `src/runner/messages.ts` Coordination Kit detection, sending and retries.
 
 Reference: [runner](../reference/runner.md), [configuration](../reference/configuration.md), [state](../reference/state.md).
 

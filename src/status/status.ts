@@ -7,8 +7,8 @@ import { errnoCode, fileSha256, readText, readTrimmed } from "../lib/files.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
 import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/control.ts";
 import { deploymentReceipts } from "../state/deployment-receipts.ts";
-import { eventLogReport } from "../state/eventlog-read.ts";
 import { readIdentity } from "../state/identity.ts";
+import { pendingCount } from "../state/outbox.ts";
 import { type BusPaths, ciStatusFile, legacyOutboxIssue } from "../state/paths.ts";
 import { parseRequestReceipt } from "../state/request-receipts.ts";
 import { lockHeld } from "./locks.ts";
@@ -200,18 +200,6 @@ export function controlReport(
 }
 
 /**
- * Event log blockers that only measure external consumer progress: bytes not yet consumed, rotated
- * logs awaiting the consumer and a cursor still naming a rotated log. They never block drain.
- */
-function consumerProgress(blocker: string): boolean {
-  return (
-    blocker.startsWith("events_uningested:") ||
-    blocker.startsWith("events_rotated:") ||
-    blocker === "events_cursor_rotated"
-  );
-}
-
-/**
  * The status report, read only from bus/. The last push needs a CI record, because every 1.x game
  * watches CI.
  */
@@ -260,8 +248,7 @@ export function statusReport(paths: BusPaths, repo?: string, workspace?: string)
       blockers.push(`request_${value}:${id}`);
     }
   }
-  const events = eventLogReport(paths);
-  const reporters = events.blockers.filter((blocker) => !consumerProgress(blocker));
+  const reporters: string[] = [];
   const legacy = legacyOutboxIssue(paths);
   if (legacy !== undefined) {
     reporters.push(legacy.blocker);
@@ -280,7 +267,6 @@ export function statusReport(paths: BusPaths, repo?: string, workspace?: string)
     ),
     deployment_receipt_blockers: deployment.blockers,
     drained: blockers.length === 0 && reporters.length === 0,
-    events: events.report,
     gate_failed: gateFailed ?? [],
     identity:
       identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null },
@@ -288,6 +274,7 @@ export function statusReport(paths: BusPaths, repo?: string, workspace?: string)
     idle: blockers.length === 0,
     idle_blockers: blockers,
     loop_lock_held: loopHeld,
+    outbox_pending: pendingCount(paths),
     provenance: provenanceReport(repo, { identity, identityStatus: status, loopHeld }, workspace),
     reporter_blockers: reporters,
     runner_lock_held: running,

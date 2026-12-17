@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -11,8 +11,9 @@ import {
   setDesiredDelivery,
   setObservedDelivery,
 } from "../state/control.ts";
-import { formatLine, makeEvent } from "../state/events.ts";
+import { eventId, messageKey } from "../state/events.ts";
 import { recordIdentity } from "../state/identity.ts";
+import { enqueueMessage } from "../state/outbox.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
 import { makeGame } from "../testing/game.ts";
 import { deliverySummary } from "./delivery.ts";
@@ -66,16 +67,13 @@ describe("recent delivery", () => {
     });
   });
 
-  it("reads a disabled event only for the exact push and ignores a torn line", () => {
+  it("reads a disabled deployment only for the exact push", () => {
     const bus = paths();
     mkdirSync(bus.dir, { recursive: true });
     writeFileSync(bus.lastPushSha, current);
-    const fields = { appId: "fixture", at: "2026-12-12T12:00:00Z", detail: "" };
-    const disabled = formatLine(makeEvent(fields, "deploy_disabled", current));
-    const previousSuccess = formatLine(makeEvent(fields, "deploy_success", previous));
-    const incomplete = formatLine(makeEvent(fields, "deploy_failure", current)).trimEnd();
-    writeFileSync(bus.eventsLog, previousSuccess + disabled + incomplete);
-
+    writeFileSync(bus.lastDeployDisabledSha, `${previous}\n`);
+    expect(deliverySummary(bus).deployment).toBeNull();
+    writeFileSync(bus.lastDeployDisabledSha, `${current}\n`);
     expect(deliverySummary(bus)).toEqual({
       ci: null,
       deployment: "disabled",
@@ -359,7 +357,6 @@ describe("status report", () => {
       JSON.stringify({ head: "a".repeat(40), id: "r1", state: "pending" }),
     );
     writeFileSync(join(bus.requestsDir, "r2.json"), '{"state": "finished"}\n');
-    writeFileSync(bus.eventsLog, '{"schema":1}\n');
     mkdirSync(bus.legacyOutbox);
     mkdirSync(bus.gateFailedDir);
     writeFileSync(join(bus.gateFailedDir, "c".repeat(40)), "failed\n");
@@ -379,51 +376,34 @@ describe("status report", () => {
     });
   });
 
-  it("reports consumer progress without letting unconsumed events block drain", () => {
+  it("reports pending messages without letting them block drain", () => {
     const bus = paths();
-    writeFileSync(bus.eventsLog, '{"schema":1}\n');
+    expect(statusReport(bus)).toMatchObject({ drained: true, outbox_pending: 0 });
+    const id = eventId("fixture", "push", "a".repeat(40));
+    enqueueMessage(bus, messageKey(id, "fixture"), "{}\n");
+    enqueueMessage(bus, messageKey(id, "games-workspace"), "{}\n");
+    writeFileSync(join(bus.outboxDir, "unrelated.txt"), "");
     expect(statusReport(bus)).toMatchObject({
       drained: true,
-      events: { cursorOffset: null, drained: false, size: 13 },
+      idle: true,
+      outbox_pending: 2,
       reporter_blockers: [],
     });
-    // The line has no ID, so the cursor names the file by inode and device.
-    const { dev, ino } = statSync(bus.eventsLog);
-    const cursor = { at: "2026-11-18T21:30:00Z", file: "events.jsonl", lastId: null, lines: 1 };
-    writeFileSync(
-      bus.eventsCursor,
-      JSON.stringify({ ...cursor, dev, firstId: null, inode: ino, offset: 13, schema: 1 }),
-    );
-    expect(statusReport(bus)).toMatchObject({
-      drained: true,
-      events: {
-        cursorOffset: 13,
-        drained: true,
-        file: bus.eventsLog,
-        rotated: [],
-        size: 13,
-        torn: false,
-      },
-      reporter_blockers: [],
-    });
-    writeFileSync(join(bus.dir, "events.1800000000.jsonl"), "");
-    expect(statusReport(bus)).toMatchObject({
-      drained: true,
-      events: { drained: false, rotated: ["events.1800000000.jsonl"] },
-      reporter_blockers: [],
-    });
-    writeFileSync(bus.eventsCursor, "{");
-    expect(statusReport(bus)).toMatchObject({
-      drained: false,
-      reporter_blockers: ["events_cursor_invalid"],
-    });
+    expect(statusReport(bus)).not.toHaveProperty("events");
+    if (process.getuid?.() !== 0) {
+      chmodSync(bus.outboxDir, 0o000);
+      try {
+        expect(statusReport(bus)).toMatchObject({ drained: true, outbox_pending: null });
+      } finally {
+        chmodSync(bus.outboxDir, 0o755);
+      }
+    }
   });
 
-  it("reports an unreadable ci/ directory or event log and a corrupt identity as blockers", () => {
+  it("reports an unreadable ci/ directory and a corrupt identity as blockers", () => {
     const bus = paths();
     // A file where a directory belongs cannot be listed, unlike a directory that is absent.
     writeFileSync(bus.ciDir, "");
-    mkdirSync(bus.eventsLog);
     writeFileSync(bus.identity, "{not json");
     expect(statusReport(bus)).toMatchObject({
       drained: false,
@@ -431,7 +411,7 @@ describe("status report", () => {
       identity_status: "unreadable",
       idle: false,
       idle_blockers: ["identity_unreadable", "ci_dir_unreadable"],
-      reporter_blockers: ["events_unreadable"],
+      reporter_blockers: [],
     });
   });
 

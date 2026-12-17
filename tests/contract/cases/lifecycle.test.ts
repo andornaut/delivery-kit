@@ -84,9 +84,9 @@ suite("runner lifecycle", () => {
           stopped: true,
         });
         stoppedCleanly = true;
-        // No consumer read the runner's events; the stop did not wait for one.
+        // Without Coordination Kit the runner logs its events and writes no event log.
         expect(ws.events().map((event) => event.type)).toContain("runner.started");
-        expect(ws.exists("events.cursor")).toBe(false);
+        expect(ws.exists("events.jsonl")).toBe(false);
         const status = JSON.parse((await cli(ws, ["status"])).stdout) as Record<string, unknown>;
         expect([status.runner_lock_held, status.loop_lock_held]).toEqual([false, false]);
         // Neither command touches desired delivery control.

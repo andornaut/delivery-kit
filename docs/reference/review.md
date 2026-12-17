@@ -1,20 +1,19 @@
-# Review and events
+# Review and messages
 
 ## Scheduled reviews
 
-DK14 runs app departure schedules and periodic local resource sampling.
+DK15 runs app departure schedules and periodic local resource sampling.
 Coordination Kit owns review-on-demand and runs independently of Delivery Kit.
-Delivery Kit does not schedule periodic reviews or invoke Coordination Kit.
+Delivery Kit does not schedule periodic reviews.
 
-## Events
+## Messages
 
-The runner appends typed events to its local `bus/events.jsonl`.
-Configure the external Coordination Kit consumer to read the same app ID and
-bus directory. Run its ingest operation independently of the delivery runner.
-The consumer owns cursor advancement and deduplication. Unconsumed events never
-hold back local drain, `runner stop` or startup. Preserve the log, rotations and
-cursor together during migration. See the
-[wire contract](runner.md#event-log) for event IDs and cursor format.
+The runner sends each delivery event as a Coordination Kit message to the
+event's app and every `notify` address in `delivery-workspace.json`. It needs
+`coordination-kit.json` at the workspace root and an installed Coordination Kit
+20 CLI; otherwise it logs each event to `runner.log` and sends nothing. Pending
+messages never hold back local drain, `runner stop` or startup. See
+[Delivery messages](runner.md#delivery-messages) for keys, bodies and retries.
 
 CI and deploy events retain separate outcomes for the exact pushed commit.
 Successful CI can accompany a skipped deployment.

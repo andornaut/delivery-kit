@@ -1,7 +1,7 @@
 # Single-app setup
 
 - [Delivery Kit alone](#delivery-kit-alone) for delivery from the app checkout.
-- [One app with Coordination Kit](#one-app-with-coordination-kit) for external event consumption.
+- [One app with Coordination Kit](#one-app-with-coordination-kit) for delivery messages.
 - [An existing standalone Coordination Kit project](#add-delivery-to-an-existing-standalone-coordination-kit-project) to add delivery in the same checkout.
 
 Use the app's primary Git checkout as the Delivery Kit workspace root. Pin
@@ -26,22 +26,23 @@ Commit `delivery-workspace.json` with the app at `.`.
 }
 ```
 
-Set `reports.scheduledTicks` to control local departure status events. Ignore
+Set `reports.scheduledTicks` to control departure status events. Ignore
 the generated `.delivery-kit/` directory. For several apps, configure a
 distinct ID and repository path per app and run one resident per app.
 
 ## One app with Coordination Kit
 
-Keep `delivery-workspace.json` beside `coordination-kit.json`. Configure the
-same app ID and resolved bus path in both tools. Delivery Kit writes local
-events. Coordination Kit independently reads them and owns recipient and
-worker-parent settings.
+Keep `delivery-workspace.json` beside `coordination-kit.json` and install
+Coordination Kit 20 in the same root. Configure the same app ID in both tools.
+The runner sends each delivery event to that app as a Coordination Kit message;
+add `notify` addresses in `delivery-workspace.json` for other recipients. See
+[Delivery messages](../reference/runner.md#delivery-messages).
 
 ## Add delivery to an existing standalone Coordination Kit project
 
 Keep the existing Coordination Kit project configuration and state. Add the
 delivery workspace file with the app path set to `"."`. Reuse the project ID
-when sharing its delivery events. The bus is `.delivery-kit/apps/<id>/bus/`,
+so delivery messages reach the project. The bus is `.delivery-kit/apps/<id>/bus/`,
 or `var/apps/<id>/bus/` with `"appStateRoot": "var"`. Move a bus kept elsewhere
 while its runner is stopped.
 See the [offline migration](upgrading.md#upgrading-to-140) for existing runners.

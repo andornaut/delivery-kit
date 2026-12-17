@@ -145,13 +145,13 @@ describe("status provenance", () => {
       claimDeliveryRunner(store, token);
       beginDeliveryActivity(store, token, { id: "batch", state: "checking", sha: SOURCE });
       writeFileSync(test.bus.activeDeparture, "1\n");
-      // A torn last line is a reporter blocker; unconsumed bytes are not.
-      writeFileSync(test.bus.eventsLog, '{"schema":1}\n{"schema"');
+      // An unmigrated outbox is a reporter blocker.
+      mkdirSync(test.bus.legacyOutbox);
       expect(test.report()).toMatchObject({
         idle: false,
         drained: false,
         idle_blockers: ["active_departure"],
-        reporter_blockers: ["events_torn"],
+        reporter_blockers: ["events_legacy_outbox"],
         control: { observed: { state: "checking" }, observed_status: "current" },
         provenance: { resident_status: "attested", comparison: { cli_sha256: "match" } },
       });

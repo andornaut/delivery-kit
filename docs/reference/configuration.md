@@ -1,6 +1,6 @@
 # Configuration
 
-DK14 reads `delivery-workspace.json` at the workspace root and
+DK15 reads `delivery-workspace.json` at the workspace root and
 `delivery-kit.json` in each app repository. Configuration contains paths and
 settings. Use existing local Git and GitHub authentication for credentials.
 
@@ -11,6 +11,7 @@ settings. Use existing local Git and GitHub authentication for credentials.
   "schema": 1,
   "timezone": "UTC",
   "appStateRoot": "var",
+  "notify": ["games-workspace"],
   "apps": {
     "example": { "name": "Example app", "path": "../example" }
   }
@@ -29,10 +30,17 @@ The default state root is `.delivery-kit`. Use `"appStateRoot": "var"` to retain
 an existing canonical `var/apps/<id>/bus/`. Keep the state root local to the
 workspace and the mutable state out of Git.
 
+The optional `notify` array lists Coordination Kit addresses, `APP` or
+`APP/ROLE`, that receive every app's delivery messages in addition to the
+app itself. Each address is a lowercase letter or digit followed by up to 63
+lowercase letters, digits or hyphens, with an optional `/ROLE` of the same
+form. Duplicates are invalid. The default is no workspace recipients.
+
 `coordination-kit.json` can sit beside `delivery-workspace.json`. Each tool
-owns its configuration. Match app IDs and bus paths wherever an external
-Coordination Kit installation consumes delivery events.
-See the [DK14 migration](../guides/upgrading.md#upgrading-to-140).
+owns its configuration. When it is present and the workspace installs
+Coordination Kit 20, the runner sends
+[delivery messages](runner.md#delivery-messages) through that CLI. Match app
+IDs in both tools. See the [DK15 upgrade](../guides/upgrading.md#upgrading-to-150).
 
 ## Standalone delivery workspace
 
@@ -41,9 +49,9 @@ For an app at the workspace root, set its path to `"."` and omit
 
 ## Optional coordinated adapter
 
-This section name is retained for DK13 links. DK14 uses the
-[workspace configuration](#workspace-configuration) directly. External event
-consumption is described in [Review and events](review.md).
+This section name is retained for DK13 links. DK15 uses the
+[workspace configuration](#workspace-configuration) directly. Message delivery
+is described in [Review and messages](review.md).
 
 ### App mode
 
@@ -93,10 +101,10 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   sides of a rename). A push whose every changed path matches it skips deployment. A range that
   changes only `docs/` paths skips the gate and deployment when there is no pending deployment.
   This shortcut applies independently of `skipPattern` ([Departures](runner.md#departures)).
-- `reports`: `scheduledTicks` (a boolean) emits a local `scheduled-status` event at each
+- `reports`: `scheduledTicks` (a boolean) records a `scheduled-status` event at each
   departure slot. The display name comes from `apps.<id>.name`. The removed `project`,
-  `recipient` and `workerParents` keys are rejected as unknown. Configure event recipients and
-  worker parents in Coordination Kit when it consumes the events.
+  `recipient` and `workerParents` keys are rejected as unknown. Configure workspace-wide
+  recipients with `notify` in `delivery-workspace.json`.
 
 ### Games Workspace profile
 

@@ -3,8 +3,6 @@
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 
-import { CURSOR_FILE, EVENTS_FILE } from "./events.ts";
-
 export interface BusPaths {
   readonly dir: string;
   readonly loopLock: string;
@@ -20,15 +18,15 @@ export interface BusPaths {
   readonly lastDeploy: string;
   readonly lastDeploySha: string;
   readonly lastDeploySkippedSha: string;
+  /** The last pushed SHA whose deployment `deploy.mode` `none` disabled. */
+  readonly lastDeployDisabledSha: string;
   readonly deployPending: string;
   readonly deployDir: string;
   readonly ciDir: string;
   readonly requestsDir: string;
   readonly requestsLock: string;
-  /** The runner event log; the runner is its only writer. */
-  readonly eventsLog: string;
-  /** The external consumer cursor; the runner only reads it. */
-  readonly eventsCursor: string;
+  /** Pending Coordination Kit messages, one body file per message key. */
+  readonly outboxDir: string;
   /** The unmigrated 6.0 event outbox. Its presence blocks startup. */
   readonly legacyOutbox: string;
   /** The last SHA the runner saw complete: the base of the next deploy event's work range. */
@@ -52,19 +50,19 @@ export function busPaths(dir: string): BusPaths {
     deployDir: at("deploy"),
     deployPending: at("deploy-pending"),
     dir,
-    eventsCursor: at(CURSOR_FILE),
-    eventsLog: at(EVENTS_FILE),
     gateFailedDir: at("gate-failed"),
     gateLogsDir: at("gate-logs"),
     identity: at("runner.identity.json"),
     lastCompleteSha: at("last-complete.sha"),
     lastDeploy: at("last-deploy"),
+    lastDeployDisabledSha: at("last-deploy-disabled.sha"),
     lastDeploySha: at("last-deploy.sha"),
     lastDeploySkippedSha: at("last-deploy-skipped.sha"),
     lastPush: at("last-push"),
     lastPushSha: at("last-push.sha"),
     legacyOutbox: at("events"),
     loopLock: at("loop.lock"),
+    outboxDir: at("outbox"),
     requestsDir: at("requests"),
     requestsLock: join(dir, "requests", "requests.lock"),
     resourcesLog: at("resources.log"),

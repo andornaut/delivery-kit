@@ -6,14 +6,14 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  cursorRefersTo,
   EVENT_TYPES,
   eventId,
   formatLine,
   LINE_LIMIT,
   makeEvent,
-  parseCursor,
-  parseLine,
+  messageAddress,
+  messageKey,
+  type RunnerEvent,
   startedDetail,
   TRUNCATED,
   workStatus,
@@ -74,15 +74,11 @@ describe("the event type table", () => {
   });
 });
 
-describe("event lines", () => {
-  it("requires appId and refuses an event carrying the retired identity field", () => {
-    const event = makeEvent({ appId: GAME, at: "x", detail: "" }, "push", SHA);
-    const { appId, ...fields } = event;
-    expect(parseLine(formatLine(event))).toEqual(event);
-    expect(parseLine(JSON.stringify({ ...fields, game: appId }))).toBeUndefined();
-    expect(parseLine(JSON.stringify({ ...event, game: appId }))).toBeUndefined();
-  });
+function parse(line: string): RunnerEvent {
+  return JSON.parse(line) as RunnerEvent;
+}
 
+describe("message bodies", () => {
   it("derives the ID from app ID, type and key", () => {
     expect(eventId(GAME, "push", SHA)).toBe(
       createHash("sha256").update(`${GAME}\npush\n${SHA}`).digest("hex"),
@@ -96,7 +92,7 @@ describe("event lines", () => {
       "push",
       SHA,
     );
-    expect(parseLine(formatLine(event).trimEnd())).toEqual({
+    expect(parse(formatLine(event))).toEqual({
       appId: GAME,
       at: "2026-11-18T21:30:00Z",
       detail: "pushed",
@@ -126,34 +122,12 @@ describe("event lines", () => {
     ]);
   });
 
-  it.each([
-    { kind: "runner", status: "ok", type: "complete" },
-    { kind: "runner", status: null, type: "resident-identity-changed" },
-    { kind: "attempt", status: "blocked", type: "blocked-retired-stage" },
-    { kind: "runner", status: null, type: "retired-kind" },
-  ])("reads a historical schema-1 $type record", ({ kind, status, type }) => {
-    const event = {
-      appId: GAME,
-      at: "1970-01-01T00:00:00Z",
-      detail: "Archie bus: imported event",
-      id: eventId(GAME, type, SHA),
-      key: SHA,
-      kind,
-      schema: 1,
-      sha: SHA,
-      status,
-      type,
-      work: null,
-    };
-    expect(parseLine(JSON.stringify(event))).toEqual(event);
-  });
-
   it("keeps a short line whole and newline-terminated", () => {
     const event = makeEvent({ appId: GAME, at: "x", detail: "short" }, "attempt", "k");
     const line = formatLine(event);
     expect(line.endsWith("\n")).toBe(true);
     expect(line.slice(0, -1)).not.toContain("\n");
-    expect(parseLine(line.slice(0, -1))?.detail).toBe("short");
+    expect(parse(line).detail).toBe("short");
   });
 
   it("cuts a long detail below the line limit", () => {
@@ -161,9 +135,9 @@ describe("event lines", () => {
     const line = formatLine(makeEvent({ appId: GAME, at: "x", detail }, "attempt", "k"));
     expect(Buffer.byteLength(line, "utf8")).toBeLessThan(LINE_LIMIT);
     expect(Buffer.byteLength(line, "utf8")).toBeGreaterThan(LINE_LIMIT - 16);
-    const parsed = parseLine(line.slice(0, -1));
-    expect(parsed?.detail.endsWith(TRUNCATED)).toBe(true);
-    expect(detail.startsWith(parsed?.detail.slice(0, -TRUNCATED.length) ?? "-")).toBe(true);
+    const parsed = parse(line);
+    expect(parsed.detail.endsWith(TRUNCATED)).toBe(true);
+    expect(detail.startsWith(parsed.detail.slice(0, -TRUNCATED.length))).toBe(true);
   });
 
   it("refuses a line that cannot fit even without its detail", () => {
@@ -174,56 +148,33 @@ describe("event lines", () => {
     );
     expect(() => formatLine(event)).toThrow(/exceeds 4096 bytes/u);
   });
+});
 
-  it("rejects lines that are not events", () => {
-    expect(parseLine("{")).toBeUndefined();
-    expect(parseLine('{"schema":2}')).toBeUndefined();
-    expect(parseLine("[]")).toBeUndefined();
+describe("message keys", () => {
+  const id = eventId(GAME, "push", SHA);
+
+  it("gives each recipient its own key within the Coordination Kit key charset", () => {
+    const app = messageKey(id, GAME);
+    const role = messageKey(id, "games-workspace/game-coordinator");
+    expect(app).toBe(`${id}:${GAME}`);
+    expect(role).toBe(`${id}:games-workspace.game-coordinator`);
+    for (const key of [app, role, messageKey(id, `${"a".repeat(64)}/${"b".repeat(64)}`)]) {
+      expect(key).toMatch(/^[A-Za-z0-9._:-]{1,256}$/u);
+    }
+  });
+
+  it("reads the recipient back from a key and rejects any other name", () => {
+    expect(messageAddress(messageKey(id, GAME))).toBe(GAME);
+    expect(messageAddress(messageKey(id, "games-workspace/game-coordinator"))).toBe(
+      "games-workspace/game-coordinator",
+    );
+    for (const key of [`${id}`, `${id}:`, `${id}:a.b.c`, `${id.slice(1)}:app`, `${id}:App`]) {
+      expect(messageAddress(key)).toBeUndefined();
+    }
   });
 });
 
-describe("the cursor and work files", () => {
-  const cursor = {
-    at: "2026-11-18T21:30:00Z",
-    file: "events.jsonl",
-    dev: 2049,
-    firstId: "b".repeat(64),
-    inode: 1234,
-    lastId: "a".repeat(64),
-    lines: 2,
-    offset: 512,
-    schema: 1,
-  };
-
-  it("reads a valid cursor and rejects any other", () => {
-    expect(parseCursor(JSON.stringify(cursor))).toEqual(cursor);
-    expect(parseCursor(JSON.stringify({ ...cursor, lastId: null }))?.lastId).toBeNull();
-    for (const invalid of [
-      { ...cursor, schema: 2 },
-      { ...cursor, file: "events.1.jsonl" },
-      { ...cursor, offset: -1 },
-      { ...cursor, offset: 1.5 },
-      { ...cursor, lastId: "x" },
-      { ...cursor, firstId: "x" },
-      { ...cursor, firstId: undefined },
-      { ...cursor, inode: -1 },
-      { ...cursor, dev: "2049" },
-    ]) {
-      expect(parseCursor(JSON.stringify(invalid))).toBeUndefined();
-    }
-    expect(parseCursor("{")).toBeUndefined();
-  });
-
-  it("matches a file by its first line ID, or by inode and dev when it has none", () => {
-    const parsed = parseCursor(JSON.stringify(cursor))!;
-    expect(cursorRefersTo(parsed, { dev: 1, firstId: "b".repeat(64), inode: 1 })).toBe(true);
-    expect(cursorRefersTo(parsed, { dev: 2049, firstId: "c".repeat(64), inode: 1234 })).toBe(false);
-    const empty = parseCursor(JSON.stringify({ ...cursor, firstId: null }))!;
-    expect(cursorRefersTo(empty, { dev: 2049, firstId: null, inode: 1234 })).toBe(true);
-    expect(cursorRefersTo(empty, { dev: 2049, firstId: null, inode: 1235 })).toBe(false);
-    expect(cursorRefersTo(empty, { dev: 2049, firstId: "b".repeat(64), inode: 1234 })).toBe(false);
-  });
-
+describe("work files and runner.started", () => {
   it("reads the front matter status of a work file", () => {
     expect(workStatus("---\nid: dk-0001\nstatus: done\n---\n\nBody\n")).toBe("done");
     expect(workStatus('---\nstatus: "done"\n---\n')).toBe("done");

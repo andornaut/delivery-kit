@@ -55,7 +55,7 @@ the control record.
 - `control` persists the desired state approved for the app. The command changes
   admission for subsequent departures without starting a runner or terminating an active batch.
   `reason` must be non-blank and at most 4096 characters. Stdout is the desired record as one JSON line.
-- `status --app ID`: an unreadable `ci/`, `requests/` or `gate-failed/` directory or event log is
+- `status --app ID`: an unreadable `ci/`, `requests/` or `gate-failed/` directory is
   a blocker, never an empty one, and a corrupt `runner.identity.json` reports `identity_status`
   `unreadable` with the `identity_unreadable` blocker. The runner loads `delivery-kit.json` once
   at startup; `config_status` is `loaded` while the file still matches, `changed` when it differs
@@ -64,10 +64,10 @@ the control record.
   The JSON report includes `appId`. The `identity` field is null when no identity record can be read
   and otherwise contains only the PID. Use `identity_status` and the lock fields to assess whether
   that PID is current, and `provenance` for build evidence. Control observations report their state,
-  SHA and timestamp. Instance tokens stay in the runner state and event journal for attestation.
-  Use `events` to inspect local event files and external consumer progress.
-  Delivery drain is based on local delivery state. Check consumer progress
-  separately before migrating a bus. See [Event log](runner.md#event-log).
+  SHA and timestamp. Instance tokens stay in the runner state and `runner.started` messages for
+  attestation. `outbox_pending` counts the [Coordination Kit messages](runner.md#delivery-messages)
+  waiting to be sent, or is null when `outbox/` cannot be read. Pending messages never hold back
+  `idle` or `drained`, which are based on local delivery state.
   An unreadable or invalid `deploy-pending` or `deploy/prepared.json` is listed with its
   path and reason in `deployment_receipt_blockers` and `idle_blockers`. Missing receipts
   are allowed. A valid pending deployment remains an ordinary drain blocker.

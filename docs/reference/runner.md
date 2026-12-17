@@ -6,40 +6,67 @@ loads the configured app and uses the existing departure schedule and the
 periodic local resource sampler. Use `request --app ID --id SAFE_ID` for an
 authorized one-off against exact local main. The resident executes departures.
 
-## Coordinator CLI seam
+## Delivery messages
 
-Delivery Kit never invokes Coordination Kit. The local event log is the
-external integration boundary. See [Events](review.md#events) for independent
-consumption.
+The runner sends each delivery event as a Coordination Kit message through the workspace's
+installed CLI. It runs the running Node binary with the CLI file and an argument array, without
+a shell:
 
-## Event log
+```sh
+node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
+  msg send --from delivery-kit --to ADDRESS --key KEY --body-file FILE
+```
 
-The runner alone appends to its [resolved bus](state.md) at `bus/events.jsonl`.
-An external consumer, such as Coordination Kit, can read it. The schema lives in
-`src/state/events.ts`.
+The message uses the default queue intent. The child inherits the runner's environment without
+the agent session variables `CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID`, so the store
+attributes each message to the `delivery-kit` sender alone.
 
-- **Lines:** one JSON object per line, terminated by `\n`. The file is opened with `O_APPEND`;
-  each line is a single `write()` under 4096 bytes, then `fsync`. A `detail` that does not fit is
-  cut at a character boundary and ends in `[truncated]`.
-- **Fields:** schema 1 lines use `appId`, `schema`, `id`, `kind`, `type`, `key`, `at`, `sha`,
-  `status`, `detail` and `work`. The event ID is the SHA-256 hex digest of
-  `${appId}\n${type}\n${key}`. `sha` is the key when it is a commit SHA or is set explicitly
-  for `attempt-captured`. `at` is UTC to the second. `detail` carries the operator-facing text.
-- **Deduplication:** the runner rebuilds an in-memory ID set from the live log at startup and
-  keeps it across rotations for the lifetime of the runner. The consumer deduplicates IDs it
-  has already read. A failed append logs
-  `bus: event TYPE KEY not appended to events.jsonl (...); operator review required` to
-  `runner.log` and stderr and never stops a departure.
-- **`runner.started`:** appended at each start with the
-  runner token when available. Its `detail` is a JSON string with `token`, `deliveryKitVersion`
-  and `cliSha256` for the running Delivery Kit.
+- **Detection:** at startup the runner checks once that `<root>/coordination-kit.json` exists,
+  that the CLI file exists and that `--root <root> --version --json` reports a `version` in
+  `>=20.0.0 <21.0.0`. It logs `bus: Coordination Kit VERSION messaging on; recipients ...`.
+  Otherwise it logs `bus: Coordination Kit messaging off (REASON); events are logged only` once
+  and sends nothing until the next start.
+- **Recipients:** the event's app ID, which Coordination Kit resolves to the app's default role,
+  and each address in the workspace [`notify`](configuration.md#workspace-configuration) list,
+  once each. There is no worker-parent routing.
+- **Keys:** one message per (event, recipient). The key is the event ID, a colon and the address
+  with its `/` replaced by `.`, for example `ID:games-workspace.game-coordinator`. Coordination
+  Kit derives the message ID from the sender and key, so each recipient needs its own key. Keys
+  stay within `[A-Za-z0-9._:-]` and 194 characters. A repeated key returns a duplicate result,
+  which the runner treats as stored.
+- **Outbox:** the runner writes each message body durably to `bus/outbox/<key>.json` before
+  sending, and removes it once the send exits 0. A background loop sends pending messages oldest
+  first and retries a failed key after 5 seconds, doubling to at most 300 seconds. A send
+  interrupted by a crash or shutdown is retried with the same key at the next start, so it never
+  duplicates a message. Departures never wait for a send, and `runner stop` and drain never wait
+  for pending messages. `status` reports the count as `outbox_pending`. While messaging is off,
+  pending files stay in place.
+- **Log:** each event is also one `runner.log` line: `bus: event JSON` when messaging is on, or
+  `bus: event not sent: JSON` when it is off. Send outcomes are logged as
+  `bus: message KEY to ADDRESS sent`, `already stored` or `not sent (CAUSE); retrying in N s`.
+
+### Message body
+
+Each body is one schema 1 event: a JSON object and a newline under 4096 bytes. The schema lives
+in `src/state/events.ts`.
+
+- **Fields:** `schema`, `id`, `appId`, `kind`, `type`, `key`, `at`, `sha`, `status`,
+  `detail` and `work`. The event ID is the SHA-256 hex digest of `${appId}\n${type}\n${key}`.
+  `sha` is the key when it is a commit SHA or is set explicitly for `attempt-captured`. `at` is
+  UTC to the second. `detail` carries the operator-facing text; one that does not fit is cut at
+  a character boundary and ends in `[truncated]`.
+- **Deduplication:** the runner records each (type, key) at most once while it runs. Across
+  restarts, Coordination Kit stores each key once.
+- **`runner.started`:** recorded at each start with the runner token when available. Its
+  `detail` is a JSON string with `token`, `deliveryKitVersion` and `cliSha256` for the running
+  Delivery Kit.
 - **`work`:** on a deploy event with status `ok` or `skipped`, the work IDs whose
   `docs/work/<id>.md` front matter is `status: done` at this SHA but not at the last complete SHA,
   from `git` in the app checkout; `[]` when none, null when either commit is unknown. A commit is
-  complete once its push, CI and deploy events are `ok` (deploy `ok` or `skipped`); the runner
-  keeps the last one in `bus/last-complete.sha`. Elsewhere `work` is null. A deploy event appended
-  before an earlier commit completes can list items that commit also lists; the consumer records
-  each item once.
+  complete once its push, CI and deploy events are `ok` (deploy `ok` or `skipped`) within one
+  runner's lifetime; the runner keeps the last one in `bus/last-complete.sha`. Elsewhere `work` is
+  null. A deploy event recorded before an earlier commit completes can list items that commit
+  also lists; the consumer records each item once.
 - **Capture evidence:** `attempt` identifies the candidate before load and source checks.
   `attempt-captured` retains its attempt key and records the full SHA after the gate verifies the
   immutable source snapshot, before executing a gate. A docs-only departure records the SHA
@@ -48,7 +75,7 @@ An external consumer, such as Coordination Kit, can read it. The schema lives in
   and deploy outcomes retain their own evidence.
 - **COMPLETE:** a consumer projection with a unique `(app ID, complete, sha)` key, formed
   when the gate passes (`gate_passed`) or a docs-only range skips it (`gate_skipped`), push and CI
-  succeed and the deploy status is `ok` or `skipped`. The runner appends no `complete` event.
+  succeed and the deploy status is `ok` or `skipped`. The runner records no `complete` event.
 
 | `type`                                               | `kind`    | `status`  |
 | ---------------------------------------------------- | --------- | --------- |
@@ -74,51 +101,17 @@ An external consumer, such as Coordination Kit, can read it. The schema lives in
 `blocked-gate` is a gate that could not run. `deploy_disabled` reports a push under
 `deploy.mode` `none`. A null status is progress or a notice, not an outcome.
 
-### Cursor and drain
+### Earlier event files
 
-The external consumer writes `bus/events.cursor` atomically, and the runner and `status` only
-read it:
-`{"schema":1,"file":"events.jsonl","offset":BYTES,"lines":N,"lastId":ID|null,"firstId":ID|null,
-"inode":N,"dev":N,"at":ISO}`. `firstId` is the ID of the first complete line of the file the
-cursor names, null when it has none; `inode` and `dev` identify that file. A cursor names a file
-when `firstId` equals that file's first line ID or, when `firstId` is null, when the file has no
-first line ID and its inode and device match. The offset counts only for the file the cursor
-names; the runner and `status` parse every field strictly.
-
-The consumer has caught up when the cursor names the live file, its offset equals the file size
-and no rotated file or torn line is pending; `status` reports this as `events.drained`.
-Unconsumed bytes, rotated files awaiting the consumer and a cursor still naming a rotated log never
-block local drain, `runner stop` or startup. The remaining event log problems are
-`reporter_blockers`: `events_unreadable`, `events_dir_unreadable`, `events_cursor_invalid`,
-`events_cursor_ahead`, `events_cursor_unmatched` (the cursor names no file present) and
-`events_torn`.
-
-A consumer finds the file the cursor names, finishes it from `offset` and reads newer files from
-0, or every file from 0 when none matches. It never consumes a torn line and can move a malformed
-complete line to `events.quarantine.jsonl`.
-
-### Rotation
-
-Before an append, when the cursor names the live file, its offset equals the file size and the
-size exceeds 1 MiB, the runner renames the file to `events.<epochSeconds>.jsonl` and starts a new
-one. Without a consumer cursor the log is never rotated. The runner never deletes a rotated file;
-the consumer reads and deletes it.
-
-### Torn last line
-
-A last line without its newline can only come from a runner that stopped mid-append. At startup,
-holding `runner.lock`, the runner writes a newline after it. A fragment that is valid JSON is the
-whole event without its newline and becomes a normal line, deduplicated with the rest. Any other
-fragment becomes a malformed complete line that a consumer can quarantine. Leaving it unterminated would
-merge the next append into it and lose that event to quarantine. After a failed append the runner
-checks the tail the same way before its next append.
+Delivery Kit 15 no longer writes `bus/events.jsonl` or reads `events.cursor`. An upgraded bus
+keeps `events.jsonl`, `events.cursor`, `events.quarantine.jsonl`, rotated
+`events.<epoch>.jsonl` files and `events.imported-<epoch>/` archives untouched, and the runner
+and `status` ignore them.
 
 ### Unmigrated 6.0 outbox
 
-Startup refuses an app with a `bus/events` outbox before changing runner state. Use the
-[6.1.2 migration bridge](../guides/upgrading.md#upgrading-to-80) to import and drain it. Previously
-imported schema-1 records remain readable, and archived `events.imported-<epoch>/` directories
-are left in place.
+Startup refuses an app with a `bus/events` outbox directory before changing runner state. Use
+the [6.1.2 migration bridge](../guides/upgrading.md#upgrading-to-80) to import and drain it.
 
 ## Supervision
 
@@ -127,7 +120,7 @@ in the resident's environment.
 
 - `runner stop --app APP_ID [--timeout SECONDS]` polls `status` (default timeout 900 s) until
   the runner is idle and drained: no active departure, deploy retry, CI watch or pending
-  request. It never waits for an external event consumer. It then sends `SIGTERM` to the PID in `bus/runner.json`, but only while `runner.lock` holds the token `runner.identity.json`
+  request. It never waits for pending Coordination Kit messages. It then sends `SIGTERM` to the PID in `bus/runner.json`, but only while `runner.lock` holds the token `runner.identity.json`
   records for that PID, so a recycled PID is never signalled. It waits up to 150 s for both locks
   to be free and prints one JSON line `{schema, appId, pid, method, stopped, locksFree}`, `method`
   being `signal` or `none`. It exits 0 when the runner stopped with both locks free,
@@ -160,8 +153,7 @@ Upgrade or replace a supervised runner in a quiet window:
 ## Observer adoption
 
 `status` reports no observer adoption. Verify resident identity and both singleton locks with
-`status --app ID`, and an external consumer's progress separately from the event log and its
-cursor.
+`status --app ID`, and message delivery with `outbox_pending` and Coordination Kit.
 
 ## Pin guard
 
@@ -256,7 +248,7 @@ cherry-pick, rewrite or revert. Each scheduled or requested departure, under `de
 5. Stops with `blocked-push` when the remote `main` is known locally and is not an ancestor of
    HEAD. Nothing is gated or pushed; Tech merges the remote `main` into local `main`.
 6. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
-   appends `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
+   records `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
 7. Pushes the checked SHA to main by fast-forward. A deployable Cloudflare departure also pushes
    its exact admission ref in the same atomic operation. A rejected push advances neither ref.
 8. Stages observation, then watches CI and any protected GitHub deployment for that exact SHA.

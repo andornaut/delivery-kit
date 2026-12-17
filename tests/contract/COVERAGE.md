@@ -2,9 +2,9 @@
 
 Every case under `cases/` runs against the built bundle.
 
-Fixture defaults: the fake `gh` reports the default required check (`Test`) completed and successful unless a case scripts it, because a departure deploys only after CI passes. The workspace root holds `delivery-workspace.json`; a fixture app lives beside it under the `var` state root, or at the root with the default `.delivery-kit` state root. The adapter installs the built bundle as the game's pinned package and replays `runner.log` as resident output. The fake `docker` allows only the gate logs to be copied out of a gate container. No fixture installs Coordination Kit.
+Fixture defaults: the fake `gh` reports the default required check (`Test`) completed and successful unless a case scripts it, because a departure deploys only after CI passes. The workspace root holds `delivery-workspace.json`; a fixture app lives beside it under the `var` state root, or at the root with the default `.delivery-kit` state root. The adapter installs the built bundle as the game's pinned package and replays `runner.log` as resident output; cases read events from its `bus: event` lines. The fake `docker` allows only the gate logs to be copied out of a gate container. Only the message cases install Coordination Kit: a fake CLI module at the workspace's `node_modules/@andornaut/coordination-kit/dist/cli.js` that records each call's argv, body and agent session variables, stores each key once, and can refuse or hang sends.
 
-The runner writes its event log for external consumers and never starts Coordination Kit. The event cases check `runner.started`, a resident that runs scheduled slots without invoking a Coordination Kit package or PATH entry, rotation after a consumer cursor reaches the end of a log over 1 MiB, torn-line repair, historical JSONL and startup refusal with an unmigrated 6.0 outbox. Cases write the consumer cursor themselves.
+The message cases check `runner.started`, sends to the app and `notify` recipients with one key per recipient, a single version check, no session environment, retries after refused sends without duplicate messages, resumption of messages left in the outbox by an earlier runner, no sends without `coordination-kit.json` or with Coordination Kit 19, a `runner stop` that does not wait for a hung send, and startup refusal with an unmigrated 6.0 outbox.
 
 Decisions the cases assert:
 
@@ -12,8 +12,8 @@ Decisions the cases assert:
 - Resource caps: `resources.maxWorkers` is an unknown key.
 - Invalid configuration: `check-config` exits 1 (`EXIT_INVALID`); usage errors exit 2.
 - Control attribution: `control` without `--requester` exits 2 and writes nothing.
-- Event consumption: unconsumed events, rotated logs awaiting a consumer and an absent cursor never hold back `drained` or `runner stop`; `status` reports consumer progress as `events.drained` and has no Coordination Kit fields.
-- Delivery workspaces: the default and `var` state roots both deliver at the configured slot, and sibling apps keep distinct control, request receipts and events for identical request IDs.
+- Message delivery: pending messages never hold back `drained` or `runner stop`; `status` reports them as `outbox_pending`, ignores earlier event files and has no `events` or Coordination Kit fields.
+- Delivery workspaces: the default and `var` state roots both deliver at the configured slot, and sibling apps keep distinct control, request receipts and runner logs for identical request IDs.
 - Runner lifecycle: `runner start` spawns one detached runner and reports its PID, a second start exits 1 and starts nothing, `runner stop` signals the runner once it is idle and drained and reports both locks free, and a stop with no runner reports method `none`; desired control is unchanged. The timeout and recycled PID refusal are unit cases.
 - Refused runner start: `run` exits 3 (`EXIT_REFUSED`) while another runner holds `runner.lock` or `loop.lock`, or when the 6.0 outbox is present. `runner start` exits 1 for an unmigrated outbox.
 - CI decision: only the runs named in `ci.requiredNames` decide a watch.

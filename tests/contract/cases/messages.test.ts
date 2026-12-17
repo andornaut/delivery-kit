@@ -1,0 +1,320 @@
+// Delivery events as Coordination Kit messages: the runner.started identity, sends to the app and
+// `notify` recipients with per-recipient keys, retries without duplicates, resumption of pending
+// messages, no sends without coordination-kit.json or a supported version, a stop that never waits
+// for a send, no session environment in the child, and refusal of an unmigrated 6.0 outbox. The
+// fake Coordination Kit CLI sits at the workspace's node_modules path.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { expect } from "vitest";
+
+import { cli, execute, impl, type Resident, startRunner, startRunnerAt } from "../lib/adapter.ts";
+import { contract, EXIT_INVALID, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
+import { at } from "../lib/time.ts";
+import { type Workspace, writeJson } from "../lib/workspace.ts";
+
+/** A game whose only departure (minute 05) is never reached. */
+function idle(ws: Workspace): void {
+  ws.config.schedule = { departures: ["05"], timezone: "America/Toronto" };
+  ws.config.git = { main: "main", remote: "origin", github: "" };
+}
+
+function types(ws: Workspace): string[] {
+  return ws.events().map((event) => String(event.type));
+}
+
+function start(ws: Workspace, speed = 30): Resident {
+  ws.setClock(at(59, 58), speed);
+  return startRunner(ws);
+}
+
+function eventId(ws: Workspace, type: string, key: string): string {
+  return createHash("sha256").update(`${ws.game}\n${type}\n${key}`).digest("hex");
+}
+
+/** The key the runner sends an event to `address` under. */
+function key(id: string, address: string): string {
+  return `${id}:${address.replace("/", ".")}`;
+}
+
+function sends(ws: Workspace) {
+  return ws.coordinationKitCalls().filter((call) => call.args.includes("send"));
+}
+
+function option(args: string[], name: string): string | undefined {
+  const index = args.indexOf(name);
+  return index === -1 ? undefined : args[index + 1];
+}
+
+async function status(ws: Workspace): Promise<Record<string, unknown>> {
+  const result = await cli(ws, ["status"]);
+  expect(result.code, result.stderr).toBe(0);
+  return JSON.parse(result.stdout) as Record<string, unknown>;
+}
+
+/** Add workspace-wide recipients to delivery-workspace.json. */
+function notify(ws: Workspace, addresses: string[]): void {
+  const path = join(ws.workspaceRoot, "delivery-workspace.json");
+  writeJson(path, { ...JSON.parse(readFileSync(path, "utf8")), notify: addresses });
+}
+
+suite("messages", () => {
+  const workspace = workspaces();
+
+  contract("runner.started carries the runner token and the Delivery Kit identity", async () => {
+    const ws = workspace();
+    idle(ws);
+    const runner = start(ws);
+    try {
+      await runner.until(() => types(ws).includes("runner.started"));
+    } finally {
+      await runner.stop();
+    }
+    const event = ws.events().find((row) => row.type === "runner.started")!;
+    const identity = ws.readJson("runner.identity.json");
+    expect([event.appId, event.kind, event.key, event.status, event.sha]).toEqual([
+      ws.game,
+      "runner",
+      identity.token,
+      null,
+      null,
+    ]);
+    expect(JSON.parse(String(event.detail))).toEqual({
+      cliSha256: identity.cli_sha256,
+      deliveryKitVersion: identity.version,
+      token: identity.token,
+    });
+  });
+
+  contract("each event reaches the app and every notify address once per key", async () => {
+    const ws = workspace();
+    idle(ws);
+    ws.config.schedule = { departures: ["00"], timezone: "America/Toronto" };
+    ws.config.reports = { scheduledTicks: true };
+    impl.offer(ws, []);
+    notify(ws, ["games-workspace", "games-workspace/game-coordinator"]);
+    ws.installCoordinationKit();
+    ws.env = { ...ws.env, CLAUDE_CODE_SESSION_ID: "session", CODEX_THREAD_ID: "thread" };
+    const recipients = [ws.game, "games-workspace", "games-workspace/game-coordinator"];
+    const runner = await startRunnerAt(ws, at(59, 58), 30);
+    let expected: string[] = [];
+    try {
+      await runner.until(() => types(ws).includes("scheduled-status"));
+      const ids = ws.events().map((event) => String(event.id));
+      expected = ids.flatMap((id) => recipients.map((address) => key(id, address)));
+      await runner.until(() => expected.every((name) => name in ws.coordinationKitStore()));
+    } finally {
+      await runner.stop();
+    }
+    const store = ws.coordinationKitStore();
+    for (const name of expected) {
+      expect(store[name]).toEqual({
+        from: "delivery-kit",
+        to: name.split(":")[1]!.replace(".", "/"),
+      });
+    }
+    const calls = ws.coordinationKitCalls();
+    expect(calls[0]!.args).toEqual(["--root", ws.workspaceRoot, "--version", "--json"]);
+    expect(calls.filter((call) => call.args.includes("--version"))).toHaveLength(1);
+    for (const call of calls) expect(call.session).toEqual([]);
+    const tick = ws.events().find((event) => event.type === "scheduled-status")!;
+    const tickSends = sends(ws).filter((call) =>
+      option(call.args, "--key")?.startsWith(String(tick.id)),
+    );
+    expect(tickSends.map((call) => call.args.slice(2, 6))).toEqual(
+      recipients.map(() => ["msg", "send", "--from", "delivery-kit"]),
+    );
+    expect(tickSends.map((call) => option(call.args, "--to"))).toEqual(recipients);
+    expect(tickSends.map((call) => option(call.args, "--key"))).toEqual(
+      recipients.map((address) => key(eventId(ws, "scheduled-status", String(tick.key)), address)),
+    );
+    for (const call of tickSends) {
+      expect(call.args).not.toContain("--intent");
+      expect(JSON.parse(call.body!)).toEqual(tick);
+    }
+    expect(runner.output().stdout).toContain(
+      `bus: Coordination Kit 20.0.0 messaging on; recipients ${recipients.join(", ")}`,
+    );
+    expect(ws.list("outbox")).toEqual([]);
+    expect(await status(ws)).toMatchObject({ drained: true, outbox_pending: 0 });
+  });
+
+  contract("a failed or interrupted send is retried without a duplicate message", async () => {
+    const ws = workspace();
+    idle(ws);
+    ws.installCoordinationKit({ fail: 3 });
+    // An earlier runner stopped after writing two messages: one Coordination Kit already
+    // stored before the runner could remove it, and one it never sent.
+    const stored = key(eventId(ws, "push", "a".repeat(40)), ws.game);
+    const unsent = key(eventId(ws, "ci_success", "a".repeat(40)), ws.game);
+    ws.write(`outbox/${stored}.json`, '{"type":"push"}\n');
+    ws.write(`outbox/${unsent}.json`, '{"type":"ci_success"}\n');
+    writeJson(join(ws.fakeDir, "coordination-kit-store.json"), {
+      [stored]: { from: "delivery-kit", to: ws.game },
+    });
+    expect((await status(ws)).outbox_pending).toBe(2);
+    const runner = start(ws);
+    let started = "";
+    try {
+      await runner.until(() => types(ws).includes("runner.started"));
+      started = key(
+        String(ws.events().find((event) => event.type === "runner.started")!.id),
+        ws.game,
+      );
+      await runner.until(
+        () => ws.list("outbox").length === 0 && started in ws.coordinationKitStore(),
+      );
+    } finally {
+      await runner.stop();
+    }
+    expect(Object.keys(ws.coordinationKitStore()).sort()).toEqual([started, stored, unsent].sort());
+    const output = runner.output().stdout;
+    expect(output).toMatch(
+      /not sent \(exit 1: fake coordination-kit: store busy\); retrying in 5 s/u,
+    );
+    expect(output).toContain(`bus: message ${stored} to ${ws.game} already stored`);
+    expect(output).toContain(`bus: message ${unsent} to ${ws.game} sent`);
+    expect(
+      sends(ws)
+        .filter((call) => option(call.args, "--key") === unsent)
+        .at(-1)?.body,
+    ).toBe('{"type":"ci_success"}\n');
+  });
+
+  contract.each([
+    {
+      case: "without coordination-kit.json",
+      version: "20.0.0",
+      config: false,
+      reason: "coordination-kit.json absent",
+    },
+    {
+      case: "with Coordination Kit 19",
+      version: "19.0.0",
+      config: true,
+      reason: "version 19.0.0 is outside >=20.0.0 <21.0.0",
+    },
+  ])("nothing is sent $case and each event is logged", async ({ config, reason, version }) => {
+    const ws = workspace();
+    idle(ws);
+    ws.config.schedule = { departures: ["00"], timezone: "America/Toronto" };
+    ws.config.reports = { scheduledTicks: true };
+    impl.offer(ws, []);
+    ws.installCoordinationKit({ version }, config);
+    const runner = await startRunnerAt(ws, at(59, 58), 30);
+    try {
+      await runner.until(() => types(ws).includes("scheduled-status"));
+    } finally {
+      await runner.stop();
+    }
+    const output = runner.output().stdout;
+    const off = `bus: Coordination Kit messaging off (${reason}); events are logged only`;
+    expect(output.split(off)).toHaveLength(2);
+    expect(output).toMatch(/^bus: event not sent: \{"schema":1,.*"type":"scheduled-status"/mu);
+    expect(output).not.toMatch(/^bus: event \{/mu);
+    expect(sends(ws)).toEqual([]);
+    expect(ws.coordinationKitCalls()).toHaveLength(config ? 1 : 0);
+    expect(ws.exists("outbox")).toBe(false);
+    expect(ws.exists("events.jsonl")).toBe(false);
+    const report = await status(ws);
+    expect(report).toMatchObject({ drained: true, outbox_pending: 0, reporter_blockers: [] });
+    for (const field of ["events", "coordination_kit", "coordinator_cli", "observer_adoption"]) {
+      expect(report).not.toHaveProperty(field);
+    }
+  });
+
+  contract("runner stop never waits for a send, and the next start resumes it", async () => {
+    const ws = workspace();
+    ws.config = {
+      schema: 1,
+      git: { main: "main", remote: "origin", github: "" },
+      schedule: { departures: ["00"], timezone: "UTC" },
+      gate: { image: "unused", install: "", steps: [] },
+      resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
+      deploy: { mode: "none", skipPattern: "" },
+      reports: {},
+    };
+    ws.setClock(at(1), 1);
+    ws.installCoordinationKit({ hang: 300 });
+    const pids = (): number[] => ws.coordinationKitCalls().map((call) => call.pid);
+    try {
+      const started = await cli(ws, ["runner", "start"]);
+      expect(started.code, started.stderr).toBe(0);
+      const deadline = Date.now() + 60_000;
+      while (sends(ws).length === 0 && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(sends(ws)).toHaveLength(1);
+      const before = Date.now();
+      const stopped = await cli(ws, ["runner", "stop", "--timeout", "120"]);
+      expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
+      expect(JSON.parse(stopped.stdout)).toMatchObject({ locksFree: true, stopped: true });
+      expect(Date.now() - before).toBeLessThan(60_000);
+      expect(ws.coordinationKitStore()).toEqual({});
+      expect(await status(ws)).toMatchObject({ drained: true, outbox_pending: 1 });
+      for (const pid of pids()) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+
+      ws.coordinationKit({});
+      const again = await cli(ws, ["runner", "start"]);
+      expect(again.code, again.stderr).toBe(0);
+      const resumed = Date.now() + 60_000;
+      while (Object.keys(ws.coordinationKitStore()).length < 2 && Date.now() < resumed) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const final = await cli(ws, ["runner", "stop", "--timeout", "120"]);
+      expect(final.code, final.stdout + final.stderr).toBe(0);
+    } finally {
+      for (const pid of pids()) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+      if (ws.exists("runner.identity.json")) {
+        try {
+          process.kill(Number(ws.readJson("runner.identity.json").pid), "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+    }
+    const started = ws.events().filter((event) => event.type === "runner.started");
+    expect(started).toHaveLength(2);
+    expect(Object.keys(ws.coordinationKitStore()).sort()).toEqual(
+      started.map((event) => key(String(event.id), ws.game)).sort(),
+    );
+    expect(ws.list("outbox")).toEqual([]);
+  });
+
+  contract("both startup paths refuse an unmigrated outbox before writing bus state", async () => {
+    const ws = workspace();
+    idle(ws);
+    const outbox = '{"kind":"attempt","key":"old","message":"pending","sent":false}\n';
+    ws.write("events/pending.json", outbox);
+    const sha = "c".repeat(40);
+    const deploy = `${sha}\n${ws.path(`gate-${sha}`)}\n`;
+    ws.write("deploy-pending", deploy);
+    const before = ws.list();
+
+    const run = await execute(impl.run(ws));
+    const start = await cli(ws, ["runner", "start"]);
+    expect(run).toMatchObject({ code: EXIT_REFUSED, stdout: "" });
+    expect(start).toMatchObject({ code: EXIT_INVALID, stdout: "" });
+    for (const result of [run, start]) {
+      expect(result.stderr).toContain(ws.path("events"));
+      expect(result.stderr).toContain("Delivery Kit 6.1.2 with Coordination Kit >=2.0.1 <3.0.0");
+    }
+    expect(ws.list()).toEqual(before);
+    expect(ws.list("events")).toEqual(["pending.json"]);
+    expect(ws.read("events/pending.json")).toBe(outbox);
+    expect(ws.read("deploy-pending")).toBe(deploy);
+  });
+});

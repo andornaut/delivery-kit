@@ -477,6 +477,7 @@ async function stagePending(
   if (!needed) {
     skipDeploy(context, sha, "every changed path matches deploy.skipPattern");
   } else {
+    writeLines(paths.lastDeployDisabledSha, sha);
     context.events.emit(
       "deploy_disabled",
       sha,

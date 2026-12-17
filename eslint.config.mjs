@@ -23,7 +23,8 @@ const OUTSIDE_NODE = {
   message: "Delivery Kit source imports only Node builtins and its own relative modules.",
   regex: `^(?!node:|\\.{1,2}/)`,
 };
-// Delivery Kit never invokes Coordination Kit; nothing here, tests and tooling included, imports it.
+// Delivery Kit runs the installed Coordination Kit CLI as a child process and never imports it; nothing
+// here, tests and tooling included, imports the package.
 const NO_COORDINATION_KIT = {
   message: "Delivery Kit does not depend on Coordination Kit.",
   regex: "^@andornaut/coordination-kit(?:/|$)",

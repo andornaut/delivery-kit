@@ -1,8 +1,7 @@
 # Review
 
 Coordination Kit owns review routes, briefs, inbox inventory and native delivery, and runs
-independently. Delivery Kit never invokes it: the runner keeps its event log locally for any
-external consumer.
+independently. The runner sends delivery events to it as messages through its installed CLI.
 
 Reference: [review](../reference/review.md), [coordination-kit review](https://github.com/andornaut/coordination-kit/blob/main/docs/design/review.md).
 

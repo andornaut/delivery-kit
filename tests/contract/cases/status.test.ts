@@ -19,7 +19,7 @@ interface Report {
   idle: boolean;
   idle_blockers: string[];
   drained: boolean;
-  events: Record<string, unknown>;
+  outbox_pending: number | null;
   queued_branches: number;
   control: {
     desired_state: string;
@@ -180,13 +180,14 @@ suite("status", () => {
     }
   });
 
-  contract("unconsumed events do not block operational drain", async () => {
+  contract("an earlier event log and cursor are ignored and no message is pending", async () => {
     const ws = workspace();
     quiet(ws);
-    ws.write("events.jsonl", '{"schema":1}\n');
+    ws.write("events.jsonl", '{"schema":1}\n{"schema"');
+    ws.write("events.cursor", "{");
     const result = await report(ws);
-    expect([result.idle, result.drained]).toEqual([true, true]);
-    expect(result.events).toMatchObject({ drained: false });
+    expect([result.idle, result.drained, result.outbox_pending]).toEqual([true, true, 0]);
+    expect(result).not.toHaveProperty("events");
     expect(result).not.toHaveProperty("observer_adoption");
     expect(result).not.toHaveProperty("observer_adoption_reason");
     expect(result).not.toHaveProperty("coordinator_cli");
