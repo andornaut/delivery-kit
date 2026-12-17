@@ -7,6 +7,7 @@ Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, 
 `--` option terminator. The workspace configuration determines which
 [authorization rules](#app-mode-authorization) apply.
 
+- `apps` lists every configured app.
 - `check-config` checks all configured apps when `--app` is omitted.
 - `status` uses the sole configured app when `--app` is omitted. In a multi-app workspace,
   use `--app ID`.
@@ -15,6 +16,7 @@ Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, 
 
 | Command                                                                   | Purpose                                                                                                                   |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `apps`                                                                    | List the configured apps with their repository and bus paths as one JSON line.                                            |
 | `run --app ID`                                                            | The resident runner for one app.                                                                                          |
 | `runner stop --app ID [--timeout SECONDS]`                                | Wait until the app's runner is idle and drained, then stop it by signal.                                                  |
 | `runner start --app ID`                                                   | Start one detached resident runner for the app.                                                                           |
@@ -49,6 +51,9 @@ the control record.
 
 ## Command semantics
 
+- `apps` prints `{"schema":1,"apps":[{"id","name","path","bus"}]}` sorted by ID, with the
+  absolute app repository and bus directory from the validated `delivery-workspace.json`. It
+  reads no Git, network, container, lock or session state. Invalid configuration exits 1.
 - `request` takes a `SAFE_ID` starting with an ASCII letter or digit, followed by up to 63
   ASCII letters, digits, underscores or hyphens. Reusing an ID returns its existing receipt.
   An invalid ID exits 1. Omitting `--id` exits 2.

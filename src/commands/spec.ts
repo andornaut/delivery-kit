@@ -7,6 +7,12 @@ const APP_OPTIONS = { app: { type: "string" } } as const;
 
 /** Commands are top-level verbs or verbs in the runner group. */
 export const SPECS = {
+  apps: {
+    arguments: "",
+    details: "Print one JSON line with each app's ID, name, repository and bus path, by ID.",
+    options: {},
+    summary: "list the configured apps from delivery-workspace.json",
+  },
   "check-config": {
     arguments: "[--app ID]",
     details: "With no --app, check every app in the workspace.",
@@ -65,7 +71,8 @@ export const SPECS = {
 >;
 export type Command = keyof typeof SPECS;
 export function synopsis(command: Command): string {
-  return `${command} ${SPECS[command].arguments}`;
+  const { arguments: words } = SPECS[command];
+  return words === "" ? command : `${command} ${words}`;
 }
 
 export function commandUsage(command: Command): string {

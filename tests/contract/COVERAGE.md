@@ -13,6 +13,7 @@ Decisions the cases assert:
 - Invalid configuration: `check-config` exits 1 (`EXIT_INVALID`); usage errors exit 2.
 - Control attribution: `control` without `--requester` exits 2 and writes nothing.
 - Message delivery: pending messages never hold back `drained` or `runner stop`; `status` reports them as `outbox_pending`, ignores earlier event files and has no `events` or Coordination Kit fields.
+- App listing: `apps` run with only `DELIVERY_KIT_ROOT` lists a two-app workspace sorted by ID with absolute repository and bus paths and touches no fake tool or bus state.
 - Delivery workspaces: the default and `var` state roots both deliver at the configured slot, and sibling apps keep distinct control, request receipts and runner logs for identical request IDs.
 - Runner lifecycle: `runner start` spawns one detached runner and reports its PID, a second start exits 1 and starts nothing, `runner stop` signals the runner once it is idle and drained and reports both locks free, and a stop with no runner reports method `none`; desired control is unchanged. The timeout and recycled PID refusal are unit cases.
 - Refused runner start: `run` exits 3 (`EXIT_REFUSED`) while another runner holds `runner.lock` or `loop.lock`, or when the 6.0 outbox is present. `runner start` exits 1 for an unmigrated outbox.

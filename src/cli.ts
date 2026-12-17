@@ -1,6 +1,7 @@
 // delivery-kit command dispatcher. The runner command group takes a verb.
 // Every command resolves the workspace from --root, DELIVERY_KIT_ROOT or
 // the working directory, in that order.
+import { apps } from "./commands/apps.ts";
 import { checkConfig } from "./commands/check-config.ts";
 import { control } from "./commands/control.ts";
 import { request } from "./commands/request.ts";
@@ -11,7 +12,7 @@ import { status } from "./commands/status.ts";
 import { VERSION } from "./compatibility.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
 import { errorMessage } from "./lib/values.ts";
-const APP_COMMANDS = ["status", "check-config", "request", "control"] as const;
+const APP_COMMANDS = ["apps", "status", "check-config", "request", "control"] as const;
 const RUNNER_COMMANDS = ["runner start", "runner stop"] as const;
 
 function commandLines(commands: readonly Command[]): string[] {
@@ -53,6 +54,7 @@ export const USAGE = [
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
+  apps,
   "check-config": checkConfig,
   control,
   request,

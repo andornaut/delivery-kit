@@ -325,3 +325,47 @@ describe("dispatcher", () => {
     expect(result.err).toContain("usage: delivery-kit status [--app ID]");
   });
 });
+
+describe("apps", () => {
+  it("lists every app sorted by ID with absolute repository and bus paths", async () => {
+    const { base, root } = makeFixture();
+    const layout = loadLayout(root);
+    const expected = {
+      schema: 1,
+      apps: ["archies-dog-walks", "chibis-way-home"].map((id) => ({
+        id,
+        name: id === "archies-dog-walks" ? "Archie" : "Chibi",
+        path: appLayout(layout, id).repo,
+        bus: join(root, "var", "apps", id, "bus"),
+      })),
+    };
+    const result = await run(root, "apps");
+    expect(result).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(result.out.endsWith("\n")).toBe(true);
+    expect(result.out.trimEnd()).toBe(JSON.stringify(expected));
+    expect(expected.apps[0]?.path.startsWith("/")).toBe(true);
+    expect(existsSync(join(root, "var"))).toBe(false);
+    // The environment root applies when --root is absent.
+    let out = "";
+    const code = await main(
+      {
+        cwd: base,
+        env: { DELIVERY_KIT_ROOT: root },
+        err: () => undefined,
+        out: (text) => (out += text),
+      },
+      ["apps"],
+    );
+    expect([code, out]).toEqual([EXIT_OK, result.out]);
+  });
+
+  it("exits 1 for an invalid workspace and 2 for an argument", async () => {
+    const { root } = makeFixture();
+    writeFileSync(join(root, "delivery-workspace.json"), '{"schema":2}\n');
+    const invalid = await run(root, "apps");
+    expect(invalid).toMatchObject({ code: EXIT_INVALID, out: "" });
+    expect(invalid.err).toMatch(/^delivery-kit: .*delivery-workspace\.json is invalid/u);
+    expect(await run(root, "apps", "--app", "x")).toMatchObject({ code: EXIT_USAGE, out: "" });
+    expect((await run(root, "--help")).out).toContain("  apps\n      list the configured apps");
+  });
+});

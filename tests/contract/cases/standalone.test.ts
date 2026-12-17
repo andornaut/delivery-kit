@@ -1,7 +1,7 @@
 // Delivery workspaces configured only by delivery-workspace.json: a single app at the workspace
 // root with the default state root, sibling apps under the "var" state root, explicit control
-// attribution and app-scoped request receipts.
-import { existsSync, readFileSync } from "node:fs";
+// attribution, app-scoped request receipts and the app listing.
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
@@ -10,7 +10,7 @@ import { cli, execute, impl, startRunner } from "../lib/adapter.ts";
 import { contract, suite, workspaces } from "../lib/cases.ts";
 import { admissionRef, commitWorkflow, serveDeployment } from "../lib/protected-delivery.ts";
 import { at } from "../lib/time.ts";
-import type { Workspace } from "../lib/workspace.ts";
+import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
 function configure(ws: Workspace, departures: string[]): void {
   ws.config.git = { main: "main", remote: "origin", github: `fixture/${ws.game}` };
@@ -153,4 +153,30 @@ suite("delivery workspaces", () => {
       expect(existsSync(join(catalog.workspaceRoot, ".coordination-kit"))).toBe(false);
     },
   );
+
+  contract("apps lists a multi-app workspace from DELIVERY_KIT_ROOT alone", async () => {
+    const ledger = workspace({ deliveryState: null, game: "ledger" });
+    const catalog = workspace({ alongside: ledger, deliveryState: null, game: "catalog" });
+    const before = [catalog, ledger].map((ws) => ws.list());
+    const result = await execute({
+      argv: [process.execPath, join(KIT_ROOT, "dist", "cli.js"), "apps"],
+      cwd: ledger.root,
+      env: { ...ledger.baseEnv(), DELIVERY_KIT_ROOT: ledger.workspaceRoot },
+    });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stderr).toBe("");
+    expect(result.stdout).toBe(
+      `${JSON.stringify({
+        schema: 1,
+        apps: [catalog, ledger].map((ws) => ({
+          id: ws.game,
+          name: "Fixture",
+          path: realpathSync(ws.repo),
+          bus: ws.state,
+        })),
+      })}\n`,
+    );
+    expect([catalog, ledger].map((ws) => ws.list())).toEqual(before);
+    expect(ledger.calls()).toEqual([]);
+  });
 });
