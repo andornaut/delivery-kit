@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
+import { readPending } from "../../state/deployment-receipts.ts";
 import { ciStatusFile } from "../../state/paths.ts";
 import { makeGame, manualClock, ok, recordingEvents, testContext } from "../../testing/game.ts";
 import { CiTasks } from "./ci-tasks.ts";
-import { readPending } from "./deploy.ts";
 import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "./remote-deploy.ts";
 
 const SHA = "f".repeat(40);

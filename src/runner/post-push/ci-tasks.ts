@@ -1,8 +1,8 @@
+import { isCiDeployment, readPending } from "../../state/deployment-receipts.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endDeliveryWork, updateDeliveryWork } from "../session.ts";
 import { unfinishedCi, watchCi } from "./ci.ts";
 import { deployAfterCi, observeHostedDeployment } from "./deploy.ts";
-import { isCiDeployment, readPending } from "./pending-deploy.ts";
 
 /** In-runner CI watches, at most one per SHA. Aborted watches resume in the next runner. */
 export class CiTasks {

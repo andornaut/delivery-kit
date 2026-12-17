@@ -12,6 +12,10 @@ export interface BusPaths {
   /** One file per main SHA whose gate failed; that SHA is never gated again. */
   readonly gateFailedDir: string;
   readonly activeDeparture: string;
+  /** Desired delivery state and token-bound runner activities. */
+  readonly deliveryControl: string;
+  /** Serializes delivery-control.json updates. */
+  readonly controlLock: string;
   readonly lastPush: string;
   readonly lastPushSha: string;
   readonly lastDeploy: string;
@@ -46,6 +50,8 @@ export function busPaths(dir: string): BusPaths {
   return {
     activeDeparture: at("active-departure"),
     ciDir: at("ci"),
+    controlLock: at("control.lock"),
+    deliveryControl: at("delivery-control.json"),
     departureLock: at("departure.lock"),
     deployDir: at("deploy"),
     deployPending: at("deploy-pending"),

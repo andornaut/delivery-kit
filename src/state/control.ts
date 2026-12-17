@@ -1,9 +1,8 @@
 // Desired control and token-bound runner activities share one short atomic update lock.
-import { join } from "node:path";
-
 import { readJsonIfExists, writeJsonDurable } from "../lib/durable.ts";
 import { withLock } from "../lib/lock.ts";
 import { isRecord } from "../lib/values.ts";
+import { busPaths } from "./paths.ts";
 
 type DesiredDeliveryState = "enabled" | "paused";
 type DeliveryActivityState = "checking" | "deploying" | "failed";
@@ -115,7 +114,7 @@ function selected(
 
 function validateDeliveryControl(store: ControlStore, value: unknown): DeliveryControl {
   const invalid = (): never => {
-    throw new ControlInvalid(join(store.dir, "delivery-control.json"));
+    throw new ControlInvalid(busPaths(store.dir).deliveryControl);
   };
   if (
     !isRecord(value) ||
@@ -175,7 +174,7 @@ function validateDeliveryControl(store: ControlStore, value: unknown): DeliveryC
 
 /** Atomic rename permits read-only snapshots without creating a file or taking a lock. */
 export function readDeliveryControl(store: ControlStore): DeliveryControl {
-  const path = join(store.dir, "delivery-control.json");
+  const path = busPaths(store.dir).deliveryControl;
   let value: unknown;
   try {
     value = readJsonIfExists(path);
@@ -194,12 +193,12 @@ function now(store: ControlStore): string {
 
 function persist(store: ControlStore, next: DeliveryControl): DeliveryControl {
   const valid = validateDeliveryControl(store, next);
-  writeJsonDurable(join(store.dir, "delivery-control.json"), valid);
+  writeJsonDurable(busPaths(store.dir).deliveryControl, valid);
   return valid;
 }
 
 function locked<T>(store: ControlStore, action: () => T): T {
-  return withLock(join(store.dir, "control.lock"), action, { timeoutSeconds: 30 });
+  return withLock(busPaths(store.dir).controlLock, action, { timeoutSeconds: 30 });
 }
 
 /** The operator CLI alone calls this. Missing state is initialized, corrupt state is preserved. */

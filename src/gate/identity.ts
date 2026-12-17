@@ -302,6 +302,9 @@ export function releaseGateIdentity(identity: GateIdentity): void {
   rmSync(identity.directory, { force: true, recursive: true });
 }
 
+/** The container copy of the verified source. */
+export const GATE_WORK = "/tmp/work";
+
 /** No inherited alternate Git context, injected configuration, helpers or object stores. */
 export const GATE_GIT_ENV = [
   "unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY",
@@ -314,9 +317,9 @@ export const GATE_GIT_ENV = [
 ].join(" && ");
 
 export const GATE_GIT_CONTEXT = [
-  "export GIT_DIR=/tmp/work/.git GIT_COMMON_DIR=/tmp/work/.git GIT_WORK_TREE=/tmp/work",
-  "export GIT_INDEX_FILE=/tmp/work/.git/index GIT_OBJECT_DIRECTORY=/tmp/work/.git/objects",
-  "export GIT_SHALLOW_FILE=/tmp/work/.git/shallow",
+  `export GIT_DIR=${GATE_WORK}/.git GIT_COMMON_DIR=${GATE_WORK}/.git GIT_WORK_TREE=${GATE_WORK}`,
+  `export GIT_INDEX_FILE=${GATE_WORK}/.git/index GIT_OBJECT_DIRECTORY=${GATE_WORK}/.git/objects`,
+  `export GIT_SHALLOW_FILE=${GATE_WORK}/.git/shallow`,
 ].join(" && ");
 
 /** Parse this invocation's complete native response without exposing config values. */
@@ -372,10 +375,10 @@ export function approvedGateConfigBlob(output: string): string | undefined {
 export const GATE_CONFIG_SCRIPT = [
   GATE_GIT_ENV,
   "cd /tmp",
-  "test -f /tmp/work/.git/config && test ! -L /tmp/work/.git/config",
-  "before=$(git hash-object --no-filters /tmp/work/.git/config)",
-  "git config --file /tmp/work/.git/config --no-includes --null --list",
-  "after=$(git hash-object --no-filters /tmp/work/.git/config)",
+  `test -f ${GATE_WORK}/.git/config && test ! -L ${GATE_WORK}/.git/config`,
+  `before=$(git hash-object --no-filters ${GATE_WORK}/.git/config)`,
+  `git config --file ${GATE_WORK}/.git/config --no-includes --null --list`,
+  `after=$(git hash-object --no-filters ${GATE_WORK}/.git/config)`,
   'test "$before" = "$after"',
   'printf "%s\\n" "$after"',
 ].join(" && ");
@@ -385,10 +388,10 @@ export const GATE_VERIFY_IDENTITY_SCRIPT = [
   GATE_GIT_ENV,
   "export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null",
   "export GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1=false",
-  "cd /tmp/work",
-  'test "$(git -C /tmp hash-object --no-filters /tmp/work/.git/config)" = "$EXPECTED_CONFIG_BLOB"',
-  'test "$(git rev-parse --show-toplevel)" = /tmp/work',
-  'test "$(git rev-parse --absolute-git-dir)" = /tmp/work/.git',
+  `cd ${GATE_WORK}`,
+  `test "$(git -C /tmp hash-object --no-filters ${GATE_WORK}/.git/config)" = "$EXPECTED_CONFIG_BLOB"`,
+  `test "$(git rev-parse --show-toplevel)" = ${GATE_WORK}`,
+  `test "$(git rev-parse --absolute-git-dir)" = ${GATE_WORK}/.git`,
   GATE_GIT_CONTEXT,
   'test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT"',
   'test "$(git rev-parse HEAD^{tree})" = "$EXPECTED_TREE"',
@@ -411,9 +414,9 @@ export const GATE_VERIFY_IDENTITY_SCRIPT = [
 /** All tools already belong to the stock image contract; extraction runs as its gate user. */
 export const GATE_IDENTITY_SCRIPT = [
   GATE_GIT_ENV,
-  "cd /tmp/work",
+  `cd ${GATE_WORK}`,
   "test ! -e .git && test ! -L .git",
   'test "$(git hash-object --no-filters /tmp/gate-source-identity.tar)" = "$EXPECTED_ARCHIVE_BLOB"',
-  "tar -xf /tmp/gate-source-identity.tar -C /tmp/work",
+  `tar -xf /tmp/gate-source-identity.tar -C ${GATE_WORK}`,
   GATE_VERIFY_IDENTITY_SCRIPT,
 ].join(" && ");

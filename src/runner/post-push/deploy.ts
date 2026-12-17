@@ -5,13 +5,6 @@ import { join } from "node:path";
 import { fsyncDirectory } from "../../lib/durable.ts";
 import { git, Interrupted } from "../../lib/exec.ts";
 import { ensureDir, errnoCode, readTrimmed, writeLines } from "../../lib/files.ts";
-import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
-import type { BusContext } from "../context.ts";
-import { type DeploymentAttempt, type PendingLifecycle, withPendingLifecycle } from "../session.ts";
-import { remoteMain, removeWorktree } from "../trunk.ts";
-import { resumeStoppedCi } from "./ci.ts";
-import { hostedBranchProblem } from "./hosted-config.ts";
-import { removePayload } from "./payload.ts";
 import {
   type CiDeploy,
   deployPendingExists,
@@ -23,10 +16,15 @@ import {
   preparedFile,
   readPending,
   readPrepared,
-} from "./pending-deploy.ts";
+} from "../../state/deployment-receipts.ts";
+import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
+import type { BusContext } from "../context.ts";
+import { type DeploymentAttempt, type PendingLifecycle, withPendingLifecycle } from "../session.ts";
+import { remoteMain, removeWorktree } from "../trunk.ts";
+import { resumeStoppedCi } from "./ci.ts";
+import { hostedBranchProblem } from "./hosted-config.ts";
+import { removePayload } from "./payload.ts";
 import { admissionRef, DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
-
-export { deployPendingExists, readPending } from "./pending-deploy.ts";
 
 function binding(pending: PendingDeploy): string {
   if (isCiDeployment(pending)) {

@@ -7,6 +7,7 @@ import { type ExecResult, Interrupted, spawnExec } from "../../lib/exec.ts";
 import { writeLines } from "../../lib/files.ts";
 import { holdLock } from "../../lib/lock.ts";
 import { readDeliveryControl } from "../../state/control.ts";
+import { readPending } from "../../state/deployment-receipts.ts";
 import { ciStatusFile } from "../../state/paths.ts";
 import { lockHeld } from "../../status/locks.ts";
 import { gitSync, makeGame, ok, recordingEvents, testContext } from "../../testing/game.ts";
@@ -14,7 +15,6 @@ import { withDeliveryRunner } from "../session.ts";
 import {
   deployAfterCi,
   deployNeeded,
-  readPending,
   retryDeploy,
   retryPendingDelivery,
   sharesAttempt,

@@ -1,7 +1,7 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { errnoCode } from "../lib/files.ts";
+import { errnoCode, readText } from "../lib/files.ts";
 import { isRecord, SHA_PATTERN } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
 
@@ -108,6 +108,33 @@ export function parsePending(text: string, strict = false): PendingDeploy {
     throw new Error("invalid legacy pending deployment record");
   }
   return { sha, work };
+}
+
+/** The prepared deployment record; undefined when absent, and throws when unreadable. */
+export function readPrepared(paths: BusPaths): PreparedDeploy | undefined {
+  const file = preparedFile(paths);
+  const text = readText(file);
+  if (text === undefined && existsSync(file)) {
+    throw new Error("unreadable prepared deployment record");
+  }
+  return text === undefined ? undefined : parsePrepared(text);
+}
+
+/** The pending deployment record; undefined when absent or empty. */
+export function readPending(paths: BusPaths): PendingDeploy | undefined {
+  const text = readText(paths.deployPending)?.trimEnd();
+  if (text === undefined || text === "") {
+    return undefined;
+  }
+  return parsePending(text);
+}
+
+export function deployPendingExists(paths: BusPaths): boolean {
+  return (readText(paths.deployPending)?.trim() ?? "") !== "";
+}
+
+export function isCiDeployment(pending: PendingDeploy | undefined): pending is CiDeploy {
+  return pending !== undefined && "schema" in pending && pending.schema === 2;
 }
 
 type ReceiptInspection =

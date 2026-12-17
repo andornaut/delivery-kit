@@ -3,6 +3,7 @@
 import { appendFileSync } from "node:fs";
 import { loadavg } from "node:os";
 
+import type { DeliveryApp } from "../lib/app.ts";
 import { type Clock, systemClock } from "../lib/clock.ts";
 import type { CoordinationKit } from "../lib/coordination.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
@@ -21,15 +22,6 @@ export interface Events {
   started(key: string, started: RunnerStarted): void;
 }
 
-/** Resolved application paths and display identity consumed by delivery. */
-interface DeliveryApplication {
-  readonly id: string;
-  readonly name: string;
-  readonly repo: string;
-  readonly configFile: string;
-  readonly busDir: string;
-}
-
 /** The Coordination Kit that sends delivery messages, and the recipients after the app. */
 export interface MessageRouting {
   readonly kit: CoordinationKit;
@@ -37,7 +29,7 @@ export interface MessageRouting {
 }
 
 export interface BusContext {
-  readonly game: DeliveryApplication;
+  readonly game: DeliveryApp;
   readonly config: ProjectConfig;
   readonly paths: BusPaths;
   readonly exec: Exec;
@@ -95,7 +87,7 @@ interface ContextOptions {
 export function busContext(
   options: ContextOptions,
   routing: MessageRouting,
-  game: DeliveryApplication,
+  game: DeliveryApp,
   config: ProjectConfig,
 ): BusContext {
   const paths = busPaths(game.busDir);

@@ -29,6 +29,7 @@ import {
 import {
   captureGateIdentity,
   GATE_GIT_ENV,
+  GATE_WORK,
   type GateIdentity,
   releaseGateIdentity,
 } from "./identity.ts";
@@ -46,7 +47,6 @@ import {
   copyGateLogs,
   GATE_LOGS,
   GATE_SOURCE,
-  GATE_WORK,
   stageGateSource,
   verifyGateSource,
 } from "./workspace.ts";

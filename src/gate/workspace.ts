@@ -8,11 +8,11 @@ import {
   GATE_GIT_ENV,
   GATE_IDENTITY_SCRIPT,
   GATE_VERIFY_IDENTITY_SCRIPT,
+  GATE_WORK,
   type GateIdentity,
 } from "./identity.ts";
 
-/** The container paths: the read-only checkout, its copy and the step logs. */
-export const GATE_WORK = "/tmp/work";
+/** The container paths: the read-only checkout and the step logs; GATE_WORK is the copy. */
 export const GATE_LOGS = "/tmp/gate-logs";
 export const GATE_SOURCE = "/src";
 

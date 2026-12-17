@@ -13,8 +13,8 @@ import {
   setObservedDelivery,
   updateDeliveryActivity,
 } from "../state/control.ts";
+import type { PendingDeploy } from "../state/deployment-receipts.ts";
 import type { BusContext } from "./context.ts";
-import type { PendingDeploy } from "./post-push/pending-deploy.ts";
 
 interface DeliverySession {
   readonly pending: PendingLifecycle;

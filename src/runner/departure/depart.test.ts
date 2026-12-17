@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult, ExecSpec } from "../../lib/exec.ts";
+import { readPending } from "../../state/deployment-receipts.ts";
 import { receiptStem } from "../../state/request-receipts.ts";
 import {
   commitFile,
@@ -21,7 +22,7 @@ import {
   type TestGame,
 } from "../../testing/game.ts";
 import { readSlotState, slotDetail } from "../observation/scheduled-status.ts";
-import { deployAfterCi, readPending } from "../post-push/deploy.ts";
+import { deployAfterCi } from "../post-push/deploy.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
 import { depart, LOAD_RECHECK_SECONDS, LOAD_WAIT_SECONDS } from "./depart.ts";
 import { captureRequest, claimRequest, finishRequest, requestStore } from "./requests.ts";

@@ -7,13 +7,13 @@ import { ensureDir, writeLines } from "../../lib/files.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
 import { latestScheduledSlot, stamp } from "../../lib/time.ts";
 import { errorMessage } from "../../lib/values.ts";
+import { deployPendingExists } from "../../state/deployment-receipts.ts";
 import type { BlockedStage } from "../../state/events.ts";
 import { gateFailedFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
 import { reportScheduledTick } from "../observation/scheduled-status.ts";
 import {
   deployNeeded,
-  deployPendingExists,
   prepareDeploy,
   retryPendingDelivery,
   skipDeploy,
