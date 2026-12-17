@@ -620,6 +620,40 @@ describe("runGate", () => {
     );
   });
 
+  it("releases approved staging when docker create failed and removal cannot be confirmed", async () => {
+    const test = makeApp();
+    let stage = "";
+    const exec = fakeExec((spec) => {
+      if (spec.args[0] === "create") {
+        const mount = spec.args.find((arg) => arg.endsWith("dst=/src,readonly"));
+        stage = /src=([^,]+)/u.exec(mount ?? "")?.[1] ?? "";
+        return { status: 1, stdout: "", stderr: "Cannot connect to the Docker daemon" };
+      }
+      if (spec.args[0] === "rm" || spec.args[0] === "ps") {
+        return { status: 1, stdout: "", stderr: "Cannot connect to the Docker daemon" };
+      }
+      return gateDocker()(spec);
+    });
+    const context = testContext(test, { exec });
+    expect(
+      await runGate(context, noVerification, {
+        departure: "docker-down",
+        work: test.repo,
+        sha: gitSync(test.repo, "rev-parse", "HEAD"),
+        logs: mkdtempSync(join(tmpdir(), "logs-")),
+      }),
+    ).toMatchObject({
+      ok: false,
+      failure: "infrastructure",
+      reason: expect.stringContaining("docker create of the gate container failed"),
+    });
+    expect(stage).not.toBe("");
+    expect(existsSync(stage)).toBe(false);
+    expect(context.lines.some((line) => line.includes("approved source stage retained"))).toBe(
+      false,
+    );
+  });
+
   it("removes the container after a gate timeout", async () => {
     const { context, exec, input } = setup({
       gate: () => ({ status: null, stderr: "", stdout: "" }),

@@ -383,8 +383,9 @@ After a gate the host attempts to copy the logs and remove the container, includ
 failure or timeout. A passing gate compares Git status and the contents of the files it reports
 with the pre-gate fingerprint. A change discards the result. The host copies out only the logs;
 build outputs stay in the container because GitHub Actions builds the deployment. If container
-removal cannot be confirmed, it retains the source stage and blocks an otherwise passing gate.
-The next gate attempts to remove leftover containers for the app.
+removal of a created container cannot be confirmed, it retains the source stage and blocks an
+otherwise passing gate. When `docker create` failed, as when Docker is down, no container holds
+the stage and it is released. The next gate attempts to remove leftover containers for the app.
 
 ## Test overrides
 

@@ -326,8 +326,14 @@ async function optionalPackagesProblem(
   return skippedOptionalReason(log, platform, expected, present);
 }
 
+/** Whether the gate container may exist: false before `docker create` and after it fails. */
+interface GateContainer {
+  mayExist: boolean;
+}
+
 async function gate(
   context: GateContext,
+  container: GateContainer,
   name: string,
   input: GateInput,
   identity: GateIdentity,
@@ -341,8 +347,11 @@ async function gate(
     return blockedGate("configure at least one local check before the CI build");
   }
   const timeoutMs = GATE_TIMEOUT_SECONDS * 1000;
+  container.mayExist = true;
   const created = await docker(context.exec, createArgs(context, name, input, identity));
   if (created.status !== 0) {
+    // A create that exited with a status made no container; one killed by a signal may have.
+    container.mayExist = created.status === null;
     return blockedGate(`docker create of the gate container failed: ${diagnostic(created)}`);
   }
   const started = await docker(context.exec, ["start", name]);
@@ -427,11 +436,12 @@ export async function runGate(
   const name = gateContainerName(context.app.id, input.departure);
   let outcome: GateOutcome = blockedGate("gate did not start");
   let identity: GateIdentity | undefined;
+  const container: GateContainer = { mayExist: false };
   try {
     // Complete source-only admission precedes any source-bound image or entrypoint.
     identity = await captureGateIdentity(context.exec, input);
     input.onCaptured?.(identity.manifest.commit);
-    outcome = await gate(context, name, input, identity);
+    outcome = await gate(context, container, name, input, identity);
     if (outcome.ok) {
       const problem = await verify();
       if (problem !== undefined) {
@@ -454,7 +464,8 @@ export async function runGate(
   } finally {
     const removed = await docker(context.exec, ["rm", "--force", name]);
     if (identity !== undefined) {
-      let absent = removed.status === 0;
+      // A container that was never created holds no mount of the stage.
+      let absent = !container.mayExist || removed.status === 0;
       if (!absent) {
         const listed = await docker(context.exec, [
           "ps",
