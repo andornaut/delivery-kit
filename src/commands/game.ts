@@ -43,27 +43,14 @@ interface ResolvedGame {
 
 type Options = NonNullable<ParseArgsConfig["options"]>;
 
-/** Parse a single app selector, normalizing the status scope to an app ID. */
+/** Parse options and reject repeated app selectors. */
 export function parseAppOptions(options: Options, args: string[]) {
   const {
     tokens,
-    values: { app, scope, ...values },
+    values: { app, ...values },
   } = parseArgs({ args, options, strict: true, tokens: true });
   if (tokens.filter((token) => token.kind === "option" && token.name === "app").length > 1) {
     throw new Error("--app is given more than once");
-  }
-  if (typeof scope === "string") {
-    if (app !== undefined) {
-      throw new Error("--scope cannot be used with --app");
-    }
-    if (tokens.filter((token) => token.kind === "option" && token.name === "scope").length > 1) {
-      throw new Error("--scope is given more than once");
-    }
-    const appId = scope.startsWith("app:") ? scope.slice("app:".length) : scope;
-    if (!appId.trim() || appId.includes(":")) {
-      throw new Error("--scope needs app:ID or an app ID");
-    }
-    return { ...values, app: appId };
   }
   return { ...values, app: typeof app === "string" ? app : undefined };
 }
@@ -99,7 +86,7 @@ export function resolveGame(
   if (appId === undefined) {
     const [onlyApp, secondApp] = Object.keys(layout.config.apps);
     if (onlyApp === undefined || secondApp !== undefined) {
-      io.err(`delivery-kit: select an app with --app or --scope\n${usage}\n`);
+      io.err(`delivery-kit: select an app with --app\n${usage}\n`);
       return EXIT_USAGE;
     }
     appId = onlyApp;

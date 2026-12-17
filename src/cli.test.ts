@@ -185,35 +185,23 @@ describe("check-config", () => {
 });
 
 describe("app selection", () => {
-  it("identifies app status through either supported form", async () => {
+  it("identifies app status with --app", async () => {
     const { root } = makeFixture();
     const neutral = await run(root, "status", "--app", "archies-dog-walks");
     expect(neutral).toMatchObject({ code: EXIT_OK, err: "" });
     expect(JSON.parse(neutral.out)).toMatchObject({
       appId: "archies-dog-walks",
     });
-    expect(await run(root, "status", "--scope=app:archies-dog-walks")).toEqual(neutral);
-    expect(await run(root, "status", "--scope", "archies-dog-walks")).toEqual(neutral);
     expect(await run(root, "status")).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("select an app with --app or --scope"),
+      err: expect.stringContaining("select an app with --app"),
       out: "",
     });
-    const invalidScopes = [
-      ["--scope", "kit:archies-dog-walks"],
-      ["--scope", "app:"],
-      ["--scope", "archies-dog-walks", "--app", "archies-dog-walks"],
-      ["--scope", "archies-dog-walks", "--scope=chibis-way-home"],
-    ];
-    await Promise.all(
-      invalidScopes.map(async (args) => {
-        expect(await run(root, "status", ...args)).toMatchObject({
-          code: EXIT_USAGE,
-          err: expect.stringContaining("Hint: Run delivery-kit status --help"),
-          out: "",
-        });
-      }),
-    );
+    expect(await run(root, "status", "--scope", "archies-dog-walks")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("Unknown option '--scope'"),
+      out: "",
+    });
   });
 
   it("keeps the app selector required for mutations in single-app workspaces", async () => {
@@ -223,6 +211,9 @@ describe("app selection", () => {
       timezone: "UTC",
       apps: { "archies-dog-walks": { name: "Archie", path: "." } },
     });
+    expect(await run(root, "status")).toEqual(
+      await run(root, "status", "--app", "archies-dog-walks"),
+    );
     const usage = { code: EXIT_USAGE, out: "" };
     expect(await run(root, "request", "--id", "retry")).toMatchObject(usage);
     expect(await run(root, "runner", "run")).toMatchObject(usage);

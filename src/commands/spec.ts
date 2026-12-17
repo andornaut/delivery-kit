@@ -9,7 +9,6 @@ const VALUES: Readonly<Record<string, string>> = {
   id: "SAFE_ID",
   reason: "TEXT",
   requester: "ROLE",
-  scope: "app:ID|ID",
   state: "enabled|paused",
   timeout: "SECONDS",
 };
@@ -62,11 +61,8 @@ export const SPECS = {
   status: {
     details:
       "With no selector, use the sole app in the workspace. Use --resources for a human-readable resource report.",
-    forms: [
-      ["app?", "resources?"],
-      ["scope", "resources?"],
-    ],
-    options: { ...APP_OPTIONS, resources: { type: "boolean" }, scope: { type: "string" } },
+    forms: [["app?", "resources?"]],
+    options: { ...APP_OPTIONS, resources: { type: "boolean" } },
     summary:
       "print the read-only runner and delivery status, or with --resources the resource report",
   },

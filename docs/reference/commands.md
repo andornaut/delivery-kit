@@ -8,8 +8,8 @@ Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, 
 [authorization rules](#app-mode-authorization) apply.
 
 - `check-config` checks all configured apps when `--app` is omitted.
-- `status` uses the sole configured app when both selectors are omitted. In a multi-app
-  workspace, use `--app ID`, `--scope app:ID`, or `--scope ID`. Supply only one selector.
+- `status` uses the sole configured app when `--app` is omitted. In a multi-app workspace,
+  use `--app ID`.
   The same rules apply with `--resources`.
 - `run`, `runner run`, `runner start`, `runner stop`, `control`, and `request` require
   `--app ID` even when the workspace contains one app. Omission is a usage error (exit 2).
@@ -20,7 +20,6 @@ Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, 
 | `runner stop --app ID [--timeout SECONDS]`                                  | Wait until the app's runner is idle and drained, then stop it by signal.                                                        |
 | `runner start --app ID`                                                     | Start one detached resident runner for the app.                                                                                 |
 | `status [--app ID] [--resources]`                                           | Read-only runner identity, singleton, idle and drain report as one JSON line. `--resources` prints the resource report instead. |
-| `status --scope app:ID\|ID [--resources]`                                   | Select the app by scope for the same status report.                                                                             |
 | `control --app ID --state enabled\|paused --reason TEXT [--requester ROLE]` | Persist desired delivery control with its reason and requesting role.                                                           |
 | `check-config [--app ID]`                                                   | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity.       |
 | `request --app ID --id SAFE_ID`                                             | Record an operator-authorized one-off departure of the current local `main` HEAD. The runner performs it.                       |
