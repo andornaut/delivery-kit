@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -230,25 +230,53 @@ describe("isolated source identity", () => {
     expect(interception.packs).toBe(0);
   });
 
-  it.each([".env.fixture", "nested/AGENTS.md"])(
-    "rejects forbidden tracked path %s before packing or blob access",
-    (path) => {
-      const test = setup();
-      mkdirSync(join(test.sourceRoot, "nested"));
+  it.each([
+    ".env",
+    ".env.fixture",
+    "config/.env.production",
+    "nested/AGENTS.md",
+    "credentials",
+    "config/secrets.json",
+    "deploy/id_ed25519",
+    "tls/server.pem",
+  ])("rejects forbidden tracked path %s before packing or blob access", (path) => {
+    const test = setup();
+    mkdirSync(join(test.sourceRoot, dirname(path)), { recursive: true });
+    writeFileSync(join(test.sourceRoot, path), "ordinary synthetic fixture\n");
+    command(test.sourceRoot, "add", "-f", path);
+    command(test.sourceRoot, "commit", "-m", "Unsafe path fixture");
+    expect(() =>
+      snapshotSourceIdentity(test, {
+        expectedCommit: command(test.sourceRoot, "rev-parse", "HEAD"),
+        approvedPaths: [...test.approvedPaths, path],
+      }),
+    ).toThrow(`forbidden tracked path: ${path}`);
+    expect(interception.blobs).toBe(0);
+    expect(interception.packs).toBe(0);
+    expect(existsSync(test.artifactDir)).toBe(false);
+  });
+
+  it("accepts ordinary names that resemble secret file names", () => {
+    const test = setup();
+    const paths = [
+      ".env.example",
+      "src/secret-room.ts",
+      "src/secrets.ts",
+      "src/credentials-form.tsx",
+      "docs/secret-passages.md",
+    ];
+    for (const path of paths) {
+      mkdirSync(join(test.sourceRoot, dirname(path)), { recursive: true });
       writeFileSync(join(test.sourceRoot, path), "ordinary synthetic fixture\n");
-      command(test.sourceRoot, "add", "-f", path);
-      command(test.sourceRoot, "commit", "-m", "Unsafe path fixture");
-      expect(() =>
-        snapshotSourceIdentity(test, {
-          expectedCommit: command(test.sourceRoot, "rev-parse", "HEAD"),
-          approvedPaths: [...test.approvedPaths, path],
-        }),
-      ).toThrow(`forbidden tracked path: ${path}`);
-      expect(interception.blobs).toBe(0);
-      expect(interception.packs).toBe(0);
-      expect(existsSync(test.artifactDir)).toBe(false);
-    },
-  );
+    }
+    command(test.sourceRoot, "add", ...paths);
+    command(test.sourceRoot, "commit", "-m", "Ordinary names fixture");
+    const manifest = snapshotSourceIdentity(test, {
+      expectedCommit: command(test.sourceRoot, "rev-parse", "HEAD"),
+      approvedPaths: [...test.approvedPaths, ...paths],
+    });
+    expect(manifest.entries.map((entry) => entry.path)).toEqual(expect.arrayContaining(paths));
+  });
 
   it("rejects gitlinks without traversing a submodule or reading blobs", () => {
     const test = setup();

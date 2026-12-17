@@ -62,6 +62,22 @@ function hasControl(value: string): boolean {
   );
 }
 
+// Names of Git metadata, agent instructions and secret files. A name that only contains a word
+// such as "secret" (secret-room.ts) is ordinary source.
+const FORBIDDEN_NAMES = [
+  /^(?:\.git|\.gitmodules|\.gitconfig|\.git-credentials|\.ssh|\.private|\.aws|\.gnupg)$/iu,
+  /^(?:\.npmrc|\.netrc|\.claude|\.codex|agents\.md|gemini\.md|claude(?:\.local)?\.md)$/iu,
+  /^\.env(?:\..+)?$/iu,
+  /^(?:credentials?|secrets?)(?:\.(?:json|ya?ml|toml|ini|env|conf|cfg|txt|xml))?$/iu,
+  /^id_(?:rsa|ed25519|ecdsa)(?:\.|$)/iu,
+  /\.(?:pem|key|p12|pfx|jks|keystore|crt|cer)$/iu,
+];
+const ALLOWED_NAMES = /^\.env\.example$/iu;
+
+function forbiddenName(part: string): boolean {
+  return !ALLOWED_NAMES.test(part) && FORBIDDEN_NAMES.some((pattern) => pattern.test(part));
+}
+
 /** Caller approval is mandatory; filename checks cannot identify secret content. */
 function safePath(path: string): void {
   requireIdentity(
@@ -73,18 +89,7 @@ function safePath(path: string): void {
       part !== "" && part !== "." && part !== ".." && !/[. ]$/u.test(part),
       "unsupported tracked path component",
     );
-    requireIdentity(
-      !/^(?:\.git|\.gitmodules|\.gitconfig|\.git-credentials|\.ssh|\.private|\.aws|\.gnupg)$/iu.test(
-        part,
-      ) &&
-        !/^(?:\.npmrc|\.netrc|\.claude|\.codex|agents\.md|gemini\.md)$/iu.test(part) &&
-        !/^(?:\.env(?:$|[.-])|credentials?(?:[.-]|$)|secrets?(?:[.-]|$)|id_(?:rsa|ed25519|ecdsa)(?:\.|$))/iu.test(
-          part,
-        ) &&
-        !/^claude(?:\.local)?\.md$/iu.test(part) &&
-        !/\.(?:pem|key|p12|pfx|jks|keystore|crt|cer)$/iu.test(part),
-      `forbidden tracked path: ${path}`,
-    );
+    requireIdentity(!forbiddenName(part), `forbidden tracked path: ${path}`);
   }
 }
 

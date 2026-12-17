@@ -29,6 +29,11 @@ commit for an independently copied source tree; they do not copy working files o
   file inventory, including `.gitignore` when tracked. Filename checks are defence in depth: callers must
   approve file contents too. Omitted tracked paths, forbidden paths, gitlinks and symbolic links
   fail closed. Regular files, executable files and trees are supported.
+- A forbidden path has a component naming Git metadata, agent instructions or a secret file:
+  `.env` and `.env.*` except `.env.example`; `credentials` or `secrets` with no extension or a
+  data extension such as `.json`; `id_rsa`, `id_ed25519` or `id_ecdsa` keys; and `.pem`,
+  `.key`, `.p12`, `.pfx`, `.jks`, `.keystore`, `.crt` or `.cer` files. Source files such as
+  `secret-room.ts` or `secrets.ts` are allowed.
 - The new artifact directory must not exist, must be outside the source checkout and must have
   a real parent directory, where the snapshot creates its temporary files. It contains `identity.json`
   and `objects.pack`: the exact raw commit, recursive current tree and blobs, without parent
