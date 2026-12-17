@@ -10,8 +10,8 @@ function minimal(ws: Workspace): void {
   ws.config = {
     schema: 1,
     schedule: { cron: "0 * * * *" },
-    gate: { image: "unused", install: "", steps: [] },
-    resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
+    gate: ["true"],
+    resources: { loadLimit: 24 },
     deploy: { mode: "none", skipPattern: "" },
   };
 }
@@ -66,14 +66,25 @@ suite("entry", () => {
     },
   );
 
-  contract("missing memoryMiB rejects runner startup before any container activity", async () => {
+  contract("a Delivery Kit 16 gate object rejects runner startup before any gate", async () => {
     const ws = workspace();
     minimal(ws);
-    delete ws.config.resources!.memoryMiB;
+    ws.config.gate = {
+      image: "node:24",
+      install: "npm ci",
+      steps: [{ name: "test", run: "true" }],
+    };
+    ws.config.resources = { cpus: 4, loadLimit: 24, memoryMiB: 4096 };
     const before = ws.list();
     const result = await execute(impl.run(ws));
     expect(result.code, result.stderr).toBe(EXIT_INVALID);
-    expect(result.stderr).toContain("/resources/memoryMiB: is required");
+    expect(result.stderr).toContain(
+      '/gate: replaced by an array of commands in Delivery Kit 17, such as ["make lint", ' +
+        '"make test"]; image, install and step names are gone',
+    );
+    expect(result.stderr).toContain(
+      "/resources/memoryMiB: removed in Delivery Kit 17 with the gate container",
+    );
     expect(ws.list()).toEqual(before);
     expect(ws.effects()).toEqual([]);
   });

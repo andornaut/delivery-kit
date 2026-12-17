@@ -9,7 +9,7 @@ import { readTrimmed } from "../lib/files.ts";
 import { receiptStem } from "../state/request-receipts.ts";
 import {
   fakeExec,
-  gateDocker,
+  hostGate,
   makeApp,
   manualClock,
   mergeFastForward,
@@ -81,7 +81,7 @@ describe("runRunner", () => {
     const context = testContext(test, {
       clock,
       events,
-      exec: fakeExec(gateDocker()),
+      exec: fakeExec(hostGate()),
       startCi: (sha) => started.push(sha),
     });
     await captureRequest(requestStore(context), "r1");
@@ -106,7 +106,6 @@ describe("runRunner", () => {
     );
     expect(existsSync(context.paths.legacyIdentity)).toBe(false);
     expect(readFileSync(context.paths.activeDeparture, "utf8")).toBe("");
-    expect(readFileSync(context.paths.resourcesLog, "utf8")).toContain("load average");
     expect(events.opens).toBe(1);
     const token = JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token as string;
     expect(events.starts).toEqual([

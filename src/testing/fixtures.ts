@@ -17,15 +17,9 @@ export function projectConfig(app: FixtureApp = "archies-dog-walks"): Record<str
     app,
     ci: { pollSeconds: 60, requiredNames: ["Lint", "Test"], timeoutSeconds: 1800 },
     deploy: { mode: "cloudflare", skipPattern: "\\.md$" },
-    gate: {
-      image: "node:24.21.0",
-      install: "npm ci",
-      steps: [
-        { name: "lint", run: "npm run lint" },
-        { name: "test", run: "npm test -- --maxWorkers=4" },
-      ],
-    },
-    resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
+    // Commands that pass in a fixture checkout with a README.md.
+    gate: ["test -f README.md", "echo checked"],
+    resources: { loadLimit: 24 },
     // Distinct minutes: apps of one root must not share a scheduled minute.
     schedule: { cron: app === "archies-dog-walks" ? "0 * * * *" : "30 * * * *" },
     schema: 1,

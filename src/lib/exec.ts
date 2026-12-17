@@ -1,5 +1,5 @@
-// Child processes for the bus. Only git, docker and gh may be spawned; locks spawn flock in
-// lock.ts.
+// Child processes for the bus. Only git, gh and sh (the gate commands) may be spawned; locks
+// spawn flock in lock.ts.
 import { spawn } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
 
@@ -29,7 +29,7 @@ export interface ExecResult {
 
 export type Exec = (spec: ExecSpec) => Promise<ExecResult>;
 
-const ALLOWED = new Set(["docker", "gh", "git"]);
+const ALLOWED = new Set(["gh", "git", "sh"]);
 
 class ExecRefused extends Error {
   constructor(command: string) {

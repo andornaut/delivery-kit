@@ -46,7 +46,6 @@ export interface BusPaths {
   readonly legacyIdentity: string;
   /** The runner record: identity, token and loaded package. */
   readonly runnerJson: string;
-  readonly resourcesLog: string;
   readonly runnerLog: string;
   /** The stdout and stderr of a runner that `start` spawned. */
   readonly runnerOut: string;
@@ -80,7 +79,6 @@ export function busPaths(dir: string): BusPaths {
     pushIntent: at("push-intent.json"),
     requestsDir: at("requests"),
     requestsLock: join(dir, "requests", "requests.lock"),
-    resourcesLog: at("resources.log"),
     runnerJson: at("runner.json"),
     runnerLock: at("runner.lock"),
     runnerLog: at("runner.log"),

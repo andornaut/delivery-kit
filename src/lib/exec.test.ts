@@ -99,3 +99,15 @@ describe("spawnExec process groups", () => {
     });
   }, 10_000);
 });
+
+describe("spawnExec allowed children", () => {
+  it("runs sh for the gate commands and refuses docker", async () => {
+    await expect(spawnExec({ args: ["-c", "echo gate"], command: "sh" })).resolves.toMatchObject({
+      status: 0,
+      stdout: "gate\n",
+    });
+    await expect(spawnExec({ args: ["ps"], command: "docker" })).rejects.toThrow(
+      "refusing to spawn docker: not an allowed bus child process",
+    );
+  });
+});

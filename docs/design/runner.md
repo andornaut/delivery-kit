@@ -3,7 +3,7 @@
 One root runner per Coordination Kit root (`src/runner/root.ts`) hosts one app runner per
 delivery app in its process (`src/runner/run.ts`). The root locks admit one root runner; each
 app runner holds its own bus locks, so a failure in one app leaves the others running. Each app
-runner runs its delivery loop, per-minute observer, resource sampler and CI watches in-process,
+runner runs its delivery loop, per-minute observer and CI watches in-process,
 so no timer outlives the process and a missed scheduled minute is never replayed. Events go
 through a durable outbox with a background send loop, so deliveries and drain never wait for
 Coordination Kit.
@@ -12,8 +12,8 @@ Coordination Kit.
 `role list`, and `src/lib/app.ts` selects the delivery apps and locates their configuration and
 bus. `src/lib/project-config.ts` validates each app's `delivery-kit.json`.
 
-Gate orchestration lives in `src/gate/gate.ts`. The workspace module stages and verifies
-source and copies out the logs. The container module owns Docker invocation and diagnostics.
+The gate lives in `src/gate/gate.ts`, which runs the app's gate commands on the host, and
+`src/gate/identity.ts`, which admits the exact-commit worktree before any command runs.
 `src/state/events.ts` owns the event schema and message keys, `src/state/outbox.ts` the pending
 and parked message files and `src/runner/messages.ts` sending, retries and parking.
 
@@ -26,7 +26,7 @@ lifecycle and wires the three parts together:
 
 - `departure/` owns scheduled and requested delivery admission, the gate and the exact-SHA push.
 - `post-push/` owns CI watches, deployment and their recovery.
-- `observation/` owns the per-minute observer and resource reporting.
+- `observation/` owns the per-minute observer.
 
 The parts share the runner context and session state. Command handlers call
 the named operation they need. Unit tests live beside the implementation,

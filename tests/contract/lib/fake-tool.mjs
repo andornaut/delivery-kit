@@ -2,15 +2,7 @@
 // `node fake-tool.mjs <tool> ...args`. Behaviour is read from DK_FAKE_DIR/control.json on
 // every invocation, so a case can change it while a resident runner keeps running.
 import { spawnSync } from "node:child_process";
-import {
-  appendFileSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [, , tool, ...args] = process.argv;
@@ -129,161 +121,6 @@ function git() {
   }
 }
 
-/** Host bind mounts without a read-only flag, from `-v`/`--volume` and `--mount type=bind`. */
-function writableBinds(argv) {
-  const found = [];
-  for (let i = 0; i < argv.length; i++) {
-    const flag = argv[i];
-    let value;
-    if (flag === "-v" || flag === "--volume" || flag === "--mount") value = argv[++i];
-    else if (flag.startsWith("--volume=") || flag.startsWith("--mount="))
-      value = flag.slice(flag.indexOf("=") + 1);
-    else continue;
-    if (flag.startsWith("--mount")) {
-      const fields = value.split(",");
-      if (!fields.includes("type=bind")) continue;
-      if (
-        !fields.some((f) =>
-          ["readonly", "ro", "readonly=true", "ro=true", "readonly=1"].includes(f),
-        )
-      )
-        found.push(value);
-    } else {
-      const [source, , options = ""] = value.split(":");
-      // Named volumes are not host binds.
-      if (!source.startsWith("/")) continue;
-      if (!options.split(",").includes("ro")) found.push(value);
-    }
-  }
-  return found;
-}
-
-/**
- * The 1.0 gate protocol (src/gate/gate.ts): create, start, exec copy with EXPECTED_TREE, exec install,
- * network disconnect, exec the loopback check, exec the gate script, cp logs out, rm.
- * Container state lives in DK_FAKE_DIR/containers/<name>.json.
- */
-function gateProtocol(behaviour) {
-  const fail = (reason) => {
-    process.stderr.write(`fake docker: ${reason}\n`);
-    return 99;
-  };
-  const containers = join(dir, "containers");
-  const stateOf = (name) => join(containers, `${name}.json`);
-  const load = (name) => readJson(stateOf(name), null);
-  const save = (name, state) => {
-    mkdirSync(containers, { recursive: true });
-    writeFileSync(stateOf(name), JSON.stringify(state));
-  };
-  const [verb] = args;
-  if (verb === "create") {
-    const name = args[args.indexOf("--name") + 1];
-    const cpus = args[args.indexOf("--cpus") + 1];
-    if (cpus !== String(behaviour.cpus ?? 4)) return fail(`unexpected --cpus ${cpus}`);
-    const stamp = args.find((x) => x.startsWith("WORKERS_CI_COMMIT_SHA="))?.slice(22) ?? "";
-    if (control.git?.real ? !/^[0-9a-f]{40}$/.test(stamp) : stamp !== sha)
-      return fail("missing exact commit stamp");
-    const user = args.indexOf("--user");
-    if (user < 0 || args[user + 1] !== "19001:19001")
-      return fail("gate must run as --user 19001:19001");
-    const writable = writableBinds(args);
-    if (writable.length) return fail(`writable bind mount: ${writable.join(" ")}`);
-    // Checkouts are group-readable only, so the gate joins each bound checkout's group.
-    const groups = args.flatMap((x, i) => (x === "--group-add" ? [args[i + 1]] : []));
-    const binds = args.flatMap((x, i) =>
-      x === "--mount" && args[i + 1].split(",").includes("type=bind")
-        ? [
-            args[i + 1]
-              .split(",")
-              .find((f) => f.startsWith("src="))
-              ?.slice(4),
-          ]
-        : [],
-    );
-    if (!binds.length) return fail("gate must bind the scratch checkout read-only");
-    for (const source of binds) {
-      const gid = String(statSync(source).gid);
-      if (!groups.includes(gid))
-        return fail(`gate must pass --group-add ${gid} (the checkout gid of ${source})`);
-    }
-    const root = join(containers, name);
-    mkdirSync(root, { recursive: true });
-    save(name, { started: false, source: binds[0], root });
-    process.stdout.write(`${name}\n`);
-    return 0;
-  }
-  if (verb === "rm") return 0;
-  if (verb === "start") {
-    const name = args.at(-1);
-    const state = load(name);
-    if (!state) return fail(`no container ${name}`);
-    save(name, { ...state, started: true });
-    return 0;
-  }
-  if (verb === "network") return args[1] === "disconnect" ? 0 : 0;
-  if (verb === "cp") {
-    const [from, to] = args.slice(-2);
-    if (!from.includes(":") && to.includes(":")) {
-      const [name, destination] = to.split(":");
-      const state = load(name);
-      if (!state?.started) return fail(`container ${name} is not running`);
-      if (destination !== "/tmp/gate-source-identity.tar")
-        return fail("unexpected host-to-container copy");
-      copyFileSync(from, join(state.root, "gate-source-identity.tar"));
-      return 0;
-    }
-    const name = from.split(":")[0];
-    const state = load(name);
-    if (!state) return fail(`no container ${name}`);
-    if (!from.endsWith("/tmp/gate-logs/.")) return fail(`unexpected copy out of ${from}`);
-    mkdirSync(to, { recursive: true });
-    return 0;
-  }
-  if (verb === "exec") {
-    let i = 1;
-    const env = {};
-    while (args[i] === "-e") {
-      const [key, ...value] = args[i + 1].split("=");
-      env[key] = value.join("=");
-      i += 2;
-    }
-    const name = args[i];
-    const command = args.slice(i + 1);
-    const state = load(name);
-    if (!state?.started) return fail(`container ${name} is not running`);
-    const script = command[0] === "sh" ? (command[2] ?? "") : "";
-    if ("EXPECTED_TREE" in env) {
-      // Execute the actual copy/identity scripts with native Git and tar inside this fixture's
-      // isolated filesystem. Install, network, CI and deployment remain controlled fakes.
-      const translated = script
-        .replaceAll("/tmp/work", join(state.root, "work"))
-        .replaceAll("/tmp/gate-logs", join(state.root, "gate-logs"))
-        .replaceAll("/tmp/gate-source-identity.tar", join(state.root, "gate-source-identity.tar"))
-        .replaceAll("/src", state.source);
-      const result = spawnSync("/bin/sh", ["-c", translated], {
-        env: { ...process.env, ...env, PATH: "/usr/bin:/bin" },
-        stdio: "inherit",
-      });
-      if (result.status === 0 && "EXPECTED_COMMIT" in env) save(name, { ...state, verified: true });
-      return result.status ?? 1;
-    }
-    if (script.includes("/sys/class/net")) return 0;
-    if (script.startsWith("set -e")) {
-      return behaviour.gateFail ? 1 : 0;
-    }
-    // Anything else is the install step: `cd /tmp/work && <install>`.
-    return behaviour.installFail ? 1 : 0;
-  }
-  return fail(`unmodelled docker ${verb}`);
-}
-
-function docker() {
-  const behaviour = control.docker ?? {};
-  log();
-  if (args[0] === "ps") return 0;
-  return gateProtocol(behaviour);
-}
-
 function gh() {
   const behaviour = control.gh ?? {};
   log();
@@ -317,7 +154,6 @@ function claude() {
 
 const handlers = {
   claude,
-  docker,
   gh,
   git,
 };

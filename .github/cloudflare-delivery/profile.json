@@ -5,5 +5,5 @@
     "requiredNames": ["AI attributions", "Changes", "Lint", "Test"],
     "timeoutSeconds": 1800
   },
-  "resources": { "cpus": 4, "loadLimit": 30, "memoryMiB": 4096 }
+  "resources": { "loadLimit": 30 }
 }

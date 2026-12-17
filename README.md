@@ -5,7 +5,7 @@
 [![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Delivery Kit runs scheduled and ad hoc trunk-based Git delivery for the apps
-of a Coordination Kit root. It gates an exact commit in an isolated container, pushes it by
+of a Coordination Kit root. It gates an exact commit with the app's own commands, pushes it by
 fast-forward and records hosted CI and deployment outcomes. The supplied
 GitHub Actions workflow deploys admitted Cloudflare releases.
 
@@ -13,7 +13,7 @@ DK15 addresses each app by its Coordination Kit app ID and reads the app's
 `delivery-kit.json`. It requires Coordination Kit 20.3, which supplies the app's
 checkout and display name. One root runner per root runs every app that has a
 `delivery-kit.json`, keeps state in `<root>/.delivery-kit/`, keeps each app's
-delivery schedule and resource sampling local and sends typed delivery events
+delivery schedule local and sends typed delivery events
 as Coordination Kit messages.
 
 ## Documentation

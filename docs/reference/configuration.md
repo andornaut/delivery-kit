@@ -29,25 +29,19 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   minute. The keys `minutes` and `departures` are rejected with a pointer to `schedule.cron`
   (`["00"]` becomes `"0 * * * *"`), and the key `timezone`, removed in Delivery Kit 15, is
   rejected as removed.
-- `gate`: `image`, `install` and ordered `steps` (`name`, `run`). The image needs `sh`, `git`,
-  `tar`, `ls` and `tail`. After a passing install, the optional-package check needs `node` if
-  the supported npm lock lists optional packages. The install must leave every optional package
-  expected for the container's platform and npm's effective omit, including flags in `install`
-  ([gate container](runner.md#gate-container)). An empty `install` skips the install step. A
-  command that assigns a secret-like variable inline (for example `TOKEN=x npm ci`) is rejected.
-  Each step needs a unique name (a letter or digit, then up to 63 letters, digits, `_`, `.` or
-  `-`). Steps run in list order and the first failure stops the gate. Cloudflare
-  deliveries omit the exact step name `build` because GitHub builds the deployment artifact.
-  They require at least one remaining local check. With deployment disabled, an empty list
-  gates with no steps. For a new Cloudflare app, start with a type check and a small
-  startup smoke suite in `gate.steps`. The coordinated example expects the app to supply the
-  `typecheck` and `test:smoke` npm scripts. Use equivalent commands for other stacks
-  and keep full lint, tests and the protected build in hosted CI.
-- `resources`: `cpus` (integer 1 to 4) and `memoryMiB` (integer 6 to 8192) cap each gate
-  container (`--cpus`, `--memory <memoryMiB>m`). `loadLimit` (a number 0 to 30) controls
-  admission: a delivery starts only while the one-minute load average is below it, waiting up to
-  15 minutes before it reports `blocked-load` ([Deliveries](runner.md#deliveries), step 4). A
-  `loadLimit` of 0 blocks every delivery that reaches the load check.
+- `gate`: a non-empty list of shell commands, such as `["make lint", "make test"]`. Each runs in
+  list order with `sh -c` on the host in a detached worktree of the exact commit, after source
+  admission, and the first failure stops the gate ([Gate](runner.md#gate)). Delivery Kit runs no
+  container: build the commands from the app's existing targets, which provide any isolation
+  (for example a Make target that runs the app's own container). A command that assigns a
+  secret-like variable inline (for example `TOKEN=x npm ci`) is rejected. Keep full lint, tests
+  and the protected build in hosted CI when the local gate is a subset. The Delivery Kit 16
+  object form (`image`, `install`, `steps`) is rejected with a pointer to the list.
+- `resources`: `loadLimit` (a number 0 to 30) controls admission: a delivery starts only while
+  the one-minute load average is below it, waiting up to 15 minutes before it reports
+  `blocked-load` ([Deliveries](runner.md#deliveries), step 4). A `loadLimit` of 0 blocks every
+  delivery that reaches the load check. `cpus` and `memoryMiB` are rejected as removed with the
+  gate container.
 - `ci`: `requiredNames` (a non-empty list of unique check names, each 1 to 128 characters without
   `|`, that must exist and pass for the exact pushed commit), `pollSeconds` (1 to 3600) and
   `timeoutSeconds` (1 to 86400). With a path-filtered workflow, include its classification job (for example `changes`), since a
@@ -97,8 +91,6 @@ Set `"profile": "standard-ci"` in a schema 1 app config to supply these defaults
 | `ci`        | `requiredNames`  | `AI attributions`, `Changes`, `Lint`, `Test` |
 | `ci`        | `pollSeconds`    | 60                                           |
 | `ci`        | `timeoutSeconds` | 1800                                         |
-| `resources` | `cpus`           | 4                                            |
-| `resources` | `memoryMiB`      | 4096                                         |
 | `resources` | `loadLimit`      | 30                                           |
 
 Add the profile to an existing config and remove fields that match its defaults.

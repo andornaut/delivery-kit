@@ -7,7 +7,7 @@
 // - DELIVERY_KIT_TEST_CLOCK: JSON file {epoch, realStartMs, speed}, plus optional
 //   `clock-offsets` lines in the same directory; virtual seconds = epoch + sum(offsets) +
 //   (Date.now() - realStartMs) * speed / 1000. Timers scale by the same speed.
-// - PATH supplies fake git, docker, gh and claude.
+// - PATH supplies fake git, gh and claude; gate commands run with the real sh.
 // - DELIVERY_KIT_TEST_LOADAVG: a decimal load reading. ws.hostLoad "ignore" sets it to 0;
 //   "real" leaves it unset, so the host's load applies.
 // - TZ is America/Toronto, the system time zone of scheduled minutes and log stamps.

@@ -1,10 +1,15 @@
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import { projectConfig } from "../testing/fixtures.ts";
-import { validateProjectConfig } from "./project-config.ts";
+import { loadProjectConfig, validateProjectConfig } from "./project-config.ts";
 import { ValidationError } from "./validate.ts";
 
 type Json = Record<string, unknown>;
+
+const KIT_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 function issuesFor(mutate: (config: Json) => void): readonly string[] {
   const config = projectConfig();
@@ -26,8 +31,18 @@ function section(config: Json, key: string): Json {
 
 describe("validateProjectConfig", () => {
   it("accepts the documented app configuration", () => {
-    expect(validateProjectConfig(projectConfig()).gate.install).toBe("npm ci");
+    expect(validateProjectConfig(projectConfig()).gate).toEqual([
+      "test -f README.md",
+      "echo checked",
+    ]);
   });
+
+  it.each(["examples/delivery-kit.json", "examples/solo/delivery-kit.json"])(
+    "accepts the shipped example %s",
+    (path) => {
+      expect(() => loadProjectConfig(join(KIT_ROOT, path))).not.toThrow();
+    },
+  );
 
   it("rejects the retired profile name even with explicit settings", () => {
     expect(issuesFor((config) => (config.profile = "games-workspace"))).toContain(
@@ -45,7 +60,7 @@ describe("validateProjectConfig", () => {
         requiredNames: ["AI attributions", "Changes", "Lint", "Test"],
         timeoutSeconds: 1800,
       },
-      resources: { cpus: 4, loadLimit: 30, memoryMiB: 4096 },
+      resources: { loadLimit: 30 },
     });
     expect(profiled).not.toHaveProperty("ci");
     expect(profiled).not.toHaveProperty("resources");
@@ -56,14 +71,14 @@ describe("validateProjectConfig", () => {
       ...projectConfig(),
       ci: { requiredNames: ["Custom"], timeoutSeconds: 240 },
       profile: "standard-ci",
-      resources: { cpus: 2, loadLimit: 0, memoryMiB: 2048 },
+      resources: { loadLimit: 0 },
     });
     expect(config.ci).toEqual({
       pollSeconds: 60,
       requiredNames: ["Custom"],
       timeoutSeconds: 240,
     });
-    expect(config.resources).toEqual({ cpus: 2, loadLimit: 0, memoryMiB: 2048 });
+    expect(config.resources).toEqual({ loadLimit: 0 });
   });
 
   it.each([
@@ -73,7 +88,7 @@ describe("validateProjectConfig", () => {
     [{ resources: [] }, "/resources"],
     [{ ci: { requiredNames: [] } }, "/ci/requiredNames"],
     [{ ci: { pollSeconds: 0 } }, "/ci/pollSeconds"],
-    [{ resources: { memoryMiB: null } }, "/resources/memoryMiB"],
+    [{ resources: { loadLimit: null } }, "/resources/loadLimit"],
     [{ resources: { maxWorkers: 4 } }, "/resources/maxWorkers"],
   ])("rejects invalid profile input %j", (override, pointer) => {
     const issues = issuesFor((config) =>
@@ -82,36 +97,15 @@ describe("validateProjectConfig", () => {
     expect(issues.some((issue) => issue.startsWith(`${pointer}:`))).toBe(true);
   });
 
-  it("requires explicit integer memory in MiB from 6 through 8192", () => {
-    for (const memoryMiB of [6, 8192]) {
-      expect(issuesFor((config) => (section(config, "resources").memoryMiB = memoryMiB))).toEqual(
-        [],
-      );
-    }
-    for (const memoryMiB of [undefined, 0, -1, 1, 5, 1.5, 8193, "4096", null, NaN, Infinity]) {
-      const issues = issuesFor((config) => {
-        const resources = section(config, "resources");
-        if (memoryMiB === undefined) {
-          delete resources.memoryMiB;
-        } else {
-          resources.memoryMiB = memoryMiB;
-        }
-      });
-      expect(
-        issues.some((issue) => issue.startsWith("/resources/memoryMiB:")),
-        String(memoryMiB),
-      ).toBe(true);
-    }
-  });
-
   it("rejects each invalid field at its JSON pointer", () => {
     const rows: [string, (c: Json) => unknown, string][] = [
       ["secret-like keys", (c: Json) => (section(c, "deploy").apiToken = "x"), "/deploy/apiToken"],
-      [
-        "inline secrets",
-        (c: Json) => (section(c, "gate").install = "NPM_TOKEN=x npm ci"),
-        "/gate/install",
-      ],
+      ["inline secrets", (c: Json) => (c.gate = ["make test", "NPM_TOKEN=x npm ci"]), "/gate/1"],
+      ["an empty gate", (c: Json) => (c.gate = []), "/gate"],
+      ["a missing gate", (c: Json) => delete c.gate, "/gate"],
+      ["an empty gate command", (c: Json) => (c.gate = ["make test", ""]), "/gate/1"],
+      ["a gate command that is not a string", (c: Json) => (c.gate = [["make"]]), "/gate/0"],
+      ["a multi-line gate command", (c: Json) => (c.gate = ["make\ntest"]), "/gate/0"],
       ["unknown keys", (c: Json) => (c.repo = "../game"), "/repo"],
       [
         "unknown delivery keys",
@@ -123,7 +117,6 @@ describe("validateProjectConfig", () => {
         (c: Json) => (section(c, "resources").maxWorkers = 4),
         "/resources/maxWorkers",
       ],
-      ["more than four CPUs", (c: Json) => (section(c, "resources").cpus = 5), "/resources/cpus"],
       [
         "a load limit above 30",
         (c: Json) => (section(c, "resources").loadLimit = 31),
@@ -146,15 +139,6 @@ describe("validateProjectConfig", () => {
         "invalid skip patterns",
         (c: Json) => (section(c, "deploy").skipPattern = "("),
         "/deploy/skipPattern",
-      ],
-      [
-        "duplicate step names",
-        (c: Json) =>
-          (section(c, "gate").steps = [
-            { name: "a", run: "x" },
-            { name: "a", run: "y" },
-          ]),
-        "/gate/steps/1/name",
       ],
       [
         "empty required CI names",
@@ -205,6 +189,25 @@ describe("validateProjectConfig", () => {
       "/git: removed in Delivery Kit 17; derived from the checkout's Git remote",
       "/name: removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
     ]);
+  });
+
+  it("names the array form for the removed gate object", () => {
+    const issues = issuesFor((c: Json) => {
+      c.gate = { image: "node:24", install: "npm ci", steps: [{ name: "test", run: "npm test" }] };
+    });
+    expect(issues).toEqual([
+      '/gate: replaced by an array of commands in Delivery Kit 17, such as ["make lint", ' +
+        '"make test"]; image, install and step names are gone',
+    ]);
+  });
+
+  it("names the removal of the gate container settings", () => {
+    const issues = issuesFor((c: Json) => {
+      c.resources = { cpus: 4, loadLimit: 24, memoryMiB: 4096 };
+    });
+    const removed =
+      "removed in Delivery Kit 17 with the gate container; the gate commands provide any isolation";
+    expect(issues).toEqual([`/resources/cpus: ${removed}`, `/resources/memoryMiB: ${removed}`]);
   });
 
   it("names status for the removed reports key", () => {

@@ -12,8 +12,8 @@ function setup(ws: Workspace, options: { mode?: "none" | "cloudflare" } = {}): v
   ws.config = {
     schema: 1,
     schedule: { cron: "0 * * * *" },
-    gate: { image: "unused", install: "", steps: [{ name: "test", run: "true" }] },
-    resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
+    gate: ["true"],
+    resources: { loadLimit: 24 },
     deploy: { mode: options.mode ?? "none", skipPattern: "" },
   };
 }
@@ -22,9 +22,9 @@ async function capture(ws: Workspace, key: string) {
   return execute(impl.deliver(ws, key));
 }
 
-/** Docker calls other than the resource reporter's `docker ps`. */
-function containers(ws: Workspace) {
-  return ws.calls("docker").filter((call) => call.args[0] !== "ps");
+/** Whether any gate ran: each gate attempt first opens its gate-logs directory. */
+function gated(ws: Workspace): boolean {
+  return ws.exists("gate-logs");
 }
 
 suite("requests", () => {
@@ -41,7 +41,7 @@ suite("requests", () => {
         expect(result.code, key).not.toBe(0);
       }
       expect(ws.list("requests").filter((name) => name.endsWith(".json"))).toEqual([]);
-      expect(containers(ws)).toEqual([]);
+      expect(gated(ws)).toBe(false);
     },
   );
 });

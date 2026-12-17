@@ -1,6 +1,6 @@
 // The delivery runner for one app, hosted in the root runner (runner/root.ts): the app's bus locks,
-// identity, the serialized scheduled and requested departure loop, the 60 s observer, the 1800 s
-// resource sampler and the in-runner CI watches. Events become Coordination Kit messages
+// identity, the serialized scheduled and requested departure loop, the 60 s observer and the
+// in-runner CI watches. Events become Coordination Kit messages
 // (runner/messages.ts), whose send loop shutdown never waits for. No timer outlives the process.
 import { realpathSync } from "node:fs";
 
@@ -13,7 +13,6 @@ import { loadedIdentity, type PinIdentity, toolRootOf } from "../state/pin.ts";
 import type { BusContext } from "./context.ts";
 import { departureLoop } from "./departure/loop.ts";
 import { observer } from "./observation/observer.ts";
-import { sampleResources } from "./observation/resources.ts";
 import { CiTasks } from "./post-push/ci-tasks.ts";
 import { bindDeliveryRunner, settleDeliveryRunner, unbindDeliveryRunner } from "./session.ts";
 
@@ -144,7 +143,6 @@ export async function runRunner(
       token: runnerToken ?? null,
     });
     const background = [
-      sampleResources(context, signal),
       observer(
         context,
         signal,

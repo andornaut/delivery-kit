@@ -529,7 +529,6 @@ async function gateAndPush(
   if (needed && branchProblem !== undefined) {
     return blocked(context, attempt, "gate", `${branchProblem}; nothing pushed`, REMEDY.operator);
   }
-  const short = head.slice(0, 12);
   const work = join(paths.dir, `gate-${head}`);
   // A worktree left by an interrupted departure is replaced.
   await removeWorktree(context, work);
@@ -543,8 +542,6 @@ async function gateAndPush(
       ? undefined
       : "gate discarded: Git status or reported-file fingerprints changed during checks";
   const outcome = await runGate(context, unchanged, {
-    checksOnly: config.deploy.mode === "cloudflare",
-    departure: short,
     logs,
     onCaptured: (sha) =>
       context.events.emit(
@@ -560,7 +557,9 @@ async function gateAndPush(
     throw error;
   });
   if (!outcome.ok) {
-    context.log(outcome.reason);
+    context.log(
+      outcome.failure === "step" ? `${outcome.reason}; see ${outcome.log}` : outcome.reason,
+    );
     if (outcome.failure === "infrastructure") {
       gateAttempt.finish("infrastructure-failed");
       await removeWorktree(context, work);
@@ -587,19 +586,15 @@ async function gateAndPush(
         REMEDY.fix,
       );
     }
-    writeLines(
-      gateFailedFile(paths, head),
-      attempt.when,
-      outcome.stage,
-      outcome.reason.split("\n")[0] ?? "",
-    );
+    writeLines(gateFailedFile(paths, head), attempt.when, outcome.stage, outcome.reason);
     gateAttempt.finish("step-failed");
     await removeWorktree(context, work);
     return blocked(
       context,
       attempt,
       outcome.stage,
-      `the gate failed for main ${head}; main stays unpushed and this SHA is not gated again`,
+      `the gate failed for main ${head}: ${outcome.reason}; main stays unpushed and this SHA ` +
+        "is not gated again",
       REMEDY.fix,
     );
   }

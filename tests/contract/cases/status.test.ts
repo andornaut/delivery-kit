@@ -44,8 +44,8 @@ function quiet(ws: Workspace, ci = false): void {
   ws.config = {
     schema: 1,
     schedule: { cron: "0 * * * *" },
-    gate: { image: "unused", install: "", steps: [] },
-    resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
+    gate: ["true"],
+    resources: { loadLimit: 24 },
     deploy: { mode: "none", skipPattern: "" },
   };
   // No departure is due while these cases run: the next slot is 59 virtual minutes away.

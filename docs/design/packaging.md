@@ -11,7 +11,7 @@ The source is layered, and each module imports only its own group and lower laye
 (child processes, the Coordination Kit CLI, files, clock, zoned time and the test clock and load
 overrides), `src/compatibility.ts` and `src/source-identity.ts`; then `src/state/` (the bus
 directory's files); then `src/status/` (the read-only report) and `src/gate/` (the gate
-container); then `src/runner/` (the resident process, deliveries, CI and deployment) and
+commands); then `src/runner/` (the resident process, deliveries, CI and deployment) and
 `src/supervision/` (detached runner start and guarded stop); then `src/commands/`; then
 `src/cli.ts`; then `src/bin.ts`. A group is a directory or a module directly in `src/`, and groups in one layer do not
 import each other. `src/testing/` holds test fixtures; shipped code never imports it, `scripts/` or

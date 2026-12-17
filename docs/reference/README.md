@@ -10,5 +10,5 @@ The operator and API contracts for Delivery Kit, with links to the corresponding
 | [review.md](review.md)                        | Delivery messages and review ownership                                     |
 | [state.md](state.md)                          | State layout, durable writes and delivery control                          |
 | [Cloudflare delivery](cloudflare-delivery.md) | Reusable GitHub build, protected deploy and producer setup                 |
-| [runner.md](runner.md)                        | Runner operation, supervision, pin checks, deliveries and gate containers  |
+| [runner.md](runner.md)                        | Runner operation, supervision, pin checks, deliveries and the gate         |
 | [libraries.md](libraries.md)                  | Public source identity API                                                 |

@@ -121,7 +121,7 @@ in `src/state/events.ts`.
 | `gate_passed`                                                        | `gate`    | `ok`      |
 | `gate_skipped`                                                       | `gate`    | `skipped` |
 | `blocked-gate`                                                       | `gate`    | `blocked` |
-| `blocked-full-gate`, `blocked-install`                               | `gate`    | `failed`  |
+| `blocked-full-gate`                                                  | `gate`    | `failed`  |
 | `push`                                                               | `push`    | `ok`      |
 | `blocked-push`                                                       | `push`    | `blocked` |
 | `ci_pending`                                                         | `ci`      | null      |
@@ -134,7 +134,7 @@ in `src/state/events.ts`.
 | `deploy_skipped`, `deploy_disabled`                                  | `deploy`  | `skipped` |
 | `runner.started`                                                     | `runner`  | null      |
 
-`blocked-full-gate` and `blocked-install` are failed gates: the SHA is never gated again.
+`blocked-full-gate` is a failed gate: the SHA is never gated again.
 `blocked-gate` is a gate that could not run; a forbidden tracked path refusal also records the
 SHA as failed. `blocked-departure` is an unexpected error that
 ended one delivery; the next delivery tries again. `deploy_disabled` reports a push under
@@ -293,17 +293,18 @@ metadata when adding or removing a gate worktree and can update the remote-track
   updates `last-push.sha`, reports `push` (and `gate_skipped` for a docs-only range), stages or
   skips the deployment and watches CI. Otherwise it discards the intent. A hosted Cloudflare
   deployment is recovered by its prepared deployment record, which verifies the admission ref.
-- **Fix forward:** a red gate (install or a gate step exiting non-zero inside the running
-  container) leaves `main` unpushed and records `gate-failed/<sha>`, so that SHA is never gated
-  again. Red CI also requires a new commit. A failed deployment with passing CI retains its
-  exact attempt identity for retry or supersession.
+- **Fix forward:** a red gate (a gate command that exits nonzero, ends by a signal or times out)
+  reports `blocked-full-gate` naming the step and command, leaves `main` unpushed and records
+  `gate-failed/<sha>`, so that SHA is never gated again. Red CI also requires a new commit. A
+  failed deployment with passing CI retains its exact attempt identity for retry or
+  supersession.
 - **Forbidden tracked path:** when source admission refuses a tracked path by name (see
-  [Source identity library](libraries.md#source-identity-library)), no container is created.
+  [Source identity library](libraries.md#source-identity-library)), no gate command runs.
   The delivery reports `blocked-gate` naming the path and records `gate-failed/<sha>`, so that SHA
   is not gated again; the next delivery gates a new main HEAD.
 - **Docs-only range:** when every path changed from the remote `main` to HEAD starts with `docs/`
-  (both sides of a rename count) and no deployment is pending, the delivery starts no gate
-  container. It pushes the exact SHA as in step 7, records `last-deploy-skipped.sha`, reports
+  (both sides of a rename count) and no deployment is pending, the delivery runs no gate. It
+  pushes the exact SHA as in step 7, records `last-deploy-skipped.sha`, reports
   `deploy_skipped` and watches CI as usual; that range is never deployed. The `gate_skipped`
   event and the `push` detail say the gate was skipped. An unknown range (no remote `main`, or a
   remote commit missing locally), an empty diff or a pending deployment of an earlier push is
@@ -311,17 +312,10 @@ metadata when adding or removing a gate worktree and can update the remote-track
   is fixed, not configured.
 - **Gate infrastructure:** the delivery reports `blocked-gate` with the cause, writes no
   `gate-failed` record and retries the same SHA at the next delivery when:
-  - Docker is unavailable, the image cannot be pulled, or the container cannot be created or
-    started;
-  - copying the source into the container, or source identity validation, fails for a reason
-    other than a forbidden tracked path;
-  - install fails with an npm network code (`E5xx`, `ETIMEDOUT`, `ECONNRESET`, `ECONNREFUSED`,
-    `EAI_AGAIN`, `ENOTFOUND`, `ESOCKETTIMEDOUT`);
-  - a passing install skipped an optional package that `package-lock.json` lists for the
-    container's platform ([Gate container](#gate-container));
-  - the network cannot be detached, or more than loopback remains;
-  - copying the logs out fails, the worktree fingerprint changes or container removal cannot be
-    confirmed.
+  - source admission fails for a reason other than a forbidden tracked path
+    ([Gate](#gate));
+  - a gate command cannot start;
+  - the worktree fingerprint changes during a passing gate.
 - **CI:** polls the check runs of the exact pushed commit through the existing `gh` login, or the
   public GitHub API (User-Agent `delivery-kit`) when `gh` is not installed. Only the runs named in
   `requiredNames` decide the result, from the latest run of each name: the watch fails once a
@@ -337,8 +331,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   reaches `timeoutSeconds` reports the status as unknown (`ci_timeout`), and a refused GitHub
   authentication stops the watch with `ci_auth_failed`. The next delivery restarts either watch,
   so a pending deployment still runs once CI passes.
-- **Deployment:** under `deploy.mode` `cloudflare` the gate omits the step named `build`. A
-  deployable Cloudflare delivery records the deployment intent before pushing and atomically
+- **Deployment:** a deployable Cloudflare delivery records the deployment intent before pushing and atomically
   advances main and the lightweight `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies
   both refs before promoting an interrupted push. GitHub Actions builds and uploads the admitted
   artifact. The minute observer reports confirmed admission, build or deployment failures for
@@ -358,66 +351,31 @@ metadata when adding or removing a gate worktree and can update the remote-track
   captured SHA. An invalid receipt is preserved and blocks an idle status. See
   [state](state.md#delivery-request-receipts) for the receipt format.
 
-## Gate container
+## Gate
 
-One container per gated SHA, named `delivery-kit-gate-<app-id>-<short sha>` and labelled
-`delivery-kit-gate=<app-id>`:
+The gate runs the app's own `gate` commands on the host. Delivery Kit adds no container, image
+or sandbox; the commands provide any isolation the app needs, for example Make targets that build
+and run the app's own container.
 
-- requires the complete approved tracked source inventory, rejecting extra ignored/untracked
-  paths and unsupported filesystem entries before creating a source-mounted container;
-- runs `gate.image` as `--user 19001:19001` with `HOME=/tmp`, `--group-add` of the staged source's
-  group, `--cpus` from `resources.cpus` and `--memory <memoryMiB>m` from
-  `resources.memoryMiB` (MiB);
-- binds a verified source-only stage read-only at `/src` (`--mount type=bind,...,readonly`) and the npm cache
-  volume at `/var/tmp` (`npm_config_cache=/var/tmp/npm`), and sets `WORKERS_CI_COMMIT_SHA`;
-- checks that the image has `git`, `tar`, `ls` and `tail`, then copies `/src` without `.git`
-  into `/tmp/work` and checks that the copy's tree is the commit's tree;
-- captures exact commit/tree/digest pins with the source-identity helpers and validates the
-  source bytes in fresh runner scratch before the stage is exposed to the image. A dirty or
-  mismatched stage is rejected; original Git metadata is never mounted;
-- transfers only freshly generated, sanitized Git metadata as a binary archive. The gate
-  verifies its digest, genuine detached HEAD, raw/index tree, exact object inventory and clean
-  status before install. Original Git configuration, history, refs, remotes, hooks and
-  credentials are not copied;
-- runs `install` with network access.
-- after a passing install, when the commit's `package-lock.json` (lockfileVersion 2 or 3) lists
-  optional packages, checks that each one npm installs on the container's platform is present,
-  because npm skips an optional package whose fetch or build fails and still exits 0. `node` in
-  the container reports the platform (`process.platform`, `process.arch` and libc when detected)
-  and the Node and npm versions, so such a commit needs `node` in the image. The check follows
-  npm's effective omit: `npm config get omit` run in the working copy (so project configuration,
-  `npm_config_omit` and `NODE_ENV=production` count), joined with a best-effort reading of the
-  install command's words (`--omit=X` or `--omit X`, `--production`, `--only=prod[uction]`,
-  `--no-optional`, an inline `NODE_ENV=production`), less the kinds it names with `--include`.
-  Expected are the `optional` entries the root and workspace folders reach whose `os`, `cpu`,
-  `libc` and `engines` match and whose kind is not omitted (`dev` omits `dev` entries, `optional`
-  omits `optional` ones, `peer` omits `peer` ones, and a `devOptional` entry goes only when both
-  dev and optional are omitted). An unmatched, unreadable or omitted entry is skipped together
-  with what only it reaches. `devOptional` entries are not checked themselves, since npm fails
-  the install when one fails, nor are bundled entries. A missing package blocks the gate with a
-  reason naming it, the platform, any omitted kinds and the install log. An empty install, a
-  failing install and a commit without such a lock run no check.
-- disconnects the Docker bridge and confirms only loopback remains.
-- repeats read-only identity and clean-source validation before running the gate steps. Changed
-  or unavailable identity fails closed without resetting, cleaning or rewriting source.
-- runs the ordered steps in one `sh -c` script with `set -e`, logging to `NN-<name>.log`.
-- allows up to four hours for install and four hours for the entire step sequence.
+- The delivery adds a detached worktree of the exact commit at `<bus>/gate-<sha>`.
+- Source admission runs first. The worktree must hold the commit's complete tracked tree at
+  HEAD and nothing else: an untracked or ignored entry, an unsupported filesystem entry or a
+  different HEAD blocks the gate, and a forbidden tracked path refuses it
+  ([Source identity library](libraries.md#source-identity-library)). No command runs before
+  admission passes.
+- Each command then runs in list order with `sh -c` in that worktree, in its own process group,
+  with the runner's environment. Delivery Kit sets no variables of its own; a command reads the
+  commit from the worktree (`git rev-parse HEAD`).
+- Step `N` writes its standard output and error to `N.log` in the attempt's `gate-logs`
+  directory ([State](state.md)).
+- The first command that exits nonzero, ends by a signal or runs past four hours (its process
+  group is then killed) fails the gate. The report names the 1-based step and the command, cut
+  to 120 characters, such as `step 2 (make test) exited 2`. No later command runs.
+- A passing gate compares Git status and the contents of the files it reports with the
+  pre-gate fingerprint. A change discards the result.
 
-The identity bridge runs in the Node runner and adds no gate-image tool requirement. Builds
-read genuine Git identity alongside the existing `WORKERS_CI_COMMIT_SHA`; no synthetic commit,
-build-ID override or consumer-specific identity environment is required.
-
-Installers may change only `core.hooksPath` in the generated Git configuration; all other
-configuration and source-identity fields remain pinned. Validation disables hooks and
-fsmonitor through the environment of its own Git commands only.
-
-After a gate the host attempts to copy the logs and remove the container, including after a
-failure or timeout. A passing gate compares Git status and the contents of the files it reports
-with the pre-gate fingerprint. A change discards the result. The host copies out only the logs;
-build outputs stay in the container because GitHub Actions builds the deployment. If container
-removal of a created container cannot be confirmed, it retains the source stage and blocks an
-otherwise passing gate. When `docker create` failed, as when Docker is down, no container holds
-the stage and it is released. The next gate attempts to remove leftover containers for the app.
+The runner removes the worktree once the delivery no longer needs it. Build outputs stay in it;
+GitHub Actions builds the deployment artifact.
 
 ## Test overrides
 

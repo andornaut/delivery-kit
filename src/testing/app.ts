@@ -1,8 +1,7 @@
 // Test fixtures for the bus: a scratch app that is a real Git checkout with a bare origin, fake
-// docker and gh children, recorded events and a manual clock.
-import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+// gate commands and gh children, recorded events and a manual clock.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { CONFIG_FILE, type DeliveryApp, loadApp } from "../lib/app.ts";
@@ -104,13 +103,6 @@ export function manualClock(start: number): ManualClock {
 
 type FakeChild = (spec: ExecSpec) => ExecResult | Promise<ExecResult>;
 
-interface FakeGateContainer {
-  readonly source: string;
-  readonly root: string;
-  readonly work: string;
-}
-const gateStates = new WeakMap<ExecSpec, Map<string, FakeGateContainer>>();
-
 export const ok = (stdout = ""): ExecResult => ({ status: 0, stderr: "", stdout });
 
 /** The hosted deployment's two exact metadata endpoints. An empty SHA has no run yet. */
@@ -159,151 +151,27 @@ export function githubDeployment(
   );
 }
 
-/**
- * The container rules every docker call must follow: create and run use uid 19001 with
- * HOME=/tmp, every bind mount is read-only and there is no -v shorthand.
- */
-export function assertContainerRules(spec: ExecSpec): void {
-  const { args } = spec;
-  const pair = (flag: string, value: string): boolean =>
-    args.some((arg, index) => arg === flag && args[index + 1] === value);
-  if (["create", "run"].includes(args[0] ?? "")) {
-    if (!pair("--user", "19001:19001") || !pair("-e", "HOME=/tmp")) {
-      throw new Error(`docker ${args[0]} must run as --user 19001:19001 with HOME=/tmp`);
-    }
-  }
-  if (args.some((arg) => arg === "-v" || arg === "--volume")) {
-    throw new Error("docker must use --mount, never -v");
-  }
-  args.forEach((arg, index) => {
-    if (
-      args[index - 1] === "--mount" &&
-      arg.includes("type=bind") &&
-      !/,(readonly|ro)(,|$)/.test(arg)
-    ) {
-      throw new Error(`writable bind mount: ${arg}`);
-    }
-    // A bind is readable only through its checkout's group, so the container must join it.
-    const source =
-      args[index - 1] === "--mount" ? /type=bind,src=([^,]+)/.exec(arg)?.[1] : undefined;
-    if (source !== undefined && !pair("--group-add", String(statSync(source).gid))) {
-      throw new Error(`bind of ${source} needs --group-add ${statSync(source).gid}`);
-    }
-  });
-}
-
-/** Real git; docker and gh go to `fake`, which records every call. */
+/** Real git; gate commands (sh) and gh go to `fake`, which records every call. */
 export function fakeExec(fake: FakeChild): Exec & { calls: ExecSpec[] } {
   const calls: ExecSpec[] = [];
-  const containers = new Map<string, FakeGateContainer>();
   const exec = (async (spec: ExecSpec) => {
     if (spec.command === "git") {
       return spawnExec(spec);
     }
     calls.push(spec);
-    gateStates.set(spec, containers);
-    if (spec.command === "docker") {
-      assertContainerRules(spec);
-    }
     return fake(spec);
   }) as Exec & { calls: ExecSpec[] };
   exec.calls = calls;
   return exec;
 }
 
-interface GateFake {
-  /** Mutate the simulated container copy after the independent forced-tree check. */
-  readonly afterCopy?: (work: string) => void;
-  /** Image Git variables are applied only to its emulated copy/identity shell processes. */
-  readonly environment?: Readonly<Record<string, string>>;
-  /** The gate step script's result; defaults to success. */
-  readonly gate?: (work: string) => ExecResult;
-  readonly install?: (work: string) => ExecResult;
-}
-
 /**
- * A docker that behaves like the gate container: `docker cp` out of it writes a step log into
- * the host destination, as the host user would receive it.
+ * Gate commands that run for real with sh in the gate worktree, unless `step` returns a result
+ * for one; any other child succeeds with no output.
  */
-export function gateDocker(fake: GateFake = {}): FakeChild {
-  return (spec) => {
-    const [verb, ...rest] = spec.args;
-    if (spec.command !== "docker") {
-      return ok();
-    }
-    const containers = gateStates.get(spec);
-    if (verb === "ps" && rest.some((arg) => arg.startsWith("name="))) {
-      return ok([...(containers?.keys() ?? [])].join("\n"));
-    }
-    if (verb === "create" && containers !== undefined) {
-      const name = rest[rest.indexOf("--name") + 1]!;
-      const mount = rest.find((arg) => arg.includes("dst=/src,"));
-      const source = /src=([^,]+)/u.exec(mount ?? "")?.[1];
-      if (source === undefined) {
-        throw new Error("fake gate source mount missing");
-      }
-      const root = mkdtempSync(join(tmpdir(), "fake-gate-container-"));
-      containers.set(name, { root, source, work: join(root, "work") });
-    }
-    const containerName = rest.find((arg) => containers?.has(arg));
-    const container = containerName === undefined ? undefined : containers?.get(containerName);
-    const script = rest.at(-1) ?? "";
-    if (
-      verb === "exec" &&
-      container !== undefined &&
-      (rest.some((arg) => arg.startsWith("EXPECTED_TREE=")) ||
-        script.includes("gate-source-identity.tar"))
-    ) {
-      const environment = { ...process.env, ...fake.environment };
-      rest.forEach((arg, index) => {
-        if (rest[index - 1] === "-e") {
-          const at = arg.indexOf("=");
-          environment[arg.slice(0, at)] = arg.slice(at + 1);
-        }
-      });
-      // Emulate non-root extraction ownership even when the isolated test process is root.
-      const paths: Record<string, string> = {
-        "/src": container.source,
-        "/tmp/gate-logs": join(container.root, "logs"),
-        "/tmp/gate-source-identity.tar": join(container.root, "identity.tar"),
-        "/tmp/work": container.work,
-      };
-      const mapped = script
-        .replace(
-          /\/tmp\/gate-source-identity\.tar|\/tmp\/gate-logs|\/tmp\/work|\/src/gu,
-          (path) => paths[path]!,
-        )
-        .replace("tar -xf", "tar --no-same-owner -xf");
-      const result = spawnSync("sh", ["-c", mapped], { encoding: "utf8", env: environment });
-      if (result.status === 0 && !rest.some((arg) => arg.startsWith("EXPECTED_COMMIT="))) {
-        fake.afterCopy?.(container.work);
-      }
-      return { status: result.status, stderr: result.stderr ?? "", stdout: result.stdout ?? "" };
-    }
-    if (verb === "exec" && rest.at(-1)?.startsWith("set -e") === true) {
-      return fake.gate?.(container?.work ?? "") ?? ok("lint ok\ntest ok\n");
-    }
-    if (verb === "exec" && rest.includes("sh") && rest.at(-1)?.includes("npm ci") === true) {
-      return fake.install?.(container?.work ?? "") ?? ok();
-    }
-    if (verb === "cp") {
-      const [source = "", destination = ""] = rest.filter((arg) => arg !== "--quiet");
-      if (destination.endsWith(":/tmp/gate-source-identity.tar")) {
-        const copy = containers?.get(destination.slice(0, destination.indexOf(":")));
-        if (copy === undefined) {
-          throw new Error("fake gate identity destination missing");
-        }
-        cpSync(source, join(copy.root, "identity.tar"));
-      } else if (source.endsWith(":/tmp/gate-logs/.")) {
-        writeFileSync(join(destination, "01-lint.log"), "linted\n");
-      }
-    }
-    if (verb === "rm" && container !== undefined && containerName !== undefined) {
-      rmSync(container.root, { force: true, recursive: true });
-      containers?.delete(containerName);
-    }
-    return ok();
-  };
+export function hostGate(step: (spec: ExecSpec) => ExecResult | undefined = () => undefined) {
+  return (spec: ExecSpec): ExecResult | Promise<ExecResult> =>
+    spec.command === "sh" ? (step(spec) ?? spawnExec(spec)) : ok();
 }
 
 export interface TestApp {

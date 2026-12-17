@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const KIT_ROOT = join(HERE, "..", "..", "..");
-const FAKE_TOOLS = ["claude", "docker", "gh", "git"] as const;
+const FAKE_TOOLS = ["claude", "gh", "git"] as const;
 export type FakeTool = (typeof FAKE_TOOLS)[number];
 
 function objectId(type: string, body: Buffer | string): string {
@@ -52,8 +52,9 @@ export interface AppConfig {
   git?: unknown;
   /** `minutes` and the older `departures` are keys Delivery Kit 17 replaced with `cron`. */
   schedule?: { cron?: unknown; departures?: unknown; minutes?: unknown; timezone?: unknown };
-  gate?: { image?: unknown; install?: unknown; steps?: unknown };
-  /** `maxWorkers` is a removed key that check rejects as unknown. */
+  /** The gate commands; the Delivery Kit 16 object form is rejected. */
+  gate?: unknown;
+  /** `maxWorkers` is a removed key that check rejects as unknown; `cpus` and `memoryMiB` are removed. */
   resources?: { cpus?: unknown; maxWorkers?: unknown; loadLimit?: unknown; memoryMiB?: unknown };
   ci?: { requiredNames?: unknown; pollSeconds?: unknown; timeoutSeconds?: unknown };
   deploy?: { mode?: unknown; skipPattern?: unknown };
@@ -78,17 +79,8 @@ function defaultConfig(): AppConfig {
   return {
     schema: 1,
     schedule: { cron: "0,20,40 * * * *" },
-    gate: {
-      image: "unused",
-      install: "npm ci",
-      steps: [
-        { name: "check", run: "check" },
-        { name: "lint", run: "lint" },
-        { name: "test", run: "test" },
-        { name: "build", run: "build" },
-      ],
-    },
-    resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
+    gate: ["echo check", "echo test"],
+    resources: { loadLimit: 24 },
     ci: { requiredNames: ["Test"] },
     deploy: { mode: "cloudflare", skipPattern: "(\\.md$|^art/|^gameplay/)" },
   };
@@ -104,11 +96,6 @@ export interface Control {
     localMain?: string;
     files?: string;
     status?: string;
-  };
-  docker?: {
-    cpus?: number;
-    gateFail?: boolean;
-    installFail?: boolean;
   };
   gh?: { exitCode?: number; default?: unknown[]; checks?: Record<string, unknown[]> };
   claude?: { exitCode?: number; agents?: unknown };
@@ -188,8 +175,6 @@ export class Workspace {
     this.hostLoad = options.hostLoad ?? "ignore";
     for (const path of [this.xdgState, this.fakeBin, this.repo, this.state])
       mkdirSync(path, { recursive: true });
-    // Docker would create a missing bind source as root; consumers keep this cache in state.
-    mkdirSync(join(this.state, "npm-cache"));
     this.installFakes();
     this.installCoordinationKit();
     this.listApps({ [this.app]: this.repo });

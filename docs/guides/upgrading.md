@@ -54,7 +54,8 @@ run the configuration check before starting the root runner.
 ## Upgrading to 17.0
 
 Delivery Kit 17 takes the app's display name and Git settings from their sources, schedules
-deliveries with a cron expression and sends no scheduled ticks. It requires
+deliveries with a cron expression, runs the gate as the app's own commands on the host and
+sends no scheduled ticks. It requires
 Coordination Kit 20.3 (`>=20.3.0 <21.0.0`), the first release whose `role list` reports each
 app's display name. It writes no migration.
 
@@ -69,6 +70,16 @@ app's display name. It writes no migration.
   `schedule.minutes`, which fails `check` with a pointer to `schedule.cron`. `check` reports apps
   of one root that share any minute of the week, and the runner log line `bus: scheduled ...`
   shows the expression.
+- **Gate:** `gate` is a list of shell commands, each run in order with `sh -c` in a detached
+  worktree of the exact commit after source admission
+  ([Gate](../reference/runner.md#gate)). Delivery Kit runs no container: the gate image,
+  `install`, step names, the npm cache volume, the optional-package check and the Cloudflare
+  `build` step rule are gone, and the commands provide any isolation. The gate sets no
+  environment variables (`WORKERS_CI_COMMIT_SHA` is gone); a command reads the commit with
+  `git rev-parse HEAD`. A `gate` object and `resources.cpus` and `resources.memoryMiB` fail
+  `check` with pointers. A failed command reports `blocked-full-gate` naming its step and
+  command; `blocked-install` is gone. The runner no longer writes `resources.log`; the
+  `bus: scheduled` line in `runner.log` names the next scheduled delivery.
 - **Scheduled ticks:** the `scheduled-delivery-status` event is gone, and `delivery-kit.json`
   `reports` fails `check` with a pointer to `status`, which reports the delivery state.
 
@@ -82,11 +93,17 @@ Steps:
 4. Delete `name`, `git` and `reports` from each app's `delivery-kit.json`, and replace
    `schedule.minutes` with `schedule.cron`: `"minutes": ["00"]` becomes `"cron": "0 * * * *"`, `["10"]` becomes
    `"10 * * * *"` and `["20"]` becomes `"20 * * * *"`. List several minutes in one field, such
-   as `"0,30 * * * *"`.
+   as `"0,30 * * * *"`. Replace the `gate` object with a list of commands built from the app's
+   existing targets, such as `["make lint", "make test"]`, and delete `resources.cpus` and
+   `resources.memoryMiB`.
 5. Make sure each app checkout has exactly one remote, with a GitHub URL, and a remote HEAD:
    `git remote set-head origin --auto` sets it from the remote. The delivered branch is the one
    it names; Cloudflare delivery requires `main`.
 6. Run `check`, then `start` with the same `--notify` addresses.
+7. Optionally delete what the gate container left: each app's npm cache volume, named
+   `delivery-kit-npm-<app-id>` (for example `docker volume rm delivery-kit-npm-catalog`), the
+   former `gate.image` images that nothing else uses, and any leftover container labelled
+   `delivery-kit-gate=<app-id>`.
 
 ## Upgrading to 16.0
 

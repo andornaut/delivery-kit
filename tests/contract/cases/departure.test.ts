@@ -1,6 +1,6 @@
-// Scheduled departures use real Git identity with controlled remote, Docker and GitHub
-// behaviour. Every case drives `run` under the virtual clock.
-import { mkdirSync, readFileSync, rmdirSync } from "node:fs";
+// Scheduled departures use real Git identity with controlled remote and GitHub behaviour; the
+// gate commands run with the real sh. Every case drives `run` under the virtual clock.
+import { existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 
@@ -19,13 +19,9 @@ import { SHA, type Workspace } from "../lib/workspace.ts";
 
 const GATE_ATTEMPTS = `gate-logs/gate-${SHA.slice(0, 12)}`;
 
-/** The gate outputs 1.0 copies out of its container with docker cp. */
-function copiedOut(ws: Workspace): string[] {
-  return ws
-    .calls("docker")
-    .filter((call) => call.args[0] === "cp" && (call.args.at(-2) ?? "").includes(":"))
-    .map((call) => call.args.at(-2) ?? "")
-    .map((source) => source.slice(source.indexOf(":") + 1));
+/** Whether any gate ran: each gate attempt first opens its gate-logs directory. */
+function gated(ws: Workspace): boolean {
+  return ws.exists("gate-logs");
 }
 
 /** Keep reports local and default to a delivery every virtual minute. */
@@ -40,20 +36,6 @@ function pushCalls(ws: Workspace) {
 
 function pushes(ws: Workspace): number {
   return pushCalls(ws).length;
-}
-
-/**
- * Gate container steps: one install and one full gate per gated tree, run as `docker exec` steps
- * in one created container.
- */
-function containers(ws: Workspace) {
-  return ws.calls("docker").filter((call) => {
-    if (call.args[0] === "run") return true;
-    if (call.args[0] !== "exec") return false;
-    if (call.args.some((arg) => arg.startsWith("EXPECTED_TREE="))) return false;
-    const script = call.args.at(-1) ?? "";
-    return script.startsWith("set -e") || script.includes("cd /tmp/work && ");
-  });
 }
 
 /** The event types a departure appended; runner.started belongs to every start. */
@@ -100,35 +82,32 @@ suite("departure", () => {
     });
   });
 
-  contract(
-    "a range under docs/ pushes without a gate container, watches CI and never deploys",
-    async () => {
-      const ws = workspace();
-      bus(ws);
-      attachRemote(ws);
-      const sha = ws.commit("fixture docs", { "docs/reference/runner.md": "Fixture\n" });
-      const runner = await departOnce(ws, () => kinds(ws).includes("ci_success"));
-      await runner.stop();
-      expect(pushes(ws)).toBe(1);
-      expect(ws.git("ls-remote", "origin", "refs/heads/main", admissionRef(sha))).toBe(
-        `${sha}\trefs/heads/main`,
-      );
-      expect(containers(ws)).toEqual([]);
-      expect(ws.exists("deploy-pending")).toBe(false);
-      expect(ws.read("last-deploy-skipped.sha").trim()).toBe(sha);
-      // The completion inputs for an external consumer: gate skipped, push, CI, deployment.
-      const outcome = (type: string) => {
-        const event = ws.events().find((row) => row.type === type);
-        return [event?.kind, event?.status, event?.sha];
-      };
-      expect(outcome("gate_skipped")).toEqual(["gate", "skipped", sha]);
-      expect(outcome("push")).toEqual(["push", "ok", sha]);
-      expect(outcome("deploy_skipped")).toEqual(["deploy", "skipped", sha]);
-      expect(outcome("ci_success")).toEqual(["ci", "ok", sha]);
-      expect(kinds(ws)).not.toContain("gate_passed");
-      expect(kinds(ws)).not.toContain("complete");
-    },
-  );
+  contract("a range under docs/ pushes without a gate, watches CI and never deploys", async () => {
+    const ws = workspace();
+    bus(ws);
+    attachRemote(ws);
+    const sha = ws.commit("fixture docs", { "docs/reference/runner.md": "Fixture\n" });
+    const runner = await departOnce(ws, () => kinds(ws).includes("ci_success"));
+    await runner.stop();
+    expect(pushes(ws)).toBe(1);
+    expect(ws.git("ls-remote", "origin", "refs/heads/main", admissionRef(sha))).toBe(
+      `${sha}\trefs/heads/main`,
+    );
+    expect(gated(ws)).toBe(false);
+    expect(ws.exists("deploy-pending")).toBe(false);
+    expect(ws.read("last-deploy-skipped.sha").trim()).toBe(sha);
+    // The completion inputs for an external consumer: gate skipped, push, CI, deployment.
+    const outcome = (type: string) => {
+      const event = ws.events().find((row) => row.type === type);
+      return [event?.kind, event?.status, event?.sha];
+    };
+    expect(outcome("gate_skipped")).toEqual(["gate", "skipped", sha]);
+    expect(outcome("push")).toEqual(["push", "ok", sha]);
+    expect(outcome("deploy_skipped")).toEqual(["deploy", "skipped", sha]);
+    expect(outcome("ci_success")).toEqual(["ci", "ok", sha]);
+    expect(kinds(ws)).not.toContain("gate_passed");
+    expect(kinds(ws)).not.toContain("complete");
+  });
 
   contract("a passing gate admits the exact main SHA and observes GitHub deployment", async () => {
     const ws = workspace();
@@ -162,23 +141,17 @@ suite("departure", () => {
       sha,
     });
 
+    // Every gate command ran on the host, in order, before the push.
+    const log = ws.read("runner.log");
+    const steps = ["step 1 (echo check) passed", "step 2 (echo test) passed", `pushed ${sha}`];
+    const at = steps.map((line) => log.indexOf(line));
+    expect(
+      at.every((index) => index >= 0),
+      log,
+    ).toBe(true);
+    expect([...at].sort((left, right) => left - right)).toEqual(at);
     const calls = ws.calls();
-    const identity = calls.findIndex(
-      (call) =>
-        call.tool === "docker" &&
-        call.args.includes(`EXPECTED_COMMIT=${sha}`) &&
-        call.args.includes(`EXPECTED_TREE=${ws.git("rev-parse", `${sha}^{tree}`)}`),
-    );
-    const gate = calls.findIndex(
-      (call) => call.tool === "docker" && (call.args.at(-1) ?? "").startsWith("set -e"),
-    );
     const push = calls.findIndex((call) => call.tool === "git" && call.args.includes("push"));
-    expect(identity).toBeGreaterThanOrEqual(0);
-    expect(gate).toBeGreaterThan(identity);
-    expect(push).toBeGreaterThan(gate);
-    expect(calls[gate]?.args.at(-1)).toContain("test");
-    expect(calls[gate]?.args.at(-1)).not.toMatch(/(?:^|[\s;&])build(?:[\s;&]|$)/mu);
-    expect(copiedOut(ws)).toEqual(["/tmp/gate-logs/."]);
     expect(
       calls.findIndex(
         (call) => call.tool === "gh" && call.args.includes(jobsPath + "?per_page=100"),
@@ -272,7 +245,6 @@ suite("departure", () => {
         expect(ws.readJson("deploy-pending")).toMatchObject({ remote: receipt, schema: 2, sha });
       }
       expect(pushes(ws)).toBe(1);
-      expect(copiedOut(ws)).toEqual(["/tmp/gate-logs/."]);
     },
   );
 
@@ -327,45 +299,43 @@ suite("departure", () => {
       expect(readFileSync(`${inputs}/dist/index.html`, "utf8")).toBe("retained legacy assets");
       expect(kinds(ws)).not.toContain("deploy_success");
       expect(ws.calls("gh")).toEqual([]);
-      expect(containers(ws)).toEqual([]);
+      expect(gated(ws)).toBe(false);
       expect(pushes(ws)).toBe(0);
     },
   );
 
-  contract(
-    "a failed gate or install never pushes or stages deployment",
-    async () => {
-      for (const failure of ["gateFail", "installFail"] as const) {
-        const ws = workspace();
-        bus(ws);
-        ws.updateControl((c) => (c.docker = { [failure]: true }));
-        impl.offer(ws, ["bus/test-input"]);
-        const blocked = failure === "gateFail" ? "blocked-full-gate" : "blocked-install";
-        const runner = await departOnce(ws, () => kinds(ws).includes(blocked));
-        await runner.stop();
-        expect(ws.events().filter((event) => event.type === blocked)).toEqual([
-          expect.objectContaining({ kind: "gate", status: "failed" }),
-        ]);
-        expect(pushes(ws), failure).toBe(0);
-        expect(ws.exists("deploy-pending"), failure).toBe(false);
-        // Only the gate logs are copied out of a failed gate.
-        const outputs = copiedOut(ws).filter((source) => source !== "/tmp/gate-logs/.");
-        expect(outputs, failure).toEqual([]);
-        const files = ws.list(GATE_ATTEMPTS);
-        const receipt = files.find((file) => file.endsWith(".json"))!;
-        expect(files).toContain(receipt.slice(0, -5));
-        const payload = ws.path(GATE_ATTEMPTS, receipt.slice(0, -5));
-        expect(ws.readJson(`${GATE_ATTEMPTS}/${receipt}`)).toMatchObject({
-          nextBoundary: "operator confirms diagnostic use ended",
-          payload,
-          sha: SHA,
-          status: "step-failed",
-        });
-        expect(readFileSync(`${payload}/commit.sha`, "utf8").trim()).toBe(SHA);
-      }
-    },
-    CASE_TIMEOUT_MS,
-  );
+  contract("a failed gate command never pushes or stages deployment", async () => {
+    const ws = workspace();
+    bus(ws);
+    ws.config.gate = ["echo check", "echo failing >&2; exit 4", "echo never"];
+    impl.offer(ws, ["bus/test-input"]);
+    const runner = await departOnce(ws, () => kinds(ws).includes("blocked-full-gate"));
+    await runner.stop();
+    const blocked = ws.events().filter((event) => event.type === "blocked-full-gate");
+    expect(blocked).toEqual([expect.objectContaining({ kind: "gate", status: "failed" })]);
+    expect(String(blocked[0]?.detail)).toContain(
+      `the gate failed for main ${SHA}: step 2 (echo failing >&2; exit 4) exited 4`,
+    );
+    expect(pushes(ws)).toBe(0);
+    expect(ws.exists("deploy-pending")).toBe(false);
+    expect(ws.read("gate-failed", SHA)).toContain(
+      "full-gate\nstep 2 (echo failing >&2; exit 4) exited 4\n",
+    );
+    const files = ws.list(GATE_ATTEMPTS);
+    const receipt = files.find((file) => file.endsWith(".json"))!;
+    expect(files).toContain(receipt.slice(0, -5));
+    const payload = ws.path(GATE_ATTEMPTS, receipt.slice(0, -5));
+    expect(ws.readJson(`${GATE_ATTEMPTS}/${receipt}`)).toMatchObject({
+      nextBoundary: "operator confirms diagnostic use ended",
+      payload,
+      sha: SHA,
+      status: "step-failed",
+    });
+    expect(readFileSync(`${payload}/commit.sha`, "utf8").trim()).toBe(SHA);
+    expect(readFileSync(`${payload}/1.log`, "utf8")).toBe("check\n");
+    expect(readFileSync(`${payload}/2.log`, "utf8")).toBe("failing\n");
+    expect(existsSync(`${payload}/3.log`)).toBe(false);
+  });
 
   contract(
     "run accepts no departure arguments and enforces singleton root and app runner locks",
@@ -401,7 +371,7 @@ suite("departure", () => {
       } finally {
         await root.release();
       }
-      expect(containers(ws)).toEqual([]);
+      expect(gated(ws)).toBe(false);
     },
   );
 
@@ -412,7 +382,7 @@ suite("departure", () => {
       bus(ws);
       // A zero limit against the real host load forces a load block.
       ws.hostLoad = "real";
-      ws.config.resources = { cpus: 4, loadLimit: 0, memoryMiB: 4096 };
+      ws.config.resources = { loadLimit: 0 };
       impl.offer(ws, ["bus/queued"]);
       const runner = await departOnce(ws, () => kinds(ws).includes("attempt"));
       // Over a virtual minute later the departure is still re-checking the load.
@@ -424,7 +394,7 @@ suite("departure", () => {
       expect(pushes(ws)).toBe(0);
       // One attempt, then one blocked-load event for it, in creation order.
       expect(kinds(ws)).toEqual(["attempt", "blocked-load"]);
-      expect(containers(ws)).toEqual([]);
+      expect(gated(ws)).toBe(false);
     },
   );
 

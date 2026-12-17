@@ -1,7 +1,6 @@
 // The implementation adapter maps abstract CLI operations to command lines for the built CLI.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
 
 import type { Command, Implementation } from "./implementation.ts";
 import { nodeImplementation } from "./node-adapter.ts";
@@ -150,25 +149,18 @@ export interface Runner extends Resident {
   armed(): Promise<void>;
 }
 
-const size = (path: string) => (existsSync(path) ? statSync(path).size : 0);
-
 /**
- * Start the resident runner. It re-reads its clock file on every clock reading. Its first
- * resource sample waits for a `docker ps` child to exit, an event-loop callback that runs only
- * after every startup microtask, the observer's first pass and sleep among them. That sample,
- * appended to resources.log or logged as failed, is the armed signal.
+ * Start the resident runner. It re-reads its clock file on every clock reading. The app runner
+ * starts its observer, whose first pass reads the clock and begins its sleep, before the
+ * departure loop; the loop logs `bus: scheduled` after its own first clock reading. That line,
+ * replayed from this run's runner.log, is the armed signal.
  */
 export function startRunner(ws: Workspace): Runner {
-  const samples = join(ws.state, "resources.log");
-  const before = size(samples);
   const runner = start(impl.run(ws));
   return {
     ...runner,
     async armed() {
-      await runner.until(
-        () =>
-          size(samples) > before || runner.output().stdout.includes("bus: resource sample failed"),
-      );
+      await runner.until(() => runner.output().stdout.includes("bus: scheduled "));
     },
   };
 }

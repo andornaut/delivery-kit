@@ -38,7 +38,7 @@ function formatter(timezone: string): Intl.DateTimeFormat {
   return value;
 }
 
-export function zonedParts(timezone: string, epoch: number): ZonedParts {
+function zonedParts(timezone: string, epoch: number): ZonedParts {
   const parts = Object.fromEntries(
     formatter(timezone)
       .formatToParts(new Date(epoch * 1000))

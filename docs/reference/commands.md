@@ -18,7 +18,7 @@ root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](
 | Command                          | Purpose                                                                                             |
 | -------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `status [APP]`                   | Read-only root runner and app report as one JSON line.                                              |
-| `check [APP]`                    | Validate each app's `delivery-kit.json` and hosted workflow pins, with no network or container use. |
+| `check [APP]`                    | Validate each app's `delivery-kit.json` and hosted workflow pins, with no network use or gate.      |
 | `deliver APP --key KEY`          | Record a user-authorized one-off delivery of the current local `main` HEAD. The runner performs it. |
 | `pause APP --reason TEXT`        | Persist paused delivery control with its reason.                                                    |
 | `resume APP [--reason TEXT]`     | Persist enabled delivery control with its reason.                                                   |

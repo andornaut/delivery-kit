@@ -2,15 +2,8 @@
   "schema": 1,
   "app": "reports",
   "schedule": { "cron": "0 * * * *" },
-  "gate": {
-    "image": "node:24.21.0",
-    "install": "npm ci",
-    "steps": [
-      { "name": "check", "run": "npm run check" },
-      { "name": "test", "run": "npm test -- --maxWorkers=4" }
-    ]
-  },
-  "resources": { "cpus": 4, "loadLimit": 20, "memoryMiB": 4096 },
+  "gate": ["make lint", "make test"],
+  "resources": { "loadLimit": 20 },
   "ci": { "requiredNames": ["Test"], "pollSeconds": 60, "timeoutSeconds": 1800 },
   "deploy": { "mode": "none" }
 }

@@ -39,8 +39,8 @@ The app bus holds:
 - `requests/`: [delivery request receipts](#delivery-request-receipts) and `requests.lock`.
 - `delivery-control.json` and `control.lock`
   ([delivery control](#desired-and-observed-delivery-control)).
-- `runner.log` (the app runner's log) and `resources.log` (a load and gate container sample every
-  30 minutes).
+- `runner.log`: the app runner's log. At startup its `bus: scheduled` line names the cron
+  expression, the time zone, the deployment route and the next scheduled delivery.
 
 For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and attempt.
 The runner records the observed hosted deployment by workflow run, attempt and job. Terminal
@@ -50,10 +50,9 @@ record can refer to its original gate worktree or to `deploy/payloads/<sha256>/`
 refuses to deploy it and preserves those inputs until the operator clears the record or a gated
 push supersedes it.
 
-The gate's npm cache is the Docker volume `delivery-kit-npm-<id>`.
-
-Each new gate log attempt has a sibling `attempt.<id>.json` receipt under
-`gate-logs/gate-<short-sha>/`. It records the app runner, full SHA, scheduled time
+Each new gate log attempt is a directory `gate-logs/gate-<short-sha>/attempt.<id>/` holding
+`commit.sha` and one `<n>.log` per gate command, with a sibling `attempt.<id>.json` receipt.
+The receipt records the app runner, full SHA, scheduled time
 or ad hoc request (`association` is `{scheduledAt}` with the scheduled epoch or
 `{requestKey}`), gate outcome, and any live log payload. After a verified pass,
 the gate's output has been consumed and the runner removes its exact log directory.

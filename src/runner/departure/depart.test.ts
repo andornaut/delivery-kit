@@ -11,9 +11,9 @@ import {
   commitFile,
   type ContextParts,
   fakeExec,
-  gateDocker,
   githubDeployment,
   gitSync,
+  hostGate,
   makeApp,
   manualClock,
   mergeFastForward,
@@ -30,6 +30,8 @@ function originMain(test: TestApp): string {
   return gitSync(test.origin, "rev-parse", "main");
 }
 
+const FIRST_STEP = "test -f README.md";
+
 function setup(
   mode: "none" | "cloudflare" = "none",
   parts: Pick<ContextParts, "clock" | "load"> = {},
@@ -37,29 +39,27 @@ function setup(
   const test = makeApp((config) => {
     (config.deploy as Record<string, unknown>).mode = mode;
     delete (config.deploy as Record<string, unknown>).skipPattern;
-    if (mode === "cloudflare" && Array.isArray(config.gate?.steps)) {
-      config.gate.steps.push({ name: "build", run: "npm run build" });
-    }
   });
   const events = recordingEvents();
   const started: string[] = [];
   const failGate = { value: false };
-  const dockerDown = { value: false };
+  /** A gate command that leaves an untracked file, so verification discards the gate. */
+  const strayFile = { value: false };
   const github = { sha: "", conclusion: "success" };
-  const exec = fakeExec((spec) => {
-    if (spec.command === "gh") {
-      return githubDeployment(spec, test.config.git.github, github.sha, github.conclusion);
+  const gate = hostGate((spec) => {
+    if (failGate.value) {
+      return { status: 1, stderr: "", stdout: "" };
     }
-    if (dockerDown.value && spec.command === "docker" && spec.args[0] === "create") {
-      return { status: 1, stderr: "Cannot connect to the Docker daemon\n", stdout: "" };
+    if (strayFile.value && spec.cwd !== undefined) {
+      writeFileSync(join(spec.cwd, "stray.txt"), "left behind\n");
     }
-    return gateDocker({
-      gate: () =>
-        failGate.value
-          ? { status: 1, stderr: "", stdout: "lint FAIL\n" }
-          : { status: 0, stderr: "", stdout: "lint ok\n" },
-    })(spec);
+    return undefined;
   });
+  const exec = fakeExec((spec) =>
+    spec.command === "gh"
+      ? githubDeployment(spec, test.config.git.github, github.sha, github.conclusion)
+      : gate(spec),
+  );
   const context = testContext(test, {
     ...parts,
     events,
@@ -67,8 +67,10 @@ function setup(
     startCi: (sha) => started.push(sha),
   });
   const kinds = (): string[] => events.list.map(([kind]) => kind);
-  const creates = (): number => exec.calls.filter((call) => call.args[0] === "create").length;
-  return { context, creates, dockerDown, events, exec, failGate, github, kinds, started, test };
+  /** Gate runs: calls of the first gate command. */
+  const gates = (): number =>
+    exec.calls.filter((call) => call.command === "sh" && call.args[1] === FIRST_STEP).length;
+  return { context, gates, events, exec, failGate, github, kinds, started, strayFile, test };
 }
 
 function ciStatus(test: TestApp, sha: string, value: string): void {
@@ -79,7 +81,7 @@ function ciStatus(test: TestApp, sha: string, value: string): void {
 
 describe("trunk-based departures", () => {
   it("blocks a Cloudflare deployment on another branch before creating its gate", async () => {
-    const { context, creates, events, test } = setup("cloudflare");
+    const { context, events, gates, test } = setup("cloudflare");
     const previous = originMain(test);
     const head = mergeFastForward(test, "feature");
     gitSync(test.app.repo, "branch", "release", head);
@@ -90,7 +92,7 @@ describe("trunk-based departures", () => {
         config: { ...context.config, git: { ...context.config.git, main: "release" } },
       }),
     ).toBe(1);
-    expect(creates()).toBe(0);
+    expect(gates()).toBe(0);
     expect(originMain(test)).toBe(previous);
     expect(events.list.find(([kind]) => kind === "blocked-gate")?.[2]).toContain(
       "hosted Cloudflare delivery requires refs/heads/main",
@@ -100,13 +102,13 @@ describe("trunk-based departures", () => {
   it("gates and pushes a fast-forward main HEAD, then watches its CI", async () => {
     const { context, events, exec, kinds, started, test } = setup();
     const head = mergeFastForward(test, "feature");
-    const capturesAtCreate: (typeof events.list)[number][] = [];
+    const capturesAtGate: (typeof events.list)[number][] = [];
     expect(
       await depart({
         ...context,
         exec: (spec) => {
-          if (spec.command === "docker" && spec.args[0] === "create") {
-            capturesAtCreate.push(...events.list.filter(([kind]) => kind === "attempt-captured"));
+          if (spec.command === "sh" && spec.args[1] === FIRST_STEP) {
+            capturesAtGate.push(...events.list.filter(([kind]) => kind === "attempt-captured"));
           }
           return exec(spec);
         },
@@ -122,7 +124,7 @@ describe("trunk-based departures", () => {
       "push",
       "deploy_disabled",
     ]);
-    expect(capturesAtCreate).toEqual([
+    expect(capturesAtGate).toEqual([
       [
         "attempt-captured",
         events.list.find(([kind]) => kind === "attempt")?.[1],
@@ -130,17 +132,15 @@ describe("trunk-based departures", () => {
         head,
       ],
     ]);
-    const create = exec.calls.find((call) => call.args[0] === "create")?.args ?? [];
-    expect(create[2]).toBe(`delivery-kit-gate-archies-dog-walks-${head.slice(0, 12)}`);
-    expect(create).toContainEqual(
-      expect.stringMatching(
-        /type=bind,src=.*delivery-gate-identity-.*\/copied,dst=\/src,readonly/u,
-      ),
-    );
-    expect(create).not.toContain(
-      `type=bind,src=${join(test.app.busDir, `gate-${head}`)},dst=/src,readonly`,
-    );
-    expect(exec.calls.at(-1)?.args).toEqual(["rm", "--force", create[2]]);
+    // Each gate command ran in order with sh -c in the exact-commit worktree.
+    const work = join(test.app.busDir, `gate-${head}`);
+    expect(
+      exec.calls.filter((call) => call.command === "sh").map((call) => [call.args, call.cwd]),
+    ).toEqual(context.config.gate.map((command) => [["-c", command], work]));
+    expect(context.lines.filter((line) => line.endsWith(" passed"))).toEqual([
+      expect.stringMatching(/ {2}step 1 \(test -f README\.md\) passed$/u),
+      expect.stringMatching(/ {2}step 2 \(echo checked\) passed$/u),
+    ]);
     // The gate worktree was detached at HEAD and is gone after a push with no deployment.
     expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
     expect(gitSync(test.repo, "worktree", "list", "--porcelain")).not.toContain("gate-");
@@ -173,56 +173,60 @@ describe("trunk-based departures", () => {
   });
 
   it("does not depart a HEAD that already equals the remote main", async () => {
-    const { context, creates, events } = setup();
+    const { context, events, gates } = setup();
     expect(await depart(context)).toBe(0);
-    expect(creates()).toBe(0);
+    expect(gates()).toBe(0);
     expect(events.list).toEqual([]);
     expect(context.lines.at(-1)).toContain("nothing new on main; no delivery.");
   });
 
   it("records a failed gate, never re-gates it and departs the fix merged next", async () => {
-    const { context, creates, events, failGate, kinds, test } = setup();
+    const { context, events, failGate, gates, kinds, test } = setup();
     const before = originMain(test);
     const broken = mergeFastForward(test, "broken");
     failGate.value = true;
     expect(await depart(context)).toBe(1);
     expect(originMain(test)).toBe(before);
-    expect(readFileSync(join(test.app.busDir, "gate-failed", broken), "utf8")).toContain(
-      "full-gate",
+    expect(readFileSync(join(test.app.busDir, "gate-failed", broken), "utf8")).toMatch(
+      /\nfull-gate\nstep 1 \(test -f README\.md\) exited 1\n$/u,
     );
     expect(kinds()).toContain("blocked-full-gate");
     const report = events.list.find(([kind]) => kind === "blocked-full-gate")?.[2] ?? "";
+    expect(report).toContain(
+      `the gate failed for main ${broken}: step 1 (test -f README.md) exited 1; main stays ` +
+        "unpushed and this SHA is not gated again",
+    );
     expect(report).toContain("a fix merged on main is required");
     expect(report).not.toContain("operator fix");
     failGate.value = false;
     expect(await depart(context)).toBe(0);
-    expect(creates()).toBe(1);
+    expect(gates()).toBe(1);
     const fixed = mergeFastForward(test, "fix");
     expect(await depart(context)).toBe(0);
     expect(originMain(test)).toBe(fixed);
     expect(gitSync(test.repo, "merge-base", "--is-ancestor", broken, fixed)).toBe("");
   });
 
-  it("reports an unavailable Docker as blocked-gate, records nothing and gates again next time", async () => {
-    const { context, creates, dockerDown, events, test } = setup();
+  it("discards a gate that changes the worktree, records nothing and gates again next time", async () => {
+    const { context, events, gates, strayFile, test } = setup();
     const head = mergeFastForward(test, "feature");
-    dockerDown.value = true;
+    strayFile.value = true;
     expect(await depart(context)).toBe(1);
     expect(existsSync(join(test.app.busDir, "gate-failed"))).toBe(false);
     expect(events.list.at(-1)).toEqual([
       "blocked-gate",
       expect.any(String),
-      expect.stringContaining("Cannot connect to the Docker daemon"),
+      expect.stringContaining("Git status or reported-file fingerprints changed during checks"),
     ]);
     expect(events.list.at(-1)?.[2]).toMatch(/the next delivery gates it again\.$/);
-    dockerDown.value = false;
+    strayFile.value = false;
     expect(await depart(context)).toBe(0);
-    expect(creates()).toBe(2);
+    expect(gates()).toBe(2);
     expect(originMain(test)).toBe(head);
   });
 
   it("emits no capture when gate snapshot verification fails", async () => {
-    const { context, creates, exec, kinds, test } = setup();
+    const { context, exec, gates, kinds, test } = setup();
     const head = mergeFastForward(test, "feature");
     const work = join(test.app.busDir, `gate-${head}`);
     expect(
@@ -238,7 +242,7 @@ describe("trunk-based departures", () => {
       }),
     ).toBe(1);
     expect(kinds()).toEqual(["attempt", "blocked-gate"]);
-    expect(creates()).toBe(0);
+    expect(gates()).toBe(0);
   });
 
   it("reports a non-fast-forward rejection and pushes nothing", async () => {
@@ -396,7 +400,7 @@ function mergeDocs(test: TestApp, name: string): string {
 
 describe("docs-only departures", () => {
   it("pushes a range under docs/ without a gate, watches CI and never deploys", async () => {
-    const { context, creates, events, exec, kinds, started, test } = setup("cloudflare");
+    const { context, events, exec, gates, kinds, started, test } = setup("cloudflare");
     mergeDocs(test, "guide");
     const head = mergeDocs(test, "notes");
     const capturesAtPush: (typeof events.list)[number][] = [];
@@ -411,7 +415,7 @@ describe("docs-only departures", () => {
         },
       }),
     ).toBe(0);
-    expect(creates()).toBe(0);
+    expect(gates()).toBe(0);
     expect(originMain(test)).toBe(head);
     expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
     expect(started).toEqual([head]);
@@ -441,23 +445,23 @@ describe("docs-only departures", () => {
   });
 
   it("gates a range that also changes a path outside docs/", async () => {
-    const { context, creates, kinds, test } = setup();
+    const { context, gates, kinds, test } = setup();
     mergeDocs(test, "guide");
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
-    expect(creates()).toBe(1);
+    expect(gates()).toBe(1);
     expect(originMain(test)).toBe(head);
     expect(kinds()).not.toContain("gate_skipped");
   });
 
   it("gates a docs-only range while an earlier deployment is pending, superseding it", async () => {
-    const { context, creates, kinds, test } = setup("cloudflare");
+    const { context, gates, kinds, test } = setup("cloudflare");
     const feature = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     expect(readFileSync(context.paths.deployPending, "utf8")).toContain(feature);
     const head = mergeDocs(test, "guide");
     expect(await depart(context)).toBe(0);
-    expect(creates()).toBe(2);
+    expect(gates()).toBe(2);
     expect(kinds()).not.toContain("gate_skipped");
     expect(readPending(context.paths)?.sha).toBe(head);
   });
@@ -474,12 +478,12 @@ describe("departures at high load", () => {
       checks.push(clock.time - SLOT);
       return clock.time < SLOT + 5 * 60 ? 30 : 1;
     };
-    const { context, creates, kinds, started, test } = setup("none", { clock, load });
+    const { context, gates, kinds, started, test } = setup("none", { clock, load });
     const head = mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(0);
     expect(checks).toEqual([0, 60, 120, 180, 240, 300]);
     expect(originMain(test)).toBe(head);
-    expect(creates()).toBe(1);
+    expect(gates()).toBe(1);
     expect(started).toEqual([head]);
     expect(kinds()).toEqual([
       "attempt",
@@ -501,14 +505,14 @@ describe("departures at high load", () => {
       checks += 1;
       return 30;
     };
-    const { context, creates, events, kinds, test } = setup("none", { clock, load });
+    const { context, events, gates, kinds, test } = setup("none", { clock, load });
     const before = originMain(test);
     mergeFastForward(test, "feature");
     expect(await depart(context)).toBe(1);
     expect(clock.time).toBe(SLOT + LOAD_WAIT_SECONDS);
     expect(checks).toBe(LOAD_WAIT_SECONDS / LOAD_RECHECK_SECONDS + 1);
     expect(originMain(test)).toBe(before);
-    expect(creates()).toBe(0);
+    expect(gates()).toBe(0);
     expect(kinds()).toEqual(["attempt", "blocked-load"]);
     expect(context.lines).toContain(
       "2027-01-15 03:00 EST bus: blocked at load: load at or above 24; main retained",
@@ -528,13 +532,13 @@ describe("departures at high load", () => {
       }
       return 30;
     };
-    const { context, creates, kinds, test } = setup("none", { clock, load });
+    const { context, gates, kinds, test } = setup("none", { clock, load });
     const before = originMain(test);
     mergeFastForward(test, "feature");
     expect(await depart(context, { signal: shutdown.signal })).toBe(1);
     expect(clock.time).toBe(SLOT + 2 * 60);
     expect(originMain(test)).toBe(before);
-    expect(creates()).toBe(0);
+    expect(gates()).toBe(0);
     expect(kinds()).toEqual(["attempt"]);
     expect(context.lines).toContain(
       "2027-01-15 03:00 EST bus: delivery stopped by shutdown " +
@@ -556,8 +560,17 @@ describe("deployment after CI", () => {
       sha: head,
     });
     expect(exec.calls.some((call) => call.command === "gh")).toBe(false);
-    expect(exec.calls.some((call) => call.args.at(-1)?.includes("npm run build"))).toBe(false);
     expect(existsSync(join(context.paths.dir, `gate-${head}`))).toBe(false);
+  });
+
+  it("runs every gate command for a Cloudflare delivery, a build included", async () => {
+    const { context, exec, test } = setup("cloudflare");
+    mergeFastForward(test, "feature");
+    const gate = ["echo build", "echo test"];
+    expect(await depart({ ...context, config: { ...context.config, gate } })).toBe(0);
+    expect(exec.calls.filter((call) => call.command === "sh").map((call) => call.args[1])).toEqual(
+      gate,
+    );
   });
 
   it("retains a pushed deployment while GitHub has not reported a matching run", async () => {
@@ -625,7 +638,7 @@ describe("deployment after CI", () => {
 describe("shutdown", () => {
   function interruptible(test: TestApp, when: (spec: ExecSpec) => boolean, result: ExecResult) {
     const events = recordingEvents();
-    const base = fakeExec(gateDocker());
+    const base = fakeExec(hostGate());
     const exec: Exec = (spec) => (when(spec) ? Promise.resolve(result) : base(spec));
     return { context: testContext(test, { events, exec }), events };
   }
@@ -662,7 +675,7 @@ describe("shutdown", () => {
   });
 
   it("blocks a timed-out ls-remote before capturing an attempt, gating, or pushing", async () => {
-    const { context, creates, events, exec, test } = setup();
+    const { context, events, exec, gates, test } = setup();
     const before = originMain(test);
     mergeFastForward(test, "feature");
     const shutdown = new AbortController();
@@ -689,7 +702,7 @@ describe("shutdown", () => {
     ]);
     expect(events.list.map(([kind]) => kind)).toEqual(["blocked-fetch"]);
     expect(events.list[0]?.[2]).toContain(timedOut.stderr);
-    expect(creates()).toBe(0);
+    expect(gates()).toBe(0);
     expect(calls.some((spec) => spec.command === "git" && spec.args.includes("push"))).toBe(false);
     expect(originMain(test)).toBe(before);
   });
@@ -697,7 +710,7 @@ describe("shutdown", () => {
   it("records no gate failure when the shutdown signal stops the gate", async () => {
     const test = makeApp();
     const head = mergeFastForward(test, "feature");
-    const gate = (spec: ExecSpec): boolean => spec.args.at(-1)?.startsWith("set -e") === true;
+    const gate = (spec: ExecSpec): boolean => spec.command === "sh";
     const { context, events } = interruptible(test, gate, killed);
     expect(await depart(context)).toBe(1);
     expect(existsSync(join(test.app.busDir, "gate-failed", head))).toBe(false);
@@ -730,11 +743,11 @@ describe("unexpected departure errors", () => {
 
 describe("forbidden tracked paths", () => {
   it("records the refusal against its SHA, names the path and waits for main to move", async () => {
-    const { context, creates, events, test } = setup();
+    const { context, events, gates, test } = setup();
     const before = originMain(test);
     const head = mergeFastForward(test, "settings", ".env");
     expect(await depart(context)).toBe(1);
-    expect(creates()).toBe(0);
+    expect(gates()).toBe(0);
     expect(originMain(test)).toBe(before);
     expect(readFileSync(join(test.app.busDir, "gate-failed", head), "utf8")).toContain(
       "forbidden tracked path: .env",
@@ -744,7 +757,7 @@ describe("forbidden tracked paths", () => {
     expect(events.list.at(-1)?.[2]).toMatch(/a fix merged on main is required\.$/);
     const count = events.list.length;
     expect(await depart(context)).toBe(0);
-    expect(creates()).toBe(0);
+    expect(gates()).toBe(0);
     expect(events.list.slice(count)).toEqual([]);
   });
 });

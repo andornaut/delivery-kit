@@ -2,15 +2,8 @@
   "schema": 1,
   "app": "catalog",
   "schedule": { "cron": "0 * * * *" },
-  "gate": {
-    "image": "node:24.21.0",
-    "install": "npm ci",
-    "steps": [
-      { "name": "typecheck", "run": "npm run typecheck" },
-      { "name": "startup-smoke", "run": "npm run test:smoke" }
-    ]
-  },
-  "resources": { "cpus": 4, "loadLimit": 24, "memoryMiB": 4096 },
+  "gate": ["make typecheck", "make test-smoke"],
+  "resources": { "loadLimit": 24 },
   "ci": {
     "requiredNames": ["AI attributions", "Changes", "Lint", "Test"],
     "pollSeconds": 60,

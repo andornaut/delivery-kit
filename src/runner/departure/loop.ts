@@ -1,6 +1,6 @@
 import { cronOf } from "../../lib/cron.ts";
 import { ensureDir, truncate, writeLines } from "../../lib/files.ts";
-import { untilNext } from "../../lib/time.ts";
+import { stamp, untilNext } from "../../lib/time.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endDeliveryWork } from "../session.ts";
 import { depart, reportDepartureError } from "./depart.ts";
@@ -72,11 +72,15 @@ export async function departureLoop(
   const { timezone } = context;
   const store = requestStore(context);
   ensureDir(paths.dir);
-  context.log(`bus: scheduled ${cron.text} (${timezone}), deployment route ${config.deploy.mode}`);
   truncate(paths.activeDeparture);
   try {
     await recoverRequests(store);
     let next = context.clock.now() + untilNext(timezone, cron, context.clock.now());
+    // Logged after the first clock reading: the contract harness waits for this line.
+    context.log(
+      `bus: scheduled ${cron.text} (${timezone}), deployment route ${config.deploy.mode}; ` +
+        `next delivery at ${stamp(timezone, next)}`,
+    );
     // A failed request is not retried before the next scheduled slot.
     let requestsFrom = 0;
     while (!signal.aborted) {

@@ -9,9 +9,9 @@ import { ciStatusFile } from "../state/paths.ts";
 import { receiptStem } from "../state/request-receipts.ts";
 import {
   fakeExec,
-  gateDocker,
   githubDeployment,
   gitSync,
+  hostGate,
   makeApp,
   manualClock,
   mergeFastForward,
@@ -86,7 +86,7 @@ describe("delivery admission", () => {
     });
     const head = mergeFastForward(test, "feature");
     unlinkSync(join(test.app.busDir, "delivery-control.json"));
-    const context = testContext(test, { exec: fakeExec(gateDocker()) });
+    const context = testContext(test, { exec: fakeExec(hostGate()) });
     expect(await depart(context)).toBe(0);
     expect(gitSync(test.origin, "rev-parse", "main")).toBe(head);
     expect(readDeliveryControl({ dir: test.app.busDir }).desired).toMatchObject({
@@ -101,14 +101,14 @@ describe("delivery admission", () => {
       config.deploy!.mode = "none";
     });
     const head = mergeFastForward(test, "feature");
-    const docker = gateDocker();
+    const gate = hostGate();
     let paused = false;
     const exec = fakeExec((spec) => {
-      if (spec.command === "docker" && spec.args[0] === "create") {
+      if (spec.command === "sh" && !paused) {
         desired(test.app.busDir, "paused");
         paused = true;
       }
-      return docker(spec);
+      return gate(spec);
     });
     const context = testContext(test, { exec });
     expect(await depart(context)).toBe(0);
@@ -146,7 +146,7 @@ describe("paused resident runner", () => {
       config.deploy!.mode = "none";
     });
     const head = mergeFastForward(test, "feature");
-    const context = testContext(test, { exec: fakeExec(gateDocker()) });
+    const context = testContext(test, { exec: fakeExec(hostGate()) });
     await captureRequest(requestStore(context), "race");
     vi.mocked(claimRequest).mockImplementationOnce(async (store) => {
       const record = readDeliveryControl({ dir: test.app.busDir });
@@ -183,7 +183,7 @@ describe("paused resident runner", () => {
     const head = mergeFastForward(test, "feature");
     desired(test.app.busDir, "paused");
     const clock = manualClock(Date.UTC(2026, 10, 9, 21, 19, 55) / 1000);
-    const exec = fakeExec(gateDocker());
+    const exec = fakeExec(hostGate());
     const events = recordingEvents();
     const context = testContext(test, { clock, events, exec });
     await captureRequest(requestStore(context), "pending");
@@ -198,9 +198,7 @@ describe("paused resident runner", () => {
         // eslint-disable-next-line no-await-in-loop
         await until(() => clock.now() > start + 4000);
         expect(readFileSync(path, "utf8")).toBe(initial);
-        expect(
-          exec.calls.some((call) => call.command === "docker" && call.args[0] === "create"),
-        ).toBe(false);
+        expect(exec.calls.some((call) => call.command === "sh")).toBe(false);
       } finally {
         stop.abort();
         // eslint-disable-next-line no-await-in-loop
@@ -303,9 +301,9 @@ describe("paused resident runner", () => {
       delete config.deploy!.skipPattern;
     });
     const head = mergeFastForward(test, "feature");
-    const docker = gateDocker();
+    const gate = hostGate();
     const exec = fakeExec((spec) =>
-      spec.command === "gh" ? githubDeployment(spec, test.config.git.github, head) : docker(spec),
+      spec.command === "gh" ? githubDeployment(spec, test.config.git.github, head) : gate(spec),
     );
     const context = testContext(test, { exec });
     expect(await depart(context)).toBe(0);
@@ -325,7 +323,7 @@ describe("departure errors", () => {
     });
     const head = mergeFastForward(test, "feature");
     const events = recordingEvents();
-    const context = testContext(test, { events, exec: fakeExec(gateDocker()) });
+    const context = testContext(test, { events, exec: fakeExec(hostGate()) });
     await captureRequest(requestStore(context), "r1");
     vi.mocked(claimRequest).mockRejectedValueOnce(new Error("receipt store unavailable"));
     const receipt = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);

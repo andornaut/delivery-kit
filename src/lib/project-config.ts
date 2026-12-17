@@ -19,11 +19,6 @@ import {
 } from "./validate.ts";
 import { isRecord } from "./values.ts";
 
-export interface GateStep {
-  readonly name: string;
-  readonly run: string;
-}
-
 type DeployMode = "cloudflare" | "none";
 
 /** The settings delivery-kit.json holds. */
@@ -35,19 +30,9 @@ export interface ProjectSettings {
     /** A 5-field cron expression of scheduled deliveries, in system local time. */
     readonly cron: string;
   };
-  /**
-   * Any image and any install command: a Node-only image with `npm ci` is as valid as any other.
-   * An empty install skips the install step; empty steps run a gate with no checks.
-   */
-  readonly gate: {
-    readonly image: string;
-    readonly install: string;
-    readonly steps: readonly GateStep[];
-  };
+  /** The gate commands, each run in order with `sh -c` in the exact-commit worktree. */
+  readonly gate: readonly string[];
   readonly resources: {
-    readonly cpus: number;
-    /** Required gate memory limit in MiB, from 6 through 8192. */
-    readonly memoryMiB: number;
     /** Deliveries start only below this one-minute load; 0 holds every delivery. */
     readonly loadLimit: number;
   };
@@ -64,22 +49,17 @@ export interface ProjectConfig extends ProjectSettings {
   readonly git: GitSettings;
 }
 
-/** Configuration ceilings for gate execution and one-minute load admission. */
-const RESOURCE_LIMITS = { cpus: 4, loadLimit: 30, memoryMiB: 8192 } as const;
+/** The highest one-minute load limit. */
+const MAX_LOAD_LIMIT = 30;
 
 /** An app ID: lowercase letters, digits and hyphens, 1 to 64 characters. */
 export const APP_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
-const STEP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const CHECK_NAME_PATTERN = /^[^|]{1,128}$/;
-const IMAGE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,255}$/;
 // An inline assignment of secret-like material in a command, such as `TOKEN=x npm ci`.
 const INLINE_SECRET_PATTERN =
   /(^|\s)[A-Za-z_]*(SECRET|TOKEN|PASSW|API_?KEY|CREDENTIAL)[A-Za-z_]*=/i;
 
-function checkCommand(issues: Issues, at: string, value: unknown, allowEmpty = false): void {
-  if (allowEmpty && value === "") {
-    return;
-  }
+function checkCommand(issues: Issues, at: string, value: unknown): void {
   if (checkString(issues, at, null, value) && INLINE_SECRET_PATTERN.test(value)) {
     issues.add(
       at,
@@ -115,52 +95,37 @@ function checkSchedule(issues: Issues, value: unknown): void {
   }
 }
 
+const GATE_POINTER =
+  'replaced by an array of commands in Delivery Kit 17, such as ["make lint", "make test"]; ' +
+  "image, install and step names are gone";
+
 function checkGate(issues: Issues, value: unknown): void {
-  if (!checkObject(issues, "/gate", { required: ["image", "install", "steps"] }, value)) {
+  if (isRecord(value)) {
+    issues.add("/gate", GATE_POINTER);
     return;
   }
-  checkName(issues, "/gate/image", IMAGE_PATTERN, value.image);
-  checkCommand(issues, "/gate/install", value.install, true);
-  if (!checkArray(issues, "/gate/steps", {}, value.steps)) {
-    return;
+  if (checkArray(issues, "/gate", { nonEmpty: true }, value)) {
+    value.forEach((command, index) => checkCommand(issues, `/gate/${index}`, command));
   }
-  const names = new Set<string>();
-  value.steps.forEach((step, index) => {
-    const at = `/gate/steps/${index}`;
-    if (checkObject(issues, at, { required: ["name", "run"] }, step)) {
-      if (checkString(issues, `${at}/name`, STEP_NAME_PATTERN, step.name)) {
-        if (names.has(step.name)) {
-          issues.add(`${at}/name`, "duplicates an earlier step name");
-        }
-        names.add(step.name);
-      }
-      checkCommand(issues, `${at}/run`, step.run);
-    }
-  });
 }
 
+const CONTAINER_POINTER =
+  "removed in Delivery Kit 17 with the gate container; the gate commands provide any isolation";
+
 function checkResources(issues: Issues, value: unknown): void {
-  if (!checkObject(issues, "/resources", { required: ["cpus", "loadLimit", "memoryMiB"] }, value)) {
+  // A removed key gets a pointer instead of an unknown-key report.
+  const removed = ["cpus", "memoryMiB"].filter(
+    (key) => isRecord(value) && Object.hasOwn(value, key),
+  );
+  for (const key of removed) {
+    issues.add(`/resources/${key}`, CONTAINER_POINTER);
+  }
+  if (!checkObject(issues, "/resources", { optional: removed, required: ["loadLimit"] }, value)) {
     return;
   }
-  checkInteger(issues, "/resources/cpus", { max: RESOURCE_LIMITS.cpus, min: 1 }, value.cpus);
-  checkInteger(
-    issues,
-    "/resources/memoryMiB",
-    { max: RESOURCE_LIMITS.memoryMiB, min: 6 },
-    value.memoryMiB,
-  );
   const load = value.loadLimit;
-  if (
-    typeof load !== "number" ||
-    !Number.isFinite(load) ||
-    load < 0 ||
-    load > RESOURCE_LIMITS.loadLimit
-  ) {
-    issues.add(
-      "/resources/loadLimit",
-      `must be a number from 0 through ${RESOURCE_LIMITS.loadLimit}`,
-    );
+  if (typeof load !== "number" || !Number.isFinite(load) || load < 0 || load > MAX_LOAD_LIMIT) {
+    issues.add("/resources/loadLimit", `must be a number from 0 through ${MAX_LOAD_LIMIT}`);
   }
 }
 
