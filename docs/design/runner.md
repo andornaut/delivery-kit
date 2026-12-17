@@ -86,3 +86,4 @@ and the contract suite exercises the installed CLI.
 | dk-0112 | Use workspace access for routine delivery operations                               | [dk-0112.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0112.md) |
 | dk-0113 | Retire selected Delivery Kit admission                                             | [dk-0113.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0113.md) |
 | dk-0114 | Support same-checkout standalone Coordination Kit delivery                         | [dk-0114.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0114.md) |
+| dk-0121 | Report runner failures and tighten the command surface                             | [dk-0121.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0121.md) |
