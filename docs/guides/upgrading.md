@@ -66,8 +66,10 @@ Delivery Kit 15 writes no migration. Move each root by hand while its runners ar
 
 1. Drain each runner with the installed Delivery Kit 14: `runner stop --app ID`.
 2. Install Coordination Kit 20 and Delivery Kit 15 at the Coordination Kit root and run
-   `npm ci`. Remove the Delivery Kit pin from each app checkout. Confirm `role list` reports
-   each app ID with its checkout path.
+   `npm ci`. Remove each app checkout's Delivery Kit runner pin; the runner never reads it. An
+   app that imports `@andornaut/delivery-kit/build/source-identity` keeps a library-only pin,
+   preferably on the same release. Confirm `role list` reports each app ID with its checkout
+   path.
 3. In each app's `delivery-kit.json`, add `"app"` (the app ID) and `"name"` (the display name
    from `apps.<id>.name`), and remove `schedule.timezone` if present: scheduled minutes use the
    system time zone, and the key fails `check` as removed. Rename `schedule.departures` to
