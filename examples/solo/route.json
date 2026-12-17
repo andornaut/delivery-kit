@@ -1,7 +1,0 @@
-{
-  "schema": 3,
-  "state": "active",
-  "host": "reports",
-  "recipient": "operator",
-  "targets": []
-}

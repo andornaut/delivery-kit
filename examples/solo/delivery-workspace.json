@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "timezone": "UTC",
+  "apps": {
+    "reports": {
+      "name": "Reports",
+      "path": "."
+    }
+  }
+}

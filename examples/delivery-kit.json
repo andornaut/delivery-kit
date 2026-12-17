@@ -18,9 +18,6 @@
   },
   "deploy": { "mode": "cloudflare", "skipPattern": "\\.md$" },
   "reports": {
-    "project": "Catalog",
-    "scheduledTicks": true,
-    "recipient": "coordinator",
-    "workerParents": ["coordinator"]
+    "scheduledTicks": true
   }
 }
