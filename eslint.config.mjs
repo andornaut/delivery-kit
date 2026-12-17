@@ -97,7 +97,7 @@ const sourceLayers = {
 
 export default defineConfig(
   {
-    ignores: [".claude/", "node_modules/", "dist/"],
+    ignores: [".claude/", ".worktrees/", "node_modules/", "dist/"],
   },
   js.configs.recommended,
   ts.configs.recommended,
