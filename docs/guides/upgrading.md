@@ -6,11 +6,11 @@ leave behind.
 ## Install and pin
 
 The root runner uses the Delivery Kit installed at the Coordination Kit root; apps do not pin
-it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For [Delivery Kit 16.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v16.0.0),
+it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For [Delivery Kit 17.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v17.0.0),
 use Node.js 24.24.0 or later and install the release asset.
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v16.0.0/delivery-kit-16.0.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v17.0.0/delivery-kit-17.0.0.tgz
 ```
 
 Install Coordination Kit 20 at the same root. Delivery Kit 15 requires it to list the apps and
@@ -21,14 +21,14 @@ runner while every app is idle. Keep each app's bus and control state in place.
 
 ### Install Delivery Kit without npm
 
-From the Coordination Kit root, use Node.js 24.24.0 or later and keep `node_modules/` ignored. This example installs the [Delivery Kit 16.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v16.0.0)
+From the Coordination Kit root, use Node.js 24.24.0 or later and keep `node_modules/` ignored. This example installs the [Delivery Kit 17.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v17.0.0)
 into a fresh package directory. Retain the version, SHA-256 and source commit
 as the install pin.
 
 ```bash
 (
   set -eu
-  dk_version=16.0.0
+  dk_version=17.0.0
   dk_tmp=$(mktemp -d)
   trap 'rm -r -- "$dk_tmp"' EXIT
   dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
