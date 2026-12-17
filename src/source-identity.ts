@@ -83,7 +83,7 @@ function safePath(path: string): void {
         ) &&
         !/^claude(?:\.local)?\.md$/iu.test(part) &&
         !/\.(?:pem|key|p12|pfx|jks|keystore|crt|cer)$/iu.test(part),
-      "forbidden tracked path",
+      `forbidden tracked path: ${path}`,
     );
   }
 }

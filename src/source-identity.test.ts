@@ -243,7 +243,7 @@ describe("isolated source identity", () => {
           expectedCommit: command(test.sourceRoot, "rev-parse", "HEAD"),
           approvedPaths: [...test.approvedPaths, path],
         }),
-      ).toThrow("forbidden tracked path");
+      ).toThrow(`forbidden tracked path: ${path}`);
       expect(interception.blobs).toBe(0);
       expect(interception.packs).toBe(0);
       expect(existsSync(test.artifactDir)).toBe(false);
