@@ -52,7 +52,7 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
     true,
     true,
   ]);
-  expect(JSON.parse(readFileSync(paths.identity, "utf8"))).toMatchObject({
+  expect(JSON.parse(readFileSync(paths.runnerJson, "utf8"))).toMatchObject({
     config: null,
     pid: process.pid,
     state_dir: paths.dir,

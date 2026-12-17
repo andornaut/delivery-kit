@@ -68,7 +68,7 @@ suite("messages", () => {
       await runner.stop();
     }
     const event = ws.events().find((row) => row.type === "runner.started")!;
-    const identity = ws.readJson("runner.identity.json");
+    const identity = ws.readJson("runner.json");
     expect([event.appId, event.kind, event.key, event.status, event.sha]).toEqual([
       ws.app,
       "runner",
@@ -365,9 +365,9 @@ suite("messages", () => {
             // Already gone.
           }
         }
-        if (ws.exists("runner.identity.json")) {
+        if (ws.exists("runner.json")) {
           try {
-            process.kill(Number(ws.readJson("runner.identity.json").pid), "SIGKILL");
+            process.kill(Number(ws.readJson("runner.json").pid), "SIGKILL");
           } catch {
             // Already gone.
           }

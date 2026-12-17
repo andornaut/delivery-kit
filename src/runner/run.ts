@@ -9,7 +9,7 @@ import { ensureDir, readText } from "../lib/files.ts";
 import { holdLock, LockBusy, type LockHandle } from "../lib/lock.ts";
 import { readIdentity, recordIdentity } from "../state/identity.ts";
 import { type BusPaths, legacyOutboxIssue } from "../state/paths.ts";
-import { loadedIdentity, type PinIdentity, recordPin, toolRootOf } from "../state/pin.ts";
+import { loadedIdentity, type PinIdentity, toolRootOf } from "../state/pin.ts";
 import type { BusContext } from "./context.ts";
 import { departureLoop } from "./departure/loop.ts";
 import { observer } from "./observation/observer.ts";
@@ -26,7 +26,7 @@ interface RunnerOptions {
   readonly cliPath?: string;
   /** Stop new observation passes after the host seals an idle drain. */
   readonly allowObservation?: () => boolean;
-  /** Bind an in-process host to the exact resident after writing its identity and pin. */
+  /** Bind an in-process host to the exact resident after writing its runner record. */
   readonly onStarted?: (resident: ResidentIdentity) => void;
   readonly signal: AbortSignal;
 }
@@ -67,7 +67,7 @@ export function holdSingleton(paths: BusPaths, active: string): LockHandle[] {
   return held;
 }
 
-/** Hold the singleton locks, record identity and pin, then run until aborted. */
+/** Hold the singleton locks, write the runner record, then run until aborted. */
 export async function runRunner(
   options: RunnerOptions,
   makeContext: (startCi: (sha: string) => void, signal: AbortSignal) => BusContext,
@@ -94,6 +94,7 @@ export async function runRunner(
     let runnerToken: string | undefined;
     try {
       const identity = recordIdentity(context.paths, {
+        cliPath,
         cliSha256: loaded.cliSha256,
         config: context.app.configFile,
         pid: process.pid,
@@ -103,14 +104,9 @@ export async function runRunner(
       });
       runnerToken = typeof identity.token === "string" ? identity.token : undefined;
     } catch {
-      context.log("bus: runner identity record unavailable; status reports it unattested");
+      context.log("bus: runner record unavailable; status reports it unattested");
     }
     bindDeliveryRunner(context, runnerToken);
-    recordPin(
-      context.paths.runnerJson,
-      { cliPath, pid: process.pid, startedAt: context.clock.now() },
-      loaded,
-    );
     if (options.onStarted !== undefined) {
       if (runnerToken === undefined || signal.aborted) {
         throw new RunnerRefused("cannot bind the resident without a current runner identity");

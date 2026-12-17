@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
-import { loadedIdentity, packageIdentity, recordPin, toolRootOf } from "./pin.ts";
+import { loadedIdentity, packageIdentity, toolRootOf } from "./pin.ts";
 
 function install(version: string, source: string | null): string {
   const root = mkdtempSync(join(tmpdir(), "delivery-kit-package-"));
@@ -37,29 +37,5 @@ it("reads a package's version, CLI digest and source commit from disk", () => {
     cliSha256: null,
     sourceCommit: null,
     version: null,
-  });
-});
-
-it("records runner.json with the retired integrity field null", () => {
-  const root = install("15.0.0", null);
-  const file = join(root, "runner.json");
-  recordPin(
-    file,
-    { cliPath: "/cli.js", pid: 42, startedAt: 1_800_000_000 },
-    {
-      cliSha256: "a".repeat(64),
-      sourceCommit: null,
-      version: "15.0.0",
-    },
-  );
-  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
-    cliPath: "/cli.js",
-    cliSha256: "a".repeat(64),
-    coordinationKitVersion: null,
-    integrity: null,
-    pid: 42,
-    schema: 1,
-    startedAt: "2027-01-15T08:00:00.000Z",
-    version: "15.0.0",
   });
 });

@@ -145,8 +145,8 @@ in the root runner's environment. Both commands act on the root runner in `<root
 - `stop [--timeout SECONDS]` polls `status` (default timeout 900 s) until every app is idle and
   drained: no active delivery, deploy retry, CI watch or pending delivery request. It never waits
   for pending Coordination Kit messages. It then sends `SIGTERM` to the PID in the root
-  `runner.json`, but only while the root `runner.lock` holds the token `runner.identity.json`
-  records for that PID, so a recycled PID is never signalled. It waits up to 150 s for both root
+  `runner.json`, but only while the root `runner.lock` holds the token `runner.json` records for
+  that PID, so a recycled PID is never signalled. It waits up to 150 s for both root
   locks to be free and prints one JSON line `{schema, locksFree, method, pid, stopped}`, `method`
   being `signal` or `none`. It exits 0 when the root runner stopped with both locks free, or when
   none was running (`method` `none`, `pid` null). On a timeout, or when the PID does not hold the
@@ -183,10 +183,21 @@ Coordination Kit.
 
 ## Runner record
 
-At startup the root runner, and each app runner in its bus, writes `runner.json` with `schema`,
-`pid`, `startedAt`, `version`, `cliPath` and `cliSha256`, plus the retired fields
-`coordinationKitVersion` and `integrity`, which are always null. The runner reads no app pin:
-it runs only the package installed in the root.
+At startup, while holding its locks, the root runner, and each app runner in its bus, writes one
+record, `runner.json`, then writes its `token` into `runner.lock`:
+
+| Field                                 | Content                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------- |
+| `schema`                              | `2`.                                                                                  |
+| `pid`, `token`                        | The runner process and its instance token, `PID:STARTED_NS:UUID`.                     |
+| `started_at`, `started_ns`            | The start time in ISO seconds and in epoch nanoseconds.                               |
+| `version`, `source_commit`            | The loaded Delivery Kit version and its `SOURCE_COMMIT`, or null.                     |
+| `cli_path`, `cli_sha256`, `tool_root` | The loaded `dist/cli.js`, its SHA-256 at startup, and its package directory.          |
+| `config`, `config_sha256`             | The app's `delivery-kit.json` and its SHA-256 as loaded, or null for the root runner. |
+| `state_dir`                           | The directory that holds the record.                                                  |
+
+`status` attests the record only while `runner.lock` is held with its `token`. The runner reads
+no app pin: it runs only the package installed in the root.
 
 ## Recent delivery status
 
@@ -219,10 +230,9 @@ while CI or deployment for a newer push is pending or failed.
 
 - `installed` reads the package that runs the status command: its version, `SOURCE_COMMIT` and
   CLI digest. Missing, unreadable or invalid evidence is null.
-- `resident` uses the startup capture bound into the root `runner.identity.json`, including its
-  `cli_sha256`. It is `attested` only with the current identity token, both root locks held
-  and a valid startup digest. Otherwise its fields are null and `resident_status` is `unknown`.
-  Older identities without that digest stay unknown; `runner.json` is not an attestation source.
+- `resident` uses the startup capture in the root `runner.json`, including its `cli_sha256`.
+  It is `attested` only with the current identity token, both root locks held and a valid
+  startup digest. Otherwise its fields are null and `resident_status` is `unknown`.
 - Each comparison is `match`, `different` or `unknown` when either value is unavailable.
   Version and source are metadata claims. The digest compares the startup CLI bytes with the
   current installed CLI; hashing today's installed file cannot reconstruct the startup digest.

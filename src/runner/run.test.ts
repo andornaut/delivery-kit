@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -98,7 +98,7 @@ describe("runRunner", () => {
     }
   });
 
-  it("records identity and pin, serves a request and stops on abort", async () => {
+  it("records the runner, serves a request and stops on abort", async () => {
     const test = makeApp((config) => {
       (config.deploy as Record<string, unknown>).mode = "none";
     });
@@ -124,23 +124,20 @@ describe("runRunner", () => {
       state: "finished",
     });
     expect(started).toHaveLength(1);
-    expect(JSON.parse(readFileSync(context.paths.identity, "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(context.paths.runnerJson, "utf8"))).toMatchObject({
+      cli_path: expect.stringContaining("cli.js"),
       cli_sha256: createHash("sha256").update("loaded build").digest("hex"),
-      coordination_kit_version: null,
       pid: process.pid,
+      schema: 2,
     });
     expect(readTrimmed(context.paths.runnerLock)).toBe(
-      JSON.parse(readFileSync(context.paths.identity, "utf8")).token,
+      JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token,
     );
-    expect(JSON.parse(readFileSync(context.paths.runnerJson, "utf8"))).toMatchObject({
-      cliPath: expect.stringContaining("cli.js"),
-      cliSha256: JSON.parse(readFileSync(context.paths.identity, "utf8")).cli_sha256,
-      coordinationKitVersion: null,
-    });
+    expect(existsSync(context.paths.legacyIdentity)).toBe(false);
     expect(readFileSync(context.paths.activeDeparture, "utf8")).toBe("");
     expect(readFileSync(context.paths.resourcesLog, "utf8")).toContain("load average");
     expect(events.opens).toBe(1);
-    const token = JSON.parse(readFileSync(context.paths.identity, "utf8")).token as string;
+    const token = JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token as string;
     expect(events.starts).toEqual([
       [
         token,

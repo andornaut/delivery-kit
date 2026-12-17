@@ -10,8 +10,8 @@ Delivery Kit keeps all of its state in `<root>/.delivery-kit/`, where `<root>` i
 that Coordination Kit `role list` reports (a real path). Ignore it in the root repository with
 `.delivery-kit/`, or `/.*-kit/` for every kit's state.
 
-- The root runner keeps `runner.lock`, `loop.lock`, `runner.json`, `runner.identity.json`,
-  `runner.log` and `runner.out` (the output of a root runner that `start` spawned) directly in
+- The root runner keeps `runner.lock`, `loop.lock`, `runner.json`, `runner.log` and
+  `runner.out` (the output of a root runner that `start` spawned) directly in
   `<root>/.delivery-kit/`. `status` prints the path as `runner.state`.
 - Each delivery app's bus is `<root>/.delivery-kit/apps/<id>/bus/`. `status` prints the absolute
   path as the app's `state`. The bus ignores files it does not use, so a Delivery Kit 14 bus
@@ -20,8 +20,10 @@ that Coordination Kit `role list` reports (a real path). Ignore it in the root r
 
 The app bus holds:
 
-- `runner.lock`, `loop.lock` and `departure.lock`, plus `runner.json` and `runner.identity.json`.
-  The app runner runs in the root runner's process, so these name the root runner's PID.
+- `runner.lock`, `loop.lock` and `departure.lock`, plus the [runner record](runner.md#runner-record)
+  `runner.json`. The app runner runs in the root runner's process, so it names the root runner's
+  PID. A runner deletes a 15.x `runner.identity.json` when it writes `runner.json`; until then,
+  `status` and `stop` read a 15.x runner's identity from it.
 - `active-departure`: the running delivery's start epoch, empty when none.
 - `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`.
 - `ci/` (`<sha>.status` and `<sha>.json` per watched commit), `deploy/` and `deploy-pending`.

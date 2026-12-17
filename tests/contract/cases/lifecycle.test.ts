@@ -31,8 +31,8 @@ function rootRecord(ws: Workspace, name: string): Record<string, unknown> {
 
 /** Kill the runner the case started when an assertion failed before it was stopped. */
 function reap(ws: Workspace): void {
-  if (!existsSync(join(ws.rootState, "runner.identity.json"))) return;
-  const pid = Number(rootRecord(ws, "runner.identity.json").pid);
+  if (!existsSync(join(ws.rootState, "runner.json"))) return;
+  const pid = Number(rootRecord(ws, "runner.json").pid);
   try {
     process.kill(pid, "SIGKILL");
   } catch {
@@ -60,7 +60,7 @@ suite("runner lifecycle", () => {
         const started = await cli(ws, ["start"]);
         expect(started.code, started.stderr).toBe(0);
         const start = JSON.parse(started.stdout) as Record<string, unknown>;
-        const pid = rootRecord(ws, "runner.identity.json").pid;
+        const pid = rootRecord(ws, "runner.json").pid;
         expect(start).toEqual({
           method: "spawn",
           pid,
@@ -84,7 +84,7 @@ suite("runner lifecycle", () => {
         const again = await cli(ws, ["start"]);
         expect([again.code, again.stdout]).toEqual([EXIT_REFUSED, ""]);
         expect(again.stderr).toContain("already running; nothing started");
-        expect(rootRecord(ws, "runner.identity.json").pid).toBe(pid);
+        expect(rootRecord(ws, "runner.json").pid).toBe(pid);
 
         // Let the runner.started messages drain before stopping.
         const drained = Date.now() + 60_000;
@@ -103,7 +103,7 @@ suite("runner lifecycle", () => {
         });
         stoppedCleanly = true;
         // The app runner ran in the root runner's process with its own identity in its bus.
-        expect(ws.readJson("runner.identity.json").pid).toBe(pid);
+        expect(ws.readJson("runner.json").pid).toBe(pid);
         // The runner logs and sends its events and writes no event log.
         expect(ws.events().map((event) => event.type)).toContain("runner.started");
         expect(Object.keys(ws.coordinationKitStore())).toHaveLength(1);

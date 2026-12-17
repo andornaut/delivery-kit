@@ -73,7 +73,7 @@ interface ControlReport {
 type IdentityStatus = "absent" | "current" | "stale" | "unattested" | "unreadable";
 
 /**
- * How far runner.identity.json attests the running runner: `current` when runner.lock is held
+ * How far runner.json attests the running runner: `current` when runner.lock is held
  * and holds the identity's token, `unattested` when it is held with another token, `stale` when
  * it is free, and `absent` or `unreadable` for the file itself.
  */

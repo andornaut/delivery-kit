@@ -39,7 +39,7 @@ suite("entry", () => {
       activities: {},
     });
     expect(ws.exists("runner.lock")).toBe(false);
-    expect(ws.exists("runner.identity.json")).toBe(false);
+    expect(ws.exists("runner.json")).toBe(false);
     expect(ws.calls()).toEqual([]);
   });
 

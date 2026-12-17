@@ -99,6 +99,7 @@ function controlledRunner() {
     },
   };
   const identity = recordIdentity(bus, {
+    cliPath: "/t/dist/cli.js",
     config: "/c",
     pid: 42,
     sourceCommit: null,
@@ -266,6 +267,7 @@ describe("status report", () => {
       const replacementLoop = holdLock(test.bus.loopLock);
       try {
         recordIdentity(test.bus, {
+          cliPath: "/t/dist/cli.js",
           config: "/c",
           pid: 43,
           sourceCommit: null,
@@ -308,6 +310,7 @@ describe("status report", () => {
     const bus = paths();
     const lock = holdLock(bus.runnerLock);
     recordIdentity(bus, {
+      cliPath: "/t/dist/cli.js",
       config: "/c",
       pid: 42,
       sourceCommit: null,
@@ -333,7 +336,14 @@ describe("status report", () => {
     const config = join(bus.dir, "delivery-kit.json");
     writeFileSync(config, '{"gate":{"image":"node:24"}}\n');
     const lock = holdLock(bus.runnerLock);
-    recordIdentity(bus, { config, pid: 42, sourceCommit: null, toolRoot: "/t", version: "2.0.3" });
+    recordIdentity(bus, {
+      cliPath: "/t/dist/cli.js",
+      config,
+      pid: 42,
+      sourceCommit: null,
+      toolRoot: "/t",
+      version: "2.0.3",
+    });
     expect(statusReport(bus).config_status).toBe("loaded");
     writeFileSync(config, '{"gate":{"image":"archie-check"}}\n');
     expect(statusReport(bus).config_status).toBe("changed");
@@ -427,7 +437,7 @@ describe("status report", () => {
     const bus = paths();
     // A file where a directory belongs cannot be listed, unlike a directory that is absent.
     writeFileSync(bus.ciDir, "");
-    writeFileSync(bus.identity, "{not json");
+    writeFileSync(bus.runnerJson, "{not json");
     expect(statusReport(bus)).toMatchObject({
       drained: false,
       identity: null,

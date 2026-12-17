@@ -62,9 +62,7 @@ async function report(ws: Workspace): Promise<Report> {
 
 async function started(ws: Workspace): Promise<Resident> {
   const runner = startRunner(ws);
-  await runner.until(
-    () => ws.exists("runner.identity.json") && ws.read("runner.lock").trim() !== "",
-  );
+  await runner.until(() => ws.exists("runner.json") && ws.read("runner.lock").trim() !== "");
   return runner;
 }
 
@@ -115,7 +113,7 @@ suite("status", () => {
     quiet(ws);
     const runner = await started(ws);
     try {
-      const identity = ws.readJson("runner.identity.json");
+      const identity = ws.readJson("runner.json");
       expect(identity.pid).toBe(runner.child.pid);
       expect(identity.version).toBe(kitVersion());
       expect(identity.state_dir).toBe(ws.state);

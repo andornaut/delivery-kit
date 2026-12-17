@@ -47,7 +47,7 @@ describe("pause and resume", () => {
     expect(record.observed).toBeNull();
     expect(record.activities).toEqual({});
     expect(existsSync(join(test.store.dir, "runner.lock"))).toBe(false);
-    expect(existsSync(join(test.store.dir, "runner.identity.json"))).toBe(false);
+    expect(existsSync(join(test.store.dir, "runner.json"))).toBe(false);
     expect(result.out.trim().split("\n")).toHaveLength(1);
   });
 

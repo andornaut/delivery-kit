@@ -6,7 +6,6 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { PACKAGE } from "../compatibility.ts";
-import { writeJsonDurable } from "../lib/durable.ts";
 import { fileSha256, readTrimmed } from "../lib/files.ts";
 
 export interface PinIdentity {
@@ -59,26 +58,4 @@ export function loadedIdentity(version: string, cliPath: string): PinIdentity {
     sourceCommit: sourceCommit(toolRootOf(cliPath)),
     version,
   };
-}
-
-/** Write runner.json: the loaded identity, the retired compatibility fields and this process. */
-export function recordPin(
-  file: string,
-  run: { readonly cliPath: string; readonly pid: number; readonly startedAt: number },
-  loaded: PinIdentity,
-): void {
-  writeJsonDurable(
-    file,
-    {
-      cliPath: run.cliPath,
-      cliSha256: loaded.cliSha256,
-      coordinationKitVersion: null,
-      integrity: null,
-      pid: run.pid,
-      schema: 1,
-      startedAt: new Date(run.startedAt * 1000).toISOString(),
-      version: loaded.version,
-    },
-    { mode: 0o644 },
-  );
 }

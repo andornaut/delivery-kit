@@ -182,7 +182,7 @@ Each idle blocker is local delivery state. Pending and parked messages never hol
 | `ci_watch_unrecorded:SHA`                                                    | The last push has no CI record.                                                                                                          |
 | `deploy_retry_pending`                                                       | A valid `deploy-pending` receipt awaits its deployment.                                                                                  |
 | `deploy_KIND_STATE: PATH (REASON)`                                           | `deploy/prepared.json` (`prepared`) or `deploy-pending` (`pending`) is `unreadable` or `invalid`. Also in `deployment_receipt_blockers`. |
-| `identity_unreadable`                                                        | `runner.identity.json` cannot be read; `identity_status` is `unreadable`.                                                                |
+| `identity_unreadable`                                                        | `runner.json` cannot be read; `identity_status` is `unreadable`.                                                                         |
 | `ci_dir_unreadable`, `requests_dir_unreadable`, `gate_failed_dir_unreadable` | The `ci/`, `requests/` or `gate-failed/` directory cannot be read. An unreadable directory never counts as empty.                        |
 | `events_legacy_outbox`, `events_legacy_outbox_unreadable`                    | An unmigrated legacy `bus/events` outbox, which keeps the app runner from starting, or one that cannot be checked.                       |
 

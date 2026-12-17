@@ -73,7 +73,7 @@ function recordedPid(paths: BusPaths): number | null {
 
 /**
  * Whether `pid` still holds the runner identity: runner.lock is held with the token
- * runner.identity.json records (identity_status `current`), and that identity names `pid`.
+ * runner.json records (identity_status `current`), and that identity names `pid`.
  */
 function holdsIdentity(report: RunnerStatus, pid: number): boolean {
   return report.identity_status === "current" && report.identity?.pid === pid;
@@ -177,7 +177,7 @@ export class StartRefused extends Error {
 /**
  * Refuse startup while either root lock is held or when a deployment receipt is unreadable or
  * invalid. Spawn the given CLI detached.
- * Resolve once both locks and a current runner.json identity attest startup, within START_WAIT_SECONDS.
+ * Resolve once both locks and a current runner.json record attest startup, within START_WAIT_SECONDS.
  */
 export async function startRunner(
   lifecycle: Lifecycle,

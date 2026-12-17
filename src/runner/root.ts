@@ -13,7 +13,7 @@ import type { ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { recordIdentity } from "../state/identity.ts";
 import type { BusPaths } from "../state/paths.ts";
-import { loadedIdentity, recordPin, toolRootOf } from "../state/pin.ts";
+import { loadedIdentity, toolRootOf } from "../state/pin.ts";
 import { type BusContext, fileLog } from "./context.ts";
 import { holdSingleton, RunnerRefused, runRunner } from "./run.ts";
 
@@ -64,6 +64,7 @@ export async function runRoot(
     const loaded = loadedIdentity(VERSION, cliPath);
     try {
       recordIdentity(paths, {
+        cliPath,
         cliSha256: loaded.cliSha256,
         config: null,
         pid: process.pid,
@@ -72,13 +73,8 @@ export async function runRoot(
         version: VERSION,
       });
     } catch {
-      log("bus: root runner identity record unavailable; status reports it unattested");
+      log("bus: root runner record unavailable; status reports it unattested");
     }
-    recordPin(
-      paths.runnerJson,
-      { cliPath, pid: process.pid, startedAt: Date.now() / 1000 },
-      loaded,
-    );
     log(
       `bus: root runner ${VERSION} started; delivery apps: ${apps.map((app) => app.id).join(", ") || "none"}`,
     );

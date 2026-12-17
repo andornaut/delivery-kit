@@ -39,6 +39,7 @@ function fixture() {
   const runner = holdLock(paths.runnerLock);
   const loop = holdLock(paths.loopLock);
   const identity = recordIdentity(paths, {
+    cliPath: cli,
     cliSha256: loaded.cliSha256,
     config: null,
     pid: 42,
@@ -86,7 +87,7 @@ describe("root runner provenance", () => {
         resident: original,
         resident_status: "attested",
       });
-      const before = readFileSync(test.paths.identity, "utf8");
+      const before = readFileSync(test.paths.runnerJson, "utf8");
       install(test.root, "3.0.1", "build B");
       expect(test.report().provenance).toMatchObject({
         comparison: { cli_sha256: "different", source_commit: "match", version: "match" },
@@ -98,24 +99,20 @@ describe("root runner provenance", () => {
         comparison: { cli_sha256: "different", source_commit: "different", version: "different" },
         resident: original,
       });
-      expect(readFileSync(test.paths.identity, "utf8")).toBe(before);
+      expect(readFileSync(test.paths.runnerJson, "utf8")).toBe(before);
     } finally {
       test.release();
     }
   });
 
   it.each([undefined, "not-a-digest"])(
-    "does not reconstruct missing or invalid startup evidence (%s) from runner.json or installed bytes",
+    "does not reconstruct missing or invalid startup evidence (%s) from installed bytes",
     (startupDigest) => {
       const test = fixture();
       try {
-        const identity = JSON.parse(readFileSync(test.paths.identity, "utf8"));
+        const identity = JSON.parse(readFileSync(test.paths.runnerJson, "utf8"));
         identity.cli_sha256 = startupDigest;
-        writeFileSync(test.paths.identity, JSON.stringify(identity));
-        writeFileSync(
-          test.paths.runnerJson,
-          JSON.stringify({ cliSha256: digest("build A"), version: "3.0.1" }),
-        );
+        writeFileSync(test.paths.runnerJson, JSON.stringify(identity));
         expect(test.report()).toMatchObject({
           identity_status: "current",
           provenance: {

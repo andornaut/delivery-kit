@@ -37,7 +37,12 @@ export interface BusPaths {
   /** The last SHA the runner saw complete: the base of the next deploy event's work range. */
   readonly lastCompleteSha: string;
   readonly gateLogsDir: string;
-  readonly identity: string;
+  /**
+   * The 15.x identity record, read only beside a 15.x runner.json.
+   * CLEANUP (added 2026-12-17): remove once every root runs Delivery Kit 16.
+   */
+  readonly legacyIdentity: string;
+  /** The runner record: identity, token and loaded package. */
   readonly runnerJson: string;
   readonly resourcesLog: string;
   readonly runnerLog: string;
@@ -58,7 +63,6 @@ export function busPaths(dir: string): BusPaths {
     dir,
     gateFailedDir: at("gate-failed"),
     gateLogsDir: at("gate-logs"),
-    identity: at("runner.identity.json"),
     lastCompleteSha: at("last-complete.sha"),
     lastDeploy: at("last-deploy"),
     lastDeployDisabledSha: at("last-deploy-disabled.sha"),
@@ -66,6 +70,7 @@ export function busPaths(dir: string): BusPaths {
     lastDeploySkippedSha: at("last-deploy-skipped.sha"),
     lastPush: at("last-push"),
     lastPushSha: at("last-push.sha"),
+    legacyIdentity: at("runner.identity.json"),
     legacyOutbox: at("events"),
     loopLock: at("loop.lock"),
     outboxDir: at("outbox"),

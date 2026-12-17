@@ -134,7 +134,7 @@ suite("apps", () => {
         expect(stop.code, stop.stdout + stop.stderr).toBe(0);
         stopped = true;
       } finally {
-        const identity = join(ws.rootState, "runner.identity.json");
+        const identity = join(ws.rootState, "runner.json");
         if (!stopped && existsSync(identity)) {
           try {
             process.kill(Number(JSON.parse(readFileSync(identity, "utf8")).pid), "SIGKILL");
