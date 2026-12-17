@@ -6,7 +6,7 @@ import { holdLock } from "../lib/lock.ts";
 import { busPaths } from "../state/paths.ts";
 import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 import { GAME, makeGame } from "../testing/game.ts";
-import { stopTimeout } from "./runner.ts";
+import { stopTimeout } from "./supervise.ts";
 
 async function cli(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
   let out = "";
@@ -18,9 +18,16 @@ async function cli(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
   return { code, err, out };
 }
 
-it("rejects the retired runner unit command", async () => {
+it.each([
+  ["runner", "unit", "--app", GAME],
+  ["runner", "start", "--app", GAME],
+  ["runner", "stop", "--app", GAME],
+  ["run", "--app", GAME],
+  ["start", "--app", GAME],
+  ["stop", GAME, GAME],
+])("rejects the removed or malformed form %j", async (...argv) => {
   const test = makeGame();
-  const result = await cli({}, test.layout.root, "runner", "unit", "--app", GAME);
+  const result = await cli({}, test.layout.root, ...argv);
   expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
 });
 
@@ -30,7 +37,7 @@ describe("run refusal", () => {
     const bus = busPaths(test.game.busDir);
     const holder = holdLock(bus.runnerLock);
     try {
-      const result = await cli({}, test.layout.root, "run", "--app", GAME);
+      const result = await cli({}, test.layout.root, "run", GAME);
       expect(result).toEqual({
         code: EXIT_REFUSED,
         err: "delivery-kit: a runner is already active\n",

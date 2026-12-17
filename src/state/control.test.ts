@@ -30,7 +30,7 @@ function store(): ControlStore {
 }
 
 function enabled(context: ControlStore): void {
-  setDesiredDelivery(context, { state: "enabled", reason: "adopt", requester: "operator" });
+  setDesiredDelivery(context, { state: "enabled", reason: "adopt" });
   claimDeliveryRunner(context, TOKEN);
 }
 
@@ -78,20 +78,37 @@ describe("persistent delivery control", () => {
       beginDeliveryActivity(context, TOKEN, { id: "a", state: "checking", sha: SHA }),
     ).toThrow(ControlMissing);
     expect(existsSync(join(context.dir, "delivery-control.json"))).toBe(false);
-    const initial = setDesiredDelivery(context, {
-      state: "paused",
-      reason: "adopt",
-      requester: "operator",
-    });
+    const initial = setDesiredDelivery(context, { state: "paused", reason: "adopt" });
     expect(initial.observed).toBeNull();
     expect(initial.desired).toEqual({
       state: "paused",
       reason: "adopt",
-      requester: "operator",
+      requester: null,
       updatedAt: TIME,
       revision: 1,
     });
     expect(readDeliveryControl({ dir: context.dir })).toEqual(initial);
+  });
+
+  it("reads a Delivery Kit 14 requester and replaces it with null on the next write", () => {
+    const context = store();
+    const path = join(context.dir, "delivery-control.json");
+    const desired = {
+      reason: "adopt",
+      requester: "game-coordinator",
+      revision: 1,
+      state: "paused",
+    };
+    const record = { activities: {}, desired: { ...desired, updatedAt: TIME }, observed: null };
+    writeFileSync(path, JSON.stringify({ ...record, revision: 1, schema: 1 }));
+    expect(readDeliveryControl(context).desired.requester).toBe("game-coordinator");
+    const resumed = setDesiredDelivery(context, { state: "enabled", reason: "resumed" });
+    expect(resumed.desired).toMatchObject({ requester: null, revision: 2, state: "enabled" });
+    for (const requester of [" ", true, undefined]) {
+      const invalid = { ...record.desired, requester };
+      writeFileSync(path, JSON.stringify({ ...record, desired: invalid, revision: 1, schema: 1 }));
+      expect(() => readDeliveryControl(context), String(requester)).toThrow(ControlInvalid);
+    }
   });
 
   it.each(["{"])("preserves corrupt control %s", (contents) => {
@@ -99,9 +116,9 @@ describe("persistent delivery control", () => {
     const path = join(context.dir, "delivery-control.json");
     writeFileSync(path, contents);
     expect(() => readDeliveryControl(context)).toThrow(ControlInvalid);
-    expect(() =>
-      setDesiredDelivery(context, { state: "enabled", reason: "adopt", requester: "operator" }),
-    ).toThrow(ControlInvalid);
+    expect(() => setDesiredDelivery(context, { state: "enabled", reason: "adopt" })).toThrow(
+      ControlInvalid,
+    );
     expect(readFileSync(path, "utf8")).toBe(contents);
   });
 
@@ -112,11 +129,7 @@ describe("persistent delivery control", () => {
       beginDeliveryActivity(context, TOKEN, { id: "batch", state: "checking", sha: SHA }),
     ).toBe(true);
     const before = readDeliveryControl(context);
-    const paused = setDesiredDelivery(context, {
-      state: "paused",
-      reason: "hold",
-      requester: "operator",
-    });
+    const paused = setDesiredDelivery(context, { state: "paused", reason: "hold" });
     expect(paused.observed).toEqual(before.observed);
     expect(paused.activities).toEqual(before.activities);
     expect(
@@ -137,7 +150,7 @@ describe("persistent delivery control", () => {
   it("resumes trusted persisted work while paused without admitting new work", () => {
     const context = store();
     enabled(context);
-    setDesiredDelivery(context, { state: "paused", reason: "hold", requester: "operator" });
+    setDesiredDelivery(context, { state: "paused", reason: "hold" });
     expect(resumeDeliveryActivity(context, TOKEN, { id: "ci", state: "checking", sha: SHA })).toBe(
       true,
     );
@@ -157,7 +170,7 @@ describe("persistent delivery control", () => {
     const failure = readDeliveryControl(context).lastFailure;
     expect(failure).toMatchObject({ state: "failed", sha: SHA, runnerToken: TOKEN });
     expect(readDeliveryControl(context).observed?.state).toBe("checking");
-    setDesiredDelivery(context, { state: "paused", reason: "hold", requester: "operator" });
+    setDesiredDelivery(context, { state: "paused", reason: "hold" });
     expect(readDeliveryControl(context).lastFailure).toEqual(failure);
     endDeliveryActivity(context, TOKEN, "other");
     expect(readDeliveryControl(context)).toMatchObject({
@@ -229,7 +242,7 @@ describe("persistent delivery control", () => {
       child(
         context,
         `for(let i=0;i<12;i++) control.setDesiredDelivery(store,
-        {state:'paused',reason:'hold-'+i,requester:'operator'});`,
+        {state:'paused',reason:'hold-'+i});`,
       ),
       child(
         context,
@@ -255,7 +268,7 @@ describe("persistent delivery control", () => {
       child(
         context,
         `control.setDesiredDelivery(store,
-        {state:'paused',reason:'hold',requester:'operator'});`,
+        {state:'paused',reason:'hold'});`,
       ),
     ]);
     const final = readDeliveryControl(context);

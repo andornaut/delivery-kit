@@ -70,7 +70,7 @@ describe("the event type table", () => {
     expect(EVENT_TYPES.gate_skipped).toEqual({ kind: "gate", status: "skipped" });
     expect(EVENT_TYPES.ci_timeout).toEqual({ kind: "ci", status: "timeout" });
     expect(EVENT_TYPES.deploy_disabled).toEqual({ kind: "deploy", status: "skipped" });
-    expect(EVENT_TYPES["scheduled-status"]).toEqual({ kind: "runner", status: null });
+    expect(EVENT_TYPES["scheduled-delivery-status"]).toEqual({ kind: "runner", status: null });
   });
 });
 
@@ -105,7 +105,11 @@ describe("message bodies", () => {
       type: "push",
       work: null,
     });
-    const slot = makeEvent({ appId: GAME, at: "x", detail: "" }, "scheduled-status", "1800000000");
+    const slot = makeEvent(
+      { appId: GAME, at: "x", detail: "" },
+      "scheduled-delivery-status",
+      "1800000000",
+    );
     expect(slot.sha).toBeNull();
     expect(Object.keys(event)).toEqual([
       "schema",

@@ -38,7 +38,7 @@ export interface BusPaths {
   readonly runnerJson: string;
   readonly resourcesLog: string;
   readonly runnerLog: string;
-  /** The stdout and stderr of a runner `runner start` spawned without a unit. */
+  /** The stdout and stderr of a runner that `start` spawned. */
   readonly runnerOut: string;
 }
 

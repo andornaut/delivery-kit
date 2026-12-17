@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Exec } from "../lib/exec.ts";
 import { readTrimmed } from "../lib/files.ts";
+import { receiptStem } from "../state/request-receipts.ts";
 import {
   fakeExec,
   gateDocker,
@@ -114,12 +115,12 @@ describe("runRunner", () => {
     });
     await captureRequest(requestStore(context), "r1");
     const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
-    const request = join(context.paths.requestsDir, "r1.json");
+    const request = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);
     await until(() => readTrimmed(request)?.includes('"finished"') === true);
     controller.abort();
     await running;
     expect(JSON.parse(readFileSync(request, "utf8")), context.lines.join("\n")).toMatchObject({
-      departure_exit: 0,
+      delivery_exit: 0,
       state: "finished",
     });
     expect(started).toHaveLength(1);
@@ -163,12 +164,12 @@ describe("scheduled-slot reports", () => {
     const test = makeGame((config) => {
       (config.deploy as Record<string, unknown>).mode = "none";
       (config.reports as Record<string, unknown>).scheduledTicks = true;
-      (config.schedule as Record<string, unknown>).departures = ["20"];
+      (config.schedule as Record<string, unknown>).minutes = ["20"];
     });
     const clock = steppedClock(slot - 30);
     const events = recordingEvents();
     const controller = new AbortController();
-    const slotReports = () => events.list.filter(([type]) => type === "scheduled-status");
+    const slotReports = () => events.list.filter(([type]) => type === "scheduled-delivery-status");
     const inner = fakeExec(gateDocker());
     // The departure stays active until the observer has reported its slot.
     const exec: Exec = async (spec) => {
@@ -195,16 +196,16 @@ describe("scheduled-slot reports", () => {
     await running;
     expect(slotReports(), context.lines.join("\n")).toEqual([
       [
-        "scheduled-status",
+        "scheduled-delivery-status",
         String(slot),
         expect.stringContaining(
-          "scheduled slot: this slot's departure is checking main; any attempt is reported separately.",
+          "scheduled delivery: this delivery is checking main; any attempt is reported separately.",
         ),
       ],
       [
-        "scheduled-status",
+        "scheduled-delivery-status",
         String(slot),
-        expect.stringContaining("scheduled slot: nothing new on main; no departure."),
+        expect.stringContaining("scheduled delivery: nothing new on main; no delivery."),
       ],
     ]);
   });

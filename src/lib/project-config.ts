@@ -29,7 +29,8 @@ export interface ProjectConfig {
   readonly schema: 1;
   readonly git: { readonly main: string; readonly remote: string; readonly github: string };
   readonly schedule: {
-    readonly departures: readonly string[];
+    /** The minutes past each hour, `00` to `59`, of scheduled deliveries. */
+    readonly minutes: readonly string[];
     /** Defaults to the workspace timezone when omitted. */
     readonly timezone?: string;
   };
@@ -46,7 +47,7 @@ export interface ProjectConfig {
     readonly cpus: number;
     /** Required gate memory limit in MiB, from 6 through 8192. */
     readonly memoryMiB: number;
-    /** Departures start only below this one-minute load; 0 holds every departure. */
+    /** Deliveries start only below this one-minute load; 0 holds every delivery. */
     readonly loadLimit: number;
   };
   readonly ci: {
@@ -94,13 +95,19 @@ function checkGit(issues: Issues, value: unknown): void {
 }
 
 function checkSchedule(issues: Issues, value: unknown): void {
-  const shape = { optional: ["timezone"], required: ["departures"] };
+  // The renamed key gets a pointer to its new name instead of an unknown-key report.
+  const renamed = isRecord(value) && Object.hasOwn(value, "departures");
+  if (renamed) {
+    issues.add("/schedule/departures", "renamed to schedule.minutes in Delivery Kit 15");
+  }
+  const shape = {
+    optional: renamed ? ["timezone", "departures"] : ["timezone"],
+    required: ["minutes"],
+  };
   if (checkObject(issues, "/schedule", shape, value)) {
-    if (
-      checkArray(issues, "/schedule/departures", { nonEmpty: true, unique: true }, value.departures)
-    ) {
-      value.departures.forEach((minute, index) =>
-        checkString(issues, `/schedule/departures/${index}`, MINUTE_PATTERN, minute),
+    if (checkArray(issues, "/schedule/minutes", { nonEmpty: true, unique: true }, value.minutes)) {
+      value.minutes.forEach((minute, index) =>
+        checkString(issues, `/schedule/minutes/${index}`, MINUTE_PATTERN, minute),
       );
     }
     if (value.timezone !== undefined) {

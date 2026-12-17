@@ -1,4 +1,4 @@
-// Node adapter: `node dist/cli.js <command> --app <id>` from the delivery workspace root, which
+// Node adapter: `node dist/cli.js <command> <app> [options]` from the delivery workspace root, which
 // holds delivery-workspace.json. Cases are skipped until dist/cli.js exists.
 //
 // Test hooks the Node implementation honours (environment overrides, never configuration):
@@ -75,12 +75,10 @@ function env(ws: Workspace): Record<string, string> {
 function command(ws: Workspace, words: string[]): Command {
   writeJson(ws.configFile, nodeConfig(ws));
   installPackage(ws);
-  // The runner group takes a verb; the other commands are one word.
-  const width = words[0] === "runner" ? 2 : 1;
-  const verb = words.slice(0, width);
-  const rest = words.slice(width);
+  // Every command is one verb followed by the app.
+  const [verb = "", ...rest] = words;
   return {
-    argv: [process.execPath, CLI, ...verb, "--app", ws.game, ...rest],
+    argv: [process.execPath, CLI, verb, ws.game, ...rest],
     cwd: ws.workspaceRoot,
     env: env(ws),
   };
@@ -104,8 +102,8 @@ export const nodeImplementation: Implementation = {
     ws.updateControl((c) => {
       c.git = { ...c.git, localMain: branches.length ? (c.sha ?? SHA) : ws.remoteHead };
     }),
-  checkConfig: (ws) => command(ws, ["check-config"]),
+  check: (ws) => command(ws, ["check"]),
   status: (ws) => command(ws, ["status"]),
-  request: (ws, id) => command(ws, ["request", "--id", id]),
+  deliver: (ws, key) => command(ws, ["deliver", "--key", key]),
   run: (ws) => ({ ...command(ws, ["run"]), logFile: join(ws.state, "runner.log") }),
 };

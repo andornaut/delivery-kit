@@ -17,7 +17,6 @@ export interface ControlStore {
 interface DesiredDeliveryInput {
   readonly state: DesiredDeliveryState;
   readonly reason: string;
-  readonly requester: string;
 }
 
 interface DeliveryActivity {
@@ -41,6 +40,8 @@ interface DeliveryControl {
   readonly schema: 1;
   readonly revision: number;
   readonly desired: DesiredDeliveryInput & {
+    /** The role a Delivery Kit 14 record names; Delivery Kit 15 writes null. */
+    readonly requester: string | null;
     readonly updatedAt: string;
     readonly revision: number;
   };
@@ -125,7 +126,7 @@ function validateDeliveryControl(store: ControlStore, value: unknown): DeliveryC
     value.desired.revision > value.revision ||
     !timestamp(value.desired.updatedAt) ||
     !text(value.desired.reason) ||
-    !text(value.desired.requester) ||
+    (value.desired.requester !== null && !text(value.desired.requester)) ||
     (value.desired.state !== "enabled" && value.desired.state !== "paused") ||
     !isRecord(value.activities)
   ) {
@@ -218,7 +219,13 @@ export function setDesiredDelivery(
     const nextRevision = (current?.revision ?? 0) + 1;
     return persist(store, {
       activities: current?.activities ?? {},
-      desired: { ...input, revision: nextRevision, updatedAt: now(store) },
+      desired: {
+        reason: input.reason,
+        requester: null,
+        revision: nextRevision,
+        state: input.state,
+        updatedAt: now(store),
+      },
       lastFailure: current?.lastFailure ?? null,
       observed: current?.observed ?? null,
       revision: nextRevision,

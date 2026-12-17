@@ -214,7 +214,7 @@ export function statusReport(paths: BusPaths, repo?: string, workspace?: string)
     blockers.push("identity_unreadable");
   }
   if (readTrimmed(paths.activeDeparture)) {
-    blockers.push("active_departure");
+    blockers.push("active_delivery");
   }
   const deployment = deploymentReceipts(paths);
   if (deployment.pending) {
@@ -237,15 +237,19 @@ export function statusReport(paths: BusPaths, repo?: string, workspace?: string)
     blockers.push("requests_dir_unreadable");
   }
   for (const name of requests ?? []) {
-    const id = name.slice(0, -".json".length);
+    const stem = name.slice(0, -".json".length);
+    // A readable receipt is named by its key; an unreadable one by its file stem.
     let value: string;
+    let label = stem;
     try {
-      value = parseRequestReceipt(readText(join(paths.requestsDir, name)) ?? "", id).state;
+      const record = parseRequestReceipt(readText(join(paths.requestsDir, name)) ?? "", stem);
+      value = record.state;
+      label = record.key;
     } catch {
       value = "unreadable";
     }
     if (value === "pending" || value === "started" || value === "unreadable") {
-      blockers.push(`request_${value}:${id}`);
+      blockers.push(`request_${value}:${label}`);
     }
   }
   const reporters: string[] = [];

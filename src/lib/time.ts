@@ -48,21 +48,21 @@ export function zonedParts(timezone: string, epoch: number): ZonedParts {
   };
 }
 
-/** `%Y-%m-%d %H:%M %Z`: the stamp that opens departure report and log lines. */
+/** `%Y-%m-%d %H:%M %Z`: the stamp that opens delivery report and log lines. */
 export function stamp(timezone: string, epoch: number): string {
   const p = zonedParts(timezone, epoch);
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${String(p.minute).padStart(2, "0")} ${p.zone}`;
 }
 
-function minutes(departures: readonly string[]): number[] {
-  return departures.map((departure) => Number.parseInt(departure, 10)).sort((a, b) => a - b);
+function sortedMinutes(scheduled: readonly string[]): number[] {
+  return scheduled.map((minute) => Number.parseInt(minute, 10)).sort((a, b) => a - b);
 }
 
-/** Seconds until the next departure minute after `now`. */
-export function untilNext(timezone: string, departures: readonly string[], now: number): number {
+/** Seconds until the next scheduled minute after `now`. */
+export function untilNext(timezone: string, scheduled: readonly string[], now: number): number {
   const { minute, second } = zonedParts(timezone, now);
   const position = minute * 60 + second;
-  const sorted = minutes(departures).map((value) => value * 60);
+  const sorted = sortedMinutes(scheduled).map((value) => value * 60);
   const next = sorted.find((value) => value > position);
   return next === undefined ? 3600 - position + (sorted[0] ?? 0) : next - position;
 }
@@ -75,17 +75,17 @@ export function untilMinuteAfter(reading: number, now: number): number {
   return Math.min(60, Math.max(0, reading - (reading % 60) + 60 - now));
 }
 
-/** The most recent departure slot at or before `now`. */
+/** The most recent scheduled delivery time at or before `now`. */
 export function latestScheduledSlot(
   timezone: string,
-  departures: readonly string[],
+  scheduled: readonly string[],
   now: number,
 ): number {
   const { minute, second } = zonedParts(timezone, now);
   const hour = now - minute * 60 - second;
   let latest = 0;
-  for (const departure of minutes(departures)) {
-    let candidate = hour + departure * 60;
+  for (const at of sortedMinutes(scheduled)) {
+    let candidate = hour + at * 60;
     if (candidate > now) {
       candidate -= 3600;
     }

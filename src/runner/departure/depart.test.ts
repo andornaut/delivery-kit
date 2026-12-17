@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult, ExecSpec } from "../../lib/exec.ts";
+import { receiptStem } from "../../state/request-receipts.ts";
 import {
   commitFile,
   type ContextParts,
@@ -79,12 +80,12 @@ function ciStatus(test: TestGame, sha: string, value: string): void {
 describe("slotDetail", () => {
   // 22:10 EST.
   const slot = Date.UTC(2026, 10, 4, 3, 10, 0) / 1000;
-  const own = "this slot's departure is checking main; any attempt is reported separately.";
+  const own = "this delivery is checking main; any attempt is reported separately.";
   const earlier =
-    "a departure is still checking or finishing; this observer starts no new push or deployment; " +
+    "a delivery is still checking or finishing; this observer starts no new push or deployment; " +
     "attempt outcomes are reported separately.";
   const pending = "deployment is pending; its retry and outcome are reported separately.";
-  const idle = "no departure is currently active; main departs when it has a new commit.";
+  const idle = "no delivery is currently active; main is delivered when it has a new commit.";
 
   it.each([
     ["started at the slot start", `${slot}\n`, own],
@@ -156,7 +157,7 @@ describe("trunk-based departures", () => {
     expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
     expect(started).toEqual([head]);
     expect(kinds()).toEqual([
-      "scheduled-status",
+      "scheduled-delivery-status",
       "attempt",
       "attempt-captured",
       "gate_passed",
@@ -218,7 +219,7 @@ describe("trunk-based departures", () => {
     expect(await depart(context)).toBe(0);
     expect(creates()).toBe(0);
     expect(events.list.map(([kind, , message]) => [kind, message])).toEqual([
-      ["scheduled-status", expect.stringContaining("nothing new on main; no departure.")],
+      ["scheduled-delivery-status", expect.stringContaining("nothing new on main; no delivery.")],
     ]);
   });
 
@@ -256,7 +257,7 @@ describe("trunk-based departures", () => {
       expect.any(String),
       expect.stringContaining("Cannot connect to the Docker daemon"),
     ]);
-    expect(events.list.at(-1)?.[2]).toMatch(/the next departure gates it again\.$/);
+    expect(events.list.at(-1)?.[2]).toMatch(/the next delivery gates it again\.$/);
     dockerDown.value = false;
     expect(await depart(context)).toBe(0);
     expect(creates()).toBe(2);
@@ -279,7 +280,7 @@ describe("trunk-based departures", () => {
             : exec(spec),
       }),
     ).toBe(1);
-    expect(kinds()).toEqual(["scheduled-status", "attempt", "blocked-gate"]);
+    expect(kinds()).toEqual(["scheduled-delivery-status", "attempt", "blocked-gate"]);
     expect(creates()).toBe(0);
   });
 
@@ -318,21 +319,23 @@ describe("trunk-based departures", () => {
     const { context, kinds, test } = setup();
     const head = mergeFastForward(test, "feature");
     const receipt = await captureRequest(requestStore(context), "r1");
-    expect(receipt).toBe(`{"head": "${head}", "id": "r1", "state": "pending"}\n`);
-    expect(await depart(context, { requestId: "r1" })).toBe(0);
+    expect(receipt).toBe(`{"head": "${head}", "key": "r1", "state": "pending"}\n`);
+    expect(await depart(context, { requestKey: "r1" })).toBe(0);
     expect(originMain(test)).toBe(head);
     const completed = ["attempt", "attempt-captured", "gate_passed", "push", "deploy_disabled"];
     expect(kinds()).toEqual(completed);
     await expect(captureRequest(requestStore(context), "r2")).rejects.toThrow(
-      "nothing new to depart",
+      "nothing new to deliver",
     );
     mergeFastForward(test, "next");
     await captureRequest(requestStore(context), "r3");
     mergeFastForward(test, "later");
-    expect(await depart(context, { requestId: "r3" })).toBe(1);
+    expect(await depart(context, { requestKey: "r3" })).toBe(1);
     expect(kinds()).toEqual(completed);
     expect(
-      JSON.parse(readFileSync(join(test.game.busDir, "requests", "r3.json"), "utf8")),
+      JSON.parse(
+        readFileSync(join(test.game.busDir, "requests", `${receiptStem("r3")}.json`), "utf8"),
+      ),
     ).toMatchObject({
       reason: "main moved since the request",
       state: "rejected",
@@ -348,11 +351,11 @@ describe("trunk-based departures", () => {
       ciStatus(test, first, "success");
 
       const head = mergeFastForward(test, "feature");
-      const options = kind === "requested" ? { requestId: "r1" } : {};
-      if (options.requestId !== undefined) {
+      const options = kind === "requested" ? { requestKey: "r1" } : {};
+      if (options.requestKey !== undefined) {
         const store = requestStore(context);
-        await captureRequest(store, options.requestId);
-        expect(await claimRequest(store)).toBe(options.requestId);
+        await captureRequest(store, options.requestKey);
+        expect(await claimRequest(store)).toBe(options.requestKey);
       }
       const mainReads: string[] = [];
       const result = await depart(
@@ -395,7 +398,7 @@ describe("trunk-based departures", () => {
     const store = requestStore(context);
     await captureRequest(store, "r1");
     expect(await claimRequest(store)).toBe("r1");
-    const receipt = join(context.paths.requestsDir, "r1.json");
+    const receipt = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);
     const claimed = readFileSync(receipt, "utf8");
 
     const result = await depart(
@@ -406,7 +409,7 @@ describe("trunk-based departures", () => {
             ? Promise.resolve({ status: 128, stderr: "fatal: unable to read ref", stdout: "" })
             : exec(spec),
       },
-      { requestId: "r1" },
+      { requestKey: "r1" },
     );
 
     expect(result).toBe(1);
@@ -418,10 +421,10 @@ describe("trunk-based departures", () => {
     ]);
     await finishRequest(store, "r1", result);
     expect(JSON.parse(readFileSync(receipt, "utf8"))).toEqual({
-      completion: "departure flow only; consult exact-commit CI and deployment state",
-      departure_exit: 1,
+      completion: "delivery flow only; consult exact-commit CI and deployment state",
+      delivery_exit: 1,
       head,
-      id: "r1",
+      key: "r1",
       state: "finished",
     });
   });
@@ -454,7 +457,7 @@ describe("docs-only departures", () => {
     expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
     expect(started).toEqual([head]);
     expect(kinds()).toEqual([
-      "scheduled-status",
+      "scheduled-delivery-status",
       "attempt",
       "attempt-captured",
       "gate_skipped",
@@ -521,7 +524,7 @@ describe("departures at high load", () => {
     expect(creates()).toBe(1);
     expect(started).toEqual([head]);
     expect(kinds()).toEqual([
-      "scheduled-status",
+      "scheduled-delivery-status",
       "attempt",
       "attempt-captured",
       "gate_passed",
@@ -549,7 +552,7 @@ describe("departures at high load", () => {
     expect(checks).toBe(LOAD_WAIT_SECONDS / LOAD_RECHECK_SECONDS + 1);
     expect(originMain(test)).toBe(before);
     expect(creates()).toBe(0);
-    expect(kinds()).toEqual(["scheduled-status", "attempt", "blocked-load"]);
+    expect(kinds()).toEqual(["scheduled-delivery-status", "attempt", "blocked-load"]);
     expect(context.lines).toContain(
       "2027-01-15 03:00 EST bus: blocked at load: load at or above 24; main retained",
     );
@@ -575,9 +578,9 @@ describe("departures at high load", () => {
     expect(clock.time).toBe(SLOT + 2 * 60);
     expect(originMain(test)).toBe(before);
     expect(creates()).toBe(0);
-    expect(kinds()).toEqual(["scheduled-status", "attempt"]);
+    expect(kinds()).toEqual(["scheduled-delivery-status", "attempt"]);
     expect(context.lines).toContain(
-      "2027-01-15 03:00 EST bus: departure stopped by shutdown " +
+      "2027-01-15 03:00 EST bus: delivery stopped by shutdown " +
         "(the load wait was stopped by a shutdown signal)",
     );
   });
@@ -681,7 +684,7 @@ describe("shutdown", () => {
     );
     expect(await depart(context)).toBe(1);
     expect(events.list).toEqual([]);
-    expect(context.lines.at(-1)).toContain("departure stopped by shutdown");
+    expect(context.lines.at(-1)).toContain("delivery stopped by shutdown");
   });
 
   it("still reports a genuine ls-remote failure", async () => {
@@ -742,7 +745,7 @@ describe("shutdown", () => {
     expect(await depart(context)).toBe(1);
     expect(existsSync(join(test.game.busDir, "gate-failed", head))).toBe(false);
     expect(events.list.map(([kind]) => kind)).toEqual([
-      "scheduled-status",
+      "scheduled-delivery-status",
       "attempt",
       "attempt-captured",
     ]);

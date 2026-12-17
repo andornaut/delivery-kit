@@ -10,7 +10,7 @@ function minimal(ws: Workspace): void {
   ws.config = {
     schema: 1,
     git: { main: "main", remote: "origin", github: "" },
-    schedule: { departures: ["00"] },
+    schedule: { minutes: ["00"] },
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     deploy: { mode: "none", skipPattern: "" },
@@ -21,22 +21,14 @@ function minimal(ws: Workspace): void {
 suite("entry", () => {
   const workspace = workspaces();
 
-  contract("control explicitly adopts a missing record without starting a runner", async () => {
+  contract("pause explicitly adopts a missing record without starting a runner", async () => {
     const ws = workspace({ deliveryState: null });
     minimal(ws);
-    const result = await cli(ws, [
-      "control",
-      "--state",
-      "paused",
-      "--reason",
-      "operator pause",
-      "--requester",
-      "game-coordinator",
-    ]);
+    const result = await cli(ws, ["pause", "--reason", "operator pause"]);
     expect(result.code, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       state: "paused",
-      requester: "game-coordinator",
+      requester: null,
       reason: "operator pause",
       revision: 1,
     });
@@ -52,28 +44,23 @@ suite("entry", () => {
   });
 
   contract(
-    "control requires a state and reason, requires explicit requester attribution, and preserves corrupt state",
+    "pause requires a reason, the removed control forms fail, and corrupt state is preserved",
     async () => {
       const ws = workspace({ deliveryState: null });
       minimal(ws);
-      const valid = [
-        "control",
-        "--state",
-        "enabled",
-        "--reason",
-        "operator enable",
-        "--requester",
-        "game-coordinator",
+      const removed = [
+        ["pause"],
+        ["pause", "--reason", " "],
+        ["pause", "--reason", "hold", "--requester", "game-coordinator"],
+        ["control", "--state", "enabled", "--reason", "enable", "--requester", "game-coordinator"],
       ];
-      for (const flag of ["--state", "--reason", "--requester"]) {
-        const words = [...valid];
-        words.splice(words.indexOf(flag), 2);
-        expect((await cli(ws, words)).code).not.toBe(0);
+      for (const words of removed) {
+        expect(await cli(ws, words), words.join(" ")).toMatchObject({ code: 2, stdout: "" });
       }
       expect(ws.exists("delivery-control.json")).toBe(false);
       const corrupt = '{"desired":{"state":"paused"}}\n';
       ws.write("delivery-control.json", corrupt);
-      const refused = await cli(ws, valid);
+      const refused = await cli(ws, ["resume"]);
       expect(refused.code).toBe(1);
       expect(refused.stdout).toBe("");
       expect(ws.read("delivery-control.json")).toBe(corrupt);
@@ -97,8 +84,20 @@ suite("entry", () => {
     const ws = workspace();
     minimal(ws);
     delete ws.config.reports;
-    const result = await execute(impl.checkConfig(ws));
+    const result = await execute(impl.check(ws));
     expect(result.code, result.stderr).toBe(0);
+    expect(ws.calls()).toEqual([]);
+  });
+
+  contract("check names schedule.minutes for the renamed schedule.departures key", async () => {
+    const ws = workspace();
+    minimal(ws);
+    ws.config.schedule = { departures: ["00"] };
+    const result = await execute(impl.check(ws));
+    expect(result).toMatchObject({ code: EXIT_INVALID, stdout: "" });
+    expect(result.stderr).toContain(
+      "/schedule/departures: renamed to schedule.minutes in Delivery Kit 15",
+    );
     expect(ws.calls()).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-// Start one detached runner or stop it after draining.
+// start APP and stop APP: start one detached runner or stop it after draining.
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
@@ -11,10 +11,8 @@ import {
   stopRunner,
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
-import { resolveGame } from "./game.ts";
-import { commandUsage, SPECS } from "./spec.ts";
-
-const STOP_USAGE = commandUsage("runner stop");
+import { resolveCommand } from "./game.ts";
+import { commandUsage } from "./spec.ts";
 
 /** `--timeout` in seconds: 1 to 9999999, or the default when it is omitted; undefined otherwise. */
 export function stopTimeout(value: string | boolean | undefined): number | undefined {
@@ -25,15 +23,17 @@ export function stopTimeout(value: string | boolean | undefined): number | undef
   return /^[1-9]\d{0,6}$/u.test(text) ? Number(text) : undefined;
 }
 
-export const runnerStop: Handler = async (io, root, args) => {
-  const resolved = resolveGame(io, root, SPECS["runner stop"].options, STOP_USAGE, args);
+export const stop: Handler = async (io, root, args) => {
+  const resolved = resolveCommand(io, root, "stop", args);
   if (typeof resolved === "number") {
     return resolved;
   }
   const { game, values } = resolved;
   const timeout = stopTimeout(values.timeout);
   if (timeout === undefined) {
-    io.err(`delivery-kit: --timeout must be a positive whole number of seconds\n${STOP_USAGE}\n`);
+    io.err(
+      `delivery-kit: --timeout must be a positive whole number of seconds\n${commandUsage("stop")}\n`,
+    );
     return EXIT_USAGE;
   }
   const paths = busPaths(game.busDir);
@@ -46,10 +46,8 @@ export const runnerStop: Handler = async (io, root, args) => {
   return result.stopped && result.locksFree ? EXIT_OK : EXIT_INVALID;
 };
 
-const START_USAGE = commandUsage("runner start");
-
-export const runnerStart: Handler = async (io, root, args) => {
-  const resolved = resolveGame(io, root, SPECS["runner start"].options, START_USAGE, args);
+export const start: Handler = async (io, root, args) => {
+  const resolved = resolveCommand(io, root, "start", args);
   if (typeof resolved === "number") {
     return resolved;
   }
@@ -59,7 +57,7 @@ export const runnerStart: Handler = async (io, root, args) => {
   try {
     cliPath = deliveryInstallation(layout.root, game.repo).cliPath;
   } catch (error) {
-    io.err(`delivery-kit: runner start: ${errorMessage(error)}\n`);
+    io.err(`delivery-kit: start: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
   }
   try {
@@ -79,7 +77,7 @@ export const runnerStart: Handler = async (io, root, args) => {
     return EXIT_OK;
   } catch (error) {
     if (error instanceof StartRefused) {
-      io.err(`delivery-kit: runner start: ${error.message}\n`);
+      io.err(`delivery-kit: start: ${error.message}\n`);
       return EXIT_INVALID;
     }
     throw error;

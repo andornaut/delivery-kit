@@ -76,7 +76,7 @@ export async function stageGateSource(
     return `the gate image ${image} has no ${tool}; it needs sh, ${GATE_TOOLS.join(", ")}`;
   }
   if (copy.status === TREE_MISMATCH) {
-    return "gate container copy of the checkout does not match the departure commit";
+    return "gate container copy of the checkout does not match the delivery commit";
   }
   return `copying the checkout into the gate container failed: ${diagnostic(copy)}`;
 }

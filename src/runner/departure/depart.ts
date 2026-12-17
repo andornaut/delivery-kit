@@ -52,13 +52,13 @@ interface Attempt {
   readonly slot: number;
   /** Epoch seconds after which a departure that still meets a high load is skipped. */
   readonly loadDeadline: number;
-  readonly requestId?: string;
+  readonly requestKey?: string;
   readonly signal?: AbortSignal;
 }
 
 interface DepartOptions {
   /** A claimed one-off request; omitted for a scheduled departure. */
-  readonly requestId?: string | undefined;
+  readonly requestKey?: string | undefined;
   /** The delivery activity the caller already began. */
   readonly admission?: string | undefined;
   /** The runner's shutdown signal; it ends a load wait as an interruption. */
@@ -76,7 +76,7 @@ const REMEDY = {
   fix: "a fix merged on main is required",
   merge: "Tech merges the remote main into local main",
   operator: "an operator fix is required",
-  retry: "the next departure retries it",
+  retry: "the next delivery retries it",
 } as const;
 
 function blocked(
@@ -101,26 +101,26 @@ export async function depart(context: BusContext, options: DepartOptions = {}): 
 }
 
 async function departAdmitted(context: BusContext, options: DepartOptions): Promise<number> {
-  const { requestId, signal } = options;
+  const { requestKey, signal } = options;
   const lock = await holdLockAsync(context.paths.departureLock);
   let activity = options.admission;
   try {
     activity ??= beginDeliveryWork(context, "checking", null);
     if (activity === undefined) {
-      context.log("bus: departure held: delivery is paused or control is unavailable");
+      context.log("bus: delivery held: delivery is paused or control is unavailable");
       return 1;
     }
     const now = context.clock.now();
-    const { departures, timezone } = context.config.schedule;
-    const slot = latestScheduledSlot(timezone, departures, now);
+    const { minutes, timezone } = context.config.schedule;
+    const slot = latestScheduledSlot(timezone, minutes, now);
     const attempt: Attempt = {
       activity,
-      key: requestId === undefined ? String(now) : `request-${requestId}`,
+      key: requestKey === undefined ? String(now) : `request-${requestKey}`,
       // A scheduled departure's window opens at its slot; a request's opens when it starts.
-      loadDeadline: (requestId === undefined ? slot : now) + LOAD_WAIT_SECONDS,
+      loadDeadline: (requestKey === undefined ? slot : now) + LOAD_WAIT_SECONDS,
       slot,
       when: stamp(timezone, now),
-      ...(requestId === undefined ? {} : { requestId }),
+      ...(requestKey === undefined ? {} : { requestKey }),
       ...(signal === undefined ? {} : { signal }),
     };
     try {
@@ -134,7 +134,7 @@ async function departAdmitted(context: BusContext, options: DepartOptions): Prom
       if (error instanceof Interrupted) {
         // Stopped by the runner's own shutdown: nothing failed, so nothing is recorded or
         // reported. A later departure starts this HEAD again.
-        context.log(`${attempt.when} bus: departure stopped by shutdown (${error.message})`);
+        context.log(`${attempt.when} bus: delivery stopped by shutdown (${error.message})`);
         return 1;
       }
       updateDeliveryWork(context, activity, "failed", attempt.sha ?? null);
@@ -150,8 +150,8 @@ async function departAdmitted(context: BusContext, options: DepartOptions): Prom
 
 async function departLocked(context: BusContext, attempt: Attempt): Promise<number> {
   const { config, paths } = context;
-  const { requestId } = attempt;
-  const scheduled = requestId === undefined;
+  const { requestKey } = attempt;
+  const scheduled = requestKey === undefined;
   if (scheduled) {
     await retryPendingDelivery(context);
   }
@@ -168,11 +168,11 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
       REMEDY.operator,
     );
   }
-  if (requestId !== undefined) {
+  if (requestKey !== undefined) {
     // This same SHA is gated and pushed even if main advances during the retry below.
-    if (!(await validateRequest(requestStore(context), requestId, head))) {
+    if (!(await validateRequest(requestStore(context), requestKey, head))) {
       context.log(
-        `${attempt.when} bus: request ${requestId} rejected: main moved since the request`,
+        `${attempt.when} bus: request ${requestKey} rejected: main moved since the request`,
       );
       return 1;
     }
@@ -206,7 +206,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
     const detail =
       skip === "gate-failed"
         ? `the gate already failed for main ${head}; waiting for a fix merged on main.`
-        : "nothing new on main; no departure.";
+        : "nothing new on main; no delivery.";
     if (scheduled) {
       reportScheduledTick(context, attempt.slot, detail);
     }
@@ -224,7 +224,9 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
     "attempt",
     attempt.key,
     `${attempt.when} ${
-      scheduled ? "scheduled attempt" : `user-authorized one-off request ${attempt.requestId ?? ""}`
+      scheduled
+        ? "scheduled attempt"
+        : `user-authorized one-off request ${attempt.requestKey ?? ""}`
     }: main ${head}; push not started; deployment not started.`,
   );
   if (!(await waitForLoad(context, attempt))) {
@@ -233,7 +235,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
       attempt,
       "load",
       `load at or above ${config.resources.loadLimit}; main retained`,
-      "this clears by itself: the next departure starts once the load is below the limit",
+      "this clears by itself: the next delivery starts once the load is below the limit",
     );
   }
   if (remote !== undefined) {
@@ -357,7 +359,7 @@ async function pushHead(
 async function pushDocs(context: BusContext, attempt: Attempt, head: string): Promise<number> {
   const { config } = context;
   const reason = `every changed path is under ${DOCS_PREFIX}`;
-  context.log(`${attempt.when} bus departs with main ${head}; ${reason}: no gate, no deployment`);
+  context.log(`${attempt.when} bus delivers main ${head}; ${reason}: no gate, no deployment`);
   context.events.emit(
     "attempt-captured",
     attempt.key,
@@ -373,7 +375,7 @@ async function pushDocs(context: BusContext, attempt: Attempt, head: string): Pr
     "push",
     head,
     [
-      `${stamp(config.schedule.timezone, context.clock.now())} departed exact pushed SHA ${head}: main;`,
+      `${stamp(config.schedule.timezone, context.clock.now())} delivered exact pushed SHA ${head}: main;`,
       "docs-only range, gate skipped; CI pending; no deployment.",
     ].join(" "),
   );
@@ -402,7 +404,7 @@ async function gateAndPush(
   await git(context.exec, game.repo, ["worktree", "add", "-q", "--detach", work, head]);
   const gateAttempt = openGateAttempt(context, { ...attempt, sha: head });
   const { logs } = gateAttempt;
-  context.log(`${attempt.when} bus departs with main ${head}; gate logs: ${logs}`);
+  context.log(`${attempt.when} bus delivers main ${head}; gate logs: ${logs}`);
   const before = await treeFingerprint(context.exec, work);
   const unchanged = async (): Promise<string | undefined> =>
     (await treeFingerprint(context.exec, work)) === before
@@ -436,7 +438,7 @@ async function gateAndPush(
         "gate",
         `${outcome.reason}; main ${head} was not gated and stays unpushed; no gate-failed record ` +
           "is written",
-        "the next departure gates it again",
+        "the next delivery gates it again",
       );
     }
     ensureDir(paths.gateFailedDir);
@@ -491,7 +493,7 @@ async function gateAndPush(
     "push",
     head,
     [
-      `${stamp(config.schedule.timezone, context.clock.now())} departed exact pushed SHA ${head}: main;`,
+      `${stamp(config.schedule.timezone, context.clock.now())} delivered exact pushed SHA ${head}: main;`,
       "full gate passed; CI pending; deployment pending.",
     ].join(" "),
   );
@@ -509,7 +511,7 @@ async function gateAndPush(
       head,
       [
         `Deployment of pushed ${head} could not be staged (${cause}).`,
-        "The next departure can recover the CI deployment once its staging path is writable.",
+        "The next delivery can recover the CI deployment once its staging path is writable.",
       ].join(" "),
     );
   }

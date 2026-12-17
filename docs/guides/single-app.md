@@ -26,7 +26,7 @@ Commit `delivery-workspace.json` with the app at `.`.
 }
 ```
 
-Set `reports.scheduledTicks` to control departure status events. Ignore
+Set `reports.scheduledTicks` to control scheduled delivery status events. Ignore
 the generated `.delivery-kit/` directory. For several apps, configure a
 distinct ID and repository path per app and run one resident per app.
 
@@ -52,8 +52,8 @@ See the [offline migration](upgrading.md#upgrading-to-140) for existing runners.
 From the app checkout, use the same validation command for every setup:
 
 ```sh
-node node_modules/@andornaut/delivery-kit/dist/cli.js --root "$PWD" check-config --app example
+node node_modules/@andornaut/delivery-kit/dist/cli.js --root "$PWD" check example
 ```
 
 Review the [runner commands](../reference/commands.md) before enabling a
-departure schedule.
+delivery schedule.

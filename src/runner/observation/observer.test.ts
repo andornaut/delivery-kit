@@ -12,7 +12,7 @@ describe("observer", () => {
     const clock = manualClock(TWENTY - 60);
     const events = recordingEvents();
     const test = makeGame((config) => {
-      (config.schedule as Record<string, unknown>).departures = ["20", "50"];
+      (config.schedule as Record<string, unknown>).minutes = ["20", "50"];
     });
     const context = testContext(test, { clock, events });
     const controller = new AbortController();
@@ -28,8 +28,8 @@ describe("observer", () => {
     };
     await observer(context, controller.signal, () => undefined);
     expect(events.list.map(([type, key]) => [type, key])).toEqual([
-      ["scheduled-status", String(TWENTY)],
-      ["scheduled-status", String(fifty)],
+      ["scheduled-delivery-status", String(TWENTY)],
+      ["scheduled-delivery-status", String(fifty)],
     ]);
   });
 
@@ -39,7 +39,7 @@ describe("observer", () => {
     const order: string[] = [];
     const events = recordingEvents();
     const test = makeGame((config) => {
-      (config.schedule as Record<string, unknown>).departures = ["20"];
+      (config.schedule as Record<string, unknown>).minutes = ["20"];
     });
     const context = testContext(test, { clock, events });
     const controller = new AbortController();
@@ -50,9 +50,13 @@ describe("observer", () => {
       controller.abort();
     };
     await observer(context, controller.signal, () => order.push("refresh"));
-    expect(order.slice(-2)).toEqual(["refresh", "scheduled-status"]);
+    expect(order.slice(-2)).toEqual(["refresh", "scheduled-delivery-status"]);
     expect(events.list).toEqual([
-      ["scheduled-status", String(TWENTY + 3600), expect.stringContaining("scheduled slot")],
+      [
+        "scheduled-delivery-status",
+        String(TWENTY + 3600),
+        expect.stringContaining("scheduled delivery"),
+      ],
     ]);
   });
 
@@ -60,7 +64,7 @@ describe("observer", () => {
     const clock = manualClock(TWENTY - 60);
     const events = recordingEvents();
     const test = makeGame((config) => {
-      (config.schedule as Record<string, unknown>).departures = ["20"];
+      (config.schedule as Record<string, unknown>).minutes = ["20"];
       (config.reports as Record<string, unknown>).scheduledTicks = false;
     });
     const context = testContext(test, { clock, events });

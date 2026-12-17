@@ -12,7 +12,7 @@ import {
 } from "./requests.ts";
 
 /**
- * Where the departure loop stands against the next scheduled slot: `early` before it, `due` within
+ * Where the departure loop stands against the next scheduled delivery: `early` before it, `due` within
  * its first minute, `missed` once that minute has passed. A missed slot is never replayed.
  */
 export function scheduledStep(now: number, next: number): "due" | "early" | "missed" {
@@ -31,12 +31,12 @@ export async function departureLoop(
   allowDeparture: () => boolean = () => true,
 ): Promise<void> {
   const { config, paths } = context;
-  const { departures, timezone } = config.schedule;
+  const { minutes, timezone } = config.schedule;
   const store = requestStore(context);
   ensureDir(paths.dir);
   writeLines(paths.busPid, String(process.pid));
   context.log(
-    `bus: scheduled ${departures.join(" ")} (${timezone}), deployment route ${config.deploy.mode}`,
+    `bus: scheduled ${minutes.join(" ")} (${timezone}), deployment route ${config.deploy.mode}`,
   );
   let lastDenial: string | undefined;
   const authorized = async (): Promise<boolean> => {
@@ -50,7 +50,7 @@ export async function departureLoop(
     } catch (error) {
       const detail = String(error);
       if (detail !== lastDenial) {
-        context.log(`bus: departure admission blocked: ${detail}`);
+        context.log(`bus: delivery admission blocked: ${detail}`);
         lastDenial = detail;
       }
       return false;
@@ -59,7 +59,7 @@ export async function departureLoop(
   truncate(paths.activeDeparture);
   try {
     await recoverRequests(store);
-    let next = context.clock.now() + untilNext(timezone, departures, context.clock.now());
+    let next = context.clock.now() + untilNext(timezone, minutes, context.clock.now());
     while (!signal.aborted) {
       let now = context.clock.now();
       const step = scheduledStep(now, next);
@@ -85,7 +85,7 @@ export async function departureLoop(
             writeLines(paths.activeDeparture, String(now));
             beforeDeparture();
             // eslint-disable-next-line no-await-in-loop
-            const result = await depart(context, { admission, requestId: request, signal });
+            const result = await depart(context, { admission, requestKey: request, signal });
             // eslint-disable-next-line no-await-in-loop
             await finishRequest(store, request, result);
           } finally {
@@ -96,7 +96,7 @@ export async function departureLoop(
           }
           now = context.clock.now();
           if (now >= next) {
-            next = now + untilNext(timezone, departures, now);
+            next = now + untilNext(timezone, minutes, now);
           }
           continue;
         }
@@ -106,7 +106,7 @@ export async function departureLoop(
       }
       // An active operation may cross deadlines. Never replay a missed scheduled slot.
       if (step === "missed") {
-        next = now + untilNext(timezone, departures, now);
+        next = now + untilNext(timezone, minutes, now);
         continue;
       }
       // eslint-disable-next-line no-await-in-loop
@@ -118,7 +118,7 @@ export async function departureLoop(
         truncate(paths.activeDeparture);
       }
       now = context.clock.now();
-      next = now + untilNext(timezone, departures, now);
+      next = now + untilNext(timezone, minutes, now);
     }
   } finally {
     truncate(paths.activeDeparture);

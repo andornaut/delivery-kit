@@ -8,9 +8,9 @@ import { ensureDir } from "../lib/files.ts";
 import { type BusPaths, legacyOutboxIssue } from "../state/paths.ts";
 import { statusReport } from "../status/status.ts";
 
-/** Default `runner stop --timeout`, in seconds. */
+/** Default `stop --timeout`, in seconds. */
 export const STOP_TIMEOUT_SECONDS = 900;
-/** How long `runner start` waits for the runner to hold its locks and record runner.json. */
+/** How long `start` waits for the runner to hold its locks and record runner.json. */
 export const START_WAIT_SECONDS = 30;
 /** How long a stop waits for both runner locks to be released. */
 export const EXIT_WAIT_SECONDS = 150;
@@ -245,7 +245,7 @@ export function systemLifecycle(paths: BusPaths, repo: string): Lifecycle {
       ensureDir(dirname(spec.output));
       const output = openSync(spec.output, "a", 0o600);
       try {
-        const child = spawn(spec.node, [spec.cliPath, "run", "--app", spec.appId], {
+        const child = spawn(spec.node, [spec.cliPath, "run", spec.appId], {
           cwd: spec.cwd,
           detached: true,
           env: { ...spec.env, DELIVERY_KIT_ROOT: spec.workspaceRoot },

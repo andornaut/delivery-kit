@@ -1,6 +1,6 @@
 // Exact-commit CI watch, run as an in-runner task. A replacement runner
 // resumes every watch whose ci/<sha>.status is still running, keeping the original deadline.
-// A watch that timed out or lost GitHub authentication is restarted by the next departure.
+// A watch that timed out or lost GitHub authentication is restarted by the next delivery.
 import { appendFileSync, readdirSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
@@ -14,7 +14,7 @@ import type { BusContext } from "../context.ts";
 
 type CiResult = "busy" | "failure" | "success" | "timeout" | "unauthenticated";
 
-/** Watch results the next departure restarts: the checks may still finish or become readable. */
+/** Watch results the next delivery restarts: the checks may still finish or become readable. */
 const RESUMABLE: ReadonlySet<string> = new Set(["timeout", "unauthenticated"]);
 
 /** GitHub refused the check-run query for lack of authentication. */
@@ -177,14 +177,14 @@ export function ciOutcomeDetail(
     case "unauthenticated":
       return [
         `CI status unknown for pushed ${sha}: GitHub authentication failed; completion not`,
-        "confirmed. Restore the gh login on the runner host; the next departure resumes the",
+        "confirmed. Restore the gh login on the runner host; the next delivery resumes the",
         "watch, and a pending deployment runs once CI passes.",
       ].join(" ");
     default:
       return [
         `CI status unknown for pushed ${sha}: the watch timed out after`,
         `${String(timeoutSeconds)} seconds (${timeoutDetail(state)});`,
-        "completion not confirmed. The next departure resumes the watch, and a pending",
+        "completion not confirmed. The next delivery resumes the watch, and a pending",
         "deployment runs once CI passes.",
       ].join(" ");
   }

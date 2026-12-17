@@ -3,65 +3,72 @@ import type { ParseArgsConfig } from "node:util";
 
 import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
-const APP_OPTIONS = { app: { type: "string" } } as const;
+/** How many APP positionals a command takes: exactly one, or none for every app. */
+export type AppArity = "one" | "optional";
 
-/** Commands are top-level verbs or verbs in the runner group. */
+/** Every command is a top-level verb whose only positional names the app. */
 export const SPECS = {
-  apps: {
-    arguments: "",
-    details: "Print one JSON line with each app's ID, name, repository and bus path, by ID.",
+  check: {
+    app: "optional",
+    arguments: "[APP]",
+    details: "With no APP, check every app in the workspace.",
     options: {},
-    summary: "list the configured apps from delivery-workspace.json",
-  },
-  "check-config": {
-    arguments: "[--app ID]",
-    details: "With no --app, check every app in the workspace.",
-    options: APP_OPTIONS,
     summary: "validate the workspace configuration and each delivery-kit.json",
   },
-  control: {
-    arguments: "--app ID --state enabled|paused --reason TEXT --requester ROLE",
-    details: "Supply --requester for attribution.",
-    options: {
-      ...APP_OPTIONS,
-      reason: { type: "string" },
-      requester: { type: "string" },
-      state: { type: "string" },
-    },
-    summary: "persist the requested delivery state without starting a runner",
+  deliver: {
+    app: "one",
+    arguments: "APP --key KEY",
+    details:
+      "KEY is 1 to 256 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'.\n" +
+      "Reuse the same KEY to retrieve the existing receipt.",
+    options: { key: { type: "string" } },
+    summary: "record a user-authorized one-off delivery of the current local main HEAD",
   },
-  request: {
-    arguments: "--app ID --id SAFE_ID",
-    details: "Reuse the same --id to retrieve the existing request receipt.",
-    options: { ...APP_OPTIONS, id: { type: "string" } },
-    summary: "record a user-authorized one-off departure request",
+  pause: {
+    app: "one",
+    arguments: "APP --reason TEXT",
+    details: "Admitted work finishes; the runner starts no new delivery until resume.",
+    options: { reason: { type: "string" } },
+    summary: "pause new deliveries for the app without stopping its runner",
+  },
+  resume: {
+    app: "one",
+    arguments: "APP [--reason TEXT]",
+    details: "The runner admits scheduled and requested deliveries again.",
+    options: { reason: { type: "string" } },
+    summary: "resume deliveries for the app",
   },
   run: {
-    arguments: "--app ID",
-    options: APP_OPTIONS,
+    app: "one",
+    arguments: "APP",
+    options: {},
     summary: "run one app's resident delivery runner in the foreground",
   },
-  "runner start": {
-    arguments: "--app ID",
-    options: APP_OPTIONS,
+  start: {
+    app: "one",
+    arguments: "APP",
+    options: {},
     summary: "start one detached runner for the app",
   },
-  "runner stop": {
-    arguments: "--app ID [--timeout SECONDS]",
-    details: `The default timeout is ${STOP_TIMEOUT_SECONDS} seconds.`,
-    options: { ...APP_OPTIONS, timeout: { type: "string" } },
-    summary: "wait until the app's runner is idle and drained, then stop it",
-  },
   status: {
-    arguments: "[--app ID]",
-    details: "With no selector, use the sole app in the workspace.",
-    options: APP_OPTIONS,
+    app: "optional",
+    arguments: "[APP]",
+    details: "With no APP, print every configured app's status as one JSON line.",
+    options: {},
     summary: "print the read-only runner and delivery status",
+  },
+  stop: {
+    app: "one",
+    arguments: "APP [--timeout SECONDS]",
+    details: `The default timeout is ${STOP_TIMEOUT_SECONDS} seconds.`,
+    options: { timeout: { type: "string" } },
+    summary: "wait until the app's runner is idle and drained, then stop it",
   },
 } as const satisfies Readonly<
   Record<
     string,
     {
+      readonly app: AppArity;
       readonly arguments: string;
       readonly details?: string;
       readonly options: NonNullable<ParseArgsConfig["options"]>;
@@ -71,8 +78,7 @@ export const SPECS = {
 >;
 export type Command = keyof typeof SPECS;
 export function synopsis(command: Command): string {
-  const { arguments: words } = SPECS[command];
-  return words === "" ? command : `${command} ${words}`;
+  return `${command} ${SPECS[command].arguments}`;
 }
 
 export function commandUsage(command: Command): string {

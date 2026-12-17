@@ -1,20 +1,17 @@
-// run --app ID: the resident delivery runner for one game.
+// run APP: the resident delivery runner for one app.
 import { EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
 import { testOptions } from "../lib/overrides.ts";
 import { busContext } from "../runner/context.ts";
 import { RunnerRefused, runRunner } from "../runner/run.ts";
-import { appLayout, loadLayout, resolveGame } from "./game.ts";
-import { commandUsage, SPECS } from "./spec.ts";
-
-const USAGE = commandUsage("run");
+import { appLayout, loadLayout, resolveCommand } from "./game.ts";
 
 export const run: Handler = async (io, root, args) => {
-  const resolved = resolveGame(io, root, SPECS.run.options, USAGE, args);
+  const resolved = resolveCommand(io, root, "run", args);
   if (typeof resolved === "number") {
     return resolved;
   }
   const { config, game, layout } = resolved;
-  const validateDeparture = () => {
+  const validateDelivery = () => {
     const current = appLayout(loadLayout(layout.root), game.appId);
     if (current.busDir !== game.busDir || current.repo !== game.repo) {
       throw new Error("the app workspace layout changed; restart at a safe boundary");
@@ -33,7 +30,7 @@ export const run: Handler = async (io, root, args) => {
   try {
     await runRunner(
       {
-        authorizeDeparture: validateDeparture,
+        authorizeDeparture: validateDelivery,
         signal: controller.signal,
       },
       (startCi, signal) =>

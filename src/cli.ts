@@ -1,19 +1,18 @@
-// delivery-kit command dispatcher. The runner command group takes a verb.
-// Every command resolves the workspace from --root, DELIVERY_KIT_ROOT or
-// the working directory, in that order.
-import { apps } from "./commands/apps.ts";
-import { checkConfig } from "./commands/check-config.ts";
-import { control } from "./commands/control.ts";
-import { request } from "./commands/request.ts";
+// delivery-kit command dispatcher. Every command is one verb followed by its APP positional.
+// Every command resolves the workspace from --root, DELIVERY_KIT_ROOT or the working directory,
+// in that order.
+import { check } from "./commands/check.ts";
+import { pause, resume } from "./commands/control.ts";
+import { deliver } from "./commands/deliver.ts";
 import { run } from "./commands/run.ts";
-import { runnerStart, runnerStop } from "./commands/runner.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
+import { start, stop } from "./commands/supervise.ts";
 import { VERSION } from "./compatibility.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
 import { errorMessage } from "./lib/values.ts";
-const APP_COMMANDS = ["apps", "status", "check-config", "request", "control"] as const;
-const RUNNER_COMMANDS = ["runner start", "runner stop"] as const;
+const APP_COMMANDS = ["status", "check", "deliver", "pause", "resume"] as const;
+const RUNNER_COMMANDS = ["start", "stop"] as const;
 
 function commandLines(commands: readonly Command[]): string[] {
   return commands.flatMap((command) => [
@@ -21,32 +20,23 @@ function commandLines(commands: readonly Command[]): string[] {
     `      ${SPECS[command].summary}`,
   ]);
 }
-const RUNNER_USAGE = [
-  "usage: delivery-kit runner COMMAND [options]",
-  "",
-  ...commandLines(RUNNER_COMMANDS),
-  "",
-  "Run delivery-kit runner COMMAND --help for command options.",
-  "",
-].join("\n");
 
 /** Help text, generated from each command's parser options. */
 export const USAGE = [
-  "usage: delivery-kit COMMAND [options] [--root WORKSPACE_ROOT]",
+  "usage: delivery-kit COMMAND [APP] [options] [--root WORKSPACE_ROOT]",
   "",
   "App operations:",
   ...commandLines(APP_COMMANDS),
   "",
   "Runner supervision:",
   ...commandLines(RUNNER_COMMANDS),
-  "      Use runner --help for group help.",
   "",
   "Foreground runner:",
   ...commandLines(["run"]),
   "",
   "  help, --help      print this text",
-  "  help COMMAND      print command or group help",
-  "  COMMAND --help    print command or group help",
+  "  help COMMAND      print command help",
+  "  COMMAND --help    print command help",
   "  --version         print the version",
   "",
   "Set the workspace root once with --root DIR or --root=DIR before --.",
@@ -54,14 +44,14 @@ export const USAGE = [
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
-  apps,
-  "check-config": checkConfig,
-  control,
-  request,
+  check,
+  deliver,
+  pause,
+  resume,
   run,
-  "runner start": runnerStart,
-  "runner stop": runnerStop,
+  start,
   status,
+  stop,
 };
 /** Extract one global root option before the option terminator. */
 function extractRoot(args: string[]): {
@@ -94,22 +84,15 @@ function extractRoot(args: string[]): {
 function isCommand(name: string): name is Command {
   return Object.hasOwn(HANDLERS, name);
 }
-/** The command a line names: two words for a noun group, otherwise one. */
+/** The command a line names: its first word. */
 function commandOf(args: readonly string[]):
   | {
       command: Command;
       rest: string[];
     }
   | undefined {
-  const [first = "", second = ""] = args;
-  const pair = `${first} ${second}`;
-  if (isCommand(pair)) {
-    return { command: pair, rest: args.slice(2) };
-  }
-  if (isCommand(first)) {
-    return { command: first, rest: args.slice(1) };
-  }
-  return undefined;
+  const [first = ""] = args;
+  return isCommand(first) ? { command: first, rest: args.slice(1) } : undefined;
 }
 function commandHelp(command: Command): string {
   const spec = SPECS[command];
@@ -126,16 +109,10 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   const root = extracted.root ?? io.env.DELIVERY_KIT_ROOT ?? io.cwd;
   const [word] = args;
-  if (word === "runner" && args.length === 2 && args[1] === "--help") {
-    io.out(RUNNER_USAGE);
-    return EXIT_OK;
-  }
   if (word === "help" || word === "--help") {
     const topic = word === "help" ? args.slice(1) : [];
     const command = commandOf(topic);
-    if (topic.length === 1 && topic[0] === "runner") {
-      io.out(RUNNER_USAGE);
-    } else if (command && command.rest.length === 0) {
+    if (command && command.rest.length === 0) {
       io.out(commandHelp(command.command));
     } else {
       io.out(USAGE);

@@ -89,7 +89,6 @@ function controlledRunner() {
   setDesiredDelivery(store, {
     state: "enabled",
     reason: "fixture adoption",
-    requester: "game-coordinator",
   });
   const runner = holdLock(bus.runnerLock);
   const loop = holdLock(bus.loopLock);
@@ -185,7 +184,6 @@ describe("status report", () => {
       setDesiredDelivery(test.store, {
         state: "paused",
         reason: "operator pause",
-        requester: "game-coordinator",
       });
       expect(statusReport(test.bus)).toMatchObject({
         control: {
@@ -209,7 +207,6 @@ describe("status report", () => {
       setDesiredDelivery(test.store, {
         state: "paused",
         reason: "operator pause",
-        requester: "game-coordinator",
       });
       expect(statusReport(test.bus)).toMatchObject({
         control: {
@@ -364,7 +361,7 @@ describe("status report", () => {
       drained: false,
       idle: false,
       idle_blockers: [
-        "active_departure",
+        "active_delivery",
         "deploy_retry_pending",
         `ci_watch:${"b".repeat(40)}`,
         `ci_watch_unrecorded:${"a".repeat(40)}`,
@@ -480,7 +477,7 @@ describe("controlReport", () => {
   const AT = "2026-11-04T03:20:00.000Z";
   const desired = {
     reason: "adopt",
-    requester: "game-coordinator",
+    requester: null,
     revision: 1,
     state: "enabled",
     updatedAt: AT,

@@ -49,7 +49,7 @@ jobs. For the runner's actor, eligibility retries 404s for 30 seconds to
 allow for ref visibility after the atomic push. An unreadable ref or one
 with a wrong target fails eligibility. If visibility takes longer than the
 bounded wait, the runner must treat the skipped deploy as a failed
-admitted departure. A subsequent full rerun can pick up the visible tag.
+admitted delivery. A subsequent full rerun can pick up the visible tag.
 
 The admitted jobs check the original push actor, workflow identity, exact SHA,
 current main and marker. The operator

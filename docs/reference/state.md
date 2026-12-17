@@ -15,7 +15,7 @@ Set `"appStateRoot": "var"` to keep `var/apps/<id>/bus/`.
 See [workspace configuration](configuration.md#workspace-configuration).
 
 The bus holds `runner.lock`, `loop.lock`, `departure.lock`,
-`active-departure` (the running departure's start epoch, empty when none), `gate-failed/`,
+`active-departure` (the running delivery's start epoch, empty when none), `gate-failed/`,
 disposable detached `gate-<sha>` worktrees, `gate-logs/`, `ci/`, `deploy/`,
 `deploy-pending`, `last-push*`, `last-deploy*` (including `last-deploy-disabled.sha`, the last
 push whose deployment `deploy.mode` `none` disabled), `outbox/` (pending
@@ -23,10 +23,10 @@ push whose deployment `deploy.mode` `none` disabled), `outbox/` (pending
 `outbox/parked/` with each refused message's unchanged `<key>.json` body and `<key>.cause`
 record),
 `last-complete.sha` (the last commit the runner saw complete), `requests/`
-(receipts and `requests.lock`),
+([delivery request receipts](#delivery-request-receipts) and `requests.lock`),
 `runner.json`, `runner.identity.json`,
 `resources.log`,
-`runner.log`, `runner.out` (the output of a runner `runner start` spawned without a unit), `codex-bus.pid` (the runner's PID), `delivery-control.json` and `control.lock`.
+`runner.log`, `runner.out` (the output of a runner that `start` spawned), `codex-bus.pid` (the runner's PID), `delivery-control.json` and `control.lock`.
 
 Event files from earlier releases (`events.jsonl`, `events.cursor`, `events.quarantine.jsonl`,
 `events.<epoch>.jsonl` and `events.imported-<epoch>/`) stay untouched and are ignored. An
@@ -44,8 +44,9 @@ or a gated push supersedes it.
 The gate's npm cache is the Docker volume `delivery-kit-npm-<id>`.
 
 Each new gate log attempt has a sibling `attempt.<id>.json` receipt under
-`gate-logs/gate-<short-sha>/`. It records the app runner, full SHA, scheduled slot
-or ad hoc request, gate outcome, and any live log payload. After a verified pass,
+`gate-logs/gate-<short-sha>/`. It records the app runner, full SHA, scheduled time
+or ad hoc request (`association` is `{scheduledAt}` with the scheduled epoch or
+`{requestKey}`), gate outcome, and any live log payload. After a verified pass,
 the gate's output has been consumed and the runner removes its exact log directory.
 The receipt remains with `payload: null`. Failed or interrupted gates preserve
 diagnostics until the delivery operator confirms the last consumer is done.
@@ -68,10 +69,14 @@ detached worktrees and use a Docker cache volume.
 | Field                | Content                                                                                       |
 | -------------------- | --------------------------------------------------------------------------------------------- |
 | `schema`, `revision` | `1` and the record revision.                                                                  |
-| `desired`            | `state` (`enabled` or `paused`), `reason`, `requester`, `updatedAt` and `revision`.           |
+| `desired`            | `state` (`enabled` or `paused`), `reason`, `requester` (null), `updatedAt` and `revision`.    |
 | `observed`           | Null before a runner claims control; otherwise `state`, `sha`, `updatedAt` and `runnerToken`. |
 | `activities`         | Activity IDs mapped to `state` (`checking`, `deploying` or `failed`), `sha` and `updatedAt`.  |
 | `lastFailure`        | Optional failed observation for the current runner token, or null.                            |
+
+Delivery Kit 15 writes `requester` as null. A record that Delivery Kit 14 wrote with a
+requester role still reads, and its requester shows in `status` until the next `pause` or
+`resume` replaces the desired record. Delivery Kit 14 rejects a record with a null requester.
 
 The runner claims observations only after acquiring its singleton locks. Observation writes
 must match its token; an earlier runner cannot overwrite the current runner's observations.
@@ -79,14 +84,14 @@ Observed states are `idle`, `checking`, `deploying`, `stopped` and `failed`. Con
 deployment activities are aggregated into the observation. A SHA is a full 40-character commit
 ID or null; timestamps are ISO strings.
 
-`paused` prevents admission of new scheduled and requested departures. An already admitted gate,
+`paused` prevents admission of new scheduled and requested deliveries. An already admitted gate,
 CI watch or deployment finishes. On restart, an existing CI watch can resume while paused;
-pause does not admit a new departure to retry a deployment. Missing or invalid control fails
+pause does not admit a new delivery to retry a deployment. Missing or invalid control fails
 closed until explicitly initialized or repaired. A legacy installation never becomes enabled
 implicitly. Readiness probes, candidates and blockers remain separate from desired control;
-none creates a competing control file or implies permission to depart.
+none creates a competing control file or implies permission to deliver.
 
-`status --app ID` includes a `control` object:
+`status APP` includes a `control` object:
 
 | Field                                 | Content                                                                                      |
 | ------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -109,16 +114,28 @@ locks are free and its runner token matches the identity and lock token.
 ## Adopt persistent control
 
 During an idle, drained replacement, initialize any missing desired record with the upgraded
-CLI and the approved state. Control requires an explicit `--requester ROLE` for local attribution.
+CLI and the approved state.
 
 ```bash
-delivery-kit control --app APP_ID --state paused \
-  --reason 'Approved initial pause' --requester coordinator
-delivery-kit control --app OTHER_APP_ID --state enabled \
-  --reason 'Approved initial enablement' --requester coordinator
+delivery-kit pause APP_ID --reason 'Approved initial pause'
+delivery-kit resume OTHER_APP_ID --reason 'Approved initial enablement'
 ```
 
 These are explicit adoption operations, not built-in defaults. Preserve an existing upgraded
 control record and its desired state on later upgrades. Check `status` before and after the authorized operator's
 idle replacement, including singleton identity, desired/observed control, drain state and
-blockers. Observe the next normal scheduled slot; adoption starts no manual departure.
+blockers. Observe the next scheduled delivery; adoption starts no manual delivery.
+
+## Delivery request receipts
+
+`deliver APP --key KEY` writes `requests/<sha256 of KEY>.json`, named by the lowercase hex
+SHA-256 of the UTF-8 key because a 256-character key does not fit in a file name. The receipt is
+one JSON line with `key`, `head` (the captured full SHA) and `state` (`pending`, `started`,
+`finished`, `rejected` or `interrupted`). A rejected receipt adds `reason`; a finished one adds
+`delivery_exit` and `completion`. Repeating a key returns the stored receipt.
+
+A Delivery Kit 14 receipt named `<id>.json` with `id` and `departure_exit` fields still reads as
+the receipt for the key equal to its ID, and `deliver`, the runner and `status` report it with
+`key` and `delivery_exit`. The runner's next write of such a receipt keeps its file name and
+stores the Delivery Kit 15 fields. A receipt that mixes both sets of fields, or whose name
+matches neither its key's SHA-256 nor its key, is invalid.

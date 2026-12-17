@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
+import { receiptStem } from "../state/request-receipts.ts";
 import { GAME, makeGame, mergeFastForward } from "../testing/game.ts";
 
 async function run(root: string, ...argv: string[]) {
@@ -16,16 +17,25 @@ async function run(root: string, ...argv: string[]) {
   return { code, err, out };
 }
 
-describe("bus commands", () => {
-  it("request captures the main HEAD and requires a game and an ID", async () => {
+describe("deliver", () => {
+  it("captures the main HEAD once per key and requires an app and a key", async () => {
     const test = makeGame();
-    mergeFastForward(test, "feature");
-    const result = await run(test.layout.root, "request", "--app", GAME, "--id", "r1");
-    expect(result.code).toBe(0);
-    expect(readFileSync(join(test.game.busDir, "requests", "r1.json"), "utf8")).toBe(result.out);
-    expect((await run(test.layout.root, "request", "--app", GAME)).code).toBe(2);
-    expect((await run(test.layout.root, "request", "--app", GAME, "--id", "!")).code).toBe(1);
-    expect((await run(test.layout.root, "status", "--app", "unknown")).code).toBe(2);
-    expect((await run(test.layout.root, "status")).code).toBe(2);
+    const head = mergeFastForward(test, "feature");
+    const requests = join(test.game.busDir, "requests");
+    const key = `release:${"k".repeat(248)}`;
+    const result = await run(test.layout.root, "deliver", GAME, "--key", key);
+    expect(result).toMatchObject({ code: 0, err: "" });
+    expect(JSON.parse(result.out)).toEqual({ head, key, state: "pending" });
+    expect(readFileSync(join(requests, `${receiptStem(key)}.json`), "utf8")).toBe(result.out);
+    expect(await run(test.layout.root, "deliver", GAME, "--key", key)).toEqual(result);
+    expect((await run(test.layout.root, "deliver", GAME)).code).toBe(2);
+    expect((await run(test.layout.root, "deliver", "--key", "k")).code).toBe(2);
+    expect((await run(test.layout.root, "request", "--app", GAME, "--id", "r1")).code).toBe(2);
+    for (const invalid of ["!", "a/b", "k".repeat(257), ""]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run(test.layout.root, "deliver", GAME, "--key", invalid)).code).toBe(1);
+    }
+    expect(readdirSync(requests).filter((name) => name.endsWith(".json"))).toHaveLength(1);
+    expect((await run(test.layout.root, "status", "unknown")).code).toBe(2);
   });
 });

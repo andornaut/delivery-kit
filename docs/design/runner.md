@@ -2,8 +2,8 @@
 
 One resident runner per game runs from that game's own `node_modules`. It holds `runner.lock`
 and `loop.lock`, so a second runner is refused. Runner state and gate worktrees live under its
-bus directory. The departure loop, the per-minute observer (slot reports), the resource sampler
-and the CI watches run in-process. A missed slot is never replayed. The runner sends each event as a Coordination Kit message
+bus directory. The delivery loop, the per-minute observer (scheduled delivery reports), the
+resource sampler and the CI watches run in-process. A missed scheduled minute is never replayed. The runner sends each event as a Coordination Kit message
 through the workspace's installed CLI, from a durable outbox in its bus with a background send
 loop; pending messages never hold back drain. Every start records `runner.started` with its
 identity token.
@@ -23,9 +23,9 @@ Reference: [runner](../reference/runner.md), [configuration](../reference/config
 In `src/runner/`, `run.ts` holds the resident lifecycle and wires the three
 parts together:
 
-- `departure/` owns slot and request admission, the gate and the exact-SHA push.
+- `departure/` owns scheduled and requested delivery admission, the gate and the exact-SHA push.
 - `post-push/` owns CI watches, deployment and their recovery.
-- `observation/` owns the review loop, slot reports and resource reporting.
+- `observation/` owns the review loop, scheduled delivery reports and resource reporting.
 
 The parts share the runner context and session state. Command handlers call
 the named operation they need. Unit tests live beside the implementation,

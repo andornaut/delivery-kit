@@ -23,12 +23,12 @@ export interface Implementation {
   /** A command line without configuration or state context. */
   bare(ws: Workspace, words: string[]): Command;
   /**
-   * Make new work available to the next departure: local main moves to the scripted commit (an
+   * Make new work available to the next delivery: local main moves to the scripted commit (an
    * empty list leaves nothing new).
    */
   offer(ws: Workspace, branches: string[]): void;
-  checkConfig(ws: Workspace): Command;
+  check(ws: Workspace): Command;
   status(ws: Workspace): Command;
-  request(ws: Workspace, id: string): Command;
+  deliver(ws: Workspace, key: string): Command;
   run(ws: Workspace): Command;
 }

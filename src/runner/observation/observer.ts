@@ -9,7 +9,7 @@ import { readSlotState, reportScheduledTick, slotDetail } from "./scheduled-stat
 function observe(context: BusContext, after: number, now: number): void {
   const { config } = context;
   if (config.reports.scheduledTicks) {
-    const minutes = config.schedule.departures.map((departure) => Number.parseInt(departure, 10));
+    const minutes = config.schedule.minutes.map((minute) => Number.parseInt(minute, 10));
     for (const slot of minuteSlots(config.schedule.timezone, minutes, after, now)) {
       reportScheduledTick(context, slot, slotDetail(readSlotState(context.paths), slot));
     }

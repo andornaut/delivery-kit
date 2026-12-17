@@ -74,7 +74,7 @@ describe("status provenance", () => {
       let err = "";
       const code = await main(
         { cwd: test.root, env: {}, err: (text) => (err += text), out: (text) => (out += text) },
-        ["status", "--app", "archies-dog-walks"],
+        ["status", "archies-dog-walks"],
       );
       expect({ code, err }).toEqual({ code: 0, err: "" });
       const original = { cli_sha256: digest("build A"), source_commit: SOURCE, version: "3.0.1" };
@@ -139,7 +139,6 @@ describe("status provenance", () => {
       setDesiredDelivery(store, {
         state: "enabled",
         reason: "fixture",
-        requester: "game-coordinator",
       });
       const token = test.identity.token as string;
       claimDeliveryRunner(store, token);
@@ -150,7 +149,7 @@ describe("status provenance", () => {
       expect(test.report()).toMatchObject({
         idle: false,
         drained: false,
-        idle_blockers: ["active_departure"],
+        idle_blockers: ["active_delivery"],
         reporter_blockers: ["events_legacy_outbox"],
         control: { observed: { state: "checking" }, observed_status: "current" },
         provenance: { resident_status: "attested", comparison: { cli_sha256: "match" } },
@@ -184,7 +183,6 @@ describe("status provenance", () => {
       setDesiredDelivery(store, {
         state: "enabled",
         reason: "fixture",
-        requester: "game-coordinator",
       });
       const token = test.identity.token as string;
       claimDeliveryRunner(store, token);

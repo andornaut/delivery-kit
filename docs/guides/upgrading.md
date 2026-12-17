@@ -56,22 +56,80 @@ run the configuration check before starting a runner.
 ## Upgrading to 15.0
 
 Delivery Kit 15 sends each delivery event as a Coordination Kit message instead of
-appending it to `bus/events.jsonl`. Messaging requires Coordination Kit 20
+appending it to `bus/events.jsonl`, takes the app as a positional argument on every command
+and uses one delivery vocabulary. Messaging requires Coordination Kit 20
 (`>=20.0.0 <21.0.0`) installed at the workspace root's
 `node_modules/@andornaut/coordination-kit/` beside `coordination-kit.json`.
 Without either, or with another version, the runner sends nothing and logs each
 event to `runner.log`. See [Delivery messages](../reference/runner.md#delivery-messages).
 
-1. Install Coordination Kit 20 in the workspace root, then pin Delivery Kit 15
+1. Drain each runner with the installed Delivery Kit 14: `runner stop --app ID`.
+2. Install Coordination Kit 20 in the workspace root, then pin Delivery Kit 15
    in each app and run `npm ci`.
-2. Optionally add `"notify": ["APP" or "APP/ROLE", ...]` to
+3. In each app's `delivery-kit.json`, rename `schedule.departures` to `schedule.minutes`, for
+   example `"schedule": { "minutes": ["00"], "timezone": "America/Toronto" }`. The old key fails
+   `check` with `/schedule/departures: renamed to schedule.minutes in Delivery Kit 15`.
+4. Optionally add `"notify": ["APP" or "APP/ROLE", ...]` to
    `delivery-workspace.json` for workspace-wide recipients, such as the
-   coordinator. Each app's own messages always go to its app ID. Run
-   `check-config`.
-3. Replace each runner while idle and drained with `runner stop --app ID` and
-   `runner start --app ID`. Verify `runner.log` reports
-   `messaging on` with the expected recipients, and that `status` reports
-   `outbox_pending` returning to 0 and `outbox_parked` at 0.
+   coordinator. Each app's own messages always go to its app ID. Run `check`.
+5. Update every caller to the commands below, then start each runner with `start APP`. Verify
+   `runner.log` reports `messaging on` with the expected recipients, and that `status APP`
+   reports `outbox_pending` returning to 0 and `outbox_parked` at 0.
+
+### Command changes
+
+Every command takes the app as its `APP` positional. The removed forms exit 2 with standard
+usage; there are no aliases.
+
+| Delivery Kit 14                                                   | Delivery Kit 15                             |
+| ----------------------------------------------------------------- | ------------------------------------------- |
+| `status --app ID`                                                 | `status APP`                                |
+| `status` (sole app) and `apps`                                    | `status` (every app, with `path` and `bus`) |
+| `check-config [--app ID]`                                         | `check [APP]`                               |
+| `request --app ID --id SAFE_ID`                                   | `deliver APP --key KEY`                     |
+| `control --app ID --state paused --reason TEXT --requester ROLE`  | `pause APP --reason TEXT`                   |
+| `control --app ID --state enabled --reason TEXT --requester ROLE` | `resume APP [--reason TEXT]`                |
+| `runner start --app ID`                                           | `start APP`                                 |
+| `runner stop --app ID [--timeout SECONDS]`                        | `stop APP [--timeout SECONDS]`              |
+| `run --app ID`                                                    | `run APP`                                   |
+| `runner --help`, `help runner`                                    | `help start`, `help stop`                   |
+
+- `status` with no `APP` prints `{"schema": 1, "apps": [...]}`, sorted by app ID. Each entry is
+  the object `status APP` prints plus `path` and `bus`, the absolute repository and bus paths
+  the removed `apps` command listed. `apps` also listed `name`; read it from
+  `delivery-workspace.json`. In a one-app workspace, plain `status` formerly printed that app's
+  object; it now prints the envelope.
+- `deliver` keys are 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and `-`. Any
+  former `SAFE_ID` is a valid key. The same key returns the same receipt.
+- `pause` and `resume` take no requester. The control record stores `requester` as null; a
+  record written by Delivery Kit 14 keeps its requester until the next `pause` or `resume`.
+  `resume` records the reason `resumed` when `--reason` is omitted.
+- `start` spawns `run APP`.
+
+### Renamed fields, messages and wording
+
+| Where                              | Delivery Kit 14            | Delivery Kit 15                 |
+| ---------------------------------- | -------------------------- | ------------------------------- |
+| `delivery-kit.json`                | `schedule.departures`      | `schedule.minutes`              |
+| `status` `idle_blockers`           | `active_departure`         | `active_delivery`               |
+| `status` `idle_blockers`           | `request_<state>:ID`       | `request_<state>:KEY`           |
+| Message `type`                     | `scheduled-status`         | `scheduled-delivery-status`     |
+| Delivery request receipt           | `id`, `departure_exit`     | `key`, `delivery_exit`          |
+| Delivery request receipt file      | `requests/<id>.json`       | `requests/<sha256 of key>.json` |
+| Request receipt `completion`       | `departure flow only; ...` | `delivery flow only; ...`       |
+| Gate attempt receipt `association` | `{slot}`, `{requestId}`    | `{scheduledAt}`, `{requestKey}` |
+| `scheduled-delivery-status` detail | `scheduled slot: ...`      | `scheduled delivery: ...`       |
+
+Delivery Kit 15 reads Delivery Kit 14 request receipts, named `<id>.json` with `id` and
+`departure_exit`, as the receipts for keys equal to their IDs; see
+[delivery request receipts](../reference/state.md#delivery-request-receipts). Message event
+details and `runner.log` lines say delivery instead of departure and scheduled minute or
+delivery instead of slot, for example `bus: delivery held: ...`, `bus delivers main SHA` and
+`delivered exact pushed SHA`. Update any consumer that matches on the old message type, idle
+blocker, receipt fields or wording. The bus file names `departure.lock` and `active-departure`
+are unchanged.
+
+### Event log
 
 The runner leaves `events.jsonl`, `events.cursor`, `events.quarantine.jsonl`,
 rotated `events.<epoch>.jsonl` files and `events.imported-<epoch>/` archives
@@ -79,7 +137,7 @@ untouched and ignores them. Ingest any events a consumer still needs before the
 upgrade, then remove the files when that consumer no longer reads them.
 `status` drops the `events` field and the event log reporter blockers, and adds
 `outbox_pending` and `outbox_parked`. Pending and parked messages never hold back drain or
-`runner stop`. A message Coordination Kit refuses for good (exit 2 or 3, such as
+`stop`. A message Coordination Kit refuses for good (exit 2 or 3, such as
 `unknown-recipient`) is parked in `bus/outbox/parked/` and never retried automatically. Fix
 the cause, such as a `notify` address, then move its body back into `outbox/` to retry; see
 [Delivery messages](../reference/runner.md#delivery-messages). The

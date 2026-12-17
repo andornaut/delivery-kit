@@ -19,7 +19,7 @@ export const contract = it;
  */
 export const CASE_TIMEOUT_MS = 600_000;
 
-/** check-config's exit status for invalid configuration. */
+/** check's exit status for invalid configuration. */
 export const EXIT_INVALID = 1;
 
 /** run's exit status when another runner holds runner.lock or loop.lock. */

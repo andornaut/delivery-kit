@@ -146,9 +146,9 @@ describe("validateProjectConfig", () => {
         "/resources/loadLimit",
       ],
       [
-        "invalid departure minutes",
-        (c: Json) => (section(c, "schedule").departures = ["60"]),
-        "/schedule/departures/0",
+        "invalid scheduled minutes",
+        (c: Json) => (section(c, "schedule").minutes = ["60"]),
+        "/schedule/minutes/0",
       ],
       [
         "unknown time zones",
@@ -188,5 +188,17 @@ describe("validateProjectConfig", () => {
         `${label}: ${issues.join("\n")}`,
       ).toBe(true);
     }
+  });
+
+  it("names the replacement for the renamed schedule.departures key", () => {
+    const issues = issuesFor((c: Json) => {
+      const schedule = section(c, "schedule");
+      schedule.departures = schedule.minutes;
+      delete schedule.minutes;
+    });
+    expect(issues).toEqual([
+      "/schedule/departures: renamed to schedule.minutes in Delivery Kit 15",
+      "/schedule/minutes: is required",
+    ]);
   });
 });

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { lockIsFree } from "../lib/lock.ts";
 import { readDeliveryControl, setDesiredDelivery } from "../state/control.ts";
 import { ciStatusFile } from "../state/paths.ts";
+import { receiptStem } from "../state/request-receipts.ts";
 import {
   fakeExec,
   gateDocker,
@@ -36,7 +37,7 @@ vi.mock("./departure/requests.ts", async (original) => {
 afterEach(() => vi.clearAllMocks());
 
 function desired(dir: string, state: "enabled" | "paused"): void {
-  setDesiredDelivery({ dir }, { reason: "operator test", requester: "game-coordinator", state });
+  setDesiredDelivery({ dir }, { reason: "operator test", state });
 }
 
 async function until(condition: () => boolean): Promise<void> {
@@ -151,7 +152,10 @@ describe("paused resident runner", () => {
     );
     try {
       await until(() =>
-        readFileSync(join(context.paths.requestsDir, "race.json"), "utf8").includes('"finished"'),
+        readFileSync(
+          join(context.paths.requestsDir, `${receiptStem("race")}.json`),
+          "utf8",
+        ).includes('"finished"'),
       );
       expect(gitSync(test.origin, "rev-parse", "main")).toBe(head);
       expect(readDeliveryControl({ dir: test.game.busDir }).desired.state).toBe("paused");
@@ -172,7 +176,7 @@ describe("paused resident runner", () => {
     const events = recordingEvents();
     const context = testContext(test, { clock, events, exec });
     await captureRequest(requestStore(context), "pending");
-    const path = join(context.paths.requestsDir, "pending.json");
+    const path = join(context.paths.requestsDir, `${receiptStem("pending")}.json`);
     const initial = readFileSync(path, "utf8");
     const cliPath = runnerFile(test.base);
     for (let iteration = 0; iteration < 2; iteration += 1) {
@@ -194,7 +198,7 @@ describe("paused resident runner", () => {
       expect(readDeliveryControl({ dir: test.game.busDir }).observed?.state).toBe("stopped");
     }
     // Observation continues while paused.
-    expect(events.list.some(([type]) => type === "scheduled-status")).toBe(true);
+    expect(events.list.some(([type]) => type === "scheduled-delivery-status")).toBe(true);
     desired(test.game.busDir, "enabled");
     const stop = new AbortController();
     const running = runRunner({ cliPath, signal: stop.signal }, () => context);

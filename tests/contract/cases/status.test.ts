@@ -1,4 +1,5 @@
 // Runner identity and the read-only status report.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
@@ -43,7 +44,7 @@ function quiet(ws: Workspace, ci = false): void {
   ws.config = {
     schema: 1,
     git: { main: "main", remote: "origin", github: ci ? "owner/game" : "" },
-    schedule: { departures: ["00"], timezone: "UTC" },
+    schedule: { minutes: ["00"], timezone: "UTC" },
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     deploy: { mode: "none", skipPattern: "" },
@@ -148,7 +149,7 @@ suite("status", () => {
     },
   );
 
-  contract("an active departure and pending work are not idle", async () => {
+  contract("an active delivery and pending work are not idle", async () => {
     const ws = workspace();
     quiet(ws, true);
     ws.write("loop.lock", "");
@@ -161,20 +162,27 @@ suite("status", () => {
       );
       ws.write(`ci/${"b".repeat(40)}.status`, "running\n");
       ws.write("last-push.sha", "d".repeat(40) + "\n");
+      // A Delivery Kit 14 receipt is named by its ID; a Delivery Kit 15 one by its key's SHA-256.
       ws.write(
         "requests/one.json",
         JSON.stringify({ head: "a".repeat(40), id: "one", state: "started" }),
       );
+      const key = "two:release.b";
+      ws.write(
+        `requests/${createHash("sha256").update(key).digest("hex")}.json`,
+        JSON.stringify({ head: "a".repeat(40), key, state: "pending" }),
+      );
       const result = await report(ws);
       expect(result.loop_lock_held).toBe(true);
       expect(result.idle).toBe(false);
-      expect(result.idle_blockers).toEqual([
-        "active_departure",
+      const blockers = result.idle_blockers;
+      expect(blockers.slice(0, 4)).toEqual([
+        "active_delivery",
         "deploy_retry_pending",
         `ci_watch:${"b".repeat(40)}`,
         `ci_watch_unrecorded:${"d".repeat(40)}`,
-        "request_started:one",
       ]);
+      expect(blockers.slice(4).sort()).toEqual([`request_pending:${key}`, "request_started:one"]);
       expect(result.drained).toBe(false);
     } finally {
       await loop.release();

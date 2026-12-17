@@ -17,7 +17,7 @@ import { type Workspace, writeJson } from "../lib/workspace.ts";
 
 /** A game whose only departure (minute 05) is never reached. */
 function idle(ws: Workspace): void {
-  ws.config.schedule = { departures: ["05"], timezone: "America/Toronto" };
+  ws.config.schedule = { minutes: ["05"], timezone: "America/Toronto" };
   ws.config.git = { main: "main", remote: "origin", github: "" };
 }
 
@@ -91,7 +91,7 @@ suite("messages", () => {
   contract("each event reaches the app and every notify address once per key", async () => {
     const ws = workspace();
     idle(ws);
-    ws.config.schedule = { departures: ["00"], timezone: "America/Toronto" };
+    ws.config.schedule = { minutes: ["00"], timezone: "America/Toronto" };
     ws.config.reports = { scheduledTicks: true };
     impl.offer(ws, []);
     notify(ws, ["games-workspace", "games-workspace/game-coordinator"]);
@@ -101,7 +101,7 @@ suite("messages", () => {
     const runner = await startRunnerAt(ws, at(59, 58), 30);
     let expected: string[] = [];
     try {
-      await runner.until(() => types(ws).includes("scheduled-status"));
+      await runner.until(() => types(ws).includes("scheduled-delivery-status"));
       const ids = ws.events().map((event) => String(event.id));
       expected = ids.flatMap((id) => recipients.map((address) => key(id, address)));
       await runner.until(() => expected.every((name) => name in ws.coordinationKitStore()));
@@ -119,7 +119,7 @@ suite("messages", () => {
     expect(calls[0]!.args).toEqual(["--root", ws.workspaceRoot, "--version", "--json"]);
     expect(calls.filter((call) => call.args.includes("--version"))).toHaveLength(1);
     for (const call of calls) expect(call.session).toEqual([]);
-    const tick = ws.events().find((event) => event.type === "scheduled-status")!;
+    const tick = ws.events().find((event) => event.type === "scheduled-delivery-status")!;
     const tickSends = sends(ws).filter((call) =>
       option(call.args, "--key")?.startsWith(String(tick.id)),
     );
@@ -128,7 +128,9 @@ suite("messages", () => {
     );
     expect(tickSends.map((call) => option(call.args, "--to"))).toEqual(recipients);
     expect(tickSends.map((call) => option(call.args, "--key"))).toEqual(
-      recipients.map((address) => key(eventId(ws, "scheduled-status", String(tick.key)), address)),
+      recipients.map((address) =>
+        key(eventId(ws, "scheduled-delivery-status", String(tick.key)), address),
+      ),
     );
     for (const call of tickSends) {
       expect(call.args).not.toContain("--intent");
@@ -250,20 +252,22 @@ suite("messages", () => {
   ])("nothing is sent $case and each event is logged", async ({ config, reason, version }) => {
     const ws = workspace();
     idle(ws);
-    ws.config.schedule = { departures: ["00"], timezone: "America/Toronto" };
+    ws.config.schedule = { minutes: ["00"], timezone: "America/Toronto" };
     ws.config.reports = { scheduledTicks: true };
     impl.offer(ws, []);
     ws.installCoordinationKit({ version }, config);
     const runner = await startRunnerAt(ws, at(59, 58), 30);
     try {
-      await runner.until(() => types(ws).includes("scheduled-status"));
+      await runner.until(() => types(ws).includes("scheduled-delivery-status"));
     } finally {
       await runner.stop();
     }
     const output = runner.output().stdout;
     const off = `bus: Coordination Kit messaging off (${reason}); events are logged only`;
     expect(output.split(off)).toHaveLength(2);
-    expect(output).toMatch(/^bus: event not sent: \{"schema":1,.*"type":"scheduled-status"/mu);
+    expect(output).toMatch(
+      /^bus: event not sent: \{"schema":1,.*"type":"scheduled-delivery-status"/mu,
+    );
     expect(output).not.toMatch(/^bus: event \{/mu);
     expect(sends(ws)).toEqual([]);
     expect(ws.coordinationKitCalls()).toHaveLength(config ? 1 : 0);
@@ -276,12 +280,12 @@ suite("messages", () => {
     }
   });
 
-  contract("runner stop never waits for a send, and the next start resumes it", async () => {
+  contract("stop never waits for a send, and the next start resumes it", async () => {
     const ws = workspace();
     ws.config = {
       schema: 1,
       git: { main: "main", remote: "origin", github: "" },
-      schedule: { departures: ["00"], timezone: "UTC" },
+      schedule: { minutes: ["00"], timezone: "UTC" },
       gate: { image: "unused", install: "", steps: [] },
       resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
       deploy: { mode: "none", skipPattern: "" },
@@ -291,7 +295,7 @@ suite("messages", () => {
     ws.installCoordinationKit({ hang: 300 });
     const pids = (): number[] => ws.coordinationKitCalls().map((call) => call.pid);
     try {
-      const started = await cli(ws, ["runner", "start"]);
+      const started = await cli(ws, ["start"]);
       expect(started.code, started.stderr).toBe(0);
       const deadline = Date.now() + 60_000;
       while (sends(ws).length === 0 && Date.now() < deadline) {
@@ -299,7 +303,7 @@ suite("messages", () => {
       }
       expect(sends(ws)).toHaveLength(1);
       const before = Date.now();
-      const stopped = await cli(ws, ["runner", "stop", "--timeout", "120"]);
+      const stopped = await cli(ws, ["stop", "--timeout", "120"]);
       expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
       expect(JSON.parse(stopped.stdout)).toMatchObject({ locksFree: true, stopped: true });
       expect(Date.now() - before).toBeLessThan(60_000);
@@ -314,13 +318,13 @@ suite("messages", () => {
       }
 
       ws.coordinationKit({});
-      const again = await cli(ws, ["runner", "start"]);
+      const again = await cli(ws, ["start"]);
       expect(again.code, again.stderr).toBe(0);
       const resumed = Date.now() + 60_000;
       while (Object.keys(ws.coordinationKitStore()).length < 2 && Date.now() < resumed) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      const final = await cli(ws, ["runner", "stop", "--timeout", "120"]);
+      const final = await cli(ws, ["stop", "--timeout", "120"]);
       expect(final.code, final.stdout + final.stderr).toBe(0);
     } finally {
       for (const pid of pids()) {
@@ -357,7 +361,7 @@ suite("messages", () => {
     const before = ws.list();
 
     const run = await execute(impl.run(ws));
-    const start = await cli(ws, ["runner", "start"]);
+    const start = await cli(ws, ["start"]);
     expect(run).toMatchObject({ code: EXIT_REFUSED, stdout: "" });
     expect(start).toMatchObject({ code: EXIT_INVALID, stdout: "" });
     for (const result of [run, start]) {

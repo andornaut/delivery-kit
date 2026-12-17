@@ -11,12 +11,12 @@ type GateStatus =
 interface GateAssociation {
   readonly sha: string;
   readonly slot: number;
-  readonly requestId?: string;
+  readonly requestKey?: string;
 }
 
 /** Associate only the fresh scratch that this invocation owns. */
 export function openGateAttempt(context: BusContext, association: GateAssociation) {
-  const { requestId, sha, slot } = association;
+  const { requestKey, sha, slot } = association;
   const directory = join(context.paths.gateLogsDir, `gate-${sha.slice(0, 12)}`);
   mkdirSync(directory, { recursive: true });
   const logs = mkdtempSync(join(directory, "attempt."));
@@ -26,7 +26,7 @@ export function openGateAttempt(context: BusContext, association: GateAssociatio
     writeLines(
       `${logs}.json`,
       JSON.stringify({
-        association: requestId === undefined ? { slot } : { requestId },
+        association: requestKey === undefined ? { scheduledAt: slot } : { requestKey },
         nextBoundary,
         owner: { appId: context.game.id, kind: "runner" },
         payload,

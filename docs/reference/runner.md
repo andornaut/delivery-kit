@@ -1,10 +1,10 @@
 # Resident runner
 
-Run one resident per app with `delivery-kit run --app ID` in the foreground
-or `delivery-kit runner start --app ID` for detached supervision. The resident
-loads the configured app and uses the existing departure schedule and the
-periodic local resource sampler. Use `request --app ID --id SAFE_ID` for an
-authorized one-off against exact local main. The resident executes departures.
+Run one resident per app with `delivery-kit run APP` in the foreground
+or `delivery-kit start APP` for detached supervision. The resident
+loads the configured app and uses its delivery schedule (`schedule.minutes`) and the
+periodic local resource sampler. Use `deliver APP --key KEY` for an
+authorized one-off against exact local main. The resident executes deliveries.
 
 ## Delivery messages
 
@@ -38,7 +38,7 @@ attributes each message to the `delivery-kit` sender alone.
   sending, and removes it once the send exits 0. A background loop sends pending messages oldest
   first and retries a failed key after 5 seconds, doubling to at most 300 seconds. A send
   interrupted by a crash or shutdown is retried with the same key at the next start, so it never
-  duplicates a message. Departures never wait for a send, and `runner stop` and drain never wait
+  duplicates a message. Deliveries never wait for a send, and `stop` and drain never wait
   for pending messages. `status` reports the count as `outbox_pending`. While messaging is off,
   pending files stay in place.
 - **Exit codes:** `msg send` exit 0 means stored, or a duplicate when stdout reports
@@ -84,37 +84,38 @@ in `src/state/events.ts`.
   also lists; the consumer records each item once.
 - **Capture evidence:** `attempt` identifies the candidate before load and source checks.
   `attempt-captured` retains its attempt key and records the full SHA after the gate verifies the
-  immutable source snapshot, before executing a gate. A docs-only departure records the SHA
+  immutable source snapshot, before executing a gate. A docs-only delivery records the SHA
   selected for the pinned push after preflight, identified as docs-only in the event detail.
-  Idle slots, stale requests and failures before capture have no capture event. Gate, push, CI
+  Idle scheduled minutes, stale requests and failures before capture have no capture event. Gate, push, CI
   and deploy outcomes retain their own evidence.
 - **COMPLETE:** a consumer projection with a unique `(app ID, complete, sha)` key, formed
   when the gate passes (`gate_passed`) or a docs-only range skips it (`gate_skipped`), push and CI
   succeed and the deploy status is `ok` or `skipped`. The runner records no `complete` event.
 
-| `type`                                               | `kind`    | `status`  |
-| ---------------------------------------------------- | --------- | --------- |
-| `attempt`, `attempt-captured`                        | `attempt` | null      |
-| `blocked-main`, `blocked-fetch`, `blocked-load`      | `attempt` | `blocked` |
-| `gate_passed`                                        | `gate`    | `ok`      |
-| `gate_skipped`                                       | `gate`    | `skipped` |
-| `blocked-gate`                                       | `gate`    | `blocked` |
-| `blocked-full-gate`, `blocked-install`               | `gate`    | `failed`  |
-| `push`                                               | `push`    | `ok`      |
-| `blocked-push`                                       | `push`    | `blocked` |
-| `ci_pending`                                         | `ci`      | null      |
-| `ci_success`                                         | `ci`      | `ok`      |
-| `ci_failure`                                         | `ci`      | `failed`  |
-| `ci_auth_failed`                                     | `ci`      | `blocked` |
-| `ci_timeout`                                         | `ci`      | `timeout` |
-| `deploy_success`                                     | `deploy`  | `ok`      |
-| `deploy_failure`                                     | `deploy`  | `failed`  |
-| `deploy_skipped`, `deploy_disabled`                  | `deploy`  | `skipped` |
-| `scheduled-status`, `pin-mismatch`, `runner.started` | `runner`  | null      |
+| `type`                                                        | `kind`    | `status`  |
+| ------------------------------------------------------------- | --------- | --------- |
+| `attempt`, `attempt-captured`                                 | `attempt` | null      |
+| `blocked-main`, `blocked-fetch`, `blocked-load`               | `attempt` | `blocked` |
+| `gate_passed`                                                 | `gate`    | `ok`      |
+| `gate_skipped`                                                | `gate`    | `skipped` |
+| `blocked-gate`                                                | `gate`    | `blocked` |
+| `blocked-full-gate`, `blocked-install`                        | `gate`    | `failed`  |
+| `push`                                                        | `push`    | `ok`      |
+| `blocked-push`                                                | `push`    | `blocked` |
+| `ci_pending`                                                  | `ci`      | null      |
+| `ci_success`                                                  | `ci`      | `ok`      |
+| `ci_failure`                                                  | `ci`      | `failed`  |
+| `ci_auth_failed`                                              | `ci`      | `blocked` |
+| `ci_timeout`                                                  | `ci`      | `timeout` |
+| `deploy_success`                                              | `deploy`  | `ok`      |
+| `deploy_failure`                                              | `deploy`  | `failed`  |
+| `deploy_skipped`, `deploy_disabled`                           | `deploy`  | `skipped` |
+| `scheduled-delivery-status`, `pin-mismatch`, `runner.started` | `runner`  | null      |
 
 `blocked-full-gate` and `blocked-install` are failed gates: the SHA is never gated again.
 `blocked-gate` is a gate that could not run. `deploy_disabled` reports a push under
-`deploy.mode` `none`. A null status is progress or a notice, not an outcome.
+`deploy.mode` `none`. `scheduled-delivery-status` reports each scheduled minute when
+`reports.scheduledTicks` is true. A null status is progress or a notice, not an outcome.
 
 ### Earlier event files
 
@@ -130,20 +131,20 @@ the [6.1.2 migration bridge](../guides/upgrading.md#upgrading-to-80) to import a
 
 ## Supervision
 
-`runner start` inherits the caller's environment. Git push and `gh` authentication must work
+`start` inherits the caller's environment. Git push and `gh` authentication must work
 in the resident's environment.
 
-- `runner stop --app APP_ID [--timeout SECONDS]` polls `status` (default timeout 900 s) until
-  the runner is idle and drained: no active departure, deploy retry, CI watch or pending
-  request. It never waits for pending Coordination Kit messages. It then sends `SIGTERM` to the PID in `bus/runner.json`, but only while `runner.lock` holds the token `runner.identity.json`
+- `stop APP [--timeout SECONDS]` polls `status` (default timeout 900 s) until
+  the runner is idle and drained: no active delivery, deploy retry, CI watch or pending
+  delivery request. It never waits for pending Coordination Kit messages. It then sends `SIGTERM` to the PID in `bus/runner.json`, but only while `runner.lock` holds the token `runner.identity.json`
   records for that PID, so a recycled PID is never signalled. It waits up to 150 s for both locks
   to be free and prints one JSON line `{schema, appId, pid, method, stopped, locksFree}`, `method`
   being `signal` or `none`. It exits 0 when the runner stopped with both locks free,
   or when no runner was running (`method` `none`, `pid` null). On a timeout, or when the PID does
   not hold the identity, it exits 1 and leaves the runner running and untouched.
-- `runner start --app APP_ID` exits 1 and starts nothing while either lock is held or the
+- `start APP` exits 1 and starts nothing while either lock is held or the
   legacy outbox check fails. It spawns the running Node binary
-  directly with the app's installed Delivery Kit CLI, detached in its own
+  directly with the app's installed Delivery Kit CLI as `run APP`, detached in its own
   session from the app checkout with `DELIVERY_KIT_ROOT` set and stdout and stderr appended to
   `bus/runner.out`, creating its parent directory if needed. It waits up to 30 s for both locks,
   a current identity and a `runner.json` naming that PID, then prints `{schema, appId, pid, method, status}`, where
@@ -159,16 +160,16 @@ When starts race, the singleton locks admit only one runner.
 Upgrade or replace a supervised runner in a quiet window:
 
 1. Install the new pin in the app checkout and run `npm ci`.
-2. Run `runner stop --app APP_ID`, which waits until the runner is idle and drained.
-3. Run `runner start --app APP_ID`.
+2. Run `stop APP`, which waits until the runner is idle and drained.
+3. Run `start APP`.
 4. Verify exactly one holder of each lock with `status` (`runner_lock_held`, `loop_lock_held`,
    `identity_status` `current`) and `runner.json`.
-5. Observe the next normal slot.
+5. Observe the next scheduled delivery.
 
 ## Observer adoption
 
 `status` reports no observer adoption. Verify resident identity and both singleton locks with
-`status --app ID`, and message delivery with `outbox_pending`, `outbox_parked` and Coordination Kit.
+`status APP`, and message delivery with `outbox_pending`, `outbox_parked` and Coordination Kit.
 
 ## Pin guard
 
@@ -177,14 +178,14 @@ At startup the runner writes `bus/runner.json` with `schema`, `pid`, `startedAt`
 fields remain null in new runner records.
 
 - npm installs use the app's `node_modules/@andornaut/delivery-kit` and
-  `package-lock.json` integrity. Before departure the runner compares the
+  `package-lock.json` integrity. Before each delivery the runner compares the
   loaded version, CLI digest and integrity with the current install. On a
   mismatch it logs, emits a deduplicated `pin-mismatch` event and continues on
   the loaded code until a controlled idle replacement.
 - Workspace archive installs use the Delivery Kit entry from `tool-pins.json`
   and the local installed selection. The runner
   records the declared archive digest as `sha256-<hex>` after checking it
-  against the installed archive. It refuses new departures after the selected
+  against the installed archive. It refuses new deliveries after the selected
   installation changes, pending controlled idle replacement.
 
 ## Retired selected admission
@@ -195,7 +196,7 @@ CLI refuses dispatch while a Delivery Kit admission pin remains.
 
 ## Recent delivery status
 
-The default `status --app ID` response includes `delivery` for that app.
+The `status APP` response includes `delivery` for that app.
 
 | Field               | Recorded value                                                                           |
 | ------------------- | ---------------------------------------------------------------------------------------- |
@@ -210,7 +211,7 @@ while CI or deployment for a newer push is pending or failed.
 
 ## Status provenance
 
-`status --app ID` includes `provenance` in its existing JSON report:
+`status APP` includes `provenance` in its existing JSON report:
 
 ```json
 {
@@ -240,31 +241,31 @@ A provenance match does not establish readiness or authorise replacement. Inspec
 configuration, control, lock, idle and reporter/drain fields separately. Status performs no repair,
 runner replacement or scheduling action.
 
-## Departures
+## Deliveries
 
 Delivery is trunk-based. Tech merges each reviewed feature branch into the app's local `main`, as
 a real merge or a fast-forward, and never pushes. There is no queue, batch merge,
-cherry-pick, rewrite or revert. Each scheduled or requested departure, under `departure.lock`:
+cherry-pick, rewrite or revert. Each scheduled or requested delivery, under `departure.lock`:
 
 1. Restarts timed-out or unauthenticated CI watches for the pending deployment and the last
-   push, then retries any pending deployment whose CI has passed. A requested departure first
+   push, then retries any pending deployment whose CI has passed. A requested delivery first
    reads the local branch named by `git.main`, verifies its captured SHA and keeps that SHA.
-2. For a scheduled departure, reads the local branch named by `git.main` in the canonical
+2. For a scheduled delivery, reads the local branch named by `git.main` in the canonical
    checkout. Reads the remote counterpart with `git ls-remote` in both cases.
    The read has a 25-second deadline that covers Git and its transport.
    A timeout records a blocked preflight before gate admission.
 3. Skips when HEAD is the remote `main` or the last pushed SHA, or has a `gate-failed/<sha>`
-   record. Nothing new means nothing departs.
+   record. Nothing new means nothing is delivered.
 4. Waits while the one-minute load is at or above `loadLimit`, re-checking it every 60 seconds
-   with `departure.lock` and the runner locks held, so nothing else departs meanwhile. It
+   with `departure.lock` and the runner locks held, so nothing else is delivered meanwhile. It
    continues once the load is below the limit. A load still at or above the limit 15 minutes after
-   the scheduled slot (for a request, 15 minutes after it starts) skips the slot with
+   the scheduled minute (for a request, 15 minutes after it starts) skips that delivery with
    `blocked-load` and `main` retained. A runner shutdown ends the wait without a report.
 5. Stops with `blocked-push` when the remote `main` is known locally and is not an ancestor of
    HEAD. Nothing is gated or pushed; Tech merges the remote `main` into local `main`.
 6. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
    records `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
-7. Pushes the checked SHA to main by fast-forward. A deployable Cloudflare departure also pushes
+7. Pushes the checked SHA to main by fast-forward. A deployable Cloudflare delivery also pushes
    its exact admission ref in the same atomic operation. A rejected push advances neither ref.
 8. Stages observation, then watches CI and any protected GitHub deployment for that exact SHA.
    An eligible docs-only push writes no admission ref.
@@ -277,11 +278,11 @@ metadata when adding or removing a gate worktree and can update the remote-track
   again. Red CI also requires a new commit. A failed deployment with passing CI retains its
   exact attempt identity for retry or supersession.
 - **Docs-only range:** when every path changed from the remote `main` to HEAD starts with `docs/`
-  (both sides of a rename count) and no deployment is pending, the departure starts no gate
+  (both sides of a rename count) and no deployment is pending, the delivery starts no gate
   container. It pushes the exact SHA as in step 7, records `last-deploy-skipped.sha`, reports
   `deploy_skipped` and watches CI as usual; that range is never deployed. The `push` and
   `complete` reports say the gate was skipped. An unknown range (no remote `main`, or a remote
-  commit missing locally), an empty diff or a pending deployment of an earlier push departs with
+  commit missing locally), an empty diff or a pending deployment of an earlier push is delivered with
   the full gate, so the gated push supersedes the pending deployment. The prefix is fixed, not
   configured.
 - **Gate infrastructure:** when Docker is unavailable, the image cannot be pulled, the container
@@ -290,8 +291,8 @@ metadata when adding or removing a gate worktree and can update the remote-track
   skipped an optional package that `package-lock.json` lists for the container's platform (see
   [Gate container](#gate-container)), the network cannot be
   detached, more than loopback remains, copying the deployment outputs fails or the worktree
-  fingerprint changes, the departure reports `blocked-gate` with the cause. It writes no
-  `gate-failed` record and retries the same SHA at the next departure.
+  fingerprint changes, the delivery reports `blocked-gate` with the cause. It writes no
+  `gate-failed` record and retries the same SHA at the next delivery.
 - **CI:** polls the check runs of the exact pushed commit through the existing `gh` login, or the
   public GitHub API (User-Agent `delivery-kit`) when `gh` is not installed. Only the runs named in
   `requiredNames` decide the result, from the latest run of each name: the watch fails once a
@@ -306,9 +307,9 @@ metadata when adding or removing a gate worktree and can update the remote-track
   those still incomplete. The watch polls at least once, even past its deadline. A watch that
   reaches `timeoutSeconds` reports the status as unknown
   (`ci_timeout`), and a refused GitHub
-  authentication stops the watch with `ci_auth_failed`. The next departure restarts either watch,
+  authentication stops the watch with `ci_auth_failed`. The next delivery restarts either watch,
   so a pending deployment still runs once CI passes.
-- **Deployment:** a deployable Cloudflare departure runs the configured local checks with the
+- **Deployment:** a deployable Cloudflare delivery runs the configured local checks with the
   `build` step omitted. It records the deployment intent before pushing and atomically
   advances main and the lightweight `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies
   both refs before promoting an interrupted push. GitHub Actions builds and uploads the admitted
@@ -319,13 +320,15 @@ metadata when adding or removing a gate worktree and can update the remote-track
   locally. It refuses a legacy local upload record, in gate worktree or sealed payload form, with
   `deploy_failure` and keeps it and its inputs until the operator clears it or a gated push
   supersedes it.
-- **`request`:** an operator-authorized one-off departure of the current `main` HEAD with the same
-  rules and receipts, including the 15-minute load wait, which starts when the request departs. A
-  HEAD that is the last pushed SHA or failed its gate is refused. At departure, the runner compares
+- **`deliver`:** a user-authorized one-off delivery of the current `main` HEAD with the same
+  rules and receipts, including the 15-minute load wait, which starts when the request starts. A
+  HEAD that is the last pushed SHA or failed its gate is refused. At delivery, the runner compares
   the captured SHA with the local ref and uses that exact SHA for gate and push. A changed ref
-  rejects the request. An unavailable ref is a main-read failure.
-  The request command, runner and status validate the receipt against its file ID and
-  captured SHA. An invalid receipt is preserved and blocks a drained status.
+  rejects the request. An unavailable ref is a main-read failure. Pending requests start in key
+  order. Their events use the key `request-KEY`.
+  The `deliver` command, runner and status validate the receipt against its file name and
+  captured SHA. An invalid receipt is preserved and blocks a drained status. See
+  [state](state.md#delivery-request-receipts) for the receipt format.
 
 ## Gate container
 
@@ -399,5 +402,5 @@ Two environment variables are test-only overrides for the contract harness, neve
   real wait is at most that long and the clock is re-read after it, so a stepped clock ends the
   sleep promptly.
 - `DELIVERY_KIT_TEST_LOADAVG` is a one-minute load average, a decimal number of at least 0 such as
-  `0.5`, read in place of the host load. A `loadLimit` of 0 still holds every departure, after the
+  `0.5`, read in place of the host load. A `loadLimit` of 0 still holds every delivery, after the
   15-minute load wait.

@@ -1,7 +1,7 @@
-// Durable operator-authorized one-off request receipts. A request departs the local main HEAD
-// it captured, under the same rules as a scheduled departure; it never admits queue entries.
+// Durable user-authorized one-off delivery request receipts. A request delivers the local main
+// HEAD it captured, under the same rules as a scheduled delivery; it never admits queue entries.
 // Mutations hold requests/requests.lock.
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { fsyncDirectory, writeDurable } from "../../lib/durable.ts";
@@ -11,8 +11,10 @@ import { dumpsJson } from "../../lib/json.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
 import type { BusPaths } from "../../state/paths.ts";
 import {
+  legacyReceiptStem,
   parseRequestReceipt,
-  REQUEST_ID_PATTERN,
+  receiptStem,
+  REQUEST_KEY_PATTERN,
   type RequestRecord,
 } from "../../state/request-receipts.ts";
 import type { BusContext } from "../context.ts";
@@ -42,11 +44,24 @@ export function requestStore(context: BusContext): RequestStore {
   };
 }
 
-function recordPath(store: RequestStore, id: string): string {
-  if (!REQUEST_ID_PATTERN.test(id)) {
-    throw new RequestError("request ID must be 1-64 ASCII letters, digits, underscores or hyphens");
+/**
+ * The receipt path for a key: the Delivery Kit 14 `<id>.json` when one exists for it, otherwise
+ * the `<sha256 of key>.json` that Delivery Kit 15 writes.
+ */
+function recordPath(store: RequestStore, key: string): string {
+  if (!REQUEST_KEY_PATTERN.test(key)) {
+    throw new RequestError(
+      "request key must be 1 to 256 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'",
+    );
   }
-  return join(store.paths.requestsDir, `${id}.json`);
+  const legacy = legacyReceiptStem(key);
+  if (legacy !== undefined) {
+    const path = join(store.paths.requestsDir, `${legacy}.json`);
+    if (existsSync(path)) {
+      return path;
+    }
+  }
+  return join(store.paths.requestsDir, `${receiptStem(key)}.json`);
 }
 
 function writeRecord(path: string, record: RequestRecord): string {
@@ -55,9 +70,8 @@ function writeRecord(path: string, record: RequestRecord): string {
   return text;
 }
 
-function readReceipt(path: string): { record: RequestRecord; text: string } {
-  const text = readFileSync(path, "utf8");
-  return { record: parseRequestReceipt(text, basename(path, ".json")), text };
+function readReceipt(path: string): RequestRecord {
+  return parseRequestReceipt(readFileSync(path, "utf8"), basename(path, ".json"));
 }
 
 function recordFiles(paths: BusPaths): string[] {
@@ -79,15 +93,15 @@ async function withRequests<T>(store: RequestStore, fn: () => Promise<T> | T): P
 }
 
 /**
- * Capture the current local main HEAD. Repeating an ID returns its existing receipt text. A HEAD
- * with nothing new (already pushed) or whose gate already failed is refused.
+ * Capture the current local main HEAD. Repeating a key returns its existing receipt. A HEAD with
+ * nothing new (already pushed) or whose gate already failed is refused.
  */
-export function captureRequest(store: RequestStore, id: string): Promise<string> {
+export function captureRequest(store: RequestStore, key: string): Promise<string> {
   ensureDir(store.paths.dir);
   return withRequests(store, async () => {
-    const path = recordPath(store, id);
+    const path = recordPath(store, key);
     try {
-      return readReceipt(path).text;
+      return `${dumpsJson(readReceipt(path))}\n`;
     } catch (error) {
       if (errnoCode(error) !== "ENOENT") {
         throw error;
@@ -96,12 +110,12 @@ export function captureRequest(store: RequestStore, id: string): Promise<string>
     const head = await mainHead(store.exec, store.repo, store.main);
     const skip = skipReason(store.paths, head);
     if (skip === "pushed") {
-      throw new RequestError(`main ${head} is already pushed; nothing new to depart`);
+      throw new RequestError(`main ${head} is already pushed; nothing new to deliver`);
     }
     if (skip === "gate-failed") {
       throw new RequestError(`the gate already failed for main ${head}; merge a fix first`);
     }
-    return writeRecord(path, { head, id, state: "pending" });
+    return writeRecord(path, { head, key, state: "pending" });
   });
 }
 
@@ -122,13 +136,13 @@ export function rejectedRecord(head: string, record: RequestRecord): RequestReco
     : { ...record, reason: "main moved since the request", state: "rejected" };
 }
 
-/** The started record finished with the departure's exit, or undefined when it is not started. */
+/** The started record finished with the delivery's exit, or undefined when it is not started. */
 export function finishedRecord(exit: number, record: RequestRecord): RequestRecord | undefined {
   return record.state === "started"
     ? {
         ...record,
-        completion: "departure flow only; consult exact-commit CI and deployment state",
-        departure_exit: exit,
+        completion: "delivery flow only; consult exact-commit CI and deployment state",
+        delivery_exit: exit,
         state: "finished",
       }
     : undefined;
@@ -137,7 +151,7 @@ export function finishedRecord(exit: number, record: RequestRecord): RequestReco
 /** Whether a request receipt is pending; read without the lock, since claiming re-reads under it. */
 export function hasPendingRequest(paths: BusPaths): boolean {
   try {
-    return recordFiles(paths).some((path) => readReceipt(path).record.state === "pending");
+    return recordFiles(paths).some((path) => readReceipt(path).state === "pending");
   } catch (error) {
     if (errnoCode(error) === "ENOENT") {
       return false;
@@ -146,14 +160,21 @@ export function hasPendingRequest(paths: BusPaths): boolean {
   }
 }
 
-/** Mark the first pending request started and return its ID. */
+/** Receipts with their paths, ordered by key. */
+function receiptsByKey(paths: BusPaths): { path: string; record: RequestRecord }[] {
+  return recordFiles(paths)
+    .map((path) => ({ path, record: readReceipt(path) }))
+    .sort((a, b) => (a.record.key < b.record.key ? -1 : a.record.key > b.record.key ? 1 : 0));
+}
+
+/** Mark the first pending request by key started and return its key. */
 export function claimRequest(store: RequestStore): Promise<string | undefined> {
   return withRequests(store, () => {
-    for (const path of recordFiles(store.paths).sort()) {
-      const started = startedRecord(readReceipt(path).record);
+    for (const { path, record } of receiptsByKey(store.paths)) {
+      const started = startedRecord(record);
       if (started !== undefined) {
         writeRecord(path, started);
-        return started.id;
+        return started.key;
       }
     }
     return undefined;
@@ -163,8 +184,8 @@ export function claimRequest(store: RequestStore): Promise<string | undefined> {
 /** A request left started by a stopped runner becomes interrupted and is never resumed. */
 export function recoverRequests(store: RequestStore): Promise<void> {
   return withRequests(store, () => {
-    for (const path of recordFiles(store.paths).sort()) {
-      const interrupted = interruptedRecord(readReceipt(path).record);
+    for (const { path, record } of receiptsByKey(store.paths)) {
+      const interrupted = interruptedRecord(record);
       if (interrupted !== undefined) {
         writeRecord(path, interrupted);
       }
@@ -172,11 +193,11 @@ export function recoverRequests(store: RequestStore): Promise<void> {
   });
 }
 
-/** Called under departure.lock with the exact main SHA selected for this departure. */
-export function validateRequest(store: RequestStore, id: string, head: string): Promise<boolean> {
+/** Called under departure.lock with the exact main SHA selected for this delivery. */
+export function validateRequest(store: RequestStore, key: string, head: string): Promise<boolean> {
   return withRequests(store, () => {
-    const path = recordPath(store, id);
-    const rejected = rejectedRecord(head, readReceipt(path).record);
+    const path = recordPath(store, key);
+    const rejected = rejectedRecord(head, readReceipt(path));
     if (rejected !== undefined) {
       writeRecord(path, rejected);
     }
@@ -184,10 +205,10 @@ export function validateRequest(store: RequestStore, id: string, head: string): 
   });
 }
 
-export function finishRequest(store: RequestStore, id: string, exit: number): Promise<void> {
+export function finishRequest(store: RequestStore, key: string, exit: number): Promise<void> {
   return withRequests(store, () => {
-    const path = recordPath(store, id);
-    const finished = finishedRecord(exit, readReceipt(path).record);
+    const path = recordPath(store, key);
+    const finished = finishedRecord(exit, readReceipt(path));
     if (finished !== undefined) {
       writeRecord(path, finished);
     }

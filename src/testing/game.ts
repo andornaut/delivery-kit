@@ -336,7 +336,6 @@ export function makeGame(
     { dir: game.busDir },
     {
       reason: "explicit test fixture adoption",
-      requester: "game-coordinator",
       state: "enabled",
     },
   );

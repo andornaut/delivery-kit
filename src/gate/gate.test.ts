@@ -452,7 +452,7 @@ describe("runGate", () => {
     expect(outcome).toEqual({
       failure: "infrastructure",
       ok: false,
-      reason: "gate container copy of the checkout does not match the departure commit",
+      reason: "gate container copy of the checkout does not match the delivery commit",
     });
     expect(exec.calls.some((call) => call.args.at(-1)?.includes("npm ci") === true)).toBe(false);
     expect(exec.calls.at(-1)?.args).toEqual(["rm", "--force", NAME]);

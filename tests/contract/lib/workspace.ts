@@ -44,9 +44,10 @@ const BASE = "b".repeat(40);
 export interface GameConfig {
   schema?: unknown;
   git?: { main?: unknown; remote?: unknown; github?: unknown };
-  schedule?: { departures?: unknown; timezone?: unknown };
+  /** `departures` is the key Delivery Kit 15 renamed to `minutes`. */
+  schedule?: { departures?: unknown; minutes?: unknown; timezone?: unknown };
   gate?: { image?: unknown; install?: unknown; steps?: unknown };
-  /** `maxWorkers` is a removed key that check-config rejects as unknown. */
+  /** `maxWorkers` is a removed key that check rejects as unknown. */
   resources?: { cpus?: unknown; maxWorkers?: unknown; loadLimit?: unknown; memoryMiB?: unknown };
   ci?: { requiredNames?: unknown; pollSeconds?: unknown; timeoutSeconds?: unknown };
   deploy?: { mode?: unknown; skipPattern?: unknown };
@@ -73,7 +74,7 @@ function defaultConfig(): GameConfig {
   return {
     schema: 1,
     git: { main: "main", remote: "origin", github: "" },
-    schedule: { departures: ["00", "20", "40"], timezone: "America/Toronto" },
+    schedule: { minutes: ["00", "20", "40"], timezone: "America/Toronto" },
     gate: {
       image: "unused",
       install: "npm ci",
@@ -187,7 +188,7 @@ export class Workspace {
     // Docker would create a missing bind source as root; consumers keep this cache in state.
     mkdirSync(join(this.state, "npm-cache"));
     this.installFakes();
-    // CI reports the default required check green unless a case scripts gh: every departure
+    // CI reports the default required check green unless a case scripts gh: every delivery
     // watches CI before deploying.
     const gh = { default: [{ conclusion: "success", id: 1, name: "Test", status: "completed" }] };
     this.setControl(this.realGit ? { gh, git: { real: true } } : { gh });
@@ -240,7 +241,7 @@ export class Workspace {
         desired: {
           state,
           reason: "fixture adoption",
-          requester: "game-coordinator",
+          requester: null,
           updatedAt,
           revision: 1,
         },

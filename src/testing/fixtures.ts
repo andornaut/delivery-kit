@@ -30,7 +30,7 @@ export function projectConfig(): Record<string, unknown> {
     git: { github: "owner/game", main: "main", remote: "origin" },
     reports: { scheduledTicks: true },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
-    schedule: { departures: ["00"], timezone: "America/Toronto" },
+    schedule: { minutes: ["00"], timezone: "America/Toronto" },
     schema: 1,
   };
 }

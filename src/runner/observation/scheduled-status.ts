@@ -9,9 +9,9 @@ export function reportScheduledTick(context: BusContext, slot: number, detail: s
     return;
   }
   context.events.emit(
-    "scheduled-status",
+    "scheduled-delivery-status",
     String(slot),
-    `${stamp(context.config.schedule.timezone, slot)} scheduled slot: ${detail}`,
+    `${stamp(context.config.schedule.timezone, slot)} scheduled delivery: ${detail}`,
   );
 }
 
@@ -45,15 +45,15 @@ export function slotDetail(state: SlotState, slot: number): string {
   if (activeDeparture !== undefined && activeDeparture.length > 0) {
     const started = activeDepartureStart(activeDeparture);
     if (started !== undefined && started >= slot) {
-      return "this slot's departure is checking main; any attempt is reported separately.";
+      return "this delivery is checking main; any attempt is reported separately.";
     }
     return [
-      "a departure is still checking or finishing; this observer starts no new push or deployment;",
+      "a delivery is still checking or finishing; this observer starts no new push or deployment;",
       "attempt outcomes are reported separately.",
     ].join(" ");
   }
   if (deployPending !== undefined && deployPending.length > 0) {
     return "deployment is pending; its retry and outcome are reported separately.";
   }
-  return "no departure is currently active; main departs when it has a new commit.";
+  return "no delivery is currently active; main is delivered when it has a new commit.";
 }

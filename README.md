@@ -10,13 +10,13 @@ fast-forward and records hosted CI and deployment outcomes. The supplied
 GitHub Actions workflow deploys admitted Cloudflare releases.
 
 DK15 configures delivery through `delivery-workspace.json`. The runner keeps its
-departure schedule and resource sampling local and sends typed delivery events
+delivery schedule and resource sampling local and sends typed delivery events
 as Coordination Kit messages when the workspace installs Coordination Kit 20.
 
 ## Documentation
 
 - [Get started](docs/guides/single-app.md) to install Delivery Kit and configure independent delivery.
-- [Runner reference](docs/reference/runner.md) covers departures, gates and supervision.
+- [Runner reference](docs/reference/runner.md) covers deliveries, gates and supervision.
 - [Documentation index](docs/README.md) covers installation, operation and reference contracts.
 
 ## Licence

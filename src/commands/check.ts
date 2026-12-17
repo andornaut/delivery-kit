@@ -1,11 +1,10 @@
-// check-config: validate the selected workspace and app configurations.
+// check [APP]: validate the workspace configuration and each selected app configuration.
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../lib/cli.ts";
 import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { hostedBranchProblem } from "../runner/post-push/hosted-config.ts";
-import { appLayout, type Layout, loadLayout, parseAppOptions } from "./game.ts";
+import { appLayout, type Layout, layoutOrExit, parseOrUsage } from "./game.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
-import { SPECS } from "./spec.ts";
 
 function checkGame(layout: Layout, game: string): string[] {
   const entry = appLayout(layout, game);
@@ -28,17 +27,17 @@ function checkGame(layout: Layout, game: string): string[] {
   return problems;
 }
 
-export const checkConfig: Handler = (io, root, args) => {
-  const values = parseAppOptions(SPECS["check-config"].options, args);
-  let layout: Layout;
-  try {
-    layout = loadLayout(root);
-  } catch (error) {
-    io.err(`delivery-kit: ${errorMessage(error)}\n`);
-    return EXIT_INVALID;
+export const check: Handler = (io, root, args) => {
+  const parsed = parseOrUsage(io, "check", args);
+  if (typeof parsed === "number") {
+    return parsed;
+  }
+  const layout = layoutOrExit(io, root);
+  if (typeof layout === "number") {
+    return layout;
   }
   const problems: string[] = [];
-  const games = values.app === undefined ? Object.keys(layout.config.apps) : [values.app];
+  const games = parsed.app === undefined ? Object.keys(layout.config.apps) : [parsed.app];
   for (const game of games) {
     if (!Object.hasOwn(layout.config.apps, game)) {
       io.err(`delivery-kit: unknown app: ${game}\n`);

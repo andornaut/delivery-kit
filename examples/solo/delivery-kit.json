@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "git": { "main": "main", "remote": "origin", "github": "owner/reports" },
-  "schedule": { "departures": ["00"] },
+  "schedule": { "minutes": ["00"] },
   "gate": {
     "image": "node:24.21.0",
     "install": "npm ci",

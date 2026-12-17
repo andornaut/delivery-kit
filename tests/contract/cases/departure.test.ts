@@ -28,10 +28,10 @@ function copiedOut(ws: Workspace): string[] {
     .map((source) => source.slice(source.indexOf(":") + 1));
 }
 
-/** Keep reports local and default to a departure every virtual minute. */
-function bus(ws: Workspace, options: { departures?: string[]; github?: string } = {}): void {
+/** Keep reports local and default to a delivery every virtual minute. */
+function bus(ws: Workspace, options: { minutes?: string[]; github?: string } = {}): void {
   ws.config.schedule = {
-    departures: options.departures ?? EVERY_MINUTE,
+    minutes: options.minutes ?? EVERY_MINUTE,
     timezone: "America/Toronto",
   };
   ws.config.git = { main: "main", remote: "origin", github: options.github ?? "fixture/project" };
@@ -94,7 +94,7 @@ suite("departure", () => {
     const attempts = ws.list(GATE_ATTEMPTS);
     expect(attempts).toEqual([expect.stringMatching(/^attempt\..+\.json$/u)]);
     expect(ws.readJson(`${GATE_ATTEMPTS}/${attempts[0]!}`)).toMatchObject({
-      association: { slot: expect.any(Number) },
+      association: { scheduledAt: expect.any(Number) },
       nextBoundary: "closed",
       owner: { appId: ws.game, kind: "runner" },
       payload: null,
@@ -194,7 +194,7 @@ suite("departure", () => {
     "restart leaves prepared deployment pending without its exact admission ref",
     async () => {
       const ws = workspace();
-      bus(ws, { departures: ["00"] });
+      bus(ws, { minutes: ["00"] });
       attachRemote(ws);
       const sha = commitWorkflow(ws);
       const marker = admissionRef(sha);
@@ -231,7 +231,7 @@ suite("departure", () => {
     "a restart observes a protected GitHub deployment ending in %s",
     async (outcome) => {
       const ws = workspace();
-      bus(ws, { departures: ["00"] });
+      bus(ws, { minutes: ["00"] });
       const sha = commitWorkflow(ws);
       serveDeployment(ws, sha, outcome === "success" ? "absent" : "waiting", 1);
       impl.offer(ws, ["bus/feature"]);
@@ -283,7 +283,7 @@ suite("departure", () => {
     "a staging fault after admission recovers the deployment intent on restart",
     async () => {
       const ws = workspace();
-      bus(ws, { departures: ["00"] });
+      bus(ws, { minutes: ["00"] });
       attachRemote(ws);
       const sha = commitWorkflow(ws);
       const { receipt } = serveDeployment(ws, sha);
@@ -316,7 +316,7 @@ suite("departure", () => {
     "a retained %s local upload record fails closed and stays for the operator to clear",
     async (format) => {
       const ws = workspace();
-      bus(ws, { departures: ["00"] });
+      bus(ws, { minutes: ["00"] });
       const inputs = seedLegacyPending(ws, format);
       const record = ws.read("deploy-pending");
       const runner = await departOnce(ws, () => kinds(ws).includes("deploy_failure"));

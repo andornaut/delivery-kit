@@ -56,7 +56,7 @@ is described in [Review and messages](review.md).
 ### App mode
 
 Each configured app has its own delivery settings, bus and singleton locks.
-Use `check-config` to validate all apps or `check-config --app ID` to check one.
+Use `check` to validate all apps or `check APP` to check one.
 
 ## App `delivery-kit.json`
 
@@ -64,10 +64,12 @@ Each app uses schema 1. See the [solo example](https://github.com/andornaut/deli
 or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/blob/main/examples/delivery-kit.json).
 
 - `git`: `main`, `remote` and `github` (the GitHub `owner/name`). Cloudflare delivery requires
-  `git.main` to be `main`. `check-config` and departures that need a deployment reject other
+  `git.main` to be `main`. `check` and deliveries that need a deployment reject other
   branches before a gate starts.
-- `schedule`: `departures`, a non-empty list of unique two-digit minute strings such as `"00"`, and
-  `timezone`, which defaults to the workspace timezone.
+- `schedule`: `minutes`, a non-empty list of unique two-digit minute strings such as `"00"`, the
+  minutes past each hour of scheduled deliveries, and `timezone`, which defaults to the workspace
+  timezone. The key `departures`, renamed to `minutes` in Delivery Kit 15, is rejected with a
+  pointer to `schedule.minutes`.
 - `gate`: `image`, `install` and ordered `steps` (`name`, `run`). The image needs `sh`, `git`,
   `tar`, `ls` and `tail`. After a passing install, the optional-package check needs `node` if
   the supported npm lock lists optional packages. The install must leave every optional package
@@ -76,7 +78,7 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   the install step. A command that assigns a secret-like variable inline (for example `TOKEN=x npm ci`)
   is rejected. Each step needs a unique name (a letter or digit, then up to 63 letters, digits,
   `_`, `.` or `-`). Steps run in list order and the first failure stops the gate. Cloudflare
-  departures omit the exact step name `build` because GitHub builds the deployment artifact.
+  deliveries omit the exact step name `build` because GitHub builds the deployment artifact.
   They require at least one remaining local check. With deployment disabled, an empty list
   gates with no steps. For a new Cloudflare app, start with a type check and a small
   startup smoke suite in `gate.steps`. The coordinated example expects the app to supply the
@@ -86,10 +88,10 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   replacement boundary and verify `config_status` reports `loaded`.
 - `resources`: `cpus` (integer 1 to 4), `memoryMiB` (integer 6 to 8192) and `loadLimit` (a
   number 0 to 30). Gate containers receive `--memory <memoryMiB>m`, in MiB. CPU and
-  memory limits cap execution; only the one-minute load controls admission. A departure starts only below
-  `loadLimit`. At or above it, the departure re-checks the one-minute load every 60 seconds and
-  starts once the load is below the limit, up to 15 minutes from the scheduled slot or the start
-  of a requested departure. If the load still meets or exceeds the limit at the deadline, the
+  memory limits cap execution; only the one-minute load controls admission. A delivery starts only below
+  `loadLimit`. At or above it, the delivery re-checks the one-minute load every 60 seconds and
+  starts once the load is below the limit, up to 15 minutes from the scheduled minute or the start
+  of a requested delivery. If the load still meets or exceeds the limit at the deadline, the
   attempt reports `blocked-load`. A `loadLimit` of 0 blocks every attempt that reaches the load check.
 - `ci`: `requiredNames` (a non-empty list of unique check names that must exist and pass for
   the exact pushed commit), `pollSeconds` (1 to 3600) and `timeoutSeconds` (1 to 86400). With a
@@ -100,9 +102,9 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   `skipPattern` is a regular expression over the paths changed in the pushed range (the previous remote `main` to the pushed SHA, both
   sides of a rename). A push whose every changed path matches it skips deployment. A range that
   changes only `docs/` paths skips the gate and deployment when there is no pending deployment.
-  This shortcut applies independently of `skipPattern` ([Departures](runner.md#departures)).
-- `reports`: `scheduledTicks` (a boolean) records a `scheduled-status` event at each
-  departure slot. The display name comes from `apps.<id>.name`. The removed `project`,
+  This shortcut applies independently of `skipPattern` ([Deliveries](runner.md#deliveries)).
+- `reports`: `scheduledTicks` (a boolean) records a `scheduled-delivery-status` event at each
+  scheduled minute. The display name comes from `apps.<id>.name`. The removed `project`,
   `recipient` and `workerParents` keys are rejected as unknown. Configure workspace-wide
   recipients with `notify` in `delivery-workspace.json`.
 

@@ -1,33 +1,32 @@
 # Commands
 
-The `delivery-kit` CLI manages delivery runners, configuration checks, status and requests.
+The `delivery-kit` CLI manages delivery runners, configuration checks, status and delivery
+requests. Every command is one verb followed by its `APP` positional, the app ID from
+`delivery-workspace.json`.
 
 Delivery commands resolve the workspace root from `--root DIR` or `--root=DIR`, then
 `DELIVERY_KIT_ROOT`, then the working directory. Supply `--root` at most once, before the
 `--` option terminator. The workspace configuration determines which
 [authorization rules](#app-mode-authorization) apply.
 
-- `apps` lists every configured app.
-- `check-config` checks all configured apps when `--app` is omitted.
-- `status` uses the sole configured app when `--app` is omitted. In a multi-app workspace,
-  use `--app ID`.
-- `run`, `runner start`, `runner stop`, `control`, and `request` require
-  `--app ID` even when the workspace contains one app. Omission is a usage error (exit 2).
+- `status` and `check` cover every configured app when `APP` is omitted.
+- `deliver`, `pause`, `resume`, `start`, `stop` and `run` require `APP` even when the workspace
+  contains one app. Omission is a usage error (exit 2).
 
-| Command                                                                   | Purpose                                                                                                                   |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `apps`                                                                    | List the configured apps with their repository and bus paths as one JSON line.                                            |
-| `run --app ID`                                                            | The resident runner for one app.                                                                                          |
-| `runner stop --app ID [--timeout SECONDS]`                                | Wait until the app's runner is idle and drained, then stop it by signal.                                                  |
-| `runner start --app ID`                                                   | Start one detached resident runner for the app.                                                                           |
-| `status [--app ID]`                                                       | Read-only runner identity, singleton, idle and drain report as one JSON line.                                             |
-| `control --app ID --state enabled\|paused --reason TEXT --requester ROLE` | Persist desired delivery control with its reason and requesting role.                                                     |
-| `check-config [--app ID]`                                                 | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity. |
-| `request --app ID --id SAFE_ID`                                           | Record an operator-authorized one-off departure of the current local `main` HEAD. The runner performs it.                 |
-| `help`, `--help`, `--version`                                             | Usage and version.                                                                                                        |
-| `COMMAND --help`                                                          | Show the syntax and purpose of one command, including a runner verb.                                                      |
+| Command                          | Purpose                                                                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `status [APP]`                   | Read-only runner identity, singleton, idle and drain report as one JSON line, for one app or every app.                   |
+| `check [APP]`                    | Validate the workspace layout and each selected `delivery-kit.json` together, with no Git, network or container activity. |
+| `deliver APP --key KEY`          | Record a user-authorized one-off delivery of the current local `main` HEAD. The runner performs it.                       |
+| `pause APP --reason TEXT`        | Persist paused delivery control with its reason.                                                                          |
+| `resume APP [--reason TEXT]`     | Persist enabled delivery control with its reason.                                                                         |
+| `start APP`                      | Start one detached resident runner for the app.                                                                           |
+| `stop APP [--timeout SECONDS]`   | Wait until the app's runner is idle and drained, then stop it by signal.                                                  |
+| `run APP`                        | The resident runner for one app, in the foreground.                                                                       |
+| `help`, `--help`, `--version`    | Usage and version.                                                                                                        |
+| `COMMAND --help`, `help COMMAND` | Show the syntax and purpose of one command.                                                                               |
 
-`check-config` reads the selected [workspace configuration](configuration.md#workspace-configuration)
+`check` reads the selected [workspace configuration](configuration.md#workspace-configuration)
 and the selected app configurations.
 It also compares Delivery Kit reusable workflow and action calls within
 `.github/workflows/` to the installed package's `SOURCE_COMMIT`. Use the same
@@ -36,31 +35,35 @@ full commit SHA in each hosted call.
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition or an unavailable
 read, 2 for a usage error or an unexpected failure, and 3 for a refused `run` (held singleton locks or an
 unmigrated legacy outbox). `run` exits 130 on `SIGINT` and 143 on `SIGTERM`. Errors, a
-refused runner start and a refused request go to stderr prefixed `delivery-kit:`. The main
-help groups app operations, runner supervision and foreground execution. Use
-`runner --help` for supervision commands, or `help runner stop` for the
-stop syntax and default timeout.
+refused runner start and a refused delivery request go to stderr prefixed `delivery-kit:`. The
+main help groups app operations, runner supervision and foreground execution. Use
+`help stop` for the stop syntax and default timeout. The forms removed in 15.0 (`apps`,
+`check-config`, `request`, `control`, the `runner` group and `--app`) are usage errors (exit 2);
+see [Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150).
 
 ## App-mode authorization
 
 Trusted local access to the workspace authorizes operations. Use the account
 with access to the configured repositories, bus paths and existing Git and
-GitHub authentication. Supply `--requester ROLE` on every `control` call
-to record explicit local attribution. The label identifies the requester in
-the control record.
+GitHub authentication. `pause` and `resume` record no requester; attribute a
+change in the reason or in the caller's own records.
 
 ## Command semantics
 
-- `apps` prints `{"schema":1,"apps":[{"id","name","path","bus"}]}` sorted by ID, with the
-  absolute app repository and bus directory from the validated `delivery-workspace.json`. It
-  reads no Git, network, container, lock or session state. Invalid configuration exits 1.
-- `request` takes a `SAFE_ID` starting with an ASCII letter or digit, followed by up to 63
-  ASCII letters, digits, underscores or hyphens. Reusing an ID returns its existing receipt.
-  An invalid ID exits 1. Omitting `--id` exits 2.
-- `control` persists the desired state approved for the app. The command changes
-  admission for subsequent departures without starting a runner or terminating an active batch.
-  `reason` must be non-blank and at most 4096 characters. Stdout is the desired record as one JSON line.
-- `status --app ID`: an unreadable `ci/`, `requests/` or `gate-failed/` directory is
+- `status` with no `APP` prints `{"schema": 1, "apps": [...]}` with one entry per configured
+  app, sorted by app ID. Each entry is exactly the object `status APP` prints, plus `path` and
+  `bus`, the absolute app repository and bus directory from the validated
+  `delivery-workspace.json`. An invalid workspace or app configuration exits 1 and prints
+  nothing on stdout.
+- `deliver` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
+  `-`. Reusing a key returns its existing receipt, `{head, key, state}` plus the outcome fields
+  once the runner finishes it. An invalid key exits 1. Omitting `--key` exits 2.
+- `pause` and `resume` persist the desired state approved for the app. Each changes admission
+  for subsequent deliveries without starting a runner or terminating an active batch. `pause`
+  requires `--reason`; `resume` records `resumed` when `--reason` is omitted. A reason must be
+  non-blank and at most 4096 characters. Stdout is the desired record as one JSON line, with
+  `requester` null.
+- `status APP`: an unreadable `ci/`, `requests/` or `gate-failed/` directory is
   a blocker, never an empty one, and a corrupt `runner.identity.json` reports `identity_status`
   `unreadable` with the `identity_unreadable` blocker. The runner loads `delivery-kit.json` once
   at startup; `config_status` is `loaded` while the file still matches, `changed` when it differs
@@ -77,8 +80,11 @@ the control record.
   delivery state.
   An unreadable or invalid `deploy-pending` or `deploy/prepared.json` is listed with its
   path and reason in `deployment_receipt_blockers` and `idle_blockers`. Missing receipts
-  are allowed. A valid pending deployment remains an ordinary drain blocker.
-- `runner stop --app ID [--timeout SECONDS]`: waits up to `SECONDS` (default 900) until the
+  are allowed. A valid pending deployment remains an ordinary drain blocker. A running delivery
+  adds `active_delivery`, and a pending or started delivery request adds
+  `request_pending:KEY` or `request_started:KEY`; an unreadable receipt adds
+  `request_unreadable:STEM` with its file name stem.
+- `stop APP [--timeout SECONDS]`: waits up to `SECONDS` (default 900) until the
   runner is idle and drained, then sends
   `SIGTERM` to the `runner.json` PID while that PID holds the runner identity token. After the
   stop action it waits up to another 150 s for `runner.lock` and `loop.lock` to be free. The
@@ -90,11 +96,11 @@ the control record.
   `deployment_receipt_blockers` in the result even if both locks are free.
   `--timeout` accepts 1 to 9999999 seconds in decimal without leading zeros. See
   [Supervision](runner.md#supervision).
-- `run --app ID`: exits 3 before writing runner state if the legacy outbox check fails. A
+- `run APP`: exits 3 before writing runner state if the legacy outbox check fails. A
   refused singleton start also exits 3.
-- `runner start --app ID`: exits 1 and starts nothing while either lock is held, a deployment
+- `start APP`: exits 1 and starts nothing while either lock is held, a deployment
   receipt is unreadable or invalid, or the legacy outbox check fails. Spawns
-  the app's installed Delivery Kit CLI detached with output appended to
+  the app's installed Delivery Kit CLI as `run APP`, detached, with output appended to
   `bus/runner.out`. Stdout is one JSON line `{schema, appId, pid, method, status}` with
   `method` `spawn` and `status`
   `{running, idle}`. After the launch call returns, the command waits up to

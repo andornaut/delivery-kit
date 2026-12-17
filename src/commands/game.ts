@@ -1,5 +1,5 @@
 // App selection from delivery-workspace.json and the committed delivery-kit.json.
-import { parseArgs, type ParseArgsConfig } from "node:util";
+import { parseArgs } from "node:util";
 
 import { EXIT_INVALID, EXIT_USAGE, type Io } from "../lib/cli.ts";
 import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
@@ -9,6 +9,7 @@ import {
   type DeliveryWorkspace,
   readDeliveryWorkspace,
 } from "../lib/workspace.ts";
+import { type Command, commandUsage, SPECS } from "./spec.ts";
 
 export type Layout = DeliveryWorkspace;
 
@@ -28,72 +29,96 @@ export function appLayout(layout: Layout, appId: string): DeliveryApp {
   return app;
 }
 
-interface ResolvedGame {
+export interface ResolvedApp {
   readonly layout: Layout;
   readonly game: DeliveryApp;
   readonly config: ProjectConfig;
-  readonly values: Record<string, string | boolean | undefined>;
 }
 
-type Options = NonNullable<ParseArgsConfig["options"]>;
+export interface ParsedArgs {
+  /** The APP positional, or undefined when an optional one is omitted. */
+  readonly app: string | undefined;
+  readonly values: Readonly<Record<string, string | boolean | undefined>>;
+}
 
-/** Parse options and reject repeated app selectors. */
-export function parseAppOptions(options: Options, args: string[]) {
-  const {
-    tokens,
-    values: { app, ...values },
-  } = parseArgs({ args, options, strict: true, tokens: true });
-  if (tokens.filter((token) => token.kind === "option" && token.name === "app").length > 1) {
-    throw new Error("--app is given more than once");
+/**
+ * Parse a command's options and its APP positional: exactly one for most commands, at most one
+ * for those that cover every app without it. Throws on a usage error.
+ */
+export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
+  const spec = SPECS[command];
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    args,
+    options: spec.options,
+    strict: true,
+  });
+  if (positionals.length > 1) {
+    throw new Error(`unexpected argument: ${positionals[1]}`);
   }
-  return { ...values, app: typeof app === "string" ? app : undefined };
+  const [app] = positionals;
+  if (app === undefined && spec.app === "one") {
+    throw new Error(`${command} requires APP`);
+  }
+  // Every command option is a string option.
+  return { app, values: values as Readonly<Record<string, string | undefined>> };
 }
 
-/** Resolve the app and extra options, or print the problem and return an exit code. */
-export function resolveGame(
-  io: Io,
-  root: string,
-  extra: Options,
-  usage: string,
-  args: string[],
-  { inferSoleApp = false }: { readonly inferSoleApp?: boolean } = {},
-): ResolvedGame | number {
-  let values: ReturnType<typeof parseAppOptions>;
+/** Parse the arguments, or print the problem with the usage and return EXIT_USAGE. */
+export function parseOrUsage(io: Io, command: Command, args: string[]): ParsedArgs | number {
   try {
-    values = parseAppOptions(extra, args);
+    return parseCommandArgs(command, args);
   } catch (error) {
-    io.err(`delivery-kit: ${errorMessage(error)}\n${usage}\n`);
+    io.err(`delivery-kit: ${errorMessage(error)}\n${commandUsage(command)}\n`);
     return EXIT_USAGE;
   }
-  if (values.app === undefined && !inferSoleApp) {
-    io.err(`${usage}\n`);
-    return EXIT_USAGE;
-  }
-  let layout: Layout;
+}
+
+/** Load the workspace, or print the problem and return EXIT_INVALID. */
+export function layoutOrExit(io: Io, root: string): Layout | number {
   try {
-    layout = loadLayout(root);
+    return loadLayout(root);
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
   }
-  let appId = values.app;
-  if (appId === undefined) {
-    const [onlyApp, secondApp] = Object.keys(layout.config.apps);
-    if (onlyApp === undefined || secondApp !== undefined) {
-      io.err(`delivery-kit: select an app with --app\n${usage}\n`);
-      return EXIT_USAGE;
-    }
-    appId = onlyApp;
-  }
+}
+
+/** Resolve a configured app and its delivery-kit.json, or print the problem and return a code. */
+export function resolveApp(io: Io, layout: Layout, appId: string): ResolvedApp | number {
   if (!Object.hasOwn(layout.config.apps, appId)) {
     io.err(`delivery-kit: unknown app: ${appId}\n`);
     return EXIT_USAGE;
   }
   const game = appLayout(layout, appId);
   try {
-    return { config: loadProjectConfig(game.configFile), game, layout, values };
+    return { config: loadProjectConfig(game.configFile), game, layout };
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
   }
+}
+
+/** Parse a one-app command and resolve its app, or print the problem and return a code. */
+export function resolveCommand(
+  io: Io,
+  root: string,
+  command: Command,
+  args: string[],
+): (ResolvedApp & ParsedArgs & { readonly app: string }) | number {
+  const parsed = parseOrUsage(io, command, args);
+  if (typeof parsed === "number") {
+    return parsed;
+  }
+  const { app } = parsed;
+  if (app === undefined) {
+    io.err(`delivery-kit: ${command} requires APP\n${commandUsage(command)}\n`);
+    return EXIT_USAGE;
+  }
+  const layout = layoutOrExit(io, root);
+  if (typeof layout === "number") {
+    return layout;
+  }
+  const resolved = resolveApp(io, layout, app);
+  return typeof resolved === "number" ? resolved : { ...resolved, ...parsed, app };
 }
