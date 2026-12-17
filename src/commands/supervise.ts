@@ -3,7 +3,14 @@
 import { realpathSync } from "node:fs";
 
 import { deliveryApps, kitStateDir } from "../lib/app.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../lib/cli.ts";
+import {
+  EXIT_INVALID,
+  EXIT_OK,
+  EXIT_REFUSED,
+  EXIT_USAGE,
+  type Handler,
+  type Io,
+} from "../lib/cli.ts";
 import type { RoleListing } from "../lib/coordination.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
@@ -101,7 +108,7 @@ export const start: Handler = async (io, root, args) => {
   } catch (error) {
     if (error instanceof StartRefused) {
       io.err(`delivery-kit: start: ${error.message}\n`);
-      return EXIT_INVALID;
+      return error.running ? EXIT_REFUSED : EXIT_INVALID;
     }
     throw error;
   }

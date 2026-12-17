@@ -165,7 +165,14 @@ interface StartResult {
   };
 }
 
-export class StartRefused extends Error {}
+export class StartRefused extends Error {
+  /** True when the root runner is already running. */
+  readonly running: boolean;
+  constructor(message: string, running = false) {
+    super(message);
+    this.running = running;
+  }
+}
 
 /**
  * Refuse startup while either root lock is held or when a deployment receipt is unreadable or
@@ -179,7 +186,7 @@ export async function startRunner(
   const { paths } = target;
   const report = lifecycle.status();
   if (running(report)) {
-    throw new StartRefused("the root runner is already running; nothing started");
+    throw new StartRefused("the root runner is already running; nothing started", true);
   }
   const blockers = report.deployment_receipt_blockers;
   if (blockers.length > 0) {

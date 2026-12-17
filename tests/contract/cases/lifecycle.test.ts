@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { expect } from "vitest";
 
 import { cli } from "../lib/adapter.ts";
-import { CASE_TIMEOUT_MS, contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
+import { CASE_TIMEOUT_MS, contract, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
 import { at } from "../lib/time.ts";
 import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
@@ -82,7 +82,7 @@ suite("runner lifecycle", () => {
         expect(existsSync(join(ws.rootState, "runner.out"))).toBe(true);
 
         const again = await cli(ws, ["start"]);
-        expect([again.code, again.stdout]).toEqual([EXIT_INVALID, ""]);
+        expect([again.code, again.stdout]).toEqual([EXIT_REFUSED, ""]);
         expect(again.stderr).toContain("already running; nothing started");
         expect(rootRecord(ws, "runner.identity.json").pid).toBe(pid);
 

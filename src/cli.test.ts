@@ -12,6 +12,7 @@ import { makeFixture, projectConfig, writeFixtureJson } from "./testing/fixtures
 const APP = "archies-dog-walks";
 const CHIBI = "chibis-way-home";
 const CHECK_HINT = "Hint: Run delivery-kit check --help for accepted syntax.\n";
+const COMMANDS_HINT = "Hint: Run delivery-kit --help for available commands.\n";
 
 async function invokeWith(
   io: { readonly cwd?: string; readonly entry?: string; readonly env?: NodeJS.ProcessEnv },
@@ -285,7 +286,7 @@ describe("app resolution", () => {
 });
 
 describe("dispatcher", () => {
-  it("shows syntax help for invalid runner arguments and only the cause for a startup failure", async () => {
+  it("shows syntax help for invalid runner arguments and exits 1 with only the cause for a runtime error", async () => {
     const { root } = makeFixture();
     const syntax = await run(root, "run", "--unknown");
     expect(syntax.code).toBe(EXIT_USAGE);
@@ -293,10 +294,15 @@ describe("dispatcher", () => {
 
     mkdirSync(join(root, ".delivery-kit", "runner.lock"), { recursive: true });
     const failure = await run(root, "run");
-    expect(failure).toMatchObject({ code: EXIT_USAGE, out: "" });
+    expect(failure).toMatchObject({ code: EXIT_INVALID, out: "" });
     expect(failure.err).toContain("runner.lock");
     expect(failure.err).not.toContain("--help");
-    expect(await run(root, "runner", "run")).toMatchObject({ code: EXIT_USAGE, out: "" });
+    expect(failure.err).not.toContain("usage:");
+    expect(await run(root, "runner", "run")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("delivery-kit: unknown command: runner\n"),
+      out: "",
+    });
     expect(await invoke("status", APP, "--resources")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("Unknown option '--resources'"),
@@ -322,9 +328,19 @@ describe("dispatcher", () => {
       ].join("\n"),
     });
     expect(await invoke("help", "stop")).toEqual(await invoke("stop", "--help"));
+    expect(await invoke("help")).toEqual(await invoke("--help"));
+    expect(await invoke("help", "stop", "extra")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("delivery-kit: help takes one COMMAND, not: stop extra\n"),
+      out: "",
+    });
     for (const removed of ["runner", "apps", "control", "request", "check-config"]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await invoke("help", removed), removed).toEqual(await invoke("--help"));
+      expect(await invoke("help", removed), removed).toEqual({
+        code: EXIT_USAGE,
+        err: `delivery-kit: unknown help topic: ${removed}\n${USAGE}${COMMANDS_HINT}`,
+        out: "",
+      });
       // eslint-disable-next-line no-await-in-loop
       expect(await invoke(removed, "--help"), removed).toMatchObject({ code: EXIT_USAGE, out: "" });
     }
@@ -365,7 +381,7 @@ describe("dispatcher", () => {
     async (command) => {
       expect(await invoke(command)).toEqual({
         code: EXIT_USAGE,
-        err: `${USAGE}Hint: Run delivery-kit --help for available commands.\n`,
+        err: `delivery-kit: unknown command: ${command}\n${USAGE}${COMMANDS_HINT}`,
         out: "",
       });
     },

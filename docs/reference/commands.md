@@ -57,13 +57,14 @@ involving `APP`). Each problem is text and is repeated on stderr prefixed `deliv
 exits 0 with no problems, 1 with any problem and 2 for a usage error. A configuration that cannot
 be read or fails validation is reported as a problem.
 
-Exit status is 0 on success, 1 for invalid configuration, a failed precondition or an unavailable
-read, 2 for a usage error or an unexpected failure, and 3 for a refusal. Errors and refused
-delivery requests go to stderr prefixed `delivery-kit:`.
+Exit status is 0 on success, 1 for invalid configuration, a failed precondition, an unavailable
+read or an unexpected runtime error, 2 for a usage error and 3 for a refusal. Errors and refused
+delivery requests go to stderr prefixed `delivery-kit:`. Only a usage error prints usage or a
+syntax hint.
 
-- **Usage:** an unknown command or option, a missing or extra positional, an `APP` that is not an
-  app ID, a missing `--key`, and an invalid `--root`, `--notify`, `--reason` or `--timeout` exit
-  2 with usage on stderr.
+- **Usage:** an unknown command, `help` topic or option, a missing or extra positional, an `APP`
+  that is not an app ID, a missing `--key`, and an invalid `--root`, `--notify`, `--reason` or
+  `--timeout` exit 2 with usage on stderr. An unknown command or `help` topic is named.
 - **App resolution:** a missing Coordination Kit CLI, a version outside `>=20.0.0 <21.0.0` or
   an unreadable `role list` exits 1. An `APP` that `role list` does not report, or reports with
   a null `path`, exits 3 with one stderr JSON line `{"app": APP, "error": CODE}`, where `CODE` is
@@ -73,9 +74,9 @@ delivery requests go to stderr prefixed `delivery-kit:`.
 - **Configuration:** an `APP` whose checkout has no `delivery-kit.json` exits 1. An invalid one,
   or one whose `app` differs from `APP`, exits 1 for `deliver`, `pause` and `resume`; `check` and
   `status` report it as a problem of that app.
-- **Runner:** `run` exits 3 when another root runner holds the root's locks, 130 on `SIGINT` and
-  143 on `SIGTERM`. When no app runner is left (none could start, or every one stopped with an
-  error) it exits 3 if every app was refused (held app locks or an unmigrated legacy outbox) and 1
+- **Runner:** `run` and `start` exit 3 when a root runner holds the root's locks. `run` exits 130
+  on `SIGINT` and 143 on `SIGTERM`. When no app runner is left (none could start, or every one
+  stopped with an error) it exits 3 if every app was refused (held app locks or an unmigrated legacy outbox) and 1
   otherwise, naming each app's cause.
 
 The main help groups app operations, runner supervision and foreground execution. Use
@@ -135,8 +136,8 @@ in the caller's own records.
 - `run [--notify ADDR]...`: holds the root locks, then starts one app runner per delivery app.
   An app whose configuration fails to load, whose locks are held or whose legacy outbox check
   fails is logged and left untouched while the other apps run.
-- `start [--notify ADDR]...`: exits 1 and starts nothing while either root lock is held or a
-  deployment receipt of any app is unreadable or invalid. Spawns the running Delivery Kit CLI as
+- `start [--notify ADDR]...`: starts nothing and exits 3 while either root lock is held, or 1
+  while a deployment receipt of any app is unreadable or invalid. Spawns the running Delivery Kit CLI as
   `run --root ROOT`, with the absolute Coordination Kit root and the same `--notify` values,
   detached, in the root directory, with output appended to `<root>/.delivery-kit/runner.out`.
   Stdout is one JSON line `{schema, method, pid, started, status}` with `method` `spawn`,

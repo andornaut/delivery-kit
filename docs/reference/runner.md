@@ -151,7 +151,7 @@ in the root runner's environment. Both commands act on the root runner in `<root
   being `signal` or `none`. It exits 0 when the root runner stopped with both locks free, or when
   none was running (`method` `none`, `pid` null). On a timeout, or when the PID does not hold the
   identity, it exits 1 and leaves the runner running and untouched.
-- `start [--notify ADDR]...` exits 1 and starts nothing while either root lock is held. It spawns
+- `start [--notify ADDR]...` exits 3 and starts nothing while either root lock is held. It spawns
   the running Node binary directly with the running Delivery Kit CLI as `run --root ROOT`,
   passing the absolute Coordination Kit root and the same `--notify` values as flags, detached in
   its own session from the root with stdout and stderr appended to

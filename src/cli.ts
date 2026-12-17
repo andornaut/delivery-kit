@@ -10,7 +10,7 @@ import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts"
 import { status } from "./commands/status.ts";
 import { start, stop } from "./commands/supervise.ts";
 import { VERSION } from "./compatibility.ts";
-import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
 import { coordinationRoot } from "./lib/coordination.ts";
 import { dumpsJson } from "./lib/json.ts";
 import { errorMessage } from "./lib/values.ts";
@@ -117,12 +117,22 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   const [word] = args;
   if (word === "help" || word === "--help") {
     const topic = word === "help" ? args.slice(1) : [];
-    const command = commandOf(topic);
-    if (command && command.rest.length === 0) {
-      io.out(commandHelp(command.command));
-    } else {
+    if (topic.length === 0) {
       io.out(USAGE);
+      return EXIT_OK;
     }
+    const command = commandOf(topic);
+    if (command === undefined || command.rest.length > 0) {
+      const problem =
+        command === undefined
+          ? `unknown help topic: ${topic[0]}`
+          : `help takes one COMMAND, not: ${topic.join(" ")}`;
+      io.err(
+        `delivery-kit: ${problem}\n${USAGE}Hint: Run delivery-kit --help for available commands.\n`,
+      );
+      return EXIT_USAGE;
+    }
+    io.out(commandHelp(command.command));
     return EXIT_OK;
   }
   if (word === "--version") {
@@ -140,7 +150,10 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   const found = commandOf(args);
   if (found === undefined) {
-    io.err(`${USAGE}Hint: Run delivery-kit --help for available commands.\n`);
+    const problem = word === undefined ? "a command is required" : `unknown command: ${word}`;
+    io.err(
+      `delivery-kit: ${problem}\n${USAGE}Hint: Run delivery-kit --help for available commands.\n`,
+    );
     return EXIT_USAGE;
   }
   const { command, rest } = found;
@@ -152,12 +165,9 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   try {
     code = await HANDLERS[command](io, root, rest);
   } catch (error) {
+    // Handlers report usage errors themselves; anything thrown is a runtime error.
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
-    if (command === "run") {
-      // The resident command handles argument errors before starting the runner.
-      return EXIT_USAGE;
-    }
-    code = EXIT_USAGE;
+    return EXIT_INVALID;
   }
   if (code === EXIT_USAGE) {
     io.err(`Hint: Run delivery-kit ${command} --help for accepted syntax.\n`);

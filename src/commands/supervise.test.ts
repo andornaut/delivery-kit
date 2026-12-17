@@ -54,6 +54,32 @@ describe("run refusal", () => {
       holder.release();
     }
   });
+
+  it("start exits with the same refusal status while a runner holds the lock", async () => {
+    const test = makeApp();
+    const state = join(test.root, ".delivery-kit");
+    mkdirSync(state, { recursive: true });
+    const holder = holdLock(busPaths(state).runnerLock);
+    try {
+      let err = "";
+      const code = await main(
+        {
+          cwd: "/nonexistent",
+          entry: process.execPath,
+          env: {},
+          err: (text) => (err += text),
+          out: () => undefined,
+        },
+        ["--root", test.root, "start"],
+      );
+      expect({ code, err }).toEqual({
+        code: EXIT_REFUSED,
+        err: "delivery-kit: start: the root runner is already running; nothing started\n",
+      });
+    } finally {
+      holder.release();
+    }
+  });
 });
 
 describe("stopTimeout", () => {
