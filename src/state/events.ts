@@ -21,16 +21,19 @@ interface EventFamily {
 }
 
 /** The departure stage a `blocked-<stage>` event names. */
-export type BlockedStage = "fetch" | "full-gate" | "gate" | "install" | "load" | "main" | "push";
+export type BlockedStage =
+  "departure" | "fetch" | "full-gate" | "gate" | "install" | "load" | "main" | "push";
 
 /**
  * Every event type the runner appends, with its family and status. `blocked-full-gate` and
  * `blocked-install` are failed gates (the SHA is never gated again); `blocked-gate` is a gate that
- * could not run. A null status is progress or a notice, not an outcome.
+ * could not run; `blocked-departure` is an unexpected error that ended one departure. A null status
+ * is progress or a notice, not an outcome.
  */
 export const EVENT_TYPES = {
   attempt: { kind: "attempt", status: null },
   "attempt-captured": { kind: "attempt", status: null },
+  "blocked-departure": { kind: "attempt", status: "blocked" },
   "blocked-fetch": { kind: "attempt", status: "blocked" },
   "blocked-full-gate": { kind: "gate", status: "failed" },
   "blocked-gate": { kind: "gate", status: "blocked" },

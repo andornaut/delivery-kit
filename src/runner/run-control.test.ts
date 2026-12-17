@@ -308,3 +308,36 @@ describe("paused resident runner", () => {
     expect(readDeliveryControl({ dir: test.app.busDir }).observed?.state).toBe("idle");
   });
 });
+
+describe("departure errors", () => {
+  it("reports an unexpected request failure as blocked-departure and keeps the runner", async () => {
+    const test = makeApp((config) => {
+      config.deploy!.mode = "none";
+    });
+    const head = mergeFastForward(test, "feature");
+    const events = recordingEvents();
+    const context = testContext(test, { events, exec: fakeExec(gateDocker()) });
+    await captureRequest(requestStore(context), "r1");
+    vi.mocked(claimRequest).mockRejectedValueOnce(new Error("receipt store unavailable"));
+    const receipt = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);
+    const stop = new AbortController();
+    const running = runRunner(
+      { cliPath: runnerFile(test.base), signal: stop.signal },
+      () => context,
+    );
+    try {
+      await until(() => readFileSync(receipt, "utf8").includes('"finished"'));
+      expect(gitSync(test.origin, "rev-parse", "main")).toBe(head);
+      expect(events.list.filter(([type]) => type === "blocked-departure")).toEqual([
+        [
+          "blocked-departure",
+          expect.any(String),
+          expect.stringContaining("receipt store unavailable"),
+        ],
+      ]);
+    } finally {
+      stop.abort();
+      await running;
+    }
+  });
+});

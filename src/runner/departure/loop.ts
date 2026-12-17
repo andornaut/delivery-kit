@@ -2,12 +2,13 @@ import { ensureDir, truncate, writeLines } from "../../lib/files.ts";
 import { untilNext } from "../../lib/time.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endDeliveryWork } from "../session.ts";
-import { depart } from "./depart.ts";
+import { depart, reportDepartureError } from "./depart.ts";
 import {
   claimRequest,
   finishRequest,
   hasPendingRequest,
   recoverRequests,
+  type RequestStore,
   requestStore,
 } from "./requests.ts";
 
@@ -22,7 +23,44 @@ export function scheduledStep(now: number, next: number): "due" | "early" | "mis
   return now - next >= 60 ? "missed" : "due";
 }
 
-/** Serialized scheduled and requested departures until `signal` aborts. */
+/** Claim and depart the next pending request; false when none was claimed. */
+async function serveRequest(
+  context: BusContext,
+  store: RequestStore,
+  now: number,
+  signal: AbortSignal,
+): Promise<boolean> {
+  const { paths } = context;
+  const admission = beginDeliveryWork(context, "checking", null);
+  let request: string | undefined;
+  try {
+    // Reserve before claiming: a pause cannot consume a pending receipt.
+    request = admission === undefined ? undefined : await claimRequest(store);
+  } finally {
+    if (request === undefined && admission !== undefined) {
+      endDeliveryWork(context, admission);
+    }
+  }
+  if (request === undefined) {
+    return false;
+  }
+  try {
+    writeLines(paths.activeDeparture, String(now));
+    const result = await depart(context, { admission, requestKey: request, signal });
+    await finishRequest(store, request, result);
+  } finally {
+    if (admission !== undefined) {
+      endDeliveryWork(context, admission);
+    }
+    truncate(paths.activeDeparture);
+  }
+  return true;
+}
+
+/**
+ * Serialized scheduled and requested departures until `signal` aborts. An unexpected error in one
+ * departure is reported for it and the schedule continues; requests then wait for the next slot.
+ */
 export async function departureLoop(
   context: BusContext,
   signal: AbortSignal,
@@ -40,37 +78,27 @@ export async function departureLoop(
   try {
     await recoverRequests(store);
     let next = context.clock.now() + untilNext(timezone, minutes, context.clock.now());
+    // A failed request is not retried before the next scheduled slot.
+    let requestsFrom = 0;
     while (!signal.aborted) {
       let now = context.clock.now();
       const step = scheduledStep(now, next);
       if (step === "early") {
-        const admission =
-          hasPendingRequest(context.paths) && !signal.aborted && allowDeparture()
-            ? beginDeliveryWork(context, "checking", null)
-            : undefined;
-        let request: string | undefined;
-        try {
-          // Reserve before claiming: a pause cannot consume a pending receipt.
-          // eslint-disable-next-line no-await-in-loop
-          request = admission === undefined ? undefined : await claimRequest(store);
-        } finally {
-          if (request === undefined && admission !== undefined) {
-            endDeliveryWork(context, admission);
+        let served = false;
+        if (now >= requestsFrom) {
+          try {
+            served =
+              hasPendingRequest(paths) &&
+              !signal.aborted &&
+              allowDeparture() &&
+              // eslint-disable-next-line no-await-in-loop
+              (await serveRequest(context, store, now, signal));
+          } catch (error) {
+            reportDepartureError(context, String(now), error);
+            requestsFrom = next;
           }
         }
-        if (request !== undefined) {
-          try {
-            writeLines(paths.activeDeparture, String(now));
-            // eslint-disable-next-line no-await-in-loop
-            const result = await depart(context, { admission, requestKey: request, signal });
-            // eslint-disable-next-line no-await-in-loop
-            await finishRequest(store, request, result);
-          } finally {
-            if (admission !== undefined) {
-              endDeliveryWork(context, admission);
-            }
-            truncate(paths.activeDeparture);
-          }
+        if (served) {
           now = context.clock.now();
           if (now >= next) {
             next = now + untilNext(timezone, minutes, now);
@@ -88,9 +116,14 @@ export async function departureLoop(
       }
       if (!signal.aborted && allowDeparture()) {
         writeLines(paths.activeDeparture, String(now));
-        // eslint-disable-next-line no-await-in-loop
-        await depart(context, { signal });
-        truncate(paths.activeDeparture);
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          await depart(context, { signal });
+        } catch (error) {
+          reportDepartureError(context, String(now), error);
+        } finally {
+          truncate(paths.activeDeparture);
+        }
       }
       now = context.clock.now();
       next = now + untilNext(timezone, minutes, now);

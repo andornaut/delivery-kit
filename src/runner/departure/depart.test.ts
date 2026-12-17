@@ -755,3 +755,25 @@ describe("shutdown", () => {
     expect(originMain(test)).not.toBe(head);
   });
 });
+
+describe("unexpected departure errors", () => {
+  it("reports blocked-departure for the attempt and gates the same SHA at the next delivery", async () => {
+    const { context, events, exec, test } = setup();
+    const head = mergeFastForward(test, "feature");
+    const failing: Exec = (spec) =>
+      spec.command === "git" && spec.args.includes("worktree") && spec.args.includes("add")
+        ? Promise.reject(new Error("no space left on device"))
+        : exec(spec);
+    expect(await depart({ ...context, exec: failing })).toBe(1);
+    const attempt = events.list.find(([kind]) => kind === "attempt")?.[1];
+    expect(events.list.at(-1)).toEqual([
+      "blocked-departure",
+      attempt,
+      expect.stringContaining("no space left on device"),
+    ]);
+    expect(events.list.at(-1)?.[2]).toMatch(/the next delivery retries it/);
+    expect(existsSync(join(test.app.busDir, "gate-failed"))).toBe(false);
+    expect(await depart(context)).toBe(0);
+    expect(originMain(test)).toBe(head);
+  });
+});

@@ -16,6 +16,10 @@ executes deliveries.
   `bus: APP: runner stopped: ...`, while the other apps keep running. `status` lists a
   configuration problem in that app's `problems`.
   Once no app runner is left, the root runner stops too ([Commands](commands.md)).
+- **Departure errors:** an unexpected error in one scheduled or requested delivery ends that
+  delivery only. The app runner logs it with its stack, reports `blocked-departure` with the
+  error and keeps its schedule. After a failed request, pending requests wait for the next
+  scheduled minute. A runner that stops for any other reason is not restarted.
 - **Time:** scheduled minutes and day boundaries use the system time zone. Stored timestamps are
   UTC.
 
@@ -109,28 +113,29 @@ in `src/state/events.ts`.
   when the gate passes (`gate_passed`) or a docs-only range skips it (`gate_skipped`), push and CI
   succeed and the deploy status is `ok` or `skipped`. The runner records no `complete` event.
 
-| `type`                                          | `kind`    | `status`  |
-| ----------------------------------------------- | --------- | --------- |
-| `attempt`, `attempt-captured`                   | `attempt` | null      |
-| `blocked-main`, `blocked-fetch`, `blocked-load` | `attempt` | `blocked` |
-| `gate_passed`                                   | `gate`    | `ok`      |
-| `gate_skipped`                                  | `gate`    | `skipped` |
-| `blocked-gate`                                  | `gate`    | `blocked` |
-| `blocked-full-gate`, `blocked-install`          | `gate`    | `failed`  |
-| `push`                                          | `push`    | `ok`      |
-| `blocked-push`                                  | `push`    | `blocked` |
-| `ci_pending`                                    | `ci`      | null      |
-| `ci_success`                                    | `ci`      | `ok`      |
-| `ci_failure`                                    | `ci`      | `failed`  |
-| `ci_auth_failed`                                | `ci`      | `blocked` |
-| `ci_timeout`                                    | `ci`      | `timeout` |
-| `deploy_success`                                | `deploy`  | `ok`      |
-| `deploy_failure`                                | `deploy`  | `failed`  |
-| `deploy_skipped`, `deploy_disabled`             | `deploy`  | `skipped` |
-| `scheduled-delivery-status`, `runner.started`   | `runner`  | null      |
+| `type`                                                               | `kind`    | `status`  |
+| -------------------------------------------------------------------- | --------- | --------- |
+| `attempt`, `attempt-captured`                                        | `attempt` | null      |
+| `blocked-main`, `blocked-fetch`, `blocked-load`, `blocked-departure` | `attempt` | `blocked` |
+| `gate_passed`                                                        | `gate`    | `ok`      |
+| `gate_skipped`                                                       | `gate`    | `skipped` |
+| `blocked-gate`                                                       | `gate`    | `blocked` |
+| `blocked-full-gate`, `blocked-install`                               | `gate`    | `failed`  |
+| `push`                                                               | `push`    | `ok`      |
+| `blocked-push`                                                       | `push`    | `blocked` |
+| `ci_pending`                                                         | `ci`      | null      |
+| `ci_success`                                                         | `ci`      | `ok`      |
+| `ci_failure`                                                         | `ci`      | `failed`  |
+| `ci_auth_failed`                                                     | `ci`      | `blocked` |
+| `ci_timeout`                                                         | `ci`      | `timeout` |
+| `deploy_success`                                                     | `deploy`  | `ok`      |
+| `deploy_failure`                                                     | `deploy`  | `failed`  |
+| `deploy_skipped`, `deploy_disabled`                                  | `deploy`  | `skipped` |
+| `scheduled-delivery-status`, `runner.started`                        | `runner`  | null      |
 
 `blocked-full-gate` and `blocked-install` are failed gates: the SHA is never gated again.
-`blocked-gate` is a gate that could not run. `deploy_disabled` reports a push under
+`blocked-gate` is a gate that could not run. `blocked-departure` is an unexpected error that
+ended one delivery; the next delivery tries again. `deploy_disabled` reports a push under
 `deploy.mode` `none`. `scheduled-delivery-status` reports each scheduled minute when
 `reports.scheduledTicks` is true. A null status is progress or a notice, not an outcome.
 

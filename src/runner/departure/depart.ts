@@ -81,7 +81,7 @@ const REMEDY = {
 
 function blocked(
   context: BusContext,
-  attempt: Attempt,
+  attempt: Pick<Attempt, "key" | "when">,
   stage: BlockedStage,
   message: string,
   remedy: string,
@@ -93,6 +93,35 @@ function blocked(
     `${attempt.when} blocked at ${stage}: ${message}; ${remedy}.`,
   );
   return 1;
+}
+
+/** An unexpected error ends this departure only: it is logged and reported as blocked-departure. */
+function unexpected(
+  context: BusContext,
+  attempt: Pick<Attempt, "key" | "when">,
+  error: unknown,
+): number {
+  const trace = error instanceof Error ? (error.stack ?? error.message) : String(error);
+  context.log(`${attempt.when} bus: unexpected departure error: ${trace}`);
+  return blocked(
+    context,
+    attempt,
+    "departure",
+    `unexpected error (${errorMessage(error)})`,
+    `${REMEDY.retry}; an operator fix is required if it recurs`,
+  );
+}
+
+/**
+ * Report an error that escaped a departure before or around its attempt, keyed by `key`. A
+ * shutdown is logged without a report.
+ */
+export function reportDepartureError(context: BusContext, key: string, error: unknown): void {
+  if (error instanceof Interrupted) {
+    context.log(`bus: delivery stopped by shutdown (${error.message})`);
+    return;
+  }
+  unexpected(context, { key, when: stamp(context.timezone, context.clock.now()) }, error);
 }
 
 /** 0 when the departure pushed or had nothing new, otherwise 1. */
@@ -139,7 +168,7 @@ async function departAdmitted(context: BusContext, options: DepartOptions): Prom
         return 1;
       }
       updateDeliveryWork(context, activity, "failed", attempt.sha ?? null);
-      throw error;
+      return unexpected(context, attempt, error);
     }
   } finally {
     if (activity !== undefined) {
