@@ -1,5 +1,5 @@
 // A fake Coordination Kit installation for unit tests: `--version --json` and `role list` answer
-// from fake-coordination-kit.json at the root, as Coordination Kit 20 prints them.
+// from fake-coordination-kit.json at the root, as Coordination Kit 20.3 prints them.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -28,12 +28,17 @@ const FAKE_CLI = [
 
 /**
  * Install a fake Coordination Kit at `root` that reports `version` and lists `apps` (app ID to
- * absolute checkout path, or null), with coordination-kit.json unless `config` is false.
+ * absolute checkout path, or null), with coordination-kit.json unless `config` is false. Each app
+ * reports its `names` entry as its display name, the app ID by default; null omits the name.
  */
 export function installFakeCoordinationKit(
   root: string,
   apps: Readonly<Record<string, string | null>>,
-  options: { readonly version?: string; readonly config?: boolean } = {},
+  options: {
+    readonly version?: string;
+    readonly config?: boolean;
+    readonly names?: Readonly<Record<string, string | null>>;
+  } = {},
 ): void {
   const cli = join(root, COORDINATION_KIT_CLI);
   mkdirSync(dirname(cli), { recursive: true });
@@ -44,8 +49,11 @@ export function installFakeCoordinationKit(
   writeFileSync(
     join(root, "fake-coordination-kit.json"),
     JSON.stringify({
-      apps: Object.entries(apps).map(([app, path]) => ({ app, path })),
-      version: options.version ?? "20.0.0",
+      apps: Object.entries(apps).map(([app, path]) => {
+        const name = options.names?.[app] === undefined ? app : options.names[app];
+        return name === null ? { app, path } : { app, name, path };
+      }),
+      version: options.version ?? "20.3.0",
     }),
   );
 }

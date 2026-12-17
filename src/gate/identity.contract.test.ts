@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Exec, ExecResult, ExecSpec } from "../lib/exec.ts";
 import { validateProjectConfig } from "../lib/project-config.ts";
 import { busContext } from "../runner/context.ts";
-import { fixtureApp, makeFixture, projectConfig } from "../testing/fixtures.ts";
+import { FIXTURE_GITHUB, fixtureApp, makeFixture, projectConfig } from "../testing/fixtures.ts";
 import { noVerification, runGate } from "./gate.ts";
 
 const roots: string[] = [];
@@ -208,20 +208,23 @@ process.stdout.write(JSON.stringify({commit,tree,detached,commits,workingTreeMat
   git(app.repo, ["-c", "core.hooksPath=/dev/null", "commit", "-qm", "Current fixture source"]);
   const commit = git(app.repo, ["rev-parse", "HEAD"]);
   const tree = git(app.repo, ["rev-parse", "HEAD^{tree}"]);
-  const config = validateProjectConfig({
-    ...projectConfig(),
-    gate: {
-      image: "stock-node-fixture",
-      install: "",
-      steps: [{ name: "identity", run: "node check.mjs" }],
-    },
-  });
+  const config = {
+    ...validateProjectConfig({
+      ...projectConfig(),
+      gate: {
+        image: "stock-node-fixture",
+        install: "",
+        steps: [{ name: "identity", run: "node check.mjs" }],
+      },
+    }),
+    git: { github: FIXTURE_GITHUB, main: "main", remote: "origin" },
+  };
   const root = mkdtempSync(join(tmpdir(), "gate-identity-"));
   roots.push(root);
   const docker = dockerFilesystem(root);
   const context = busContext(
     { exec: docker.exec, log: () => {} },
-    { kit: { cli: "/nonexistent/cli.js", root: "/nonexistent", version: "20.0.0" }, notify: [] },
+    { kit: { cli: "/nonexistent/cli.js", root: "/nonexistent", version: "20.3.0" }, notify: [] },
     app,
     config,
   );

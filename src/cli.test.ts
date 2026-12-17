@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -109,13 +110,16 @@ describe("check", () => {
   it("rejects a non-main Cloudflare branch and supports it when deployment is disabled", async () => {
     const { repos, root } = makeFixture();
     const path = join(repos[CHIBI], "delivery-kit.json");
-    const config = {
-      ...projectConfig(CHIBI),
-      git: { github: "owner/game", main: "release", remote: "origin" },
-    };
-    writeFixtureJson(path, config);
+    const config = projectConfig(CHIBI);
+    execFileSync("git", [
+      "-C",
+      repos[CHIBI],
+      "symbolic-ref",
+      "refs/remotes/origin/HEAD",
+      "refs/remotes/origin/release",
+    ]);
     const result = await run(root, "check", CHIBI);
-    const problem = `${path}: /git/main: hosted Cloudflare delivery requires refs/heads/main`;
+    const problem = `${repos[CHIBI]}: remote HEAD release: hosted Cloudflare delivery requires refs/heads/main`;
     expect(result.code).toBe(EXIT_INVALID);
     expect(result.err).toBe(`delivery-kit: ${problem}\n`);
     expect(JSON.parse(result.out)).toMatchObject({
@@ -125,6 +129,43 @@ describe("check", () => {
 
     writeFixtureJson(path, { ...config, deploy: { mode: "none" } });
     expect(await run(root, "check", CHIBI)).toMatchObject({ code: EXIT_OK, err: "" });
+  });
+
+  it("points the removed name and git keys to their sources", async () => {
+    const { repos, root } = makeFixture();
+    const path = join(repos[APP], "delivery-kit.json");
+    writeFixtureJson(path, {
+      ...projectConfig(APP),
+      git: { github: "owner/game", main: "main", remote: "origin" },
+      name: "Archie",
+    });
+    const result = await run(root, "check", APP);
+    expect(result.code).toBe(EXIT_INVALID);
+    expect(result.err).toContain(
+      "/git: removed in Delivery Kit 17; derived from the checkout's Git",
+    );
+    expect(result.err).toContain("/name: removed in Delivery Kit 17; set the display name in");
+    expect(result.err).toContain("Coordination Kit apps.<id>.name");
+  });
+
+  it("reports the Git settings a checkout cannot supply alongside its configuration", async () => {
+    const { repos, root } = makeFixture();
+    const repo = repos[APP];
+    execFileSync("git", ["-C", repo, "remote", "add", "upstream", "https://github.com/o/n.git"]);
+    const several = `${repo}: has Git remotes origin, upstream; delivery needs exactly one remote`;
+    const result = await run(root, "check", APP);
+    expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${several}\n` });
+    expect(JSON.parse(result.out)).toMatchObject({ apps: [{ appId: APP, problems: [several] }] });
+    expect(await run(root, "pause", APP, "--reason", "x")).toEqual({
+      code: EXIT_INVALID,
+      err: `delivery-kit: ${several}\n`,
+      out: "",
+    });
+    writeFixtureJson(join(repo, "delivery-kit.json"), { ...projectConfig(APP), schema: 2 });
+    expect(JSON.parse((await run(root, "check", APP)).out).apps[0].problems).toEqual([
+      expect.stringContaining("/schema: must be 1"),
+      several,
+    ]);
   });
 
   it("reports a delivery-kit.json that names another app", async () => {
@@ -238,7 +279,7 @@ describe("app resolution", () => {
     installFakeCoordinationKit(root, { [APP]: repos[APP] }, { version: "21.0.0" });
     expect(await run(root, "status", APP)).toEqual({
       code: EXIT_INVALID,
-      err: "delivery-kit: Coordination Kit 21.0.0 is outside >=20.0.0 <21.0.0\n",
+      err: "delivery-kit: Coordination Kit 21.0.0 is outside >=20.3.0 <21.0.0\n",
       out: "",
     });
     const empty = makeFixture().base;

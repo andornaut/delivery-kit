@@ -5,20 +5,26 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import type { DeliveryApp } from "../lib/app.ts";
+import { CONFIG_FILE, type DeliveryApp, loadApp } from "../lib/app.ts";
 import type { Clock } from "../lib/clock.ts";
 import { type Exec, type ExecResult, type ExecSpec, spawnExec } from "../lib/exec.ts";
-import { type ProjectConfig, validateProjectConfig } from "../lib/project-config.ts";
+import type { ProjectConfig } from "../lib/project-config.ts";
 import { type BusContext, busContext, type Events } from "../runner/context.ts";
 import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "../runner/post-push/remote-deploy.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import type { RunnerStarted } from "../state/events.ts";
-import { fixtureApp, makeFixture, projectConfig } from "./fixtures.ts";
+import {
+  FIXTURE_APPS,
+  FIXTURE_GITHUB_URL,
+  fixtureApp,
+  makeFixture,
+  projectConfig,
+} from "./fixtures.ts";
 
 export const APP = "archies-dog-walks";
 
 /** A Coordination Kit for contexts that never send: they have no send loop. */
-export const TEST_KIT = { cli: "/nonexistent/cli.js", root: "/nonexistent", version: "20.0.0" };
+export const TEST_KIT = { cli: "/nonexistent/cli.js", root: "/nonexistent", version: "20.3.0" };
 
 // Commits in fixtures need an identity; children inherit it from the environment.
 Object.assign(process.env, {
@@ -321,7 +327,6 @@ export function makeApp(
   writeFileSync(app.configFile, `${JSON.stringify(config, null, 2)}\n`);
   const origin = join(base, "origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
-  gitSync(app.repo, "init", "-q", "-b", "main");
   gitSync(app.repo, "add", "--", "delivery-kit.json");
   if (config.deploy?.mode === "cloudflare") {
     const workflows = join(app.repo, ".github/workflows");
@@ -330,7 +335,8 @@ export function makeApp(
     gitSync(app.repo, "add", "--", ".github/workflows/delivery-artifact.yml");
   }
   commitFile(app.repo, "README.md", "game\n", "initial");
-  gitSync(app.repo, "remote", "add", "origin", origin);
+  // The remote names its GitHub repository; Git reaches it at the scratch bare origin.
+  gitSync(app.repo, "config", `url.${origin}.insteadOf`, FIXTURE_GITHUB_URL);
   gitSync(app.repo, "push", "-q", "origin", "main");
   gitSync(app.repo, "fetch", "-q", "origin");
   mkdirSync(app.busDir, { recursive: true });
@@ -341,7 +347,14 @@ export function makeApp(
       state: "enabled",
     },
   );
-  return { app, base, config: validateProjectConfig(config), origin, repo: app.repo, root };
+  const loaded = loadApp({
+    config: join(app.repo, CONFIG_FILE),
+    id: app.id,
+    name: FIXTURE_APPS[APP],
+    repo: app.repo,
+    state: app.busDir,
+  });
+  return { app, base, config: loaded.config, origin, repo: app.repo, root };
 }
 
 export interface ContextParts {

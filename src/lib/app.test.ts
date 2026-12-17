@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { projectConfig } from "../testing/fixtures.ts";
+import { initCheckout, projectConfig } from "../testing/fixtures.ts";
 import { deliveryApps, kitStateDir, loadApp, namedApp } from "./app.ts";
 import { CoordinationRefusal } from "./coordination.ts";
 
@@ -17,6 +17,7 @@ function listing() {
   const app = (name: string, config: boolean): string => {
     const path = join(root, name);
     mkdirSync(path);
+    initCheckout(path);
     if (config) {
       writeFileSync(join(path, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
     }
@@ -24,11 +25,11 @@ function listing() {
   };
   return {
     apps: [
-      { app: "zeta", path: app("zeta", true) },
-      { app: "archies-dog-walks", path: app("archie", true) },
-      { app: "plain", path: app("plain", false) },
-      { app: "no-path", path: null },
-      { app: "Bad_ID", path: app("bad", true) },
+      { app: "zeta", name: "zeta", path: app("zeta", true) },
+      { app: "archies-dog-walks", name: "Archie Listed", path: app("archie", true) },
+      { app: "plain", name: "plain", path: app("plain", false) },
+      { app: "no-path", name: "no-path", path: null },
+      { app: "Bad_ID", name: "Bad_ID", path: app("bad", true) },
     ],
     root,
   };
@@ -43,12 +44,14 @@ describe("delivery apps", () => {
       {
         config: join(listed.root, "archie", "delivery-kit.json"),
         id: "archies-dog-walks",
+        name: "Archie Listed",
         repo: join(listed.root, "archie"),
         state: state("archies-dog-walks"),
       },
       {
         config: join(listed.root, "zeta", "delivery-kit.json"),
         id: "zeta",
+        name: "zeta",
         repo: join(listed.root, "zeta"),
         state: state("zeta"),
       },
@@ -71,11 +74,11 @@ describe("delivery apps", () => {
     expect(namedApp(listed, "zeta").id).toBe("zeta");
   });
 
-  it("load only a delivery-kit.json whose app is the listed app", () => {
+  it("load only a delivery-kit.json whose app is the listed app, named as listed", () => {
     const listed = listing();
-    expect(loadApp(namedApp(listed, "archies-dog-walks")).app).toMatchObject({
-      id: "archies-dog-walks",
-      name: "Archie",
+    expect(loadApp(namedApp(listed, "archies-dog-walks"))).toMatchObject({
+      app: { id: "archies-dog-walks", name: "Archie Listed" },
+      config: { git: { github: "owner/game", main: "main", remote: "origin" } },
     });
     expect(() => loadApp(namedApp(listed, "zeta"))).toThrow(
       "/app: is archies-dog-walks, not the listed app zeta",

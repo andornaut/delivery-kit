@@ -1,9 +1,11 @@
-// check [APP]: validate each delivery app's delivery-kit.json and hosted workflow pins, and the
-// schedule across the root's apps, and print the outcome as one JSON line.
+// check [APP]: validate each delivery app's delivery-kit.json, the Git settings of its checkout and
+// its hosted workflow pins, and the schedule across the root's apps, and print the outcome as one
+// JSON line.
 import { type AppLocation, appMismatch } from "../lib/app.ts";
+import { checkoutGit } from "../lib/checkout.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
-import { loadProjectConfig, type ProjectConfig } from "../lib/project-config.ts";
+import { loadProjectConfig, type ProjectSettings } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { hostedBranchProblem } from "../runner/post-push/hosted-config.ts";
 import { packageIdentity } from "../state/pin.ts";
@@ -12,25 +14,28 @@ import { hostedPinProblems } from "./hosted-pins.ts";
 
 interface Checked {
   readonly location: AppLocation;
-  readonly config: ProjectConfig | undefined;
+  readonly config: ProjectSettings | undefined;
   readonly problems: string[];
 }
 
 function checkApp(source: string | null, location: AppLocation): Checked {
-  let config: ProjectConfig;
+  const derived = checkoutGit(location.repo);
+  let config: ProjectSettings;
   try {
     config = loadProjectConfig(location.config);
   } catch (error) {
-    return { config: undefined, location, problems: [errorMessage(error)] };
+    return { config: undefined, location, problems: [errorMessage(error), ...derived.problems] };
   }
   const problems: string[] = [];
   const mismatch = appMismatch(location, config);
   if (mismatch !== undefined) {
     problems.push(mismatch);
   }
-  const branchProblem = hostedBranchProblem(config);
-  if (branchProblem !== undefined) {
-    problems.push(`${location.config}: /git/main: ${branchProblem}`);
+  problems.push(...derived.problems);
+  const { git } = derived;
+  const branchProblem = git === undefined ? undefined : hostedBranchProblem({ ...config, git });
+  if (git !== undefined && branchProblem !== undefined) {
+    problems.push(`${location.repo}: remote HEAD ${git.main}: ${branchProblem}`);
   }
   try {
     problems.push(...hostedPinProblems(source, location.repo));

@@ -83,8 +83,11 @@ function git() {
       else passthrough("/usr/bin/git", args);
       return 0;
     case "check-ignore":
+    case "config":
     case "ls-files":
     case "ls-tree":
+    case "remote":
+    case "symbolic-ref":
       passthrough("/usr/bin/git", args);
       break;
     case "ls-remote": {

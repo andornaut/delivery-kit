@@ -1,0 +1,120 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { initCheckout } from "../testing/fixtures.ts";
+import { checkoutGit, githubRepository } from "./checkout.ts";
+
+function scratch(): string {
+  return realpathSync(mkdtempSync(join(tmpdir(), "delivery-kit-checkout-")));
+}
+
+function git(repo: string, ...args: string[]): void {
+  execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
+}
+
+const URL_PROBLEM =
+  "URL is not a GitHub repository; use git@github.com:OWNER/NAME, " +
+  "ssh://git@github.com/OWNER/NAME or https://github.com/OWNER/NAME";
+
+describe("githubRepository", () => {
+  it.each([
+    ["git@github.com:owner/game.git", "owner/game"],
+    ["git@github.com:owner/game", "owner/game"],
+    ["ssh://git@github.com/owner/game.git", "owner/game"],
+    ["ssh://git@github.com/owner/game", "owner/game"],
+    ["https://github.com/owner/game.git", "owner/game"],
+    ["https://github.com/Owner-1/my.game_2", "Owner-1/my.game_2"],
+    ["https://github.com/owner/.github.git", "owner/.github"],
+  ])("reads %s as %s", (url, repository) => {
+    expect(githubRepository(url)).toBe(repository);
+  });
+
+  it.each([
+    "https://gitlab.com/owner/game.git",
+    "http://github.com/owner/game.git",
+    "https://user:secret@github.com/owner/game.git",
+    "git@github.com:owner/game/extra.git",
+    "github.com:owner/game",
+    "/srv/git/game.git",
+    "https://github.com/owner/.git",
+    "https://github.com/owner/..",
+    "https://github.com/owner/game.git/",
+  ])("rejects %s", (url) => {
+    expect(githubRepository(url)).toBeUndefined();
+  });
+});
+
+describe("checkoutGit", () => {
+  it("derives the only remote, its HEAD branch and its GitHub repository", () => {
+    const repo = scratch();
+    initCheckout(repo, "git@github.com:owner/game.git", "trunk");
+    expect(checkoutGit(repo)).toEqual({
+      git: { github: "owner/game", main: "trunk", remote: "origin" },
+      problems: [],
+    });
+  });
+
+  it("reads the configured URL before any insteadOf rewrite", () => {
+    const repo = scratch();
+    initCheckout(repo, "https://github.com/owner/game.git");
+    git(repo, "config", "url./srv/mirror/game.git.insteadOf", "https://github.com/owner/game.git");
+    expect(checkoutGit(repo).git?.github).toBe("owner/game");
+  });
+
+  it("names a checkout without a remote", () => {
+    const repo = scratch();
+    git(repo, "init", "-q");
+    expect(checkoutGit(repo)).toEqual({
+      git: undefined,
+      problems: [`${repo}: has no Git remote; delivery needs exactly one remote`],
+    });
+  });
+
+  it("names every remote of a checkout with several", () => {
+    const repo = scratch();
+    initCheckout(repo);
+    git(repo, "remote", "add", "upstream", "https://github.com/other/game.git");
+    expect(checkoutGit(repo).problems).toEqual([
+      `${repo}: has Git remotes origin, upstream; delivery needs exactly one remote`,
+    ]);
+  });
+
+  it("names the command that sets a missing remote HEAD", () => {
+    const repo = scratch();
+    git(repo, "init", "-q");
+    git(repo, "remote", "add", "upstream", "https://github.com/owner/game.git");
+    expect(checkoutGit(repo).problems).toEqual([
+      `${repo}: remote upstream has no HEAD; run git remote set-head upstream --auto`,
+    ]);
+  });
+
+  it("rejects a remote URL that is not GitHub without printing it", () => {
+    const repo = scratch();
+    initCheckout(repo, "https://token@gitlab.example/owner/game.git");
+    const { git: settings, problems } = checkoutGit(repo);
+    expect(settings).toBeUndefined();
+    expect(problems).toEqual([`${repo}: remote origin ${URL_PROBLEM}`]);
+    expect(problems.join("")).not.toContain("token");
+  });
+
+  it("reports a missing HEAD and a non-GitHub URL together", () => {
+    const repo = scratch();
+    git(repo, "init", "-q");
+    git(repo, "remote", "add", "origin", "/srv/git/game.git");
+    expect(checkoutGit(repo).problems).toEqual([
+      `${repo}: remote origin has no HEAD; run git remote set-head origin --auto`,
+      `${repo}: remote origin ${URL_PROBLEM}`,
+    ]);
+  });
+
+  it("reports a directory that is not a Git checkout", () => {
+    const repo = scratch();
+    const { problems } = checkoutGit(repo);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(new RegExp(`^${repo}: Git remotes are unreadable: .+`, "u"));
+  });
+});

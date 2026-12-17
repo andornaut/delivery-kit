@@ -9,7 +9,6 @@ import type { Workspace } from "../lib/workspace.ts";
 function minimal(ws: Workspace): void {
   ws.config = {
     schema: 1,
-    git: { main: "main", remote: "origin", github: "" },
     schedule: { minutes: ["00"] },
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
@@ -40,7 +39,7 @@ suite("entry", () => {
     });
     expect(ws.exists("runner.lock")).toBe(false);
     expect(ws.exists("runner.json")).toBe(false);
-    expect(ws.calls()).toEqual([]);
+    expect(ws.effects()).toEqual([]);
   });
 
   contract(
@@ -64,7 +63,7 @@ suite("entry", () => {
       expect(refused.code).toBe(1);
       expect(refused.stdout).toBe("");
       expect(ws.read("delivery-control.json")).toBe(corrupt);
-      expect(ws.calls()).toEqual([]);
+      expect(ws.effects()).toEqual([]);
     },
   );
 
@@ -77,7 +76,7 @@ suite("entry", () => {
     expect(result.code, result.stderr).toBe(EXIT_INVALID);
     expect(result.stderr).toContain("/resources/memoryMiB: is required");
     expect(ws.list()).toEqual(before);
-    expect(ws.calls()).toEqual([]);
+    expect(ws.effects()).toEqual([]);
   });
 
   contract("the built CLI accepts an app configuration without reports", async () => {
@@ -86,7 +85,7 @@ suite("entry", () => {
     delete ws.config.reports;
     const result = await execute(impl.check(ws));
     expect(result.code, result.stderr).toBe(0);
-    expect(ws.calls()).toEqual([]);
+    expect(ws.effects()).toEqual([]);
   });
 
   contract("check names the removal of schedule.timezone", async () => {
@@ -98,7 +97,7 @@ suite("entry", () => {
     expect(result.stderr).toContain(
       "/schedule/timezone: removed in Delivery Kit 15; scheduled minutes use the system time zone",
     );
-    expect(ws.calls()).toEqual([]);
+    expect(ws.effects()).toEqual([]);
   });
 
   contract("check names schedule.minutes for the renamed schedule.departures key", async () => {
@@ -115,6 +114,6 @@ suite("entry", () => {
       problems: [],
       schema: 1,
     });
-    expect(ws.calls()).toEqual([]);
+    expect(ws.effects()).toEqual([]);
   });
 });

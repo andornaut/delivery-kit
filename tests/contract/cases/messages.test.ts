@@ -19,7 +19,6 @@ import { type Workspace, writeJson } from "../lib/workspace.ts";
 /** An app whose only departure (minute 05) is never reached. */
 function idle(ws: Workspace): void {
   ws.config.schedule = { minutes: ["05"] };
-  ws.config.git = { main: "main", remote: "origin", github: "" };
 }
 
 function types(ws: Workspace): string[] {
@@ -153,7 +152,7 @@ suite("messages", () => {
       expect(JSON.parse(call.body!)).toEqual(tick);
     }
     expect(runner.output().stdout).toContain(
-      `bus: Coordination Kit 20.0.0 messaging on; recipients ${recipients.join(", ")}`,
+      `bus: Coordination Kit 20.3.0 messaging on; recipients ${recipients.join(", ")}`,
     );
     expect(ws.list("outbox")).toEqual([]);
     expect(await status(ws)).toMatchObject({ idle: true, outbox_pending: 0 });
@@ -262,10 +261,10 @@ suite("messages", () => {
       stderr: "delivery-kit: Coordination Kit is not installed",
     },
     {
-      case: "with Coordination Kit 19",
-      setup: (ws: Workspace) => ws.installCoordinationKit({ version: "19.0.0" }),
+      case: "with Coordination Kit 20.2",
+      setup: (ws: Workspace) => ws.installCoordinationKit({ version: "20.2.0" }),
       code: EXIT_INVALID,
-      stderr: "delivery-kit: Coordination Kit 19.0.0 is outside >=20.0.0 <21.0.0",
+      stderr: "delivery-kit: Coordination Kit 20.2.0 is outside >=20.3.0 <21.0.0",
     },
     {
       case: "without coordination-kit.json",
@@ -311,7 +310,6 @@ suite("messages", () => {
       const ws = workspace();
       ws.config = {
         schema: 1,
-        git: { main: "main", remote: "origin", github: "" },
         schedule: { minutes: ["00"] },
         gate: { image: "unused", install: "", steps: [] },
         resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },

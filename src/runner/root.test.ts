@@ -26,6 +26,7 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
   const good: AppLocation = {
     config: test.app.configFile,
     id: test.app.id,
+    name: test.app.name,
     repo: test.repo,
     state: test.app.busDir,
   };
@@ -35,6 +36,7 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
   const broken: AppLocation = {
     config: join(brokenRepo, "delivery-kit.json"),
     id: "broken",
+    name: "broken",
     repo: brokenRepo,
     state: join(paths.dir, "apps", "broken", "bus"),
   };
@@ -81,6 +83,7 @@ it("stops with every app's cause once no app runner is left", async () => {
   const missing: AppLocation = {
     config: join(test.base, "missing", "delivery-kit.json"),
     id: "missing",
+    name: "missing",
     repo: join(test.base, "missing"),
     state: join(paths.dir, "apps", "missing", "bus"),
   };

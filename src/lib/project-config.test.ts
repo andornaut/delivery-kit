@@ -121,7 +121,6 @@ describe("validateProjectConfig", () => {
         (c: Json) => (section(c, "reports").workerParents = ["game-coordinator"]),
         "/reports/workerParents",
       ],
-      ["absolute paths", (c: Json) => (section(c, "git").remote = "/srv/remote"), "/git/remote"],
       ["secret-like keys", (c: Json) => (section(c, "deploy").apiToken = "x"), "/deploy/apiToken"],
       [
         "inline secrets",
@@ -152,7 +151,6 @@ describe("validateProjectConfig", () => {
       ],
       ["a missing app ID", (c: Json) => delete c.app, "/app"],
       ["an invalid app ID", (c: Json) => (c.app = "Archie"), "/app"],
-      ["a missing display name", (c: Json) => delete c.name, "/name"],
       ["invalid deploy modes", (c: Json) => (section(c, "deploy").mode = "rsync"), "/deploy/mode"],
       [
         "the retired wrangler deploy mode",
@@ -197,6 +195,17 @@ describe("validateProjectConfig", () => {
     expect(issues).toEqual([
       "/schedule/departures: renamed to schedule.minutes in Delivery Kit 15",
       "/schedule/minutes: is required",
+    ]);
+  });
+
+  it("names the source of the removed name and git keys", () => {
+    const issues = issuesFor((c: Json) => {
+      c.name = "Archie";
+      c.git = { github: "owner/game", main: "main", remote: "origin" };
+    });
+    expect(issues).toEqual([
+      "/git: removed in Delivery Kit 17; derived from the checkout's Git remote",
+      "/name: removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
     ]);
   });
 

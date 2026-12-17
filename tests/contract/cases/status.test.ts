@@ -40,9 +40,9 @@ function kitVersion(): string {
 }
 
 function quiet(ws: Workspace, ci = false): void {
+  if (ci) ws.setGithub("owner/game");
   ws.config = {
     schema: 1,
-    git: { main: "main", remote: "origin", github: ci ? "owner/game" : "" },
     schedule: { minutes: ["00"] },
     gate: { image: "unused", install: "", steps: [] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },

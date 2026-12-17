@@ -45,7 +45,7 @@ attributes each message to the `delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
   CLI file exists and that `--root <root> --version --json` reports a `version` in
-  `>=20.0.0 <21.0.0`, and reads the apps with `role list`; otherwise it exits without starting
+  `>=20.3.0 <21.0.0`, and reads the apps with `role list`; otherwise it exits without starting
   ([Commands](commands.md)). Each app runner logs
   `bus: Coordination Kit VERSION messaging on; recipients ...`.
 - **Recipients:** the app and each `--notify` address, once each, so a `--notify` address equal
@@ -259,8 +259,9 @@ cherry-pick, rewrite or revert. Each scheduled or requested delivery, under `dep
 
 1. Restarts timed-out or unauthenticated CI watches for the pending deployment and the last
    push, then retries any pending deployment whose CI has passed. A requested delivery first
-   reads the local branch named by `git.main`, verifies its captured SHA and keeps that SHA.
-2. For a scheduled delivery, reads the local branch named by `git.main` in the canonical
+   reads the local delivered branch ([Git settings](configuration.md#git-settings)), verifies
+   its captured SHA and keeps that SHA.
+2. For a scheduled delivery, reads the local delivered branch in the canonical
    checkout. Reads the remote counterpart with `git ls-remote` in both cases, with a 25-second
    deadline that covers Git and its transport. An unreadable local branch reports
    `blocked-main`; a failed or timed-out remote read reports `blocked-fetch`.

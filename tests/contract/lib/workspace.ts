@@ -46,9 +46,10 @@ export interface AppConfig {
   schema?: unknown;
   /** The app ID; the harness fills in the fixture's app when it is absent. */
   app?: unknown;
-  /** The display name; the harness fills in "Fixture" when it is absent. */
+  /** Removed in Delivery Kit 17: the display name comes from Coordination Kit. */
   name?: unknown;
-  git?: { main?: unknown; remote?: unknown; github?: unknown };
+  /** Removed in Delivery Kit 17: the Git settings come from the checkout. */
+  git?: unknown;
   /** `departures` is the key Delivery Kit 15 renamed to `minutes`. */
   schedule?: { departures?: unknown; minutes?: unknown; timezone?: unknown };
   gate?: { image?: unknown; install?: unknown; steps?: unknown };
@@ -75,7 +76,6 @@ export interface AppOptions {
 function defaultConfig(): AppConfig {
   return {
     schema: 1,
-    git: { main: "main", remote: "origin", github: "" },
     schedule: { minutes: ["00", "20", "40"] },
     gate: {
       image: "unused",
@@ -154,6 +154,10 @@ export class Workspace {
   /** The app's bus: `apps/<id>/bus` in the root runner's state. */
   readonly state: string;
   config: AppConfig;
+  /** The GitHub repository the checkout's one remote, origin, names. */
+  github = "fixture/game";
+  /** The bare repository Git reaches for origin, once a case attaches one. */
+  private bare: string | undefined;
   /** Options every `run` and `start` gets: --notify. */
   runnerOptions: string[] = [];
   readonly realGit: boolean;
@@ -270,6 +274,20 @@ export class Workspace {
     return tool ? rows.filter((row) => row.tool === tool) : rows;
   }
 
+  /** Every call except the read-only lookups of the checkout's Git settings. */
+  effects(): Call[] {
+    return this.calls().filter((call) => {
+      if (call.tool !== "git") return true;
+      const at = call.args[0] === "-C" ? 2 : 0;
+      const [verb, ...rest] = call.args.slice(at);
+      const lookup =
+        (verb === "remote" && rest.length === 0) ||
+        verb === "symbolic-ref" ||
+        (verb === "config" && rest[0] === "--get");
+      return !lookup;
+    });
+  }
+
   /**
    * Virtual clock for `run`: virtual = epoch + offsets + wall elapsed * speed.
    * The runner reads the file through DELIVERY_KIT_TEST_CLOCK.
@@ -371,6 +389,29 @@ export class Workspace {
       },
     });
     if (this.git("rev-parse", "HEAD") !== SHA) throw new Error("fixture commit identity differs");
+    // Delivery Kit derives the remote, branch and GitHub repository from the checkout.
+    this.git("remote", "add", "origin", this.githubUrl);
+    this.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  }
+
+  private get githubUrl(): string {
+    return `https://github.com/${this.github}.git`;
+  }
+
+  /** Point origin at another GitHub repository. */
+  setGithub(slug: string): void {
+    this.github = slug;
+    this.git("remote", "set-url", "origin", this.githubUrl);
+    if (this.bare !== undefined) this.git("config", `url.${this.bare}.insteadOf`, this.githubUrl);
+  }
+
+  /**
+   * Make Git reach origin at the bare repository `bare`, while origin keeps naming its GitHub
+   * repository.
+   */
+  reachOriginAt(bare: string): void {
+    this.bare = bare;
+    this.git("config", `url.${bare}.insteadOf`, this.githubUrl);
   }
 
   git(...args: string[]): string {
@@ -450,7 +491,7 @@ export class Workspace {
     writeJson(join(pkg, "package.json"), {
       name: "@andornaut/coordination-kit",
       type: "module",
-      version: control.version ?? "20.0.0",
+      version: control.version ?? "20.3.0",
     });
     mkdirSync(join(pkg, "dist"), { recursive: true });
     writeFileSync(
@@ -462,9 +503,13 @@ export class Workspace {
     this.coordinationKit(control);
   }
 
-  /** The apps `role list` reports: app ID to checkout path, or null for an app without one. */
-  listApps(apps: Record<string, string | null>): void {
+  /**
+   * The apps `role list` reports: app ID to checkout path, or null for an app without one, with
+   * each app's display name from `names`, the app ID by default.
+   */
+  listApps(apps: Record<string, string | null>, names: Record<string, string> = {}): void {
     writeJson(join(this.fakeDir, "coordination-kit-apps.json"), apps);
+    writeJson(join(this.fakeDir, "coordination-kit-names.json"), names);
   }
 
   /** Pass each address to every later `run` and `start` as `--notify`. */
@@ -496,6 +541,15 @@ export class Workspace {
   cleanup(): void {
     rmSync(this.root, { recursive: true, force: true });
   }
+}
+
+/** Make `path` a Git checkout whose one remote, origin, names the GitHub repository `slug`. */
+export function githubCheckout(path: string, slug: string): void {
+  const git = (...args: string[]) => execFileSync("/usr/bin/git", ["-C", path, ...args]);
+  mkdirSync(path, { recursive: true });
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", `https://github.com/${slug}.git`);
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
 }
 
 export function writeJson(path: string, value: unknown): void {

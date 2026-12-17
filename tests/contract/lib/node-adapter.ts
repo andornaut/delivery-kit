@@ -29,7 +29,6 @@ export function nodeConfig(ws: Workspace): Record<string, unknown> {
   const c = structuredClone(ws.config) as Record<string, Record<string, unknown>>;
   const identity = c as Record<string, unknown>;
   identity.app ??= ws.app;
-  identity.name ??= "Fixture";
   const fill = (section: string, defaults: Record<string, unknown>) => {
     c[section] = { ...defaults, ...(c[section] ?? {}) };
     for (const key of Object.keys(c[section]!))
@@ -39,8 +38,6 @@ export function nodeConfig(ws: Workspace): Record<string, unknown> {
   fill("reports", { scheduledTicks: false });
   // Cases spell "no exclusions" as an empty pattern; the configuration omits the field.
   if (c.deploy?.skipPattern === "") delete c.deploy.skipPattern;
-  // A slug is required and CI is always watched; an empty slug becomes the fixture slug.
-  if (c.git?.github === "") c.git.github = "fixture/game";
   return c;
 }
 

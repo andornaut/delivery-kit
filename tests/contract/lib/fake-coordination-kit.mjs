@@ -1,9 +1,10 @@
-// A fake Coordination Kit 20 CLI for contract cases, installed at the coordination root's
+// A fake Coordination Kit 20.3 CLI for contract cases, installed at the coordination root's
 // node_modules/@andornaut/coordination-kit/dist/cli.js. It reads DK_FAKE_DIR/coordination-kit.json
 // on every invocation: `version` for --version --json, `fail` (sends left to fail with exit 1),
 // `refuse` (recipient address to the error code its sends exit 3 with) and `hang` (seconds a send
 // waits before storing). `role list` reports the apps in DK_FAKE_DIR/coordination-kit-apps.json
-// (app ID to absolute path or null) and refuses with `config-missing` (exit 3) when the root has no
+// (app ID to absolute path or null), each named by DK_FAKE_DIR/coordination-kit-names.json or its
+// app ID, and refuses with `config-missing` (exit 3) when the root has no
 // coordination-kit.json. Each invocation appends its argv, body, PID and any agent
 // session variables to coordination-kit-calls.jsonl. Sends store each key once in
 // coordination-kit-store.json and report a repeated key as a duplicate.
@@ -46,7 +47,7 @@ appendFileSync(
 
 if (args.includes("--version")) {
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, version: control.version ?? "20.0.0", distSha256: "0".repeat(64) })}\n`,
+    `${JSON.stringify({ schema: 1, version: control.version ?? "20.3.0", distSha256: "0".repeat(64) })}\n`,
   );
   process.exit(0);
 }
@@ -56,9 +57,10 @@ if (args[2] === "role" && args[3] === "list") {
     process.stderr.write(`${JSON.stringify({ error: "config-missing" })}\n`);
     process.exit(3);
   }
+  const names = readJson(join(dir, "coordination-kit-names.json"), {});
   const apps = Object.entries(readJson(join(dir, "coordination-kit-apps.json"), {}))
     .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([app, path]) => ({ app, path }));
+    .map(([app, path]) => ({ app, name: names[app] ?? app, path }));
   process.stdout.write(
     `${JSON.stringify({ revision: 1, root, stateDir: join(root, "var"), codexControlSocket: null, apps, roles: [] })}\n`,
   );

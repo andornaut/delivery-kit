@@ -1,8 +1,6 @@
 {
   "schema": 1,
   "app": "catalog",
-  "name": "Catalog",
-  "git": { "main": "main", "remote": "origin", "github": "owner/catalog" },
   "schedule": { "minutes": ["00"] },
   "gate": {
     "image": "node:24.21.0",

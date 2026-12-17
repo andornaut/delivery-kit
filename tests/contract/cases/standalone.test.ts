@@ -13,10 +13,10 @@ import { CASE_TIMEOUT_MS, contract, EXIT_INVALID, suite, workspaces } from "../l
 import { nodeConfig } from "../lib/node-adapter.ts";
 import { admissionRef, commitWorkflow, serveDeployment } from "../lib/protected-delivery.ts";
 import { at } from "../lib/time.ts";
-import { type Workspace, writeJson } from "../lib/workspace.ts";
+import { githubCheckout, type Workspace, writeJson } from "../lib/workspace.ts";
 
 function configure(ws: Workspace, minutes: string[]): void {
-  ws.config.git = { main: "main", remote: "origin", github: `fixture/${ws.app}` };
+  ws.setGithub(`fixture/${ws.app}`);
   ws.config.schedule = { minutes };
   ws.config.deploy = { mode: "none" };
   ws.config.reports = { scheduledTicks: true };
@@ -70,6 +70,7 @@ suite("apps", () => {
   contract("an operator resumes delivery at the configured minute", async () => {
     const ws = workspace({ deliveryState: null, app: "catalog" });
     expect(ws.state).toBe(join(ws.coordinationRoot, ".delivery-kit", "apps", "catalog", "bus"));
+    ws.listApps({ catalog: ws.repo }, { catalog: "Catalog Game" });
     configure(ws, ["17"]);
     ws.config.deploy = { mode: "cloudflare" };
     const head = commitWorkflow(ws);
@@ -111,6 +112,9 @@ suite("apps", () => {
       [{ appId: ws.app, key: String(at(17)) }],
     );
     expectDelivery(ws, head, true);
+    // Event details carry the display name Coordination Kit reports.
+    const push = ws.events().find((event) => event.type === "push");
+    expect(String(push?.detail)).toMatch(/^Catalog Game bus: /u);
   });
 
   contract(
@@ -163,6 +167,7 @@ suite("apps", () => {
       const second = join(ws.root, "second");
       const plain = join(ws.root, "plain");
       mkdirSync(plain);
+      githubCheckout(second, "fixture/second");
       writeJson(join(second, "delivery-kit.json"), { ...nodeConfig(ws), app: "second" });
       ws.listApps({ [ws.app]: ws.repo, plain, second });
       const shared = `schedule minute 00 is used by ${ws.app}, second`;

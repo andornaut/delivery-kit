@@ -1,6 +1,6 @@
 # Upgrading
 
-Installation, the upgrade steps for Delivery Kit 15 and 16, and state that earlier releases
+Installation, the upgrade steps for Delivery Kit 15, 16 and 17, and state that earlier releases
 leave behind.
 
 ## Install and pin
@@ -50,6 +50,33 @@ as the install pin.
 
 Continue with [single-app setup](single-app.md#a-lone-repository) and
 run the configuration check before starting the root runner.
+
+## Upgrading to 17.0
+
+Delivery Kit 17 takes the app's display name and Git settings from their sources. It requires
+Coordination Kit 20.3 (`>=20.3.0 <21.0.0`), the first release whose `role list` reports each
+app's display name. It writes no migration.
+
+- **Display name:** event details use the name Coordination Kit reports for the app
+  (`apps.<id>.name` in `coordination-kit.json`, the app ID by default). `delivery-kit.json`
+  `name` fails `check` with a pointer to Coordination Kit.
+- **Git settings:** the remote is the checkout's only remote, the delivered branch is the branch
+  its remote HEAD names and the GitHub repository comes from the remote's URL
+  ([Git settings](../reference/configuration.md#git-settings)). `delivery-kit.json` `git`
+  fails `check` as removed.
+
+Steps:
+
+1. Stop the root runner with the installed Delivery Kit 16: `stop`.
+2. Install Coordination Kit 20.3 and Delivery Kit 17 together at the Coordination Kit root and
+   run `npm ci`.
+3. Set `apps.<id>.name` in `coordination-kit.json` for each app whose display name differs from
+   its app ID.
+4. Delete `name` and `git` from each app's `delivery-kit.json`.
+5. Make sure each app checkout has exactly one remote, with a GitHub URL, and a remote HEAD:
+   `git remote set-head origin --auto` sets it from the remote. The delivered branch is the one
+   it names; Cloudflare delivery requires `main`.
+6. Run `check`, then `start` with the same `--notify` addresses.
 
 ## Upgrading to 16.0
 

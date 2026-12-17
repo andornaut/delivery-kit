@@ -157,5 +157,5 @@ Apart from gate runs, Delivery Kit writes nothing into an app checkout except Gi
 
 - Each gated delivery adds and later removes a detached gate worktree under the bus, which writes
   Git's worktree metadata under `.git/worktrees/`.
-- A push of the exact commit updates the remote-tracking ref for `git.main` in `.git`, and a
+- A push of the exact commit updates the remote-tracking ref for the delivered branch in `.git`, and a
   Cloudflare admission pushes an admission tag to the remote.

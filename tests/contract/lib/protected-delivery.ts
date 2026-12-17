@@ -17,7 +17,7 @@ export function admissionRef(sha: string): string {
 export function attachRemote(ws: Workspace): void {
   const bare = join(ws.root, "origin.git");
   ws.git("init", "--bare", "--quiet", bare);
-  ws.git("remote", "add", "origin", bare);
+  ws.reachOriginAt(bare);
   ws.git("push", "origin", "HEAD:refs/heads/main");
   ws.updateControl((control) => {
     control.git = { real: true };
@@ -39,7 +39,7 @@ export function serveDeployment(
   state: "absent" | "waiting" | "failure" | "success" = "success",
   attempt = 2,
 ) {
-  const slug = ws.config.git?.github;
+  const slug = ws.github;
   const repository = { full_name: slug, id: 42 };
   const run = {
     conclusion: state === "waiting" ? null : state,

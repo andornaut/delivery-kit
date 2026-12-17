@@ -8,13 +8,9 @@ import { contract, suite, workspaces } from "../lib/cases.ts";
 
 import type { Workspace } from "../lib/workspace.ts";
 
-function setup(
-  ws: Workspace,
-  options: { mode?: "none" | "cloudflare"; remote?: string } = {},
-): void {
+function setup(ws: Workspace, options: { mode?: "none" | "cloudflare" } = {}): void {
   ws.config = {
     schema: 1,
-    git: { main: "main", remote: options.remote ?? "", github: "" },
     schedule: { minutes: ["00"] },
     gate: { image: "unused", install: "", steps: [{ name: "test", run: "true" }] },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
@@ -39,8 +35,8 @@ suite("requests", () => {
     "delivery keys must be 1 to 256 safe characters and an invalid key delivers nothing",
     async () => {
       const ws = workspace({ realGit: true });
-      // Validation needs no integration; a remote keeps the configuration valid for 1.0.
-      setup(ws, { remote: "origin" });
+      // Validation needs no integration.
+      setup(ws);
       for (const key of ["../escape", "a b", "a".repeat(257), ""]) {
         const result = await capture(ws, key);
         expect(result.code, key).not.toBe(0);

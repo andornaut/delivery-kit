@@ -34,7 +34,7 @@ function bus(ws: Workspace, options: { minutes?: string[]; github?: string } = {
   ws.config.schedule = {
     minutes: options.minutes ?? EVERY_MINUTE,
   };
-  ws.config.git = { main: "main", remote: "origin", github: options.github ?? "fixture/project" };
+  ws.setGithub(options.github ?? "fixture/project");
 }
 
 function pushCalls(ws: Workspace) {

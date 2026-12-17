@@ -87,7 +87,7 @@ describe("pause and resume", () => {
       requester: null,
       state: "paused",
     });
-    expect(readdirSync(repos[APP])).toEqual(["delivery-kit.json"]);
+    expect(readdirSync(repos[APP]).sort()).toEqual([".git", "delivery-kit.json"]);
   });
 
   it("increments revisions on explicit updates and refuses to overwrite a corrupt pause", async () => {

@@ -4,7 +4,7 @@ The `delivery-kit` CLI manages the root runner, configuration checks, status and
 requests. Each command is one verb, then an `APP` positional where the command takes one: a
 Coordination Kit app ID.
 
-Delivery Kit requires Coordination Kit 20. Each command resolves the Coordination Kit root from
+Delivery Kit requires Coordination Kit 20.3 or a later 20.x release. Each command resolves the Coordination Kit root from
 `--root DIR` or `--root=DIR`, then a nonempty `COORDINATION_KIT_ROOT`, then the working
 directory, the same order the Coordination Kit CLI uses. Supply `--root` at most once, before the
 `--` option terminator. The command then runs
@@ -46,8 +46,9 @@ usage go to stderr with the exit codes below, and stdout stays empty unless note
 | `--version`, `help`, `--help` | Text, for people.                                                                    |
 
 `check [APP]` validates the `delivery-kit.json` of `APP`, or of every delivery app, including
-that its `app` field equals the listed app ID and, with `deploy.mode` `cloudflare`, that
-`git.main` is `main`. It also compares Delivery Kit reusable workflow and action calls within
+that its `app` field equals the listed app ID, that the checkout supplies its
+[Git settings](configuration.md#git-settings) and, with `deploy.mode` `cloudflare`, that the
+delivered branch is `main`. It also compares Delivery Kit reusable workflow and action calls within
 each checkout's `.github/workflows/` to the running package's `SOURCE_COMMIT`. Use the same
 full commit SHA in each hosted call. It prints
 `{"schema": 1, "apps", "ok", "problems"}`. Each `apps[]` entry is `{appId, config, problems}`
@@ -65,7 +66,7 @@ syntax hint.
 - **Usage:** an unknown command, `help` topic or option, a missing or extra positional, an `APP`
   that is not an app ID, a missing `--key`, and an invalid `--root`, `--notify`, `--reason` or
   `--timeout` exit 2 with usage on stderr. An unknown command or `help` topic is named.
-- **App resolution:** a missing Coordination Kit CLI, a version outside `>=20.0.0 <21.0.0` or
+- **App resolution:** a missing Coordination Kit CLI, a version outside `>=20.3.0 <21.0.0` or
   an unreadable `role list` exits 1. An `APP` that `role list` does not report, or reports with
   a null `path`, exits 3 with one stderr JSON line `{"app": APP, "error": CODE}`, where `CODE` is
   `unknown-app` or `app-path-missing`. A Coordination Kit refusal (exit 3, such as

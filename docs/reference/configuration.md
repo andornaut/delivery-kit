@@ -5,8 +5,9 @@ Each delivery app has one `delivery-kit.json`, in its checkout: the `path` that 
 the root, so the file is `<root>/delivery-kit.json`. Commit it with the app. Delivery Kit has no
 root or workspace configuration; its state lives in `<root>/.delivery-kit/` ([State](state.md)).
 Configuration contains paths and settings. Use existing local Git and GitHub authentication for
-credentials. The app runner loads this file once, when the root runner starts. Apply a change at
-an idle, drained runner replacement and verify that `status` reports `config_status` `loaded`.
+credentials. The app runner loads this file and the checkout's [Git settings](#git-settings) once,
+when the root runner starts. Apply a change at an idle runner replacement and verify that `status`
+reports `config_status` `loaded`.
 
 ## App `delivery-kit.json`
 
@@ -16,10 +17,6 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
 - `app`: the app's Coordination Kit app ID, a lowercase letter or digit followed by up to 63
   lowercase letters, digits or hyphens. It must equal the app ID that `role list` reports for the
   checkout.
-- `name`: the app's display name, used in event details. Coordination Kit does not supply one.
-- `git`: `main`, `remote` and `github` (the GitHub `owner/name`). Cloudflare delivery requires
-  `git.main` to be `main`. `check` and deliveries that need a deployment reject other
-  branches before a gate starts.
 - `schedule`: `minutes`, a non-empty list of unique two-digit minute strings such as `"00"`, the
   minutes past each hour of scheduled deliveries in the system time zone. Apps of one root must
   not share a minute; `check` reports a shared one. The key `departures`, renamed to `minutes` in
@@ -59,6 +56,32 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   scheduled minute. The removed `project`, `recipient` and `workerParents` keys are rejected as
   unknown. Give other message recipients with `--notify` on `run` or `start`
   ([Message recipients](commands.md#message-recipients)).
+
+The keys `name` and `git`, removed in Delivery Kit 17, are rejected with a pointer to their
+source. Event details use the display name that Coordination Kit `role list` reports for the app
+(`apps.<id>.name` in `coordination-kit.json`, the app ID by default).
+
+### Git settings
+
+Delivery Kit reads the remote, the delivered branch and the GitHub repository from the app
+checkout:
+
+- The remote is the checkout's only remote (`git remote`).
+- The delivered branch is the branch the remote's HEAD names
+  (`refs/remotes/<remote>/HEAD`). Cloudflare delivery requires it to be `main`; `check` and
+  deliveries that need a deployment reject other branches before a gate starts.
+- The GitHub `owner/name` comes from the remote's configured URL (`remote.<remote>.url`, before
+  any `insteadOf` rewrite): `git@github.com:OWNER/NAME`, `ssh://git@github.com/OWNER/NAME` or
+  `https://github.com/OWNER/NAME`, each with an optional `.git` suffix.
+
+`check` reports each problem, and the app runner does not start while one remains:
+
+- `<checkout>: has no Git remote; delivery needs exactly one remote`, or
+  `has Git remotes A, B; ...` for several. Remove the extra remotes.
+- `<checkout>: remote <remote> has no HEAD; run git remote set-head <remote> --auto`.
+- `<checkout>: remote <remote> URL is not a GitHub repository; use ...`. The message never
+  includes the URL, which can hold credentials.
+- `<checkout>: remote HEAD <branch>: hosted Cloudflare delivery requires refs/heads/main`.
 
 ### Standard CI profile
 

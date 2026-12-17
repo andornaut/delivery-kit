@@ -1,7 +1,7 @@
 # Single-app setup
 
 Delivery Kit addresses an app by its Coordination Kit app ID and takes the app's checkout from
-Coordination Kit `role list`. Every setup therefore needs a Coordination Kit 20 root, where
+Coordination Kit `role list`. Every setup therefore needs a Coordination Kit 20.3 root, where
 Delivery Kit is installed and keeps its state in `.delivery-kit/`.
 
 - [A lone repository](#a-lone-repository) becomes a one-app Coordination Kit root.
@@ -9,16 +9,19 @@ Delivery Kit is installed and keeps its state in `.delivery-kit/`.
   for one of its apps.
 
 Install Delivery Kit at the root and add each app's
-[delivery configuration](../reference/configuration.md). Set the app ID and name, gate commands,
-Git branch and remote, required CI checks and deployment mode for the actual project. Scheduled
-minutes use the system time zone. The examples run the installed CLI from the Coordination Kit
+[delivery configuration](../reference/configuration.md). Set the app ID, gate commands, required CI
+checks and deployment mode for the actual project. Scheduled minutes use the system time zone.
+The display name comes from Coordination Kit (`apps.<id>.name`, the app ID by default). The
+remote, delivered branch and GitHub repository come from the app checkout, which needs exactly one
+remote with a GitHub URL and a remote HEAD (`git remote set-head origin --auto`); see
+[Git settings](../reference/configuration.md#git-settings). The examples run the installed CLI from the Coordination Kit
 root.
 
 ## A lone repository
 
 [Install and pin Delivery Kit](upgrading.md#install-and-pin), or use the
 [verified archive without npm](upgrading.md#install-delivery-kit-without-npm), and install
-Coordination Kit 20 in the same checkout. Run `coordination-kit init` there: the checkout becomes
+Coordination Kit 20.3 in the same checkout. Run `coordination-kit init` there: the checkout becomes
 a one-app root, and its root is the checkout. Commit `<root>/delivery-kit.json` with the same app
 ID:
 
@@ -26,7 +29,6 @@ ID:
 {
   "schema": 1,
   "app": "example",
-  "name": "Example",
   "schedule": { "minutes": ["00"] }
 }
 ```
@@ -41,7 +43,7 @@ events.
 
 Each app that `role list` reports with a path can have delivery. Commit `delivery-kit.json` in
 that app's checkout with `app` set to its Coordination Kit app ID and a scheduled minute no other
-app of the root uses. Install Delivery Kit and Coordination Kit 20 at the Coordination Kit root
+app of the root uses. Install Delivery Kit and Coordination Kit 20.3 at the Coordination Kit root
 and ignore `.delivery-kit/` there; Delivery Kit writes nothing into the app checkout except gate
 and Git metadata. One root runner runs every delivery app; restart it to add the new app. Each app
 runner sends each delivery event to its app's default role. Add other recipients, such as the

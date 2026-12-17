@@ -1,8 +1,10 @@
-// An app's committed delivery-kit.json: its ID, display name and delivery settings. It holds
-// project values only: no conversation IDs, absolute paths or secret material.
+// An app's committed delivery-kit.json: its ID and delivery settings. It holds project values only:
+// no conversation IDs, absolute paths or secret material. The display name comes from Coordination
+// Kit and the Git settings from the checkout.
 // The pinned callable uses this same profile without installing the CLI.
 // eslint-disable-next-line delivery-kit/source-layers
 import standardCiProfile from "../../.github/cloudflare-delivery/profile.json" with { type: "json" };
+import type { GitSettings } from "./checkout.ts";
 import { readJson } from "./durable.ts";
 import {
   checkArray,
@@ -24,13 +26,11 @@ export interface GateStep {
 
 type DeployMode = "cloudflare" | "none";
 
-export interface ProjectConfig {
+/** The settings delivery-kit.json holds. */
+export interface ProjectSettings {
   readonly schema: 1;
   /** The app ID: its Coordination Kit address and event `appId`. */
   readonly app: string;
-  /** The display name in operator-facing event details. */
-  readonly name: string;
-  readonly git: { readonly main: string; readonly remote: string; readonly github: string };
   readonly schedule: {
     /** The minutes past each hour, `00` to `59`, of scheduled deliveries, in system local time. */
     readonly minutes: readonly string[];
@@ -62,13 +62,16 @@ export interface ProjectConfig {
   };
 }
 
+/** An app's delivery settings with the Git settings of its checkout. */
+export interface ProjectConfig extends ProjectSettings {
+  readonly git: GitSettings;
+}
+
 /** Configuration ceilings for gate execution and one-minute load admission. */
 const RESOURCE_LIMITS = { cpus: 4, loadLimit: 30, memoryMiB: 8192 } as const;
 
 /** An app ID: lowercase letters, digits and hyphens, 1 to 64 characters. */
 export const APP_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
-const BRANCH_PATTERN = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/;
-const GITHUB_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
 const MINUTE_PATTERN = /^[0-5][0-9]$/;
 const STEP_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const CHECK_NAME_PATTERN = /^[^|]{1,128}$/;
@@ -86,14 +89,6 @@ function checkCommand(issues: Issues, at: string, value: unknown, allowEmpty = f
       at,
       "must not assign secret-like values; use the operator's existing authentication",
     );
-  }
-}
-
-function checkGit(issues: Issues, value: unknown): void {
-  if (checkObject(issues, "/git", { required: ["main", "remote", "github"] }, value)) {
-    checkName(issues, "/git/main", BRANCH_PATTERN, value.main);
-    checkName(issues, "/git/remote", BRANCH_PATTERN, value.remote);
-    checkName(issues, "/git/github", GITHUB_PATTERN, value.github);
   }
 }
 
@@ -217,7 +212,12 @@ function checkReports(issues: Issues, value: unknown): void {
   }
 }
 
-const SECTIONS = ["schema", "app", "name", "git", "schedule", "gate", "deploy", "reports"];
+const SECTIONS = ["schema", "app", "schedule", "gate", "deploy", "reports"];
+/** Top-level keys Delivery Kit 17 removed, with where each value now comes from. */
+const REMOVED: Readonly<Record<string, string>> = {
+  git: "removed in Delivery Kit 17; derived from the checkout's Git remote",
+  name: "removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
+};
 const PROFILE = standardCiProfile.name;
 
 function applyProfile(value: Json): Json {
@@ -247,6 +247,14 @@ function checkShape(issues: Issues, value: unknown): value is Json {
   if (isRecord(value) && Object.hasOwn(value, "profile")) {
     checkEnum(issues, "/profile", [PROFILE], value.profile);
   }
+  // A removed key gets a pointer instead of an unknown-key report.
+  const removed = Object.keys(REMOVED).filter(
+    (key) => isRecord(value) && Object.hasOwn(value, key),
+  );
+  for (const key of removed) {
+    issues.add(`/${key}`, REMOVED[key] as string);
+  }
+  shape.optional.push(...removed);
   if (!checkObject(issues, "", shape, value)) {
     return false;
   }
@@ -260,15 +268,13 @@ function checkShape(issues: Issues, value: unknown): value is Json {
 export function validateProjectConfig(
   value: unknown,
   subject = "delivery-kit.json",
-): ProjectConfig {
+): ProjectSettings {
   const issues = new Issues();
   let resolved = value;
   if (checkShape(issues, value)) {
     const config = value.profile === PROFILE ? applyProfile(value) : value;
     resolved = config;
     checkName(issues, "/app", APP_ID, config.app);
-    checkName(issues, "/name", null, config.name);
-    checkGit(issues, config.git);
     checkSchedule(issues, config.schedule);
     checkGate(issues, config.gate);
     checkResources(issues, config.resources);
@@ -277,9 +283,9 @@ export function validateProjectConfig(
     checkReports(issues, config.reports);
   }
   issues.throwIfAny(subject);
-  return resolved as ProjectConfig;
+  return resolved as ProjectSettings;
 }
 
-export function loadProjectConfig(path: string): ProjectConfig {
+export function loadProjectConfig(path: string): ProjectSettings {
   return validateProjectConfig(readJson(path), path);
 }
