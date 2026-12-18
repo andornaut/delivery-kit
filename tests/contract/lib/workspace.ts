@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const KIT_ROOT = join(HERE, "..", "..", "..");
-const FAKE_TOOLS = ["claude", "gh", "git"] as const;
+const FAKE_TOOLS = ["gh", "git"] as const;
 export type FakeTool = (typeof FAKE_TOOLS)[number];
 
 function objectId(type: string, body: Buffer | string): string {
@@ -102,7 +102,6 @@ export interface Control {
     status?: string;
   };
   gh?: { exitCode?: number; default?: unknown[]; checks?: Record<string, unknown[]> };
-  claude?: { exitCode?: number; agents?: unknown };
 }
 
 export interface CoordinationKitControl {

@@ -56,10 +56,9 @@ skip when the classifier finds a non-empty diff entirely under `docs/`. A change
 be verified as an ancestor runs the build, test, contract and package jobs. The hosted
 delivery self-test runs only on qualifying pushes to `main`.
 
-Package inspection always reports `immutableCommitClaim: false`. Snapshot metadata retains
-`CHECK_REVISION`, `CHECK_SOURCE_SHA256` and `CHECK_SOURCE_DIRTY` when supplied; native
-inspection without that metadata invents no commit or source hash. Inspection writes its
-archive and `CHECK_CONTEXT.json` to a fresh temporary directory and prints that location.
+Package inspection always reports `immutableCommitClaim: false` and invents no commit or
+source hash. Inspection writes its archive and `CHECK_CONTEXT.json` to a fresh temporary
+directory and prints that location.
 
 The separately invoked `npm run pack -- EXACT_COMMIT_SHA /new/absolute/directory` is the
 explicit host release-controller exception: it archives the requested commit and starts

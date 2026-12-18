@@ -22,7 +22,6 @@ import type { BusContext } from "../context.ts";
 import { type DeploymentAttempt, type PendingLifecycle, withPendingLifecycle } from "../session.ts";
 import { remoteMain, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
-import { hostedBranchProblem } from "./hosted-config.ts";
 import { removePayload } from "./payload.ts";
 import { admissionRef, DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
 
@@ -322,10 +321,6 @@ export async function prepareDeploy(
 ): Promise<void> {
   if (!needed || context.config.deploy.mode !== "cloudflare") {
     return;
-  }
-  const branchProblem = hostedBranchProblem(context.config);
-  if (branchProblem !== undefined) {
-    throw new Error(branchProblem);
   }
   const workflow = join(gated.work, DELIVERY_WORKFLOW_PATH);
   if (lstatSync(workflow, { throwIfNoEntry: false })?.isFile() !== true) {

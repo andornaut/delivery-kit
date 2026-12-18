@@ -16,37 +16,6 @@ import { fileURLToPath } from "node:url";
 
 import { isMain, node, run } from "./check.ts";
 
-interface CheckContext {
-  readonly CHECK_REVISION: string;
-  readonly CHECK_SOURCE_SHA256: string;
-  readonly CHECK_SOURCE_DIRTY: boolean;
-}
-
-export function checkContext(env: Readonly<Record<string, string | undefined>>): CheckContext {
-  const { CHECK_REVISION, CHECK_SOURCE_SHA256, CHECK_SOURCE_DIRTY } = env;
-  if (
-    CHECK_REVISION === undefined ||
-    !/^[0-9a-f]{40}$/.test(CHECK_REVISION) ||
-    CHECK_SOURCE_SHA256 === undefined ||
-    !/^[0-9a-f]{64}$/.test(CHECK_SOURCE_SHA256) ||
-    (CHECK_SOURCE_DIRTY !== "true" && CHECK_SOURCE_DIRTY !== "false")
-  ) {
-    throw new Error("container snapshot provenance is missing or invalid");
-  }
-  return { CHECK_REVISION, CHECK_SOURCE_SHA256, CHECK_SOURCE_DIRTY: CHECK_SOURCE_DIRTY === "true" };
-}
-
-export function inspectionContext(env: Readonly<Record<string, string | undefined>>) {
-  const supplied = ["CHECK_REVISION", "CHECK_SOURCE_SHA256", "CHECK_SOURCE_DIRTY"].some(
-    (key) => env[key] !== undefined,
-  );
-  return {
-    kind: "snapshot-package-inspection" as const,
-    immutableCommitClaim: false as const,
-    ...(supplied ? checkContext(env) : {}),
-  };
-}
-
 // The package ships the public documentation. Work history stays in the repository.
 export function packagedDocs(root: string): string[] {
   return readdirSync(join(root, "docs"), { recursive: true, withFileTypes: true })
@@ -80,7 +49,6 @@ export function nodeImports(path: string): string[] {
 }
 
 function inspectPackage(env: Readonly<Record<string, string | undefined>>, root: string): void {
-  const context = inspectionContext(env);
   const proof = mkdtempSync(join(tmpdir(), "delivery-kit-package-check-"));
   const packed = spawnSync(
     "npm",
@@ -185,7 +153,8 @@ export { commit, dirty, snapshotSourceIdentity, restoreSourceIdentity, SourceIde
   ]);
   const result = {
     version: 1,
-    ...context,
+    kind: "snapshot-package-inspection",
+    immutableCommitClaim: false,
     packageVersion: manifest.version,
     archive: metadata.filename,
     archiveSha256: createHash("sha256").update(readFileSync(archive)).digest("hex"),

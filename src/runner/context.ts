@@ -37,8 +37,6 @@ export interface BusContext {
   readonly events: Events;
   /** One runner log line; the runner appends it to bus/runner.log. */
   readonly log: (line: string) => void;
-  /** `<remote>/<main>`, the integration base. */
-  readonly base: string;
   /** Load average source, injectable for tests. */
   readonly loadAverage: () => number;
   /** The IANA time zone of scheduled minutes and log stamps: the system time zone. */
@@ -95,7 +93,6 @@ export function busContext(
   const clock = options.clock ?? systemClock;
   return {
     app,
-    base: `${config.git.remote}/${config.git.main}`,
     clock,
     config,
     events:

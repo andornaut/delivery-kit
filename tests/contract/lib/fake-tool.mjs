@@ -142,18 +142,7 @@ function gh() {
   return 0;
 }
 
-function claude() {
-  const behaviour = control.claude ?? {};
-  log();
-  if (args[0] !== "agents") return 2;
-  if (behaviour.exitCode) return behaviour.exitCode;
-  const agents = behaviour.agents ?? [];
-  process.stdout.write(typeof agents === "string" ? agents : JSON.stringify(agents));
-  return 0;
-}
-
 const handlers = {
-  claude,
   gh,
   git,
 };

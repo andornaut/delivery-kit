@@ -117,10 +117,6 @@ export function checkInteger(
   return true;
 }
 
-export function checkBoolean(issues: Issues, at: string, value: unknown): value is boolean {
-  return typeof value === "boolean" || issues.add(at, "must be a boolean");
-}
-
 export function checkArray(
   issues: Issues,
   at: string,
