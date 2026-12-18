@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path";
 
 import { firstLine } from "../../lib/coordination.ts";
 import { writeDurable } from "../../lib/durable.ts";
-import { assertNotInterrupted, Interrupted } from "../../lib/exec.ts";
+import { assertNotInterrupted, rethrowInterrupted } from "../../lib/exec.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import { dumpsJson } from "../../lib/json.ts";
 import { holdLock, LockBusy } from "../../lib/lock.ts";
@@ -426,9 +426,7 @@ async function supersession(
       }
       supersededBy ??= later;
     } catch (error) {
-      if (error instanceof Interrupted) {
-        throw error;
-      }
+      rethrowInterrupted(error);
       const cause = error instanceof Error ? `${error.name} ${error.message}` : String(error);
       return { notSuperseded: `the supersession check for ${run.name} failed: ${cause}` };
     }

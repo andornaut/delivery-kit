@@ -223,6 +223,13 @@ export class Interrupted extends Error {
   }
 }
 
+/** Rethrow `error` when it is an Interrupted shutdown, so only other errors are handled. */
+export function rethrowInterrupted(error: unknown): void {
+  if (error instanceof Interrupted) {
+    throw error;
+  }
+}
+
 /** Throw Interrupted when `result` was stopped by SIGTERM or SIGINT. */
 export function assertNotInterrupted(what: string, result: ExecResult): ExecResult {
   if (interrupted(result)) {

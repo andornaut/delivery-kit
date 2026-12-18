@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { runGate, treeFingerprint } from "../../gate/gate.ts";
 import { cronOf } from "../../lib/cron.ts";
-import { assertNotInterrupted, git, Interrupted } from "../../lib/exec.ts";
+import { assertNotInterrupted, git, Interrupted, rethrowInterrupted } from "../../lib/exec.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
 import { latestScheduledSlot, stamp } from "../../lib/time.ts";
@@ -58,12 +58,6 @@ interface DepartOptions {
   readonly admission?: string | undefined;
   /** The runner's shutdown signal; it ends a load wait as an interruption. */
   readonly signal?: AbortSignal | undefined;
-}
-
-function rethrowInterrupted(error: unknown): void {
-  if (error instanceof Interrupted) {
-    throw error;
-  }
 }
 
 /** What clears each block: the call site names it, so the report states its own remedy. */
@@ -214,13 +208,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
   attempt.sha = head;
   updateDeliveryWork(context, attempt.activity, "checking", head);
   try {
-    remote = await remoteMain(
-      context.exec,
-      context.app.repo,
-      config.git.remote,
-      config.git.main,
-      attempt.signal ?? context.signal,
-    );
+    remote = await remoteMain(context, attempt.signal ?? context.signal);
   } catch (error) {
     rethrowInterrupted(error);
     return blocked(

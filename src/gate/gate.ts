@@ -10,7 +10,12 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 
-import { assertNotInterrupted, type Exec, type ExecResult, Interrupted } from "../lib/exec.ts";
+import {
+  assertNotInterrupted,
+  type Exec,
+  type ExecResult,
+  rethrowInterrupted,
+} from "../lib/exec.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { ForbiddenTrackedPath } from "../source-identity.ts";
@@ -204,9 +209,7 @@ export async function runGate(
     }
     return outcome;
   } catch (error) {
-    if (error instanceof Interrupted) {
-      throw error;
-    }
+    rethrowInterrupted(error);
     if (error instanceof ForbiddenTrackedPath) {
       return { failure: "refused", ok: false, path: error.path, reason: error.message };
     }

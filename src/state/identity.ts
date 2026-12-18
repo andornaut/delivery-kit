@@ -34,6 +34,7 @@ export function recordIdentity(paths: BusPaths, input: IdentityInput): Record<st
   const started = input.startedNs ?? nowNs();
   const token = `${input.pid}:${started}:${randomUUID()}`;
   const startedAt = isoSeconds(Number(started / 1_000_000n));
+  // Keys in sorted order, as runner.json has always listed them.
   const identity = {
     cli_path: input.cliPath,
     cli_sha256: input.cliSha256 ?? null,
@@ -51,10 +52,7 @@ export function recordIdentity(paths: BusPaths, input: IdentityInput): Record<st
     version: input.version,
   };
   // started_ns exceeds the exact integer range of a double, so it is spliced in as text.
-  const text = JSON.stringify(sortKeys(identity), null, 2).replace(
-    '"__STARTED_NS__"',
-    String(started),
-  );
+  const text = JSON.stringify(identity, null, 2).replace('"__STARTED_NS__"', String(started));
   writeDurable(paths.runnerJson, `${text}\n`, { mode: 0o644 });
   // O_TRUNC keeps the lock inode, so the holder's lock stays valid while the token changes.
   const fd = openSync(paths.runnerLock, constants.O_WRONLY | constants.O_TRUNC);
@@ -67,50 +65,20 @@ export function recordIdentity(paths: BusPaths, input: IdentityInput): Record<st
   return { ...identity, started_ns: started };
 }
 
-function sortKeys(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortKeys);
-  }
-  if (typeof value === "object" && value !== null) {
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [key, sortKeys((value as Record<string, unknown>)[key])]),
-    );
-  }
-  return value;
-}
-
-function parse(text: string | undefined): unknown {
-  if (text === undefined) {
-    throw new Error("unreadable");
-  }
-  return JSON.parse(text) as unknown;
-}
-
 /**
  * The runner record parsed with started_ns kept exact: null when it does not exist, "unreadable"
  * when it exists but cannot be read or is not a JSON object.
  */
 export function readIdentity(paths: BusPaths): Record<string, unknown> | "unreadable" | null {
-  return readRecord(paths.runnerJson);
-}
-
-/** The `--notify` addresses a runner record lists, or null when it lists none. */
-export function recordedNotify(identity: Record<string, unknown>): string[] | null {
-  const { notify } = identity;
-  return Array.isArray(notify) && notify.every((address) => typeof address === "string")
-    ? (notify as string[])
-    : null;
-}
-
-function readRecord(file: string): Record<string, unknown> | "unreadable" | null {
-  if (!existsSync(file)) {
+  if (!existsSync(paths.runnerJson)) {
     return null;
   }
   try {
-    const text = readText(file);
-    const value = parse(text?.replace(/"started_ns":\s*(\d+)/, '"started_ns": "$1"'));
+    const text = readText(paths.runnerJson);
+    if (text === undefined) {
+      return "unreadable";
+    }
+    const value: unknown = JSON.parse(text.replace(/"started_ns":\s*(\d+)/, '"started_ns": "$1"'));
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       return "unreadable";
     }
@@ -122,4 +90,12 @@ function readRecord(file: string): Record<string, unknown> | "unreadable" | null
   } catch {
     return "unreadable";
   }
+}
+
+/** The `--notify` addresses a runner record lists, or null when it lists none. */
+export function recordedNotify(identity: Record<string, unknown>): string[] | null {
+  const { notify } = identity;
+  return Array.isArray(notify) && notify.every((address) => typeof address === "string")
+    ? (notify as string[])
+    : null;
 }

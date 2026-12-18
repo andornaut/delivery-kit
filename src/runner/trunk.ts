@@ -15,19 +15,22 @@ export function mainHead(exec: Exec, repo: string, main: string): Promise<string
   return git(exec, repo, ["rev-parse", "--verify", `refs/heads/${main}^{commit}`]);
 }
 
-/** The remote's main SHA, or undefined when the remote has no such branch. */
+/** The app remote's main SHA, or undefined when the remote has no such branch. */
 export async function remoteMain(
-  exec: Exec,
-  repo: string,
-  remote: string,
-  main: string,
-  signal?: AbortSignal,
+  context: BusContext,
+  signal = context.signal,
 ): Promise<string | undefined> {
-  const line = await git(exec, repo, ["ls-remote", remote, `refs/heads/${main}`], {
-    processGroup: true,
-    ...(signal === undefined ? {} : { signal }),
-    timeoutMs: REMOTE_HEAD_TIMEOUT_MS,
-  });
+  const { main, remote } = context.config.git;
+  const line = await git(
+    context.exec,
+    context.app.repo,
+    ["ls-remote", remote, `refs/heads/${main}`],
+    {
+      processGroup: true,
+      ...(signal === undefined ? {} : { signal }),
+      timeoutMs: REMOTE_HEAD_TIMEOUT_MS,
+    },
+  );
   const sha = line.split(/\s+/)[0];
   return sha === undefined || sha === "" ? undefined : sha;
 }

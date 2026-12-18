@@ -3,7 +3,7 @@ import { lstatSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import { fsyncDirectory } from "../../lib/durable.ts";
-import { git, Interrupted } from "../../lib/exec.ts";
+import { git, rethrowInterrupted } from "../../lib/exec.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import {
   type CiDeploy,
@@ -52,17 +52,9 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<bo
   }
   let current: string | undefined;
   try {
-    current = await remoteMain(
-      context.exec,
-      context.app.repo,
-      config.git.remote,
-      config.git.main,
-      context.signal,
-    );
+    current = await remoteMain(context);
   } catch (error) {
-    if (error instanceof Interrupted) {
-      throw error;
-    }
+    rethrowInterrupted(error);
     context.log(
       `deployment pending ${sha}; remote main lookup failed (${String(error)}); retained`,
     );
@@ -84,9 +76,7 @@ async function observeHosted(context: BusContext, pending: CiDeploy): Promise<bo
   try {
     result = await observeRemoteDeployment(context, sha, pending.remote);
   } catch (error) {
-    if (error instanceof Interrupted) {
-      throw error;
-    }
+    rethrowInterrupted(error);
     context.log(`bus: hosted deployment observation deferred for ${sha}: ${String(error)}`);
     return undefined;
   }
@@ -174,6 +164,12 @@ export async function deployAfterCi(context: BusContext, sha: string): Promise<b
   });
 }
 
+/** Retire a pending deployment whose push runs a later push cancelled. */
+function retireCancelled(context: BusContext, pending: CiDeploy): void {
+  movePending(context, pending, "superseded");
+  context.log(`deployment pending ${pending.sha} superseded: a later push cancelled its push runs`);
+}
+
 /**
  * After the CI watch of `sha` found it superseded by a later push: retire its pending deployment,
  * which the later commit's delivery replaces.
@@ -182,8 +178,7 @@ export async function supersedeAfterCi(context: BusContext, sha: string): Promis
   await withPendingLifecycle(context, () => {
     const pending = readPending(context.paths);
     if (pending?.sha === sha) {
-      movePending(context, pending, "superseded");
-      context.log(`deployment pending ${sha} superseded: a later push cancelled its push runs`);
+      retireCancelled(context, pending);
     }
     return Promise.resolve();
   });
@@ -212,10 +207,7 @@ export async function retryDeploy(context: BusContext): Promise<boolean> {
     }
     const ci = readTrimmed(ciStatusFile(context.paths, pending.sha));
     if (ci === "superseded") {
-      movePending(context, pending, "superseded");
-      context.log(
-        `deployment pending ${pending.sha} superseded: a later push cancelled its push runs`,
-      );
+      retireCancelled(context, pending);
       return true;
     }
     if (ci !== "success") {
@@ -274,16 +266,10 @@ export async function prepareDeploy(
     throw new Error(`the gated commit needs ${DELIVERY_WORKFLOW_PATH}`);
   }
   await withPendingLifecycle(context, async () => {
-    const { config, paths } = context;
+    const { paths } = context;
     const previous = readPrepared(paths);
     if (previous !== undefined) {
-      const current = await remoteMain(
-        context.exec,
-        context.app.repo,
-        config.git.remote,
-        config.git.main,
-        context.signal,
-      );
+      const current = await remoteMain(context);
       if (current === previous.sha) {
         throw new Error(`pushed deployment ${previous.sha} awaits recovery`);
       }
@@ -318,13 +304,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
     return undefined;
   }
   try {
-    const current = await remoteMain(
-      context.exec,
-      context.app.repo,
-      config.git.remote,
-      config.git.main,
-      context.signal,
-    );
+    const current = await remoteMain(context);
     if (current !== prepared.sha) {
       return undefined;
     }
@@ -354,9 +334,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
     await removeWorktree(context, join(paths.dir, `gate-${prepared.sha}`));
     return prepared.sha;
   } catch (error) {
-    if (error instanceof Interrupted) {
-      throw error;
-    }
+    rethrowInterrupted(error);
     context.log(`deployment recovery for ${prepared.sha} deferred: ${String(error)}`);
     return undefined;
   }
