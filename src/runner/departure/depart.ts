@@ -125,8 +125,8 @@ export function reportDepartureError(context: BusContext, key: string, error: un
 }
 
 /**
- * 0 when the departure pushed or had nothing new, otherwise 1. A request stopped by the runner's
- * shutdown throws Interrupted instead, so its receipt stays started.
+ * 0 when the departure pushed or had nothing new, otherwise 1. A request stopped while the runner
+ * shuts down throws Interrupted instead, so its receipt stays started.
  */
 export async function depart(context: BusContext, options: DepartOptions = {}): Promise<number> {
   return withDeliveryRunner(context, () => departAdmitted(context, options));
@@ -164,11 +164,12 @@ async function departAdmitted(context: BusContext, options: DepartOptions): Prom
       return result;
     } catch (error) {
       if (error instanceof Interrupted) {
-        // Stopped by the runner's own shutdown: nothing failed, so nothing is recorded or
-        // reported. A later departure starts this HEAD again; the next runner start marks a
-        // request's receipt interrupted.
+        // A child stopped by SIGTERM or SIGINT: nothing failed, so nothing is recorded or
+        // reported. A later departure starts this HEAD again. Only during the runner's shutdown
+        // does a request's receipt stay started, for the next runner start to mark interrupted;
+        // a child stopped from outside while the runner keeps running finishes the request.
         context.log(`${attempt.when} bus: delivery stopped by shutdown (${error.message})`);
-        if (requestKey !== undefined) {
+        if (requestKey !== undefined && (signal ?? context.signal)?.aborted === true) {
           throw error;
         }
         return 1;

@@ -52,11 +52,14 @@ async function serveRequest(
     try {
       result = await depart(context, { admission, requestKey: request, signal });
     } catch (error) {
+      if (!(error instanceof Interrupted)) {
+        throw error;
+      }
       // A shutdown leaves the receipt started; recoverRequests marks it interrupted.
-      if (error instanceof Interrupted) {
+      if (signal.aborted) {
         return true;
       }
-      throw error;
+      result = 1;
     }
     await finishRequest(store, request, result);
   } finally {

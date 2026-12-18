@@ -157,6 +157,34 @@ describe("requests stopped by shutdown", () => {
       state: "interrupted",
     });
   });
+
+  it("finishes the request when a gate step is stopped while the runner keeps running", async () => {
+    const test = makeApp((config) => {
+      (config.deploy as Record<string, unknown>).mode = "none";
+    });
+    const head = mergeFastForward(test, "feature");
+    const clock = manualClock(Date.UTC(2026, 10, 4, 3, 15, 0) / 1000);
+    const controller = new AbortController();
+    const context = testContext(test, {
+      clock,
+      // A signal sent to the gate step from outside the runner.
+      exec: fakeExec(hostGate(() => ({ signal: "SIGTERM", status: null, stderr: "", stdout: "" }))),
+    });
+    const store = requestStore(context);
+    await captureRequest(store, "r1");
+    const request = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);
+    const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
+    await until(() => readFileSync(request, "utf8").includes('"finished"'));
+    controller.abort();
+    await running;
+    expect(JSON.parse(readFileSync(request, "utf8")), context.lines.join("\n")).toEqual({
+      completion: expect.any(String),
+      delivery_exit: 1,
+      head,
+      key: "r1",
+      state: "finished",
+    });
+  });
 });
 
 describe("scheduledStep", () => {
