@@ -168,7 +168,6 @@ describe("status report", () => {
       config: "/c",
       pid: 42,
       sourceCommit: null,
-      startedNs: 1_800_000_000_123_456_789n,
       toolRoot: "/t",
       version: "1.0.0",
     });

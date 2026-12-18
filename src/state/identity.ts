@@ -6,7 +6,7 @@ import { closeSync, constants, existsSync, fsyncSync, openSync, writeSync } from
 
 import { writeDurable } from "../lib/durable.ts";
 import { fileSha256, readText } from "../lib/files.ts";
-import { isoSeconds } from "../lib/values.ts";
+import { isoSeconds, isRecord } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
 
 interface IdentityInput {
@@ -21,19 +21,13 @@ interface IdentityInput {
   /** The root runner's `--notify` addresses; null for an app runner. */
   readonly notify?: readonly string[] | null;
   readonly toolRoot: string;
-  /** Epoch nanoseconds; injectable for tests. */
-  readonly startedNs?: bigint;
-}
-
-function nowNs(): bigint {
-  return BigInt(Date.now()) * 1_000_000n;
+  /** Epoch milliseconds; injectable for tests. */
+  readonly startedMs?: number;
 }
 
 /** Write runner.json, then bind its token into runner.lock. */
 export function recordIdentity(paths: BusPaths, input: IdentityInput): Record<string, unknown> {
-  const started = input.startedNs ?? nowNs();
-  const token = `${input.pid}:${started}:${randomUUID()}`;
-  const startedAt = isoSeconds(Number(started / 1_000_000n));
+  const token = `${input.pid}:${randomUUID()}`;
   // Keys in sorted order, as runner.json has always listed them.
   const identity = {
     cli_path: input.cliPath,
@@ -44,16 +38,13 @@ export function recordIdentity(paths: BusPaths, input: IdentityInput): Record<st
     pid: input.pid,
     schema: 2,
     source_commit: input.sourceCommit,
-    started_at: startedAt,
-    started_ns: "__STARTED_NS__",
+    started_at: isoSeconds(input.startedMs ?? Date.now()),
     state_dir: paths.dir,
     token,
     tool_root: input.toolRoot,
     version: input.version,
   };
-  // started_ns exceeds the exact integer range of a double, so it is spliced in as text.
-  const text = JSON.stringify(identity, null, 2).replace('"__STARTED_NS__"', String(started));
-  writeDurable(paths.runnerJson, `${text}\n`, { mode: 0o644 });
+  writeDurable(paths.runnerJson, `${JSON.stringify(identity, null, 2)}\n`, { mode: 0o644 });
   // O_TRUNC keeps the lock inode, so the holder's lock stays valid while the token changes.
   const fd = openSync(paths.runnerLock, constants.O_WRONLY | constants.O_TRUNC);
   try {
@@ -62,11 +53,11 @@ export function recordIdentity(paths: BusPaths, input: IdentityInput): Record<st
   } finally {
     closeSync(fd);
   }
-  return { ...identity, started_ns: started };
+  return identity;
 }
 
 /**
- * The runner record parsed with started_ns kept exact: null when it does not exist, "unreadable"
+ * The runner record: null when it does not exist, "unreadable"
  * when it exists but cannot be read or is not a JSON object.
  */
 export function readIdentity(paths: BusPaths): Record<string, unknown> | "unreadable" | null {
@@ -78,15 +69,8 @@ export function readIdentity(paths: BusPaths): Record<string, unknown> | "unread
     if (text === undefined) {
       return "unreadable";
     }
-    const value: unknown = JSON.parse(text.replace(/"started_ns":\s*(\d+)/, '"started_ns": "$1"'));
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      return "unreadable";
-    }
-    const identity = value as Record<string, unknown>;
-    if (typeof identity.started_ns === "string") {
-      identity.started_ns = BigInt(identity.started_ns);
-    }
-    return identity;
+    const value: unknown = JSON.parse(text);
+    return isRecord(value) ? value : "unreadable";
   } catch {
     return "unreadable";
   }

@@ -21,7 +21,7 @@ it("writes one runner record and binds its token into runner.lock", () => {
     config: null,
     pid: 42,
     sourceCommit: null,
-    startedNs: 1_800_000_000_000_000_000n,
+    startedMs: 1_800_000_000_000,
     toolRoot: "/t",
     version: "16.0.0",
   });
@@ -36,15 +36,11 @@ it("writes one runner record and binds its token into runner.lock", () => {
     schema: 2,
     source_commit: null,
     started_at: "2027-01-15T08:00:00Z",
-    started_ns: 1_800_000_000_000_000_000,
     state_dir: paths.dir,
-    token: expect.stringMatching(/^42:1800000000000000000:/u),
+    token: expect.stringMatching(/^42:[0-9a-f-]{36}$/u),
     tool_root: "/t",
     version: "16.0.0",
   });
   expect(readFileSync(paths.runnerLock, "utf8")).toBe(`${record.token}\n`);
-  expect(readIdentity(paths)).toMatchObject({
-    started_ns: 1_800_000_000_000_000_000n,
-    token: record.token,
-  });
+  expect(readIdentity(paths)).toEqual(record);
 });

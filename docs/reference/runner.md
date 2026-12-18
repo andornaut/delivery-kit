@@ -156,8 +156,8 @@ record, `runner.json`, then writes its `token` into `runner.lock`:
 | Field                                 | Content                                                                               |
 | ------------------------------------- | ------------------------------------------------------------------------------------- |
 | `schema`                              | `2`.                                                                                  |
-| `pid`, `token`                        | The runner process and its instance token, `PID:STARTED_NS:UUID`.                     |
-| `started_at`, `started_ns`            | The start time in ISO seconds and in epoch nanoseconds.                               |
+| `pid`, `token`                        | The runner process and its instance token, `PID:UUID`.                                |
+| `started_at`                          | The start time in ISO seconds.                                                        |
 | `version`, `source_commit`            | The loaded Delivery Kit version and its `SOURCE_COMMIT`, or null.                     |
 | `cli_path`, `cli_sha256`, `tool_root` | The loaded `dist/cli.js`, its SHA-256 at startup, and its package directory.          |
 | `config`, `config_sha256`             | The app's `delivery-kit.json` and its SHA-256 as loaded, or null for the root runner. |
