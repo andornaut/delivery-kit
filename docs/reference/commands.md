@@ -91,7 +91,8 @@ The main help groups app operations, runner supervision and foreground execution
 
 Each app runner sends every delivery event to its app, as a bare app address with
 `--default-role`, so it reaches that app's default role. `run` and `start` accept repeatable
-`--notify ADDR` for other recipients of every app's events, such as `--notify games-workspace`. A
+`--notify ADDR` for other recipients of every app's events, such as `--notify games-workspace`;
+`start` without `--notify` reuses the addresses of the last runner. A
 bare app address also carries `--default-role`. The `APP/ROLE` form names one role and goes as
 written. Each name is a lowercase letter or digit followed by up to 63 lowercase letters, digits
 or hyphens; another form exits 2. Repeated addresses send once, and an address equal to the
@@ -145,7 +146,8 @@ in the caller's own records.
 - `start [--notify ADDR]...`: starts nothing and exits 3 while either root lock is held, or 1
   while a deployment receipt of any app is unreadable or invalid or while `check` with no `APP`
   reports a problem, which it prints on stderr. Spawns the running Delivery Kit CLI as
-  `run --root ROOT`, with the absolute Coordination Kit root and the same `--notify` values,
+  `run --root ROOT`, with the absolute Coordination Kit root and the given `--notify` values or,
+  without `--notify`, those the root's last `runner.json` records,
   detached, in the root directory, with output appended to `<root>/.delivery-kit/runner.out`.
   Stdout is one JSON line `{schema, method, pid, started, status}` with `method` `spawn`,
   `started` true and `status` `{running, idle}`. After the launch call returns, the command waits up to 30 s to

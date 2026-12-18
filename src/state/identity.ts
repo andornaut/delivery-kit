@@ -105,6 +105,14 @@ export function readIdentity(paths: BusPaths): Record<string, unknown> | "unread
   return record;
 }
 
+/** The `--notify` addresses a runner record lists, or null when it lists none. */
+export function recordedNotify(identity: Record<string, unknown>): string[] | null {
+  const { notify } = identity;
+  return Array.isArray(notify) && notify.every((address) => typeof address === "string")
+    ? (notify as string[])
+    : null;
+}
+
 function readRecord(file: string): Record<string, unknown> | "unreadable" | null {
   if (!existsSync(file)) {
     return null;

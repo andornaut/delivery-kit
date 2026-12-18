@@ -7,7 +7,7 @@ import { errnoCode, fileSha256, readText, readTrimmed } from "../lib/files.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
 import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/control.ts";
 import { deploymentReceipts } from "../state/deployment-receipts.ts";
-import { readIdentity } from "../state/identity.ts";
+import { readIdentity, recordedNotify } from "../state/identity.ts";
 import { parkedCount, pendingCount } from "../state/outbox.ts";
 import { type BusPaths, ciStatusFile, legacyOutboxIssue } from "../state/paths.ts";
 import { parseRequestReceipt } from "../state/request-receipts.ts";
@@ -194,14 +194,6 @@ export function controlReport(
     mismatch_reason: mismatch ? "desired_enabled_observed_stopped" : null,
     observed_status: "current",
   };
-}
-
-/** The `--notify` addresses a runner record lists, or null when it lists none. */
-function recordedNotify(identity: Record<string, unknown>): string[] | null {
-  const { notify } = identity;
-  return Array.isArray(notify) && notify.every((address) => typeof address === "string")
-    ? (notify as string[])
-    : null;
 }
 
 /**

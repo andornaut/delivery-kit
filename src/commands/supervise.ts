@@ -5,8 +5,9 @@ import { deliveryApps, kitStateDir } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler, type Io } from "../lib/cli.ts";
 import type { RoleListing } from "../lib/coordination.ts";
 import { dumpsJson } from "../lib/json.ts";
-import { errorMessage } from "../lib/values.ts";
-import { busPaths } from "../state/paths.ts";
+import { errorMessage, MESSAGE_ADDRESS } from "../lib/values.ts";
+import { readIdentity, recordedNotify } from "../state/identity.ts";
+import { type BusPaths, busPaths } from "../state/paths.ts";
 import { appReport, rootRunnerReport } from "../status/root.ts";
 import {
   type RunnerStatus,
@@ -16,7 +17,7 @@ import {
   stopRunner,
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
-import { notifyAddresses, option, parseAndOpen, runningToolRoot } from "./app.ts";
+import { notifyAddresses, option, parseAndOpen, runningToolRoot, type Values } from "./app.ts";
 import { checkRoot } from "./check.ts";
 
 /** The root runner status poll over the delivery apps listed when the command started. */
@@ -49,6 +50,19 @@ export const stop: Handler = async (io, root, args) => {
   return result.stopped && result.locksFree ? EXIT_OK : EXIT_INVALID;
 };
 
+/**
+ * The `--notify` addresses for a new runner: the given ones, or without `--notify` the valid
+ * addresses the last runner.json of the root records.
+ */
+export function startNotify(paths: BusPaths, values: Values): readonly string[] {
+  if (values.notify !== undefined) {
+    return notifyAddresses(values);
+  }
+  const identity = readIdentity(paths);
+  const recorded = identity === null || identity === "unreadable" ? null : recordedNotify(identity);
+  return (recorded ?? []).filter((address) => MESSAGE_ADDRESS.test(address));
+}
+
 /** The detached runner's arguments: `run` with the absolute root and the --notify values. */
 export function runArguments(root: string, notify: readonly string[]): string[] {
   return ["run", "--root", root, ...notify.flatMap((address) => ["--notify", address])];
@@ -76,7 +90,7 @@ export const start: Handler = async (io, root, args) => {
       check: () => checkRoot(io, listing, undefined).every,
       paths,
       spawn: {
-        args: runArguments(listing.root, notifyAddresses(values)),
+        args: runArguments(listing.root, startNotify(paths, values)),
         cliPath,
         cwd: listing.root,
         env: io.env,
