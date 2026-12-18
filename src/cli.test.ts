@@ -5,10 +5,11 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { main, USAGE } from "./cli.ts";
+import { USAGE } from "./cli.ts";
 import { commandUsage } from "./commands/spec.ts";
 import { SOURCE_DIGEST, VERSION } from "./compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./lib/cli.ts";
+import { invokeWith, runAt as run } from "./testing/cli.ts";
 import { installFakeCoordinationKit } from "./testing/coordination.ts";
 import { makeFixture, projectConfig, writeFixtureJson } from "./testing/fixtures.ts";
 
@@ -17,27 +18,7 @@ const CHIBI = "chibis-way-home";
 const CHECK_HINT = "Hint: run delivery-kit check --help\n";
 const COMMANDS_HINT = "Hint: run delivery-kit --help\n";
 
-async function invokeWith(
-  io: { readonly cwd?: string; readonly entry?: string; readonly env?: NodeJS.ProcessEnv },
-  ...argv: string[]
-): Promise<{ code: number; out: string; err: string }> {
-  let out = "";
-  let err = "";
-  const code = await main(
-    {
-      cwd: io.cwd ?? "/nonexistent",
-      ...(io.entry === undefined ? {} : { entry: io.entry }),
-      env: io.env ?? {},
-      err: (text) => (err += text),
-      out: (text) => (out += text),
-    },
-    argv,
-  );
-  return { code, err, out };
-}
-
 const invoke = (...argv: string[]) => invokeWith({}, ...argv);
-const run = (root: string, ...argv: string[]) => invoke("--root", root, ...argv);
 
 describe("check", () => {
   it("validates every delivery app and names each configuration", async () => {

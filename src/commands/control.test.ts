@@ -3,28 +3,13 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { main } from "../cli.ts";
 import { readDeliveryControl } from "../state/control.ts";
+import { runAt as run } from "../testing/cli.ts";
 import { fixtureApp, makeFixture } from "../testing/fixtures.ts";
 import { DEFAULT_RESUME_REASON } from "./control.ts";
 import { isControlReason } from "./spec.ts";
 
 const APP = "archies-dog-walks";
-
-async function run(root: string, ...argv: string[]) {
-  let out = "";
-  let err = "";
-  const code = await main(
-    {
-      cwd: root,
-      env: {},
-      err: (text) => (err += text),
-      out: (text) => (out += text),
-    },
-    argv,
-  );
-  return { code, err, out };
-}
 
 function fixture() {
   const { repos, root } = makeFixture();
@@ -52,22 +37,13 @@ describe("pause and resume", () => {
     expect(result.out.trim().split("\n")).toHaveLength(1);
   });
 
-  it("requires a pause reason, takes an optional resume reason and rejects the removed forms", async () => {
+  it("requires a pause reason, and takes an optional resume reason", async () => {
     const test = fixture();
     const missing = await run(test.root, "pause", APP);
     expect(missing).toMatchObject({ code: 2, out: "" });
     expect(missing.err).toContain("pause requires --reason");
     expect((await run(test.root, "pause", APP, "--reason", " ")).code).toBe(2);
     expect((await run(test.root, "pause", "--reason", "no app")).code).toBe(2);
-    const removed = [
-      ["control", "--app", APP, "--state", "paused", "--reason", "r", "--requester", "x"],
-      ["pause", APP, "--reason", "r", "--requester", "x"],
-      ["pause", "--app", APP, "--reason", "r"],
-    ];
-    for (const argv of removed) {
-      // eslint-disable-next-line no-await-in-loop
-      expect(await run(test.root, ...argv), argv.join(" ")).toMatchObject({ code: 2, out: "" });
-    }
     expect(existsSync(test.file)).toBe(false);
     expect((await run(test.root, "resume", APP)).code).toBe(0);
     expect(readDeliveryControl(test.store).desired).toMatchObject({

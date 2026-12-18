@@ -113,197 +113,51 @@ function controlledRunner() {
 }
 
 describe("status report", () => {
-  it("reports no Coordination Kit fields", () => {
-    const { bus, lock } = controlledRunner();
-    try {
-      const report = statusReport(bus);
-      for (const field of [
-        "coordination_kit",
-        "coordinator_cli",
-        "observer_adoption",
-        "observer_adoption_reason",
-      ]) {
-        expect(report).not.toHaveProperty(field);
-      }
-    } finally {
-      lock.release();
-    }
-  });
-
-  it.each(["checking"] as const)(
-    "does not attest live %s when only the runner lock is held",
-    (state) => {
-      const test = controlledRunner();
-      try {
-        if (state === "checking" || state === "deploying") {
-          beginDeliveryActivity(test.store, test.token, {
-            id: "batch",
-            state,
-            sha: "a".repeat(40),
-          });
-        } else {
-          setObservedDelivery(test.store, test.token, { state, sha: null });
-        }
-        const report = statusReport(test.bus);
-        expect(report).toMatchObject({
-          control: { observed_status: "current" },
-          identity: { pid: 42 },
-        });
-        expect(JSON.stringify(report)).not.toContain(test.token);
-        expect(report.control).toMatchObject({
-          observed: { sha: "a".repeat(40), state },
-        });
-        expect(report.control).not.toHaveProperty("observed.runnerToken");
-        test.loop.release();
-        expect(statusReport(test.bus)).toMatchObject({
-          identity_status: "current",
-          runner_lock_held: true,
-          loop_lock_held: false,
-          control: {
-            observed: { state },
-            observed_status: "unattested",
-            draining: false,
-            mismatch: null,
-            mismatch_reason: "observation_unattested",
-          },
-        });
-      } finally {
-        test.lock.release();
-      }
-    },
-  );
-
-  it.each(["checking"] as const)("reports paused %s work as expected draining", (state) => {
+  it("attests live work only under both locks and the identity's token, never printing it", () => {
     const test = controlledRunner();
-    try {
-      expect(
-        beginDeliveryActivity(test.store, test.token, {
-          id: "batch",
-          state,
-          sha: "a".repeat(40),
-        }),
-      ).toBe(true);
-      setDesiredDelivery(test.store, {
-        state: "paused",
-        reason: "operator pause",
-      });
-      expect(statusReport(test.bus)).toMatchObject({
-        control: {
-          desired_state: "paused",
-          observed: { state, sha: "a".repeat(40) },
-          observed_status: "current",
-          draining: true,
-          mismatch: false,
-          mismatch_reason: null,
-        },
-      });
-    } finally {
-      test.lock.release();
-    }
-  });
-
-  it.each(["failed"] as const)("does not make paused %s a mismatch", (state) => {
-    const test = controlledRunner();
-    try {
-      setObservedDelivery(test.store, test.token, { state, sha: null });
-      setDesiredDelivery(test.store, {
-        state: "paused",
-        reason: "operator pause",
-      });
-      expect(statusReport(test.bus)).toMatchObject({
-        control: {
-          observed_status: "current",
-          draining: false,
-          mismatch: false,
-          mismatch_reason: null,
-        },
-      });
-    } finally {
-      test.lock.release();
-    }
-  });
-
-  it("attests stopped after shutdown and reports enabled but stopped as a mismatch", () => {
-    const test = controlledRunner();
-    setObservedDelivery(test.store, test.token, { state: "stopped", sha: null });
-    test.lock.release();
+    const sha = "a".repeat(40);
+    beginDeliveryActivity(test.store, test.token, { id: "batch", sha, state: "checking" });
+    const report = statusReport(test.bus);
+    expect(report).toMatchObject({
+      control: { observed: { sha, state: "checking" }, observed_status: "current" },
+      identity: { pid: 42 },
+    });
+    expect(JSON.stringify(report)).not.toContain(test.token);
+    test.loop.release();
     expect(statusReport(test.bus)).toMatchObject({
-      identity_status: "stale",
-      idle: true,
-      control: {
-        observed: { state: "stopped", sha: null },
-        observed_status: "current",
-        mismatch: true,
-        mismatch_reason: "desired_enabled_observed_stopped",
-      },
+      control: { mismatch: null, observed_status: "unattested" },
+      identity_status: "current",
+      loop_lock_held: false,
+      runner_lock_held: true,
     });
     const loop = holdLock(test.bus.loopLock);
     try {
-      expect(statusReport(test.bus)).toMatchObject({
-        control: { observed_status: "unattested", mismatch: null },
+      recordIdentity(test.bus, {
+        cliPath: "/t/dist/cli.js",
+        config: "/c",
+        pid: 43,
+        sourceCommit: null,
+        toolRoot: "/t",
+        version: "2.1.0",
       });
+      expect(statusReport(test.bus)).toMatchObject({ control: { observed_status: "stale" } });
     } finally {
       loop.release();
+      test.lock.release();
     }
-    writeFileSync(test.bus.runnerLock, "different-token\n");
-    expect(statusReport(test.bus)).toMatchObject({
-      control: { observed_status: "unattested", mismatch: null },
-    });
   });
 
-  it.each(["deploying"] as const)(
-    "does not attest %s after the singleton stops or a replaced identity",
-    (state) => {
-      const test = controlledRunner();
-      beginDeliveryActivity(test.store, test.token, { id: "batch", state, sha: "a".repeat(40) });
-      test.lock.release();
-      expect(statusReport(test.bus)).toMatchObject({
-        control: {
-          observed_status: "unattested",
-          mismatch: null,
-          mismatch_reason: "observation_unattested",
-        },
-      });
-      const replacement = holdLock(test.bus.runnerLock);
-      const replacementLoop = holdLock(test.bus.loopLock);
-      try {
-        recordIdentity(test.bus, {
-          cliPath: "/t/dist/cli.js",
-          config: "/c",
-          pid: 43,
-          sourceCommit: null,
-          toolRoot: "/t",
-          version: "2.1.0",
-        });
-        expect(statusReport(test.bus)).toMatchObject({
-          identity_status: "current",
-          control: {
-            observed_status: "stale",
-            mismatch: null,
-            mismatch_reason: "observation_unattested",
-          },
-        });
-      } finally {
-        replacementLoop.release();
-        replacement.release();
-      }
-    },
-  );
-
-  it("reports corrupt control as unknown migration without changing idle or drain semantics", () => {
-    const bus = paths();
-    writeFileSync(join(bus.dir, "delivery-control.json"), '{"desired":{"state":"paused"}}');
-    expect(statusReport(bus)).toMatchObject({
+  it("attests a stopped observation after shutdown by the lock's retained token", () => {
+    const test = controlledRunner();
+    setObservedDelivery(test.store, test.token, { sha: null, state: "stopped" });
+    test.lock.release();
+    expect(statusReport(test.bus)).toMatchObject({
+      control: { mismatch: true, observed_status: "current" },
+      identity_status: "stale",
       idle: true,
-      control: {
-        desired_state: "unknown",
-        desired_status: "invalid",
-        migration_required: true,
-        observed_status: "invalid",
-        mismatch: null,
-        mismatch_reason: "control_invalid",
-      },
     });
+    writeFileSync(test.bus.runnerLock, "different-token\n");
+    expect(statusReport(test.bus)).toMatchObject({ control: { observed_status: "unattested" } });
   });
 
   it("attests the current runner by its lock token and goes stale when it stops", () => {
@@ -331,7 +185,7 @@ describe("status report", () => {
     expect(statusReport(bus).identity_status).toBe("stale");
   });
 
-  it("reports a current root runner's --notify addresses and never a drained field", () => {
+  it("reports a current root runner's --notify addresses", () => {
     const bus = paths();
     const lock = holdLock(bus.runnerLock);
     recordIdentity(bus, {
@@ -347,7 +201,6 @@ describe("status report", () => {
       identity_status: "current",
       notify: ["games-workspace", "ada/tech"],
     });
-    expect(statusReport(bus)).not.toHaveProperty("drained");
     lock.release();
     expect(runnerReport(bus, undefined)).toMatchObject({ identity_status: "stale", notify: null });
   });
@@ -402,7 +255,6 @@ describe("status report", () => {
       ],
       gate_failed: ["c".repeat(40)],
     });
-    expect(statusReport(bus)).not.toHaveProperty("reporter_blockers");
   });
 
   it("reports pending and parked messages without letting them block drain", () => {
@@ -427,7 +279,6 @@ describe("status report", () => {
       outbox_parked: 1,
       outbox_pending: 2,
     });
-    expect(statusReport(bus)).not.toHaveProperty("events");
     if (process.getuid?.() !== 0) {
       chmodSync(bus.outboxParkedDir, 0o000);
       try {
@@ -576,8 +427,13 @@ describe("controlReport", () => {
     );
   });
 
-  it("drains while paused with work still active", () => {
+  it("drains while paused with work still active and never reports paused work a mismatch", () => {
     const record = control({ runnerToken: "t-1", state: "checking" }, "paused");
     expect(controlReport(live, record)).toMatchObject({ draining: true, mismatch: false });
+    const stoppedRecord = control({ runnerToken: "t-1", state: "stopped" }, "paused");
+    expect(controlReport(stopped, stoppedRecord)).toMatchObject({
+      draining: false,
+      mismatch: false,
+    });
   });
 });

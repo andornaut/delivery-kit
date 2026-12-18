@@ -4,12 +4,12 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { main } from "../cli.ts";
 import { PACKAGE } from "../compatibility.ts";
 import { holdLock } from "../lib/lock.ts";
 import { recordIdentity } from "../state/identity.ts";
 import { busPaths } from "../state/paths.ts";
 import { loadedIdentity } from "../state/pin.ts";
+import { invokeWith } from "../testing/cli.ts";
 import { makeFixture } from "../testing/fixtures.ts";
 import { runnerReport } from "./status.ts";
 
@@ -66,18 +66,7 @@ describe("root runner provenance", () => {
   it("compares the startup digest with the package on disk across package replacement", async () => {
     const test = fixture();
     try {
-      let out = "";
-      let err = "";
-      const code = await main(
-        {
-          cwd: test.root,
-          entry: test.cli,
-          env: {},
-          err: (text) => (err += text),
-          out: (text) => (out += text),
-        },
-        ["status"],
-      );
+      const { code, err, out } = await invokeWith({ cwd: test.root, entry: test.cli }, "status");
       expect({ code, err }).toEqual({ code: 0, err: "" });
       const original = { cli_sha256: digest("build A"), source_commit: SOURCE, version: "3.0.1" };
       expect(JSON.parse(out).runner.provenance).toEqual({
