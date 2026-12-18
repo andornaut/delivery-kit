@@ -26,6 +26,7 @@ import {
 } from "../state/outbox.ts";
 import { busPaths } from "../state/paths.ts";
 import { APP, makeApp, manualClock } from "../testing/app.ts";
+import { until } from "../testing/wait.ts";
 import {
   cliSend,
   DeliveryMessages,
@@ -273,18 +274,6 @@ function harness(notify: readonly string[] = ["games-workspace"]): Harness {
     paths,
     sent,
   };
-}
-
-async function until(predicate: () => boolean): Promise<void> {
-  for (let tries = 0; !predicate(); tries += 1) {
-    if (tries > 2000) {
-      throw new Error("condition not reached");
-    }
-    // eslint-disable-next-line no-await-in-loop
-    await new Promise((resolve) => {
-      setImmediate(resolve);
-    });
-  }
 }
 
 describe("DeliveryMessages", () => {

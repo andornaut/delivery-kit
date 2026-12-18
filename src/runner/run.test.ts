@@ -17,6 +17,7 @@ import {
   type TestApp,
   testContext,
 } from "../testing/app.ts";
+import { until } from "../testing/wait.ts";
 import { scheduledStep } from "./departure/loop.ts";
 import { captureRequest, recoverRequests, requestStore } from "./departure/requests.ts";
 import { RunnerRefused, runRunner } from "./run.ts";
@@ -41,15 +42,6 @@ function cliFile(test: TestApp): string {
   const path = join(test.base, "cli.js");
   writeFileSync(path, "loaded build");
   return path;
-}
-
-async function until(condition: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 2000 && !condition(); attempt += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    await new Promise((resolve) => {
-      setTimeout(resolve, 5);
-    });
-  }
 }
 
 describe("runRunner", () => {

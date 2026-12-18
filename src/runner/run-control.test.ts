@@ -3,10 +3,10 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { lockIsFree } from "../lib/lock.ts";
 import { readDeliveryControl, setDesiredDelivery } from "../state/control.ts";
 import { ciStatusFile } from "../state/paths.ts";
 import { receiptStem } from "../state/request-receipts.ts";
+import { lockHeld } from "../status/locks.ts";
 import {
   fakeExec,
   githubDeployment,
@@ -19,6 +19,7 @@ import {
   recordingEvents,
   testContext,
 } from "../testing/app.ts";
+import { until } from "../testing/wait.ts";
 import { depart } from "./departure/depart.ts";
 import { captureRequest, claimRequest, requestStore } from "./departure/requests.ts";
 import { watchCi } from "./post-push/ci.ts";
@@ -38,19 +39,6 @@ afterEach(() => vi.clearAllMocks());
 
 function desired(dir: string, state: "enabled" | "paused"): void {
   setDesiredDelivery({ dir }, { reason: "operator test", state });
-}
-
-async function until(condition: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 2000; attempt += 1) {
-    if (condition()) {
-      return;
-    }
-    // eslint-disable-next-line no-await-in-loop
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 5);
-    });
-  }
-  throw new Error("runner did not reach the expected state");
 }
 
 function runnerFile(base: string): string {
@@ -137,8 +125,8 @@ describe("paused resident runner", () => {
       ),
     ).rejects.toThrow(SyntaxError);
     expect(readDeliveryControl({ dir: test.app.busDir }).observed?.state).toBe("failed");
-    expect(lockIsFree(context.paths.runnerLock)).toBe(true);
-    expect(lockIsFree(context.paths.loopLock)).toBe(true);
+    expect(lockHeld(context.paths.runnerLock)).toBe(false);
+    expect(lockHeld(context.paths.loopLock)).toBe(false);
   });
 
   it("honours a reservation when pause occurs before the request is claimed", async () => {

@@ -10,16 +10,8 @@ import { busPaths } from "../state/paths.ts";
 import { receiptStem } from "../state/request-receipts.ts";
 import { lockHeld } from "../status/locks.ts";
 import { makeApp, manualClock, testContext } from "../testing/app.ts";
+import { until } from "../testing/wait.ts";
 import { RootStopped, runRoot } from "./root.ts";
-
-async function until(condition: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 2000 && !condition(); attempt += 1) {
-    // eslint-disable-next-line no-await-in-loop
-    await new Promise((resolve) => {
-      setTimeout(resolve, 5);
-    });
-  }
-}
 
 it("hosts each loadable app, logs one that is not, and refuses a second root runner", async () => {
   const test = makeApp();
