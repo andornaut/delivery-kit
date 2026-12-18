@@ -74,8 +74,8 @@ syntax hint.
   `config-missing` or `config-invalid`) exits 3 with the same line and code, or with
   `{"error": CODE}` when the command names no app.
 - **Configuration:** an `APP` whose checkout has no `delivery-kit.json` exits 1. An invalid one,
-  or one whose `app` differs from `APP`, exits 1 for `deliver`, `pause` and `resume`; `check` and
-  `status` report it as a problem of that app.
+  or one whose `app` differs from `APP`, exits 1 for `deliver`; `check` and `status` report it as
+  a problem of that app, and `pause` and `resume` do not load it.
 - **Runner:** `run` and `start` exit 3 when a root runner holds the root's locks. `run` exits 130
   on `SIGINT` and 143 on `SIGTERM`. When no app runner is left (none could start, or every one
   stopped with an error) it exits 3 if every app was refused (held app locks or an unmigrated legacy outbox) and 1
@@ -121,7 +121,9 @@ in the caller's own records.
   An invalid key exits 1, and so does a new key when the `main` HEAD is already pushed or its
   gate already failed. Omitting `--key` exits 2.
 - `pause` and `resume` persist the desired state approved for the app. Each changes admission
-  for subsequent deliveries without starting a runner or terminating an active batch. `pause`
+  for subsequent deliveries without starting a runner or terminating an active batch. Each finds
+  `APP` in `role list` without loading its `delivery-kit.json` or Git settings, so a
+  configuration or remote problem does not prevent a pause. `pause`
   requires `--reason`; `resume` records `resumed` when `--reason` is omitted. A reason must be
   non-blank and at most 4096 characters; another reason exits 2. Stdout is the desired record
   as one JSON line, with `requester` null. Without either, the runner creates the record as

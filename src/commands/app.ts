@@ -118,12 +118,37 @@ export function parseAndOpen(
   }
 }
 
-export interface ResolvedApp extends OpenRoot {
+export interface LocatedApp extends OpenRoot {
   readonly app: string;
   readonly values: Values;
   readonly location: AppLocation;
+}
+
+export interface ResolvedApp extends LocatedApp {
   readonly deliveryApp: DeliveryApp;
   readonly config: ProjectConfig;
+}
+
+/**
+ * Parse a command with a required APP and find that app in the Coordination Kit app list without
+ * loading its delivery-kit.json or Git settings, or print the problem and return a code.
+ */
+export function locateApp(
+  io: Io,
+  root: string,
+  command: Command,
+  args: string[],
+): LocatedApp | number {
+  const opened = parseAndOpen(io, root, command, args);
+  if (typeof opened === "number") {
+    return opened;
+  }
+  const app = opened.app as string;
+  try {
+    return { ...opened, app, location: namedApp(opened.listing, app) };
+  } catch (error) {
+    return resolutionFailure(io, app, error);
+  }
 }
 
 /** Parse a command with a required APP and load that app, or print the problem and return a code. */
@@ -133,20 +158,13 @@ export function resolveApp(
   command: Command,
   args: string[],
 ): ResolvedApp | number {
-  const opened = parseAndOpen(io, root, command, args);
-  if (typeof opened === "number") {
-    return opened;
-  }
-  const app = opened.app as string;
-  let location: AppLocation;
-  try {
-    location = namedApp(opened.listing, app);
-  } catch (error) {
-    return resolutionFailure(io, app, error);
+  const located = locateApp(io, root, command, args);
+  if (typeof located === "number") {
+    return located;
   }
   try {
-    const { app: deliveryApp, config } = loadApp(location);
-    return { ...opened, app, config, deliveryApp, location };
+    const { app: deliveryApp, config } = loadApp(located.location);
+    return { ...located, config, deliveryApp };
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;

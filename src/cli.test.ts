@@ -156,11 +156,13 @@ describe("check", () => {
     const result = await run(root, "check", APP);
     expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${several}\n` });
     expect(JSON.parse(result.out)).toMatchObject({ apps: [{ appId: APP, problems: [several] }] });
-    expect(await run(root, "pause", APP, "--reason", "x")).toEqual({
+    expect(await run(root, "deliver", APP, "--key", "k")).toEqual({
       code: EXIT_INVALID,
       err: `delivery-kit: ${several}\n`,
       out: "",
     });
+    // pause does not load the configuration, so it still holds deliveries.
+    expect((await run(root, "pause", APP, "--reason", "x")).code).toBe(EXIT_OK);
     writeFixtureJson(join(repo, "delivery-kit.json"), { ...projectConfig(APP), schema: 2 });
     expect(JSON.parse((await run(root, "check", APP)).out).apps[0].problems).toEqual([
       expect.stringContaining("/schema: must be 1"),
@@ -176,11 +178,13 @@ describe("check", () => {
     const result = await run(root, "check", APP);
     expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${problem}\n` });
     expect(JSON.parse(result.out)).toMatchObject({ apps: [{ appId: APP, problems: [problem] }] });
-    expect(await run(root, "pause", APP, "--reason", "x")).toEqual({
+    expect(await run(root, "deliver", APP, "--key", "k")).toEqual({
       code: EXIT_INVALID,
       err: `delivery-kit: ${problem}\n`,
       out: "",
     });
+    // pause does not load the configuration, so it still holds deliveries.
+    expect((await run(root, "pause", APP, "--reason", "x")).code).toBe(EXIT_OK);
   });
 
   it("rejects the removed reports key with a pointer to status", async () => {

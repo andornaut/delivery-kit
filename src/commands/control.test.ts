@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -88,6 +88,21 @@ describe("pause and resume", () => {
       state: "paused",
     });
     expect(readdirSync(repos[APP]).sort()).toEqual([".git", "delivery-kit.json"]);
+  });
+
+  it("pauses and resumes an app whose delivery-kit.json and Git checkout cannot be loaded", async () => {
+    const { repos, root } = makeFixture();
+    const repo = repos[APP];
+    writeFileSync(join(repo, "delivery-kit.json"), "{\n");
+    rmSync(join(repo, ".git"), { force: true, recursive: true });
+    const bus = { dir: join(root, ".delivery-kit", "apps", APP, "bus") };
+    expect(await run(root, "pause", APP, "--reason", "config broken")).toMatchObject({
+      code: 0,
+      err: "",
+    });
+    expect(readDeliveryControl(bus).desired.state).toBe("paused");
+    expect((await run(root, "resume", APP)).code).toBe(0);
+    expect(readDeliveryControl(bus).desired.state).toBe("enabled");
   });
 
   it("increments revisions on explicit updates and refuses to overwrite a corrupt pause", async () => {
