@@ -81,7 +81,9 @@ export const SPECS = {
   start: {
     app: "none",
     arguments: "[--notify ADDR]...",
-    details: `${NOTIFY_DETAILS}\nThe detached runner gets the absolute --root and the same --notify values.`,
+    details:
+      `${NOTIFY_DETAILS}\nThe detached runner gets the absolute --root and the same --notify values.\n` +
+      "Nothing starts while check reports a problem.",
     options: NOTIFY,
     summary: "start the detached root runner",
   },

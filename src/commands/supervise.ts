@@ -17,6 +17,7 @@ import {
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
 import { notifyAddresses, option, parseAndOpen, runningToolRoot } from "./app.ts";
+import { checkRoot } from "./check.ts";
 
 /** The root runner status poll over the delivery apps listed when the command started. */
 function rootStatus(io: Io, listing: RoleListing): () => RunnerStatus {
@@ -69,9 +70,11 @@ export const start: Handler = async (io, root, args) => {
     io.err(`delivery-kit: start: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
   }
+  const paths = busPaths(kitStateDir(listing));
   try {
     const result = await startRunner(systemLifecycle(rootStatus(io, listing)), {
-      paths: busPaths(kitStateDir(listing)),
+      check: () => checkRoot(io, listing, undefined).every,
+      paths,
       spawn: {
         args: runArguments(listing.root, notifyAddresses(values)),
         cliPath,
@@ -84,7 +87,8 @@ export const start: Handler = async (io, root, args) => {
     return EXIT_OK;
   } catch (error) {
     if (error instanceof StartRefused) {
-      io.err(`delivery-kit: start: ${error.message}\n`);
+      const problems = error.problems.map((problem) => `delivery-kit: ${problem}\n`).join("");
+      io.err(`${problems}delivery-kit: start: ${error.message}\n`);
       return error.running ? EXIT_REFUSED : EXIT_INVALID;
     }
     throw error;

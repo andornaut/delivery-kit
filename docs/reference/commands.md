@@ -143,7 +143,8 @@ in the caller's own records.
   An app whose configuration fails to load, whose locks are held or whose legacy outbox check
   fails is logged and left untouched while the other apps run.
 - `start [--notify ADDR]...`: starts nothing and exits 3 while either root lock is held, or 1
-  while a deployment receipt of any app is unreadable or invalid. Spawns the running Delivery Kit CLI as
+  while a deployment receipt of any app is unreadable or invalid or while `check` with no `APP`
+  reports a problem, which it prints on stderr. Spawns the running Delivery Kit CLI as
   `run --root ROOT`, with the absolute Coordination Kit root and the same `--notify` values,
   detached, in the root directory, with output appended to `<root>/.delivery-kit/runner.out`.
   Stdout is one JSON line `{schema, method, pid, started, status}` with `method` `spawn`,

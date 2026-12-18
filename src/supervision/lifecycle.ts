@@ -167,20 +167,27 @@ interface StartResult {
 export class StartRefused extends Error {
   /** True when the root runner is already running. */
   readonly running: boolean;
-  constructor(message: string, running = false) {
+  /** The root check problems that refused startup, if any. */
+  readonly problems: readonly string[];
+  constructor(message: string, running = false, problems: readonly string[] = []) {
     super(message);
     this.running = running;
+    this.problems = problems;
   }
 }
 
 /**
- * Refuse startup while either root lock is held or when a deployment receipt is unreadable or
- * invalid. Spawn the given CLI detached.
+ * Refuse startup while either root lock is held, when a deployment receipt is unreadable or
+ * invalid, or when the root check reports a problem. Spawn the given CLI detached.
  * Resolve once both locks and a current runner.json record attest startup, within START_WAIT_SECONDS.
  */
 export async function startRunner(
   lifecycle: Lifecycle,
-  target: Target & { readonly spawn: Omit<SpawnSpec, "output"> },
+  target: Target & {
+    /** The root check: the problems `check` reports for every app and the root. */
+    readonly check: () => readonly string[];
+    readonly spawn: Omit<SpawnSpec, "output">;
+  },
 ): Promise<StartResult> {
   const { paths } = target;
   const report = lifecycle.status();
@@ -190,6 +197,10 @@ export async function startRunner(
   const blockers = report.deployment_receipt_blockers;
   if (blockers.length > 0) {
     throw new StartRefused(`cannot verify deployment receipts; ${blockers.join("; ")}`);
+  }
+  const problems = target.check();
+  if (problems.length > 0) {
+    throw new StartRefused("the root check reported problems; nothing started", false, problems);
   }
   if (!lifecycle.fileExists(target.spawn.cliPath)) {
     throw new StartRefused(`${target.spawn.cliPath} is missing`);

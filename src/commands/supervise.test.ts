@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -79,6 +79,32 @@ describe("run refusal", () => {
     } finally {
       holder.release();
     }
+  });
+});
+
+describe("start checks", () => {
+  it("refuses with the root check's problems and starts nothing", async () => {
+    const test = makeApp();
+    rmSync(join(test.repo, "delivery-kit.json"));
+    rmSync(join(test.base, "chibis-way-home", "delivery-kit.json"));
+    let err = "";
+    const code = await main(
+      {
+        cwd: "/nonexistent",
+        entry: process.execPath,
+        env: {},
+        err: (text) => (err += text),
+        out: () => undefined,
+      },
+      ["--root", test.root, "start"],
+    );
+    expect({ code, err }).toEqual({
+      code: EXIT_INVALID,
+      err:
+        `delivery-kit: ${test.root} lists no delivery apps: no listed app checkout holds ` +
+        "delivery-kit.json\ndelivery-kit: start: the root check reported problems; nothing started\n",
+    });
+    expect(existsSync(busPaths(join(test.root, ".delivery-kit")).runnerOut)).toBe(false);
   });
 });
 

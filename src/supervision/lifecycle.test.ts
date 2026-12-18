@@ -185,9 +185,10 @@ describe("runner stop", () => {
   });
 });
 
-function startTarget(t = target()) {
+function startTarget(t = target(), problems: readonly string[] = []) {
   return {
     ...t,
+    check: () => problems,
     spawn: {
       args: ["run", "--root", "/workspace"],
       cliPath: "/game/node_modules/@andornaut/delivery-kit/dist/cli.js",
@@ -298,6 +299,21 @@ describe("runner start", () => {
       await expect(startRunner(lifecycle, t)).rejects.toThrow(StartRefused);
       expect(lifecycle.calls).toEqual([]);
     }
+  });
+
+  it("refuses with the root check's problems and starts nothing", async () => {
+    const t = startTarget(target(), ["schedule minute Mon 09:00 of the week is used by a, b"]);
+    const lifecycle = fake({ files: [t.spawn.cliPath] });
+    const refused = await startRunner(lifecycle, t).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(StartRefused);
+    expect(refused).toMatchObject({
+      problems: ["schedule minute Mon 09:00 of the week is used by a, b"],
+      running: false,
+    });
+    expect(lifecycle.calls).toEqual([]);
+    // A running runner is still refused as running.
+    lifecycle.current = runningStatus();
+    await expect(startRunner(lifecycle, t)).rejects.toMatchObject({ running: true });
   });
 
   it("spawns the installed CLI detached and reports the runner's PID", async () => {
