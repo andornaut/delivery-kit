@@ -774,20 +774,11 @@ export function buildOutput(directory, workerName) {
   workerConfig(readJson(join(worker, "worker.config.json")), workerName, bundle);
 }
 
-function inputPaths({ output }) {
-  const names = [relativePath(output), manifestName];
-  invariant(
-    names.every((name) => /^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/u.test(name)) &&
-      names[0] !== manifestName &&
-      !names[0].startsWith(manifestName + "/"),
-    "Artifact inputs must be distinct paths without glob characters",
-  );
-  return names;
-}
+/** The artifact's paths: the Build Output and the manifest, both relative to the checkout root. */
+const artifactPaths = [stagedOutput, manifestName];
 
 export function pack(source, identity, inputs) {
-  const [outputName] = inputPaths(inputs);
-  const output = beneath(source, outputName);
+  const output = beneath(source, stagedOutput);
   buildOutput(output, inputs.worker);
   const manifest = join(source, manifestName);
   writeFileSync(
@@ -804,8 +795,8 @@ export function pack(source, identity, inputs) {
   return [output, manifest];
 }
 
-function inspectArtifact(artifact, inputs) {
-  const paths = inputPaths(inputs);
+function inspectArtifact(artifact) {
+  const paths = artifactPaths;
   function visit(dir, prefix) {
     invariant(lstatSync(dir).isDirectory(), "Expected a real artifact directory");
     for (const name of readdirSync(dir)) {
@@ -824,7 +815,7 @@ function inspectArtifact(artifact, inputs) {
 
 /** Re-validates the downloaded Build Output and moves it into an otherwise empty directory. */
 export function prepare(artifact, cwd, identity, inputs) {
-  inspectArtifact(artifact, inputs);
+  inspectArtifact(artifact);
   const manifestPath = join(artifact, manifestName);
   plainFile(manifestPath, 4096);
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
@@ -837,7 +828,7 @@ export function prepare(artifact, cwd, identity, inputs) {
       manifest.attempt === identity.buildAttempt,
     "Delivery payload does not match the expected commit, run and build attempt",
   );
-  const output = beneath(artifact, inputs.output);
+  const output = beneath(artifact, stagedOutput);
   buildOutput(output, inputs.worker);
   mkdirSync(cwd, { mode: 0o700 });
   mkdirSync(join(cwd, posix.dirname(stagedOutput)), { recursive: true });
@@ -989,9 +980,9 @@ async function main(command, env) {
   };
   const get = githubGet(env);
   const artifact = join(env.RUNNER_TEMP, "delivery-artifact");
-  const inputs = { output: env.BUILD_OUTPUT, worker: env.WORKER_NAME };
+  const inputs = { worker: env.WORKER_NAME };
   const cwd = join(env.RUNNER_TEMP, "delivery-cwd");
-  if (["admit", "preflight", "checks", "artifact"].includes(command)) {
+  if (["admit", "checks", "artifact"].includes(command)) {
     identity.branch = await defaultBranch(get);
   }
   switch (command) {
@@ -1005,19 +996,6 @@ async function main(command, env) {
       } else if (admission.error !== undefined) {
         throw admission.error;
       }
-      break;
-    }
-    case "preflight": {
-      const { passed, superseded, waiting } = await pushRunsState(get, identity);
-      if (superseded !== undefined) {
-        supersede(env, identity.sha, superseded);
-        break;
-      }
-      console.log(
-        passed
-          ? "Every other push workflow run on the admitted commit passed."
-          : "The protected deploy waits for " + waiting.join(", ") + ".",
-      );
       break;
     }
     case "checks": {

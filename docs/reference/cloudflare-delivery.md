@@ -11,17 +11,16 @@ delivery artifact and Deploy to Cloudflare.
 
 ## Caller interface
 
-| Input              | Meaning                                                                                                                                                                           |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes the branch and the admission marker.                                                                                |
-| build_command      | Locked install and release build, run in the exact app checkout without production credentials.                                                                                   |
-| build_output       | App-relative Build Output version directory that build_command writes, default .cloudflare/output/v1. Set it when the build writes elsewhere, such as under a non-root Vite root. |
-| worker_name        | Required Worker name. The Build Output must declare exactly this name.                                                                                                            |
+| Input              | Meaning                                                                                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes the branch and the admission marker.                                                                   |
+| build_command      | Locked install and release build, run in the exact app checkout without production credentials. It writes the Build Output to .cloudflare/output/v1 in the checkout. |
+| worker_name        | Required Worker name. The Build Output must declare exactly this name.                                                                                               |
 
 Every other push run on the admitted commit must pass before upload: the newest exact-commit
 push run of each workflow in the repository, except the delivery caller and this callable
-workflow, completes with every job passed or skipped. The build fails early when one of those
-runs has already failed, and the protected deploy waits for the rest. A commit with no other
+workflow, completes with every job passed or skipped. The protected deploy waits for them. A
+commit with no other
 push run passes 2 minutes after the caller's run was created.
 
 A later push can supersede the delivery. A run that did not pass only through cancellation (it
@@ -32,7 +31,7 @@ admitted one, which the GitHub comparison `compare/<admitted>...<later>` confirm
 group. When every such run is superseded, the deciding step logs a `Delivery superseded`
 notice, sets `DELIVERY_SUPERSEDED` and its `superseded` output to the later commit, and ends the
 delivery without failing and without deploying. The rest of that job is skipped. A build
-superseded at admission or preflight skips the Deploy to Cloudflare job; a deploy superseded at
+superseded at admission skips the Deploy to Cloudflare job; a deploy superseded at
 admission or during the wait skips its deploy step, which runs only when the wait reports
 `passed`. An admission check that finds the branch moved past the admitted commit consults the
 same rule: superseded ends the delivery, still incomplete runs keep the wait polling, and

@@ -158,7 +158,6 @@ test("the workflow admits first, gates every later step and gives only the deplo
   assert.deepEqual(Object.keys(declared).sort(), [
     "admission_actor_id",
     "build_command",
-    "build_output",
     "worker_name",
   ]);
   for (const job of [caller.jobs["protected-delivery"], selfTest]) {
@@ -190,8 +189,7 @@ test("the workflow admits first, gates every later step and gives only the deplo
   }
   const step = (run) => build.steps.findIndex((item) => item.run?.endsWith(run));
   const docker = build.steps.findIndex(({ uses }) => uses?.endsWith("/setup-delivery-docker"));
-  assert.ok(step("workflow.mjs admit") < step("workflow.mjs preflight"));
-  assert.ok(step("workflow.mjs preflight") < docker);
+  assert.ok(step("workflow.mjs admit") < docker);
 
   // The kit's own files come from the exact reusable workflow commit, with pinned Docker setup.
   const [checkout] = build.steps;
@@ -204,7 +202,6 @@ test("the workflow admits first, gates every later step and gives only the deplo
   for (const { uses } of runs.steps) assert.match(uses, /@[0-9a-f]{40}$/u);
 
   assert.deepEqual(build.steps.find(({ id }) => id === "pack").env, {
-    BUILD_OUTPUT: "${{ inputs.build_output }}",
     WORKER_NAME: "${{ inputs.worker_name }}",
   });
 
@@ -583,8 +580,8 @@ test("an attempt with more than 100 jobs is read page by page and must add up", 
 });
 
 const accountId = "0123456789abcdef0123456789abcdef";
-const outputPath = "pages/.cloudflare/output/v1";
-const inputs = { output: outputPath, worker: "game" };
+const outputPath = ".cloudflare/output/v1";
+const inputs = { worker: "game" };
 const producing = { ...identity, buildAttempt: 2 };
 
 function writeJson(path, value) {
@@ -806,7 +803,7 @@ test("unexpected artifact files and unmatched attempts fail before staging", (t)
   const cwd = join(root, "protected");
   pack(root, identity, inputs);
   assert.throws(() => prepare(root, cwd, { ...producing, buildAttempt: 1 }, inputs), /attempt/u);
-  writeFileSync(join(root, "pages/.env"), "X=1");
+  writeFileSync(join(root, ".env"), "X=1");
   assert.throws(() => prepare(root, cwd, producing, inputs), /Unexpected files/u);
   assert.equal(existsSync(cwd), false);
 });

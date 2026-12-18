@@ -14,10 +14,6 @@ on:
         description: Locked install and release build command in the caller checkout
         required: true
         type: string
-      build_output:
-        description: Caller-relative Build Output version directory that build_command produces
-        default: .cloudflare/output/v1
-        type: string
       worker_name:
         description: Worker name that the Build Output must declare
         required: true
@@ -69,7 +65,7 @@ jobs:
     # step sets DELIVERY_SUPERSEDED, the remaining steps are skipped and the deploy job does not
     # run; the later commit's delivery decides.
     outputs:
-      superseded: ${{ steps.admission.outputs.superseded || steps.preflight.outputs.superseded }}
+      superseded: ${{ steps.admission.outputs.superseded }}
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
       artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
       build_attempt: ${{ github.run_attempt }}
@@ -101,12 +97,6 @@ jobs:
           CALLABLE_REPOSITORY: ${{ job.workflow_repository }}
           CALLABLE_PATH: ${{ job.workflow_file_path }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs admit
-      - name: Fail early on a failed push run of the admitted commit
-        id: preflight
-        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node kit/.github/cloudflare-delivery/workflow.mjs preflight
       - uses: ./kit/.github/actions/setup-delivery-docker
         if: ${{ env.DELIVERY_SUPERSEDED == '' }}
       - name: Check out the admitted app commit
@@ -134,7 +124,6 @@ jobs:
         id: pack
         if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         env:
-          BUILD_OUTPUT: ${{ inputs.build_output }}
           WORKER_NAME: ${{ inputs.worker_name }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs pack
       - name: Retain the immutable build
@@ -193,7 +182,6 @@ jobs:
         if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         env:
           BUILD_ATTEMPT: ${{ needs.build.outputs.build_attempt }}
-          BUILD_OUTPUT: ${{ inputs.build_output }}
           WORKER_NAME: ${{ inputs.worker_name }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs prepare
       - name: Check the staged Build Output without credentials
