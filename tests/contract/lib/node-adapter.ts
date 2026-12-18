@@ -28,13 +28,6 @@ export function nodeConfig(ws: Workspace): Record<string, unknown> {
   const c = structuredClone(ws.config) as Record<string, Record<string, unknown>>;
   const identity = c as Record<string, unknown>;
   identity.app ??= ws.app;
-  const fill = (section: string, defaults: Record<string, unknown>) => {
-    c[section] = { ...defaults, ...(c[section] ?? {}) };
-    for (const key of Object.keys(c[section]!))
-      if (c[section]![key] === undefined) delete c[section]![key];
-  };
-  // ci.pollSeconds and ci.timeoutSeconds take their built-in defaults.
-  fill("ci", { requiredNames: ["Test"] });
   // Cases spell "no exclusions" as an empty pattern; the configuration omits the field.
   if (c.deploy?.skipPattern === "") delete c.deploy.skipPattern;
   return c;

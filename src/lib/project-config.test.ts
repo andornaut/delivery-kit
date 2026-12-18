@@ -49,26 +49,28 @@ describe("validateProjectConfig", () => {
     (name) => {
       expect(issuesFor((config) => (config.profile = name))).toEqual([
         "/profile: removed in Delivery Kit 17; ci.pollSeconds (60), ci.timeoutSeconds (1800) and " +
-          "loadLimit (30) default when omitted, and ci.requiredNames is required",
+          "loadLimit (30) default when omitted",
       ]);
     },
   );
 
-  it("defaults the omitted CI poll and timeout and keeps explicit values", () => {
-    const omitted: Json = { ...projectConfig(), ci: { requiredNames: ["Test"] } };
-    expect(validateProjectConfig(omitted).ci).toEqual({
-      pollSeconds: 60,
-      requiredNames: ["Test"],
-      timeoutSeconds: 1800,
-    });
-    expect(omitted.ci).toEqual({ requiredNames: ["Test"] });
-    const explicit = { pollSeconds: 5, requiredNames: ["Test"], timeoutSeconds: 240 };
+  it("defaults an omitted CI section, poll and timeout and keeps explicit values", () => {
+    const defaults = { pollSeconds: 60, timeoutSeconds: 1800 };
+    const empty: Json = { ...projectConfig(), ci: {} };
+    expect(validateProjectConfig(empty).ci).toEqual(defaults);
+    expect(empty.ci).toEqual({});
+    const omitted: Json = projectConfig();
+    delete omitted.ci;
+    expect(validateProjectConfig(omitted).ci).toEqual(defaults);
+    const explicit = { pollSeconds: 5, timeoutSeconds: 240 };
     expect(validateProjectConfig({ ...projectConfig(), ci: explicit }).ci).toEqual(explicit);
   });
 
-  it("has no default for the required CI names or gate", () => {
-    expect(issuesFor((config) => (config.ci = {}))).toEqual(["/ci/requiredNames: is required"]);
-    expect(issuesFor((config) => delete config.ci)).toEqual(["/ci: is required"]);
+  it("rejects the removed CI names with a pointer and has no default gate", () => {
+    expect(issuesFor((config) => (config.ci = { requiredNames: ["Test"] }))).toEqual([
+      "/ci/requiredNames: removed; every push workflow run on the commit must pass; remove " +
+        "ci.requiredNames",
+    ]);
     expect(issuesFor((config) => delete config.gate)).toEqual(["/gate: is required"]);
   });
 
@@ -82,9 +84,9 @@ describe("validateProjectConfig", () => {
 
   it.each([
     [{ ci: null }, "/ci"],
-    [{ ci: { requiredNames: [] } }, "/ci/requiredNames"],
-    [{ ci: { pollSeconds: 0, requiredNames: ["Test"] } }, "/ci/pollSeconds"],
-    [{ ci: { requiredNames: ["Test"], timeoutSeconds: 86401 } }, "/ci/timeoutSeconds"],
+    [{ ci: { pollSeconds: 0 } }, "/ci/pollSeconds"],
+    [{ ci: { timeoutSeconds: 86401 } }, "/ci/timeoutSeconds"],
+    [{ ci: { names: ["Test"] } }, "/ci/names"],
   ])("rejects invalid ci input %j", (override, pointer) => {
     const issues = issuesFor((config) => Object.assign(config, override));
     expect(issues.some((issue) => issue.startsWith(`${pointer}:`))).toBe(true);
@@ -125,7 +127,7 @@ describe("validateProjectConfig", () => {
         "/deploy/skipPattern",
       ],
       [
-        "empty required CI names",
+        "the removed required CI names",
         (c: Json) => (section(c, "ci").requiredNames = []),
         "/ci/requiredNames",
       ],

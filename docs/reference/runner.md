@@ -278,18 +278,20 @@ metadata when adding or removing a gate worktree and can update the remote-track
     ([Gate](#gate));
   - a gate command cannot start;
   - the worktree fingerprint changes during a passing gate.
-- **CI:** polls the check runs of the exact pushed commit through the existing `gh` login, or the
-  public GitHub API (User-Agent `delivery-kit`) when `gh` is not installed. Only the runs named in
-  `requiredNames` decide the result, from the latest run of each name: the watch fails once a
-  required run completes with a conclusion other than `success`, `neutral` or `skipped`, and
-  passes once every required run has completed and passed. Runs of other names, such as a
-  third-party integration's check, are recorded in `ci/<sha>.json` and the log but never fail or
-  hold the watch. `ci/<sha>.json` marks each run `required`. A workflow that skips jobs by
-  changed paths lists its path-classification job in `requiredNames`, and its skippable jobs run
-  unless that job explicitly reports a docs-only change, because a skipped required run counts as
-  passing. delivery-kit's own workflow uses `!cancelled() && needs.changes.outputs.code != 'false'`.
-  A failure names the failed required runs, and a timeout names the required checks with no run
-  and those still incomplete, plus the last query error when the final query failed. The watch polls at least once, even past its deadline. A watch that
+- **CI:** polls the GitHub Actions workflow runs of the exact pushed commit through the existing
+  `gh` login, or the public GitHub API (User-Agent `delivery-kit`) when `gh` is not installed. It
+  waits for every `push` run of that commit on the delivered branch in the app's repository,
+  except the hosted delivery workflow `.github/workflows/delivery-artifact.yml`, taking the
+  newest run of each workflow and that run's latest attempt. The watch fails once a run, or any
+  job of its attempt, completes with a conclusion other than `success` or `skipped`, and passes
+  once every run has completed and passed. A queued or running run keeps it waiting. A commit
+  with no push run passes at the first poll at least 120 seconds after the watch started, so a
+  run that GitHub creates late is still awaited. Run and job listings are read page by page; a
+  listing of more than 1000 entries, or one whose pages disagree with its total, fails that
+  query. `ci/<sha>.json` records each run with the jobs of its attempt. A failure names the
+  failed runs and jobs, and a timeout names the incomplete runs, or that none were found, plus
+  the last query error when the final query failed. The watch polls at least once, even past its
+  deadline. A watch that
   reaches `timeoutSeconds` reports the status as unknown (`ci_timeout`), and a refused GitHub
   authentication stops the watch with `ci_auth_failed`. The next delivery restarts either watch,
   so a pending deployment still runs once CI passes.

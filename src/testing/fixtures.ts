@@ -15,7 +15,7 @@ export type FixtureApp = keyof typeof FIXTURE_APPS;
 export function projectConfig(app: FixtureApp = "archies-dog-walks"): Record<string, unknown> {
   return {
     app,
-    ci: { pollSeconds: 60, requiredNames: ["Lint", "Test"], timeoutSeconds: 1800 },
+    ci: { pollSeconds: 60, timeoutSeconds: 1800 },
     // Distinct minutes: apps of one root must not share a scheduled minute.
     cron: app === "archies-dog-walks" ? "0 * * * *" : "30 * * * *",
     deploy: { mode: "cloudflare", skipPattern: "\\.md$" },

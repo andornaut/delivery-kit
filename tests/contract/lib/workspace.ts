@@ -60,7 +60,7 @@ export interface AppConfig {
   loadLimit?: unknown;
   /** Removed in Delivery Kit 17: replaced by `loadLimit`. */
   resources?: unknown;
-  ci?: { requiredNames?: unknown; pollSeconds?: unknown; timeoutSeconds?: unknown };
+  ci?: { pollSeconds?: unknown; timeoutSeconds?: unknown };
   deploy?: { mode?: unknown; skipPattern?: unknown };
   /** Removed in Delivery Kit 17 with scheduled ticks. */
   reports?: unknown;
@@ -83,7 +83,6 @@ function defaultConfig(): AppConfig {
     cron: "0,20,40 * * * *",
     gate: ["echo check", "echo test"],
     loadLimit: 24,
-    ci: { requiredNames: ["Test"] },
     deploy: { mode: "cloudflare", skipPattern: "(\\.md$|^art/|^gameplay/)" },
   };
 }
@@ -179,7 +178,7 @@ export class Workspace {
     this.installFakes();
     this.installCoordinationKit();
     this.listApps({ [this.app]: this.repo });
-    // CI reports the default required check green unless a case scripts gh: every delivery
+    // CI reports one green push run unless a case scripts gh: every delivery
     // watches CI before deploying.
     const gh = { default: [{ conclusion: "success", id: 1, name: "Test", status: "completed" }] };
     this.setControl(this.realGit ? { gh, git: { real: true } } : { gh });

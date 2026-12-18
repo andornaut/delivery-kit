@@ -6,22 +6,78 @@ import { describe, expect, it, vi } from "vitest";
 
 import { holdLock } from "../../lib/lock.ts";
 import { fakeExec, makeApp, manualClock, recordingEvents, testContext } from "../../testing/app.ts";
+import { FIXTURE_GITHUB } from "../../testing/fixtures.ts";
 import {
-  type CheckRun,
+  ciDecision,
   ciOutcomeDetail,
+  type CiSource,
   GitHubAuthError,
-  latestRuns,
-  requiredDecision,
-  requiredState,
+  listAll,
+  NO_RUNS_SETTLE_SECONDS,
+  pushRuns,
   resumeStoppedCi,
+  type RunJob,
+  runsState,
   unfinishedCi,
   watchCi,
+  type WatchedRun,
 } from "./ci.ts";
 
 const SHA = "c".repeat(40);
 
-function run(id: number, name: string, status: string, conclusion: string | null): CheckRun {
-  return { conclusion, id, name, status };
+type Row = Record<string, unknown>;
+
+/** One workflow per test run name. */
+const WORKFLOWS = ["Lint", "Test", "Delivery", "Tag", "Pull", "Other", "Fork"];
+
+/** A push workflow run of SHA on main in the fixture repository. */
+function runRow(
+  id: number,
+  name: string,
+  status: string,
+  conclusion: string | null,
+  fields: Row = {},
+): Row {
+  return {
+    conclusion,
+    event: "push",
+    head_branch: "main",
+    head_sha: SHA,
+    id,
+    name,
+    path: `.github/workflows/${name.toLowerCase()}.yml`,
+    repository: { full_name: FIXTURE_GITHUB },
+    run_attempt: 1,
+    status,
+    workflow_id: WORKFLOWS.indexOf(name) + 1,
+    ...fields,
+  };
+}
+
+function job(name: string, conclusion: string | null, status = "completed"): RunJob {
+  return { conclusion, name, status };
+}
+
+/** Each poll's run rows in turn (the last repeats), and the jobs of each `id/attempt`. */
+function source(
+  polls: Row[][],
+  jobs: Record<string, RunJob[]> = {},
+): CiSource & { jobReads: string[]; runReads: () => number } {
+  const jobReads: string[] = [];
+  let runReads = 0;
+  return {
+    jobReads,
+    jobs: (_context, run) => {
+      const key = `${run.id}/${run.attempt}`;
+      jobReads.push(key);
+      return Promise.resolve((jobs[key] ?? []).map((row) => ({ ...row })));
+    },
+    runReads: () => runReads,
+    runs: () => {
+      runReads += 1;
+      return Promise.resolve(polls.length > 1 ? (polls.shift() ?? []) : (polls[0] ?? []));
+    },
+  };
 }
 
 function setup() {
@@ -37,57 +93,75 @@ function setup() {
 }
 
 describe("watchCi", () => {
-  it("succeeds once every required check completes, and records the summary", async () => {
+  it("succeeds once every push run completes with passed or skipped jobs, and records them", async () => {
     const { context, events, status } = setup();
-    const polls = [
-      [run(1, "Lint", "in_progress", null)],
-      [run(1, "Lint", "completed", "success"), run(2, "Test", "completed", "skipped")],
-    ];
-    const result = await watchCi(context, SHA, {
-      checks: () => Promise.resolve(polls.shift() ?? []),
-    });
-    expect(result).toBe("success");
-    expect(status()).toBe("success\n");
-    expect(readFileSync(join(context.paths.ciDir, `${SHA}.json`), "utf8")).toBe(
+    const ci = source(
       [
-        '[{"conclusion": "success", "name": "Lint", "required": true, "status": "completed"},',
-        '{"conclusion": "skipped", "name": "Test", "required": true, "status": "completed"}]\n',
-      ].join(" "),
+        [runRow(1, "Lint", "in_progress", null), runRow(2, "Test", "completed", "success")],
+        [runRow(1, "Lint", "completed", "success"), runRow(2, "Test", "completed", "success")],
+      ],
+      {
+        "1/1": [job("lint", "success")],
+        "2/1": [job("unit", "success"), job("e2e", "skipped")],
+      },
     );
+    expect(await watchCi(context, SHA, { source: ci })).toBe("success");
+    expect(status()).toBe("success\n");
+    // A completed attempt's jobs are read once.
+    expect(ci.jobReads).toEqual(["2/1", "1/1"]);
+    const recorded: unknown = JSON.parse(
+      readFileSync(join(context.paths.ciDir, `${SHA}.json`), "utf8"),
+    );
+    expect(recorded).toEqual([
+      expect.objectContaining({ jobs: [job("lint", "success")], name: "Lint" }),
+      expect.objectContaining({ jobs: [job("unit", "success"), job("e2e", "skipped")] }),
+    ]);
     expect(events.list.map(([kind]) => kind)).toEqual(["ci_pending", "ci_success"]);
   });
 
-  it("stops on the first failed check and on timeout", async () => {
-    const failed = setup();
-    const failing = () => Promise.resolve([run(1, "Lint", "completed", "failure")]);
-    expect(await watchCi(failed.context, SHA, { checks: failing })).toBe("failure");
-    expect(failed.status()).toBe("failure\n");
-    const slow = setup();
-    const pending = () => Promise.resolve([run(1, "Lint", "completed", "success")]);
-    expect(await watchCi(slow.context, SHA, { checks: pending })).toBe("timeout");
-    expect(slow.events.list.at(-1)?.[0]).toBe("ci_timeout");
+  it("fails on a failed job even when its run concluded success, and on a failed run", async () => {
+    const jobFailed = setup();
+    const quiet = source([[runRow(1, "Test", "completed", "success")]], {
+      "1/1": [job("unit", "success"), job("flaky", "failure")],
+    });
+    expect(await watchCi(jobFailed.context, SHA, { source: quiet })).toBe("failure");
+    expect(jobFailed.status()).toBe("failure\n");
+    expect(jobFailed.events.list.at(-1)?.[2]).toContain(
+      "push runs failed: Test / flaky (failure);",
+    );
+    const runFailed = setup();
+    const cancelled = source([
+      [runRow(1, "Lint", "in_progress", null), runRow(2, "Test", "completed", "cancelled")],
+    ]);
+    expect(await watchCi(runFailed.context, SHA, { source: cancelled })).toBe("failure");
+    expect(runFailed.events.list.at(-1)?.[2]).toContain("push runs failed: Test (cancelled);");
   });
 
-  it("decides from the latest run of each required name alone", () => {
-    const required = new Set(["Lint", "Test"]);
-    const decide = (rows: CheckRun[]) =>
-      requiredDecision(requiredState(required, latestRuns(rows)));
-    const lint = run(1, "Lint", "completed", "success");
-    expect(decide([lint])).toBeUndefined();
-    expect(decide([lint, run(2, "Test", "in_progress", null)])).toBeUndefined();
-    expect(decide([lint, run(2, "Test", "completed", "cancelled")])).toBe("failure");
-    expect(decide([lint, run(2, "Test", "completed", "neutral")])).toBe("success");
-    // A job a docs-only change skips passes; a skipped run that is still queued does not decide.
-    expect(decide([lint, run(2, "Test", "completed", "skipped")])).toBe("success");
-    expect(decide([lint, run(2, "Test", "queued", "skipped")])).toBeUndefined();
-    expect(decide([lint, run(2, "Test", "completed", "timed_out")])).toBe("failure");
-    expect(
-      decide([lint, run(2, "Test", "completed", "failure"), run(3, "Test", "queued", null)]),
-    ).toBe(undefined);
-    expect(decide([run(9, "Other", "completed", "failure")])).toBeUndefined();
+  it("passes a commit with no push run only once the settle time has passed", async () => {
+    const { clock, context } = setup();
+    const started = clock.time;
+    const ci = source([[]]);
+    expect(await watchCi(context, SHA, { source: ci })).toBe("success");
+    expect(clock.time - started).toBe(NO_RUNS_SETTLE_SECONDS);
+    expect(ci.runReads()).toBe(NO_RUNS_SETTLE_SECONDS / context.config.ci.pollSeconds + 1);
   });
 
-  it("polls the checks once even when the deadline passes before the first poll", async () => {
+  it("waits for a push run that appears before the settle time passes", async () => {
+    const { context } = setup();
+    const ci = source([[], [runRow(1, "Test", "queued", null)]]);
+    expect(await watchCi(context, SHA, { source: ci })).toBe("timeout");
+    expect(ci.runReads()).toBeGreaterThan(3);
+  });
+
+  it("times out naming the incomplete push runs", async () => {
+    const { context, events } = setup();
+    const ci = source([[runRow(1, "Test", "in_progress", null)]]);
+    expect(await watchCi(context, SHA, { source: ci })).toBe("timeout");
+    expect(events.list.at(-1)?.[0]).toBe("ci_timeout");
+    expect(events.list.at(-1)?.[2]).toContain("(push runs still incomplete: Test (in_progress));");
+  });
+
+  it("polls once even when the deadline passes before the first poll", async () => {
     const { clock, context, status } = setup();
     // The clock crosses the whole deadline between starting the watch and its first poll.
     const now = clock.now;
@@ -96,49 +170,72 @@ describe("watchCi", () => {
       clock.time += context.config.ci.timeoutSeconds;
       return value;
     };
-    let polls = 0;
-    const result = await watchCi(context, SHA, {
-      checks: () => {
-        polls += 1;
-        return Promise.resolve([run(1, "Lint", "completed", "failure")]);
-      },
-    });
-    expect(polls).toBe(1);
-    expect(result).toBe("failure");
+    const ci = source([[runRow(1, "Lint", "completed", "failure")]]);
+    expect(await watchCi(context, SHA, { source: ci })).toBe("failure");
+    expect(ci.runReads()).toBe(1);
     expect(status()).toBe("failure\n");
   });
 
   it("names the last query error in the timeout detail, and only while it is the last", async () => {
     const failing = setup();
-    const notFound = () => Promise.reject(new Error("GitHub API returned 404"));
-    expect(await watchCi(failing.context, SHA, { checks: notFound })).toBe("timeout");
+    const notFound: CiSource = {
+      jobs: () => Promise.resolve([]),
+      runs: () => Promise.reject(new Error("GitHub API returned 404")),
+    };
+    expect(await watchCi(failing.context, SHA, { source: notFound })).toBe("timeout");
     expect(failing.events.list.at(-1)?.[2]).toContain(
-      "(required checks with no run: Lint, Test; still incomplete: none; last query error: " +
-        "Error GitHub API returned 404);",
+      "(no push runs found; last query error: Error GitHub API returned 404);",
     );
     const recovered = setup();
-    const polls: (() => Promise<CheckRun[]>)[] = [
-      () => Promise.reject(new Error("GitHub API returned 403")),
-    ];
-    const checks = () => (polls.shift() ?? (() => Promise.resolve([])))();
-    expect(await watchCi(recovered.context, SHA, { checks })).toBe("timeout");
+    let polls = 0;
+    const flaky: CiSource = {
+      jobs: () => Promise.resolve([]),
+      runs: () => {
+        polls += 1;
+        return polls === 1
+          ? Promise.reject(new Error("GitHub API returned 403"))
+          : Promise.resolve([runRow(1, "Test", "in_progress", null)]);
+      },
+    };
+    expect(await watchCi(recovered.context, SHA, { source: flaky })).toBe("timeout");
     expect(recovered.events.list.at(-1)?.[2]).not.toContain("last query error");
   });
 
-  it("names the GitHub CLI's stderr when a failed query has no HTTP status", async () => {
-    const exec = fakeExec(() => ({
+  it("reads the push runs and jobs through gh, and names gh's stderr on a failed query", async () => {
+    const runs = [
+      runRow(7, "Test", "completed", "success"),
+      runRow(8, "Delivery", "in_progress", null, {
+        path: ".github/workflows/delivery-artifact.yml",
+      }),
+    ];
+    const exec = fakeExec((spec) => {
+      const path = spec.args.at(-1) ?? "";
+      const body = path.includes("/jobs?")
+        ? { jobs: [job("unit", "success")], total_count: 1 }
+        : { total_count: runs.length, workflow_runs: runs };
+      return { status: 0, stderr: "", stdout: JSON.stringify(body) };
+    });
+    const context = testContext(makeApp(), { exec });
+    const offline = fakeExec(() => ({
       status: 1,
       stderr: "error connecting to api.github.com\ncheck your internet connection\n",
       stdout: "",
     }));
     const events = recordingEvents();
-    const context = testContext(makeApp(), { events, exec });
+    const failing = testContext(makeApp(), { events, exec: offline });
     const bin = mkdtempSync(join(tmpdir(), "ci-gh-"));
     try {
       // The fake exec answers for gh; the file only puts gh on PATH.
       writeFileSync(join(bin, "gh"), "", { mode: 0o700 });
       vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
-      expect(await watchCi(context, SHA)).toBe("timeout");
+      // The delivery workflow's own run is left out, so it does not hold the watch.
+      expect(await watchCi(context, SHA)).toBe("success");
+      const api = (path: string) => ["api", "--method", "GET", `repos/${FIXTURE_GITHUB}/${path}`];
+      expect(exec.calls.map((call) => call.args)).toEqual([
+        api(`actions/runs?event=push&head_sha=${SHA}&per_page=100&page=1`),
+        api("actions/runs/7/attempts/1/jobs?per_page=100&page=1"),
+      ]);
+      expect(await watchCi(failing, SHA)).toBe("timeout");
       expect(events.list.at(-1)?.[2]).toContain(
         "last query error: Error GitHub CLI metadata query failed (exit 1): " +
           "error connecting to api.github.com);",
@@ -153,9 +250,12 @@ describe("watchCi", () => {
     const { context, events, status } = setup();
     let polls = 0;
     const result = await watchCi(context, SHA, {
-      checks: () => {
-        polls += 1;
-        return Promise.reject(new GitHubAuthError("the GitHub CLI is not authenticated"));
+      source: {
+        jobs: () => Promise.resolve([]),
+        runs: () => {
+          polls += 1;
+          return Promise.reject(new GitHubAuthError("the GitHub CLI is not authenticated"));
+        },
       },
     });
     expect(result).toBe("unauthenticated");
@@ -183,58 +283,152 @@ describe("watchCi", () => {
     expect(() => unfinishedCi(context.paths)).toThrow(/ENOTDIR/);
   });
 
-  it("resumes a running watch with its original deadline", async () => {
+  it("resumes a running watch with its original deadline and settle time", async () => {
     const { clock, context } = setup();
     mkdirSync(context.paths.ciDir, { recursive: true });
     const status = join(context.paths.ciDir, `${SHA}.status`);
-    writeFileSync(status, "running\n");
-    const started = clock.time - context.config.ci.timeoutSeconds + 120;
-    utimesSync(status, started, started);
+    const running = (age: number): void => {
+      writeFileSync(status, "running\n");
+      utimesSync(status, clock.time - age, clock.time - age);
+    };
+    running(context.config.ci.timeoutSeconds - 120);
     expect(unfinishedCi(context.paths)).toEqual([SHA]);
-    let polls = 0;
-    const result = await watchCi(context, SHA, {
-      checks: () => {
-        polls += 1;
-        return Promise.resolve([]);
-      },
-    });
-    expect(result).toBe("timeout");
-    expect(polls).toBe(2);
+    const pending = source([[runRow(1, "Test", "in_progress", null)]]);
+    expect(await watchCi(context, SHA, { source: pending })).toBe("timeout");
+    expect(pending.runReads()).toBe(2);
+    // The settle time also counts from the original start, here long past.
+    running(600);
+    const none = source([[]]);
+    expect(await watchCi(context, SHA, { source: none })).toBe("success");
+    expect(none.runReads()).toBe(1);
   });
 
   it("returns busy while another watcher holds ci/<sha>.lock", async () => {
     const { context } = setup();
     mkdirSync(context.paths.ciDir, { recursive: true });
     const lock = holdLock(join(context.paths.ciDir, `${SHA}.lock`));
-    expect(await watchCi(context, SHA, { checks: () => Promise.resolve([]) })).toBe("busy");
+    expect(await watchCi(context, SHA, { source: source([[]]) })).toBe("busy");
     lock.release();
+  });
+});
+
+describe("pushRuns", () => {
+  const delivered = { branch: "main", repository: FIXTURE_GITHUB };
+
+  it("keeps the newest run of each push workflow on the delivered branch of the repository", () => {
+    const rows = [
+      runRow(1, "Test", "completed", "failure"),
+      runRow(5, "Test", "completed", "success", { run_attempt: 2 }),
+      runRow(2, "Lint", "in_progress", null, { repository: { full_name: "OWNER/Game" } }),
+      runRow(3, "Delivery", "queued", null, {
+        path: ".github/workflows/delivery-artifact.yml@refs/heads/main",
+      }),
+      runRow(4, "Tag", "queued", null, { head_branch: "delivery-kit-admitted/sha" }),
+      runRow(6, "Pull", "queued", null, { event: "pull_request" }),
+      runRow(9, "Other", "queued", null, { head_sha: "d".repeat(40) }),
+      runRow(10, "Fork", "queued", null, { repository: { full_name: "someone/game" } }),
+    ];
+    expect(pushRuns(delivered, SHA, rows)).toEqual([
+      expect.objectContaining({ id: 2, name: "Lint", status: "in_progress" }),
+      expect.objectContaining({ attempt: 2, conclusion: "success", id: 5, name: "Test" }),
+    ]);
+  });
+
+  it("refuses a malformed run of the commit", () => {
+    expect(() =>
+      pushRuns(delivered, SHA, [runRow(1, "Test", "completed", "success", { workflow_id: 0 })]),
+    ).toThrow("malformed GitHub workflow run");
+  });
+});
+
+describe("ciDecision", () => {
+  function completed(conclusion: string, jobs: RunJob[] = []): WatchedRun {
+    const fields = { attempt: 1, id: 1, path: ".github/workflows/test.yml", workflowId: 1 };
+    return { ...fields, conclusion, jobs, name: "Test", status: "completed" };
+  }
+
+  it("passes success and skipped only, and no run only once settled", () => {
+    const decide = (conclusion: string, jobs: RunJob[] = []) =>
+      ciDecision(false, runsState([completed(conclusion, jobs)]));
+    expect(decide("success", [job("a", "success"), job("b", "skipped")])).toBe("success");
+    expect(decide("skipped")).toBe("success");
+    for (const failed of ["neutral", "cancelled", "timed_out", "failure", "action_required"]) {
+      expect(decide(failed), failed).toBe("failure");
+      expect(decide("success", [job("a", failed)]), failed).toBe("failure");
+    }
+    expect(ciDecision(false, runsState([]))).toBeUndefined();
+    expect(ciDecision(true, runsState([]))).toBe("success");
+  });
+});
+
+describe("listAll", () => {
+  function pages(total: number, sizes: number[]) {
+    const requested: string[] = [];
+    const get = (path: string) => {
+      requested.push(path);
+      const size = sizes.shift() ?? 0;
+      return Promise.resolve({
+        jobs: Array.from({ length: size }, (_, index) => job(`j${index}`, "success")),
+        total_count: total,
+      });
+    };
+    return { get, requested };
+  }
+
+  it("reads every page of a listing", async () => {
+    const { get, requested } = pages(250, [100, 100, 50]);
+    const rows = await listAll(get, "repos/o/r/actions/runs/1/attempts/1/jobs", "jobs");
+    expect(rows).toHaveLength(250);
+    expect(requested.map((path) => path.split("?")[1])).toEqual([
+      "per_page=100&page=1",
+      "per_page=100&page=2",
+      "per_page=100&page=3",
+    ]);
+  });
+
+  it("fails closed on a listing that disagrees with its total or exceeds ten pages", async () => {
+    await expect(listAll(pages(150, [100, 20]).get, "x", "jobs")).rejects.toThrow(
+      "incomplete GitHub jobs listing",
+    );
+    await expect(listAll(pages(1001, [100]).get, "x", "jobs")).rejects.toThrow(
+      "GitHub lists 1001 jobs, more than 1000",
+    );
+    await expect(
+      listAll(() => Promise.resolve({ jobs: "none", total_count: 0 }), "x", "jobs"),
+    ).rejects.toThrow("malformed GitHub jobs listing");
   });
 });
 
 describe("ciOutcomeDetail", () => {
   const SHA_A = "a".repeat(40);
+  const build: WatchedRun = {
+    attempt: 1,
+    conclusion: null,
+    id: 1,
+    name: "Build",
+    path: ".github/workflows/build.yml",
+    status: "in_progress",
+    workflowId: 1,
+  };
   const state = {
-    failed: ["Test (failure)"],
+    failed: ["Test / unit (failure)"],
     incomplete: ["Build (in_progress)"],
-    missing: ["Lint"],
+    runs: [build],
   };
 
-  it("names the result, the failed runs and the timeout's incomplete checks", () => {
+  it("names the result, the failed runs and the timeout's incomplete runs", () => {
     expect(ciOutcomeDetail(600, SHA_A, "success", state)).toBe(
       `CI success for ${SHA_A}; deployment completion is tracked separately.`,
     );
     expect(ciOutcomeDetail(600, SHA_A, "failure", state)).toContain(
-      `CI FAILED for pushed ${SHA_A}: required runs failed: Test (failure); watch stopped on red;`,
+      `CI FAILED for pushed ${SHA_A}: push runs failed: Test / unit (failure); watch stopped on`,
     );
     expect(ciOutcomeDetail(600, SHA_A, "unauthenticated", state)).toContain(
       "GitHub authentication failed; completion not confirmed.",
     );
     expect(ciOutcomeDetail(600, SHA_A, "timeout", state)).toContain(
-      "the watch timed out after 600 seconds (required checks with no run: Lint; still " +
-        "incomplete: Build (in_progress));",
+      "the watch timed out after 600 seconds (push runs still incomplete: Build (in_progress));",
     );
-    expect(
-      ciOutcomeDetail(600, SHA_A, "timeout", { failed: [], incomplete: [], missing: [] }),
-    ).toContain("(required checks with no run: none; still incomplete: none)");
+    expect(ciOutcomeDetail(600, SHA_A, "timeout", runsState([]))).toContain("(no push runs found)");
   });
 });

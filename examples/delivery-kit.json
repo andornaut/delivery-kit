@@ -4,6 +4,5 @@
   "cron": "0 * * * *",
   "gate": ["make typecheck", "make test-smoke"],
   "loadLimit": 24,
-  "ci": { "requiredNames": ["AI attributions", "Changes", "Lint", "Test"] },
   "deploy": { "mode": "cloudflare", "skipPattern": "\\.md$" }
 }

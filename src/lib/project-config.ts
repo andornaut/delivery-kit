@@ -29,8 +29,8 @@ export interface ProjectSettings {
   readonly gate: readonly string[];
   /** Deliveries start only below this one-minute load; 0 holds every delivery. Default 30. */
   readonly loadLimit: number;
+  /** The CI watch settings; the whole section may be omitted. */
   readonly ci: {
-    readonly requiredNames: readonly string[];
     /** Default 60. */
     readonly pollSeconds: number;
     /** Default 1800. */
@@ -51,7 +51,6 @@ const CI_DEFAULTS = { pollSeconds: 60, timeoutSeconds: 1800 } as const;
 
 /** An app ID: lowercase letters, digits and hyphens, 1 to 64 characters. */
 export const APP_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
-const CHECK_NAME_PATTERN = /^[^|]{1,128}$/;
 // An inline assignment of secret-like material in a command, such as `TOKEN=x npm ci`.
 const INLINE_SECRET_PATTERN =
   /(^|\s)[A-Za-z_]*(SECRET|TOKEN|PASSW|API_?KEY|CREDENTIAL)[A-Za-z_]*=/i;
@@ -102,22 +101,17 @@ function checkLoadLimit(issues: Issues, value: unknown): void {
 }
 
 function checkCi(issues: Issues, value: unknown): void {
-  if (
-    !checkObject(
-      issues,
-      "/ci",
-      { optional: ["pollSeconds", "timeoutSeconds"], required: ["requiredNames"] },
-      value,
-    )
-  ) {
-    return;
-  }
-  if (
-    checkArray(issues, "/ci/requiredNames", { nonEmpty: true, unique: true }, value.requiredNames)
-  ) {
-    value.requiredNames.forEach((name, index) =>
-      checkName(issues, `/ci/requiredNames/${index}`, CHECK_NAME_PATTERN, name),
+  const optional = ["pollSeconds", "timeoutSeconds"];
+  // The removed key gets a pointer instead of an unknown-key report.
+  if (isRecord(value) && Object.hasOwn(value, "requiredNames")) {
+    issues.add(
+      "/ci/requiredNames",
+      "removed; every push workflow run on the commit must pass; remove ci.requiredNames",
     );
+    optional.push("requiredNames");
+  }
+  if (!checkObject(issues, "/ci", { optional, required: [] }, value)) {
+    return;
   }
   if (value.pollSeconds !== undefined) {
     checkInteger(issues, "/ci/pollSeconds", { max: 3600, min: 1 }, value.pollSeconds);
@@ -144,7 +138,7 @@ function checkDeploy(issues: Issues, value: unknown): void {
   }
 }
 
-const SECTIONS = ["schema", "app", "cron", "gate", "ci", "deploy"];
+const SECTIONS = ["schema", "app", "cron", "gate", "deploy"];
 
 /** Whether an object value holds any of `keys`. */
 function holds(value: unknown, keys: readonly string[]): boolean {
@@ -173,8 +167,7 @@ const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
   name: () => "removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
   profile: () =>
     `removed in Delivery Kit 17; ci.pollSeconds (${CI_DEFAULTS.pollSeconds}), ci.timeoutSeconds ` +
-    `(${CI_DEFAULTS.timeoutSeconds}) and loadLimit (${MAX_LOAD_LIMIT}) default when omitted, and ` +
-    "ci.requiredNames is required",
+    `(${CI_DEFAULTS.timeoutSeconds}) and loadLimit (${MAX_LOAD_LIMIT}) default when omitted`,
   reports: () => "removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
   resources: (value) =>
     `replaced by top-level loadLimit in Delivery Kit 17${
@@ -187,7 +180,7 @@ const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
 };
 
 function checkShape(issues: Issues, value: unknown): value is Json {
-  const shape = { optional: ["loadLimit"], required: SECTIONS };
+  const shape = { optional: ["ci", "loadLimit"], required: SECTIONS };
   // A removed key gets a pointer instead of an unknown-key report.
   for (const [key, pointer] of Object.entries(REMOVED)) {
     if (isRecord(value) && Object.hasOwn(value, key)) {
@@ -235,7 +228,7 @@ export function validateProjectConfig(
   const settings = value as Json;
   return {
     ...settings,
-    ci: { ...CI_DEFAULTS, ...(settings.ci as Json) },
+    ci: { ...CI_DEFAULTS, ...(settings.ci as Json | undefined) },
     loadLimit: settings.loadLimit ?? MAX_LOAD_LIMIT,
   } as ProjectSettings;
 }

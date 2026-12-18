@@ -3,6 +3,5 @@
   "app": "reports",
   "cron": "0 * * * *",
   "gate": ["make lint", "make test"],
-  "ci": { "requiredNames": ["Test"] },
   "deploy": { "mode": "none" }
 }

@@ -121,24 +121,59 @@ function git() {
   }
 }
 
+/**
+ * A scripted CI run ({id, name, status, conclusion, jobs?}) as a push workflow run of `commit`
+ * on main in `repository`. A run without jobs has one job named after it.
+ */
+function pushRun(repository, commit, run) {
+  return {
+    conclusion: run.conclusion,
+    event: "push",
+    head_branch: "main",
+    head_sha: commit,
+    id: run.id,
+    name: run.name,
+    path: `.github/workflows/${run.name.toLowerCase().replace(/[^a-z0-9]+/gu, "-")}.yml`,
+    repository: { full_name: repository },
+    run_attempt: 1,
+    status: run.status,
+    workflow_id: run.id,
+  };
+}
+
+/** The scripted CI responses: push runs by commit, and each run's jobs. */
+function ciResponse(behaviour, path, query) {
+  const repository = /^repos\/([^/]+\/[^/]+)\//u.exec(path)?.[1] ?? "";
+  if (path === `repos/${repository}/actions/runs`) {
+    const commit = query.get("head_sha") ?? "";
+    const runs = behaviour.checks?.[commit] ?? behaviour.default ?? [];
+    return {
+      total_count: runs.length,
+      workflow_runs: runs.map((run) => pushRun(repository, commit, run)),
+    };
+  }
+  const id = Number(/\/actions\/runs\/(\d+)\/attempts\/1\/jobs$/u.exec(path)?.[1]);
+  const scripted = [...Object.values(behaviour.checks ?? {}), behaviour.default ?? []].flat();
+  const run = scripted.find((candidate) => candidate.id === id);
+  if (run === undefined) return undefined;
+  const jobs = run.jobs ?? [{ conclusion: run.conclusion, name: run.name, status: run.status }];
+  return { jobs, total_count: jobs.length };
+}
+
 function gh() {
   const behaviour = control.gh ?? {};
   log();
   if (behaviour.exitCode) return behaviour.exitCode;
   const endpoint = args.find((arg) => /^\/?repos\//u.test(arg)) ?? "";
-  const path = endpoint.replace(/^\//u, "").split("?")[0];
-  if (path.includes("/actions/")) {
-    const response = readJson(join(dir, "github-actions.json"), {})[path];
-    if (response === undefined) {
-      process.stderr.write(`fake gh: no fixture for ${endpoint}\n`);
-      return 1;
-    }
-    process.stdout.write(JSON.stringify(response) + "\n");
-    return 0;
+  const [path, search] = endpoint.replace(/^\//u, "").split("?");
+  const response =
+    readJson(join(dir, "github-actions.json"), {})[path] ??
+    ciResponse(behaviour, path, new URLSearchParams(search ?? ""));
+  if (response === undefined) {
+    process.stderr.write(`fake gh: no fixture for ${endpoint}\n`);
+    return 1;
   }
-  const commit = /\/commits\/([0-9a-f]{40})\//.exec(path)?.[1] ?? "";
-  const runs = behaviour.checks?.[commit] ?? behaviour.default ?? [];
-  process.stdout.write(JSON.stringify(runs) + "\n");
+  process.stdout.write(JSON.stringify(response) + "\n");
   return 0;
 }
 

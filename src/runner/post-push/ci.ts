@@ -1,24 +1,26 @@
-// Exact-commit CI watch, run as an in-runner task. A replacement runner
-// resumes every watch whose ci/<sha>.status is still running, keeping the original deadline.
-// A watch that timed out or lost GitHub authentication is restarted by the next delivery.
+// Exact-commit CI watch over every push workflow run, run as an in-runner task. A replacement
+// runner resumes every watch whose ci/<sha>.status is still running, keeping the original
+// deadline. A watch that timed out or lost GitHub authentication is restarted by the next delivery.
 import { appendFileSync, readdirSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
 import { firstLine } from "../../lib/coordination.ts";
 import { writeDurable } from "../../lib/durable.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
+import { dumpsJson } from "../../lib/json.ts";
 import { holdLock, LockBusy } from "../../lib/lock.ts";
-import { isoSeconds, SHA_PATTERN } from "../../lib/values.ts";
+import { isoSeconds, isRecord, positiveInteger, SHA_PATTERN } from "../../lib/values.ts";
 import { unfinishedCiWatches } from "../../state/ci.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
+import { DELIVERY_WORKFLOW_PATH } from "./remote-deploy.ts";
 
 type CiResult = "busy" | "failure" | "success" | "timeout" | "unauthenticated";
 
-/** Watch results the next delivery restarts: the checks may still finish or become readable. */
+/** Watch results the next delivery restarts: the runs may still finish or become readable. */
 const RESUMABLE: ReadonlySet<string> = new Set(["timeout", "unauthenticated"]);
 
-/** GitHub refused the check-run query for lack of authentication. */
+/** GitHub refused a workflow query for lack of authentication. */
 export class GitHubAuthError extends Error {
   constructor(message: string) {
     super(message);
@@ -29,16 +31,44 @@ export class GitHubAuthError extends Error {
 /** `gh` exits 4 when a command needs authentication. */
 const GH_AUTH_REQUIRED = 4;
 
-export interface CheckRun {
+/** A commit with no push run passes once this long has passed since its watch started. */
+export const NO_RUNS_SETTLE_SECONDS = 120;
+const PAGE_SIZE = 100;
+/** A listing longer than this many pages fails the query instead of deciding on part of it. */
+const MAX_PAGES = 10;
+/** The only run and job conclusions that pass. */
+const PASSING: ReadonlySet<unknown> = new Set(["skipped", "success"]);
+
+/** The newest run of one push workflow on the watched commit. */
+export interface PushRun {
   readonly id: number;
+  readonly attempt: number;
+  readonly workflowId: number;
+  readonly name: string;
+  readonly path: string;
+  readonly status: string;
+  readonly conclusion: string | null;
+}
+
+/** One job of a run attempt. */
+export interface RunJob {
   readonly name: string;
   readonly status: string;
   readonly conclusion: string | null;
 }
 
-type CheckSource = (context: BusContext, sha: string) => Promise<CheckRun[]>;
+/** A push run with the jobs of its attempt, which are read once the run has completed. */
+export interface WatchedRun extends PushRun {
+  readonly jobs?: readonly RunJob[];
+}
 
-const PASSING = new Set(["neutral", "skipped", "success"]);
+/** Where the watch reads workflow runs and jobs; tests replace it. */
+export interface CiSource {
+  /** Every workflow run GitHub lists for `sha`, unfiltered. */
+  readonly runs: (context: BusContext, sha: string) => Promise<Record<string, unknown>[]>;
+  /** Every job of one run attempt. */
+  readonly jobs: (context: BusContext, run: PushRun) => Promise<Record<string, unknown>[]>;
+}
 
 function onPath(command: string): boolean {
   return (process.env.PATH ?? "").split(delimiter).some((directory) => {
@@ -50,12 +80,11 @@ function onPath(command: string): boolean {
   });
 }
 
-/** Check runs from the existing gh login, or the public API when gh is not installed. */
-const githubChecks: CheckSource = async (context, sha) => {
-  const path = `repos/${context.config.git.github}/commits/${sha}/check-runs?per_page=100`;
+/** One GitHub REST response from the existing gh login, or the public API without gh. */
+async function githubGet(context: BusContext, path: string): Promise<unknown> {
   if (onPath("gh")) {
     const result = await context.exec({
-      args: ["api", path, "--jq", ".check_runs | map({id,name,status,conclusion})"],
+      args: ["api", "--method", "GET", path],
       command: "gh",
       timeoutMs: 25_000,
     });
@@ -71,7 +100,7 @@ const githubChecks: CheckSource = async (context, sha) => {
         `GitHub CLI metadata query failed (${status})${cause === "" ? "" : `: ${cause}`}`,
       );
     }
-    return JSON.parse(result.stdout) as CheckRun[];
+    return JSON.parse(result.stdout) as unknown;
   }
   const response = await fetch(`https://api.github.com/${path}`, {
     headers: { Accept: "application/vnd.github+json", "User-Agent": "delivery-kit" },
@@ -83,94 +112,183 @@ const githubChecks: CheckSource = async (context, sha) => {
   if (!response.ok) {
     throw new Error(`GitHub API returned ${response.status}`);
   }
-  return ((await response.json()) as { check_runs?: CheckRun[] }).check_runs ?? [];
-};
+  return (await response.json()) as unknown;
+}
 
-/** The latest run per name (a rerun supersedes an older check), sorted by name. */
-export function latestRuns(
-  runs: readonly CheckRun[],
-): { name: string; status: string; conclusion: string | null }[] {
-  const latest = new Map<string, CheckRun>();
-  for (const run of runs) {
-    const previous = latest.get(run.name);
-    if (previous === undefined || run.id > previous.id) {
-      latest.set(run.name, run);
+/**
+ * Every row of a paginated GitHub listing. A listing whose pages disagree with its total, or
+ * that is longer than MAX_PAGES pages, throws.
+ */
+export async function listAll(
+  get: (path: string) => Promise<unknown>,
+  path: string,
+  field: "jobs" | "workflow_runs",
+): Promise<Record<string, unknown>[]> {
+  const rows: Record<string, unknown>[] = [];
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const separator = path.includes("?") ? "&" : "?";
+    // Pages are read in order; each depends on the previous total.
+    // eslint-disable-next-line no-await-in-loop
+    const data = await get(`${path}${separator}per_page=${PAGE_SIZE}&page=${page}`);
+    const items = isRecord(data) ? data[field] : undefined;
+    const total = isRecord(data) ? data.total_count : undefined;
+    if (
+      !Array.isArray(items) ||
+      !items.every(isRecord) ||
+      typeof total !== "number" ||
+      !Number.isSafeInteger(total) ||
+      total < 0
+    ) {
+      throw new Error(`malformed GitHub ${field} listing`);
+    }
+    rows.push(...items);
+    if (total > MAX_PAGES * PAGE_SIZE) {
+      throw new Error(`GitHub lists ${total} ${field}, more than ${MAX_PAGES * PAGE_SIZE}`);
+    }
+    if (rows.length >= total || items.length < PAGE_SIZE) {
+      if (rows.length !== total) {
+        throw new Error(`incomplete GitHub ${field} listing`);
+      }
+      return rows;
     }
   }
-  return [...latest.values()]
-    .map(({ conclusion, name, status }) => ({ conclusion, name, status }))
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  throw new Error(`GitHub ${field} listing exceeds ${MAX_PAGES} pages`);
 }
 
-/** The ci/<sha>.json rows: every latest run, each marked whether it is a required check. */
-function encodeRows(required: ReadonlySet<string>, rows: ReturnType<typeof latestRuns>): string {
-  return `[${rows
-    .map((row) =>
-      [
-        `{"conclusion": ${JSON.stringify(row.conclusion)},`,
-        `"name": ${JSON.stringify(row.name)},`,
-        `"required": ${String(required.has(row.name))},`,
-        `"status": ${JSON.stringify(row.status)}}`,
-      ].join(" "),
-    )
-    .join(", ")}]`;
+const githubSource: CiSource = {
+  jobs: (context, run) =>
+    listAll(
+      (path) => githubGet(context, path),
+      `repos/${context.config.git.github}/actions/runs/${run.id}/attempts/${run.attempt}/jobs`,
+      "jobs",
+    ),
+  runs: (context, sha) =>
+    listAll(
+      (path) => githubGet(context, path),
+      `repos/${context.config.git.github}/actions/runs?event=push&head_sha=${sha}`,
+      "workflow_runs",
+    ),
+};
+
+function text(value: unknown): value is string {
+  return typeof value === "string";
 }
 
-/** The required checks by state: no run yet, a run not completed, a completed run that failed. */
-interface RequiredState {
-  readonly missing: readonly string[];
+/**
+ * The newest run of each push workflow on `sha` in `repository`'s delivered branch, sorted by
+ * name then path. The hosted delivery workflow is left out, since it waits on this result.
+ */
+export function pushRuns(
+  delivered: { readonly repository: string; readonly branch: string },
+  sha: string,
+  rows: readonly Record<string, unknown>[],
+): PushRun[] {
+  const slug = delivered.repository.toLowerCase();
+  const newest = new Map<number, PushRun>();
+  for (const row of rows) {
+    const { conclusion, event, head_branch, head_sha, id, name, path, repository, status } = row;
+    if (
+      event !== "push" ||
+      head_sha !== sha ||
+      head_branch !== delivered.branch ||
+      !isRecord(repository) ||
+      !text(repository.full_name) ||
+      repository.full_name.toLowerCase() !== slug ||
+      (text(path) && path.split("@")[0] === DELIVERY_WORKFLOW_PATH)
+    ) {
+      continue;
+    }
+    const { run_attempt: attempt, workflow_id: workflowId } = row;
+    if (
+      !positiveInteger(id) ||
+      !positiveInteger(attempt) ||
+      !positiveInteger(workflowId) ||
+      !text(name) ||
+      !text(path) ||
+      !text(status) ||
+      (conclusion !== null && !text(conclusion))
+    ) {
+      throw new Error("malformed GitHub workflow run");
+    }
+    const previous = newest.get(workflowId);
+    if (previous === undefined || id > previous.id) {
+      newest.set(workflowId, { attempt, conclusion, id, name, path, status, workflowId });
+    }
+  }
+  return [...newest.values()].sort(
+    (a, b) => compareText(a.name, b.name) || compareText(a.path, b.path),
+  );
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** The jobs of one run attempt; a malformed job throws. */
+export function runJobs(rows: readonly Record<string, unknown>[]): RunJob[] {
+  return rows.map(({ conclusion, name, status }) => {
+    if (!text(name) || !text(status) || (conclusion !== null && !text(conclusion))) {
+      throw new Error("malformed GitHub workflow job");
+    }
+    return { conclusion, name, status };
+  });
+}
+
+/** The push runs by state: not completed, and completed but not passed. */
+export interface RunsState {
+  readonly runs: readonly WatchedRun[];
   readonly incomplete: readonly string[];
   readonly failed: readonly string[];
-  /** The error of the last check query when that query failed. */
+  /** The error of the last query when that query failed. */
   readonly queryError?: string;
 }
 
-export function requiredState(
-  required: ReadonlySet<string>,
-  rows: ReturnType<typeof latestRuns>,
-): RequiredState {
-  const byName = new Map(rows.map((row) => [row.name, row]));
-  const missing: string[] = [];
+export function runsState(runs: readonly WatchedRun[]): RunsState {
   const incomplete: string[] = [];
   const failed: string[] = [];
-  for (const name of [...required].sort()) {
-    const row = byName.get(name);
-    if (row === undefined) {
-      missing.push(name);
-    } else if (row.status !== "completed") {
-      incomplete.push(`${name} (${row.status})`);
-    } else if (!PASSING.has(row.conclusion ?? "")) {
-      failed.push(`${name} (${row.conclusion ?? "no conclusion"})`);
+  for (const run of runs) {
+    if (run.status !== "completed") {
+      incomplete.push(`${run.name} (${run.status})`);
+      continue;
+    }
+    if (!PASSING.has(run.conclusion)) {
+      failed.push(`${run.name} (${run.conclusion ?? "no conclusion"})`);
+    }
+    for (const job of run.jobs ?? []) {
+      if (!PASSING.has(job.conclusion)) {
+        failed.push(`${run.name} / ${job.name} (${job.conclusion ?? job.status})`);
+      }
     }
   }
-  return { failed, incomplete, missing };
+  return { failed, incomplete, runs };
+}
+
+/**
+ * Failure once a completed push run or one of its jobs ended other than success or skipped;
+ * success once every push run has completed and passed, or once `settled` with no push run;
+ * otherwise undefined (keep polling).
+ */
+export function ciDecision(settled: boolean, state: RunsState): "failure" | "success" | undefined {
+  if (state.failed.length > 0) {
+    return "failure";
+  }
+  if (state.incomplete.length > 0 || (state.runs.length === 0 && !settled)) {
+    return undefined;
+  }
+  return "success";
 }
 
 function listed(names: readonly string[]): string {
   return names.length === 0 ? "none" : names.join(", ");
 }
 
-/**
- * The timeout diagnosis: which required checks never ran, which are still running and why the
- * last query failed, if it did.
- */
-function timeoutDetail(state: RequiredState): string {
-  const checks = `required checks with no run: ${listed(state.missing)}; still incomplete: ${listed(state.incomplete)}`;
-  return state.queryError === undefined
-    ? checks
-    : `${checks}; last query error: ${state.queryError}`;
-}
-
-/**
- * The result the required checks decide, from the latest run of each name: failure once a
- * required run completed without passing, success once every required run completed and passed,
- * otherwise undefined (keep polling). Runs of other names never decide it.
- */
-export function requiredDecision(state: RequiredState): "failure" | "success" | undefined {
-  if (state.failed.length > 0) {
-    return "failure";
-  }
-  return state.missing.length === 0 && state.incomplete.length === 0 ? "success" : undefined;
+/** The timeout diagnosis: which push runs are still incomplete and why the last query failed. */
+function timeoutDetail(state: RunsState): string {
+  const runs =
+    state.runs.length === 0
+      ? "no push runs found"
+      : `push runs still incomplete: ${listed(state.incomplete)}`;
+  return state.queryError === undefined ? runs : `${runs}; last query error: ${state.queryError}`;
 }
 
 /** The event detail for a finished watch of the pushed `sha`. */
@@ -178,16 +296,16 @@ export function ciOutcomeDetail(
   timeoutSeconds: number,
   sha: string,
   result: Exclude<CiResult, "busy">,
-  state: RequiredState,
+  state: RunsState,
 ): string {
   switch (result) {
     case "success":
       return `CI success for ${sha}; deployment completion is tracked separately.`;
     case "failure":
       return [
-        `CI FAILED for pushed ${sha}: required runs failed: ${listed(state.failed)}; watch`,
-        "stopped on red; deployment state tracked separately; inspect checks and merge a fix on",
-        "main. No automatic CI rerun.",
+        `CI FAILED for pushed ${sha}: push runs failed: ${listed(state.failed)}; watch`,
+        "stopped on red; deployment state tracked separately; inspect the runs and merge a fix",
+        "on main. No automatic CI rerun.",
       ].join(" ");
     case "unauthenticated":
       return [
@@ -207,11 +325,11 @@ export function ciOutcomeDetail(
 
 interface PollResult {
   readonly result: CiResult;
-  readonly state: RequiredState;
+  readonly state: RunsState;
 }
 
 interface WatchOptions {
-  readonly checks?: CheckSource;
+  readonly source?: CiSource;
   readonly signal?: AbortSignal;
 }
 
@@ -226,6 +344,31 @@ function deadlineFor(context: BusContext, sha: string): number {
   return context.clock.now() + timeout;
 }
 
+/** The push runs of `sha` with the jobs of each completed run, cached by run attempt. */
+async function watchedRuns(
+  context: BusContext,
+  source: CiSource,
+  sha: string,
+  jobsByAttempt: Map<string, readonly RunJob[]>,
+): Promise<WatchedRun[]> {
+  const { github, main } = context.config.git;
+  const runs = pushRuns({ branch: main, repository: github }, sha, await source.runs(context, sha));
+  const watched: WatchedRun[] = [];
+  for (const run of runs) {
+    if (run.status !== "completed") {
+      watched.push(run);
+      continue;
+    }
+    const key = `${run.id}/${run.attempt}`;
+    // A completed attempt's jobs are final; read them once.
+    // eslint-disable-next-line no-await-in-loop
+    const jobs = jobsByAttempt.get(key) ?? runJobs(await source.jobs(context, run));
+    jobsByAttempt.set(key, jobs);
+    watched.push({ ...run, jobs });
+  }
+  return watched;
+}
+
 async function poll(
   context: BusContext,
   sha: string,
@@ -236,10 +379,11 @@ async function poll(
   const logFile = join(context.paths.ciDir, `${sha}.log`);
   const say = (line: string): void =>
     appendFileSync(logFile, `${isoSeconds(context.clock.now() * 1000)} ${line}\n`);
-  const required = new Set(ci.requiredNames);
+  const settleAt = deadline - ci.timeoutSeconds + NO_RUNS_SETTLE_SECONDS;
+  const jobsByAttempt = new Map<string, readonly RunJob[]>();
   let last: string | undefined;
-  let state = requiredState(required, []);
-  // Poll at least once: a timeout must report what the checks were, not a deadline that lapsed
+  let state = runsState([]);
+  // Poll at least once: a timeout must report what the runs were, not a deadline that lapsed
   // before the first query.
   let polled = false;
   while ((!polled || context.clock.now() < deadline) && options.signal?.aborted !== true) {
@@ -247,15 +391,15 @@ async function poll(
     try {
       // Sequential polling is the mechanism.
       // eslint-disable-next-line no-await-in-loop
-      const rows = latestRuns(await (options.checks ?? githubChecks)(context, sha));
-      const encoded = encodeRows(required, rows);
+      const runs = await watchedRuns(context, options.source ?? githubSource, sha, jobsByAttempt);
+      const encoded = dumpsJson(runs);
       if (encoded !== last) {
         say(encoded);
         writeDurable(join(context.paths.ciDir, `${sha}.json`), `${encoded}\n`, { mode: 0o644 });
         last = encoded;
       }
-      state = requiredState(required, rows);
-      const decision = requiredDecision(state);
+      state = runsState(runs);
+      const decision = ciDecision(context.clock.now() >= settleAt, state);
       if (decision !== undefined) {
         return { result: decision, state };
       }
@@ -278,7 +422,7 @@ async function poll(
 }
 
 /**
- * Watch the checks of an exact pushed SHA until success, a failed check or the timeout. Returns
+ * Watch the push runs of an exact pushed SHA until success, a failed run or the timeout. Returns
  * "busy" when another watcher holds ci/<sha>.lock or the runner is stopping.
  */
 export async function watchCi(

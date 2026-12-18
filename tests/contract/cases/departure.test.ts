@@ -394,16 +394,25 @@ suite("departure", () => {
       "ci_failure",
     ],
     [
-      "success despite a failed unrequired run",
+      "failure of any push workflow",
       [
         { id: 1, name: "Test", status: "completed", conclusion: "success" },
         { id: 2, name: "Unrelated workflow", status: "completed", conclusion: "failure" },
+      ],
+      "failure",
+      "ci_failure",
+    ],
+    [
+      "success once every push run passed or skipped",
+      [
+        { id: 1, name: "Test", status: "completed", conclusion: "success" },
+        { id: 2, name: "Docs", status: "completed", conclusion: "skipped" },
       ],
       "success",
       "ci_success",
     ],
     [
-      "a timeout while a required run is incomplete",
+      "a timeout while a push run is incomplete",
       [
         { id: 1, name: "Test", status: "in_progress", conclusion: null },
         { id: 2, name: "Unrelated workflow", status: "completed", conclusion: "success" },
@@ -414,13 +423,13 @@ suite("departure", () => {
   ] as const;
 
   contract(
-    "the exact-commit CI watch is decided by the required checks alone",
+    "the exact-commit CI watch waits for every push run to pass",
     async () => {
       for (const [title, runs, status, event] of CI_OUTCOMES) {
         const ws = workspace();
         bus(ws, { github: "fixture/project" });
         ws.config.deploy = { mode: "none", skipPattern: "" };
-        ws.config.ci = { requiredNames: ["Test"], pollSeconds: 1, timeoutSeconds: 1 };
+        ws.config.ci = { pollSeconds: 1, timeoutSeconds: 1 };
         ws.updateControl((c) => (c.gh = { checks: { [SHA]: [...runs] } }));
         impl.offer(ws, ["bus/feature"]);
         const runner = await departOnce(
@@ -431,10 +440,17 @@ suite("departure", () => {
             kinds(ws).includes(event),
         );
         await runner.stop();
-        const exact = ws
+        const paths = ws
           .calls("gh")
-          .every((call) => call.args.some((arg) => arg.includes(`/commits/${SHA}/check-runs`)));
-        expect(exact, title).toBe(true);
+          .map((call) => call.args.find((arg) => arg.startsWith("repos/")) ?? "");
+        expect(
+          paths.every((path) => path.startsWith("repos/fixture/project/actions/runs")),
+          title,
+        ).toBe(true);
+        expect(
+          paths.some((path) => path.includes(`event=push&head_sha=${SHA}`)),
+          title,
+        ).toBe(true);
         expect(ws.calls("gh").length, title).toBeGreaterThan(0);
       }
     },
@@ -445,7 +461,7 @@ suite("departure", () => {
     const ws = workspace();
     bus(ws, { github: "fixture/project" });
     ws.config.deploy = { mode: "none", skipPattern: "" };
-    ws.config.ci = { requiredNames: ["Test"], pollSeconds: 1, timeoutSeconds: 30 };
+    ws.config.ci = { pollSeconds: 1, timeoutSeconds: 30 };
     ws.updateControl(
       (c) =>
         (c.gh = { default: [{ id: 1, name: "Test", status: "in_progress", conclusion: null }] }),

@@ -41,11 +41,10 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   delivery starts only while the one-minute load average is below it, waiting up to 15 minutes
   before it reports `blocked-load` ([Deliveries](runner.md#deliveries), step 4). A `loadLimit` of
   0 is rejected; use `pause` to hold an app's deliveries.
-- `ci`: `requiredNames` (required: a non-empty list of unique check names, each 1 to 128
-  characters without `|`, that must exist and pass for the exact pushed commit), `pollSeconds`
-  (optional, 1 to 3600, default 60) and `timeoutSeconds` (optional, 1 to 86400, default 1800).
-  With a path-filtered workflow, include its classification job (for example `changes`), since a
-  skipped required run counts as passing.
+- `ci` (optional): `pollSeconds` (1 to 3600, default 60) and `timeoutSeconds` (1 to 86400,
+  default 1800) of the CI watch, which waits for every push workflow run on the pushed commit
+  ([Deliveries](runner.md#deliveries)). `requiredNames` is rejected: no check names are
+  configured.
 - `deploy`: `mode` is `cloudflare` or `none`. Cloudflare uses the
   [protected GitHub delivery workflow](cloudflare-delivery.md) on the delivered branch. The
   optional `skipPattern` is a regular expression over the paths changed in the pushed range (the
