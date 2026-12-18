@@ -91,3 +91,4 @@ and the contract suite exercises the installed CLI.
 | dk-0124 | Take start's notify addresses only from the command line                           | [dk-0124.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0124.md) |
 | dk-0125 | Wait for every push run to pass and admit skills and submodules                    | [dk-0125.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0125.md) |
 | dk-0126 | Report a delivery superseded when a later push cancels its runs                    | [dk-0126.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0126.md) |
+| dk-0128 | Default loadLimit to twice the CPU count with no maximum                           | [dk-0128.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0128.md) |
