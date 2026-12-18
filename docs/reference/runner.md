@@ -354,5 +354,4 @@ Two environment variables are test-only overrides for the contract harness, neve
   real wait is at most that long and the clock is re-read after it, so a stepped clock ends the
   sleep promptly.
 - `DELIVERY_KIT_TEST_LOADAVG` is a one-minute load average, a decimal number of at least 0 such as
-  `0.5`, read in place of the host load. A `loadLimit` of 0 still holds every delivery, after the
-  15-minute load wait.
+  `0.5`, read in place of the host load.
