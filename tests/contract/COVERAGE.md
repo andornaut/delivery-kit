@@ -23,7 +23,7 @@ The message cases check:
 Decisions the cases assert:
 
 - CI poll interval: `ci.pollSeconds` must be at least 1; cases poll every second under the test clock.
-- Invalid configuration: `run` exits 1 (`EXIT_INVALID`) for a Delivery Kit 16 `gate` object and `resources.memoryMiB`, which name the command array and the removed container, before any gate; usage errors exit 2.
+- Invalid configuration: `run` exits 1 (`EXIT_INVALID`) for a `gate` object and an unknown `resources` key before any gate; usage errors exit 2.
 - Load limit: `check` and `status` report the effective load limit and its source: twice the CPU count (`DELIVERY_KIT_TEST_CPUS`) as `default` without `loadLimit`, an explicit value above the default as `configured`, and null for both with a `loadLimit` of 0.
 - CLI conventions: `--version --json` prints `{"schema": 1, "version", "distSha256"}` with the sha256 of the built `dist/cli.js`; `status` and `check` report several named apps once each in app ID order and refuse an unlisted one with exit 3; `check` calls no Git command beyond the checkout's Git settings and no `gh`.
 - Control: `pause` without `--reason` exits 2; `resume` prints the desired record.

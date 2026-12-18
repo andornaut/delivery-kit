@@ -18,7 +18,7 @@ function minimal(ws: Workspace): void {
 suite("entry", () => {
   const workspace = workspaces();
 
-  contract("a Delivery Kit 16 gate object rejects runner startup before any gate", async () => {
+  contract("an invalid configuration rejects runner startup before any gate", async () => {
     const ws = workspace();
     minimal(ws);
     ws.config.gate = {
@@ -30,14 +30,8 @@ suite("entry", () => {
     const before = ws.list();
     const result = await execute(runCommand(ws));
     expect(result.code, result.stderr).toBe(EXIT_INVALID);
-    expect(result.stderr).toContain(
-      '/gate: replaced by an array of commands in Delivery Kit 17, such as ["make lint", ' +
-        '"make test"]; image, install and step names are gone',
-    );
-    expect(result.stderr).toContain(
-      "/resources: replaced by top-level loadLimit in Delivery Kit 17; cpus and memoryMiB are " +
-        "removed with the gate container",
-    );
+    expect(result.stderr).toContain("/gate: must be an array");
+    expect(result.stderr).toContain("/resources: unknown key");
     expect(ws.list()).toEqual(before);
     expect(ws.effects()).toEqual([]);
   });

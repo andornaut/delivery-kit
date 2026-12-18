@@ -57,28 +57,12 @@ app and is ignored.
   range that changes only `docs/` paths skips the gate and deployment when no deployment is
   pending ([Deliveries](runner.md#deliveries)).
 
+Any other key is unknown, and `check` reports it as a problem.
+
 Message recipients are `--notify` options of `run` and `start`
 ([Message recipients](commands.md#message-recipients)). Event details use the display name that
 Coordination Kit `role list` reports for the app (`apps.<id>.name` in `coordination-kit.json`,
 the app ID by default).
-
-### Rejected keys
-
-`check` reports an unknown key as a problem. These keys are rejected with a pointer to the setting
-to use:
-
-| Key                  | Use instead                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------ |
-| `app`                | None: `role list` names the app whose path holds the file                            |
-| `name`               | `apps.<id>.name` in Coordination Kit                                                 |
-| `git`                | The checkout's [Git settings](#git-settings)                                         |
-| `profile`            | The defaults of `ci.pollSeconds`, `ci.timeoutSeconds` and `loadLimit`                |
-| `reports`            | `status`                                                                             |
-| `schedule`           | `cron`; the problem gives the expression equivalent to `schedule.minutes`            |
-| `resources`          | `loadLimit`; the gate commands provide any isolation that `cpus` and `memoryMiB` set |
-| `ci.requiredNames`   | None: every push workflow run on the commit must pass                                |
-| `gate` as an object  | A list of commands                                                                   |
-| `deploy.mode` `none` | No `deploy` key                                                                      |
 
 ### Git settings
 

@@ -81,15 +81,7 @@ function checkCron(issues: Issues, value: unknown): void {
   }
 }
 
-const GATE_POINTER =
-  'replaced by an array of commands in Delivery Kit 17, such as ["make lint", "make test"]; ' +
-  "image, install and step names are gone";
-
 function checkGate(issues: Issues, value: unknown): void {
-  if (isRecord(value)) {
-    issues.add("/gate", GATE_POINTER);
-    return;
-  }
   if (checkNonEmptyArray(issues, "/gate", value)) {
     value.forEach((command, index) => checkCommand(issues, `/gate/${index}`, command));
   }
@@ -102,16 +94,14 @@ function checkLoadLimit(issues: Issues, value: unknown): void {
 }
 
 function checkCi(issues: Issues, value: unknown): void {
-  const optional = ["pollSeconds", "timeoutSeconds"];
-  // The removed key gets a pointer instead of an unknown-key report.
-  if (isRecord(value) && Object.hasOwn(value, "requiredNames")) {
-    issues.add(
-      "/ci/requiredNames",
-      "removed; every push workflow run on the commit must pass; remove ci.requiredNames",
-    );
-    optional.push("requiredNames");
-  }
-  if (!checkObject(issues, "/ci", { optional, required: [] }, value)) {
+  if (
+    !checkObject(
+      issues,
+      "/ci",
+      { optional: ["pollSeconds", "timeoutSeconds"], required: [] },
+      value,
+    )
+  ) {
     return;
   }
   if (value.pollSeconds !== undefined) {
@@ -126,11 +116,7 @@ function checkDeploy(issues: Issues, value: unknown): void {
   if (!checkObject(issues, "/deploy", { optional: ["skipPattern"], required: ["mode"] }, value)) {
     return;
   }
-  if (value.mode === "none") {
-    issues.add("/deploy/mode", '"none" is refused; remove deploy for no deployment');
-  } else {
-    checkEnum(issues, "/deploy/mode", ["cloudflare"], value.mode);
-  }
+  checkEnum(issues, "/deploy/mode", ["cloudflare"], value.mode);
   if (
     value.skipPattern !== undefined &&
     checkString(issues, "/deploy/skipPattern", null, value.skipPattern)
@@ -145,57 +131,8 @@ function checkDeploy(issues: Issues, value: unknown): void {
 
 const SECTIONS = ["schema", "cron", "gate"];
 
-/** Whether an object value holds any of `keys`. */
-function holds(value: unknown, keys: readonly string[]): boolean {
-  return isRecord(value) && keys.some((key) => Object.hasOwn(value, key));
-}
-
-/** The cron expression equivalent to a removed `minutes` or `departures` list, as a hint. */
-function cronHint(value: unknown): string {
-  if (!holds(value, ["departures", "minutes"])) {
-    return "";
-  }
-  const record = value as Json;
-  const minutes = record.minutes ?? record.departures;
-  const valid =
-    Array.isArray(minutes) &&
-    minutes.length > 0 &&
-    minutes.every((minute) => typeof minute === "string" && /^[0-5][0-9]$/u.test(minute));
-  const list = valid ? (minutes as string[]) : ["00"];
-  const cron = `${list.map(Number).join(",")} * * * *`;
-  return `; ${JSON.stringify(list)} becomes ${JSON.stringify(cron)}`;
-}
-
-/** Refused top-level keys, with the pointer each refused value gets. */
-const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
-  app: () =>
-    "refused; Delivery Kit takes the app from Coordination Kit role list by the directory " +
-    "holding this file",
-  git: () => "removed in Delivery Kit 17; derived from the checkout's Git remote",
-  name: () => "removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
-  profile: () =>
-    `removed in Delivery Kit 17; ci.pollSeconds (${CI_DEFAULTS.pollSeconds}), ci.timeoutSeconds ` +
-    `(${CI_DEFAULTS.timeoutSeconds}) and loadLimit (twice the CPU count) default when omitted`,
-  reports: () => "removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
-  resources: (value) =>
-    `replaced by top-level loadLimit in Delivery Kit 17${
-      holds(value, ["cpus", "memoryMiB"])
-        ? "; cpus and memoryMiB are removed with the gate container, and the gate commands provide " +
-          "any isolation"
-        : ""
-    }`,
-  schedule: (value) => `replaced by top-level cron in Delivery Kit 17${cronHint(value)}`,
-};
-
 function checkShape(issues: Issues, value: unknown): value is Json {
   const shape = { optional: ["ci", "deploy", "loadLimit"], required: SECTIONS };
-  // A refused key gets a pointer instead of an unknown-key report.
-  for (const [key, pointer] of Object.entries(REMOVED)) {
-    if (isRecord(value) && Object.hasOwn(value, key)) {
-      issues.add(`/${key}`, pointer(value[key]));
-      shape.optional.push(key);
-    }
-  }
   if (!checkObject(issues, "", shape, value)) {
     return false;
   }
