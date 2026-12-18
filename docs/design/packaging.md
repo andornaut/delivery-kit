@@ -86,3 +86,5 @@ Reference: [libraries](../reference/libraries.md), [install](../guides/getting-s
 | dk-0122 | Simplify app configuration for Delivery Kit 17                        | [dk-0122.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0122.md) |
 | dk-0127 | Align the documentation with the stack layout                         | [dk-0127.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0127.md) |
 | dk-0129 | Make deploy optional and take the app from Coordination Kit           | [dk-0129.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0129.md) |
+| dk-0130 | Adopt the shared CLI conventions without breaking callers             | [dk-0130.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0130.md) |
+| dk-0131 | Move runner commands under a noun and align the output contract       | [dk-0131.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0131.md) |
