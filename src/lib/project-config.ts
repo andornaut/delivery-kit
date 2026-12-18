@@ -169,8 +169,9 @@ const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
   git: () => "removed in Delivery Kit 17; derived from the checkout's Git remote",
   name: () => "removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
   profile: () =>
-    "removed in Delivery Kit 17; ci.pollSeconds (60), ci.timeoutSeconds (1800) and loadLimit (30) " +
-    "default when omitted, and ci.requiredNames is required",
+    `removed in Delivery Kit 17; ci.pollSeconds (${CI_DEFAULTS.pollSeconds}), ci.timeoutSeconds ` +
+    `(${CI_DEFAULTS.timeoutSeconds}) and loadLimit (${MAX_LOAD_LIMIT}) default when omitted, and ` +
+    "ci.requiredNames is required",
   reports: () => "removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
   resources: (value) =>
     `replaced by top-level loadLimit in Delivery Kit 17${
