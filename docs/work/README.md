@@ -11,7 +11,7 @@ request ID or return to the [documentation index](../README.md).
 | `title`      | A short imperative title.                                                |
 | `status`     | `proposed`, `approved`, `declined`, `done`, `cancelled` or `superseded`. |
 | `approved`   | A short approval reference, such as `user, 2026-11-18`.                  |
-| `design`     | The design area in `docs/design/`.                                       |
+| `owner`      | The owning role, `delivery-kit`.                                         |
 | `related`    | A list of related work IDs.                                              |
 | `supersedes` | The ID of the item this one replaces; omitted otherwise.                 |
 
