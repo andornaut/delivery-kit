@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect } from "vitest";
 
 import { execute, impl, type Resident, startRunner } from "../lib/adapter.ts";
-import { contract, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
+import { contract, EXIT_INVALID, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
 import { hold } from "../lib/locks.ts";
 import { at } from "../lib/time.ts";
 import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
@@ -22,6 +22,8 @@ interface Report {
   outbox_parked: number | null;
   outbox_pending: number | null;
   queued_branches: number;
+  load_limit: number | null;
+  load_limit_source: string | null;
   control: {
     desired_state: string;
     desired_status: string;
@@ -90,6 +92,28 @@ suite("status", () => {
       });
     },
   );
+
+  contract("check and status report the effective load limit and its source", async () => {
+    const ws = workspace();
+    quiet(ws);
+    ws.hostCpus = 6;
+    const limits = async () => {
+      const checked = await execute(impl.check(ws));
+      const app = (JSON.parse(checked.stdout) as { apps: Record<string, unknown>[] }).apps[0]!;
+      const reported = await report(ws);
+      return {
+        check: [checked.code, app.loadLimit, app.loadLimitSource],
+        status: [reported.load_limit, reported.load_limit_source],
+      };
+    };
+    delete ws.config.loadLimit;
+    expect(await limits()).toEqual({ check: [0, 12, "default"], status: [12, "default"] });
+    ws.config.loadLimit = 48;
+    expect(await limits()).toEqual({ check: [0, 48, "configured"], status: [48, "configured"] });
+    ws.config.loadLimit = 0;
+    expect(await limits()).toEqual({ check: [EXIT_INVALID, null, null], status: [null, null] });
+    expect(ws.effects()).toEqual([]);
+  });
 
   contract("a stale record with a free lock is not running and idle", async () => {
     const ws = workspace();

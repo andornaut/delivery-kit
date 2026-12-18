@@ -36,10 +36,13 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   (for example a Make target that runs the app's own container). A command that assigns a
   secret-like variable inline (for example `TOKEN=x npm ci`) is rejected. Keep full lint, tests
   and the protected build in hosted CI when the local gate is a subset.
-- `loadLimit` (optional, default 30): a number above 0 and at most 30 that controls admission. A
-  delivery starts only while the one-minute load average is below it, waiting up to 15 minutes
-  before it reports `blocked-load` ([Deliveries](runner.md#deliveries), step 4). A `loadLimit` of
-  0 is rejected; use `pause` to hold an app's deliveries.
+- `loadLimit` (optional): a number above 0, with no maximum, that controls admission. A delivery
+  starts only while the one-minute load average is below it, waiting up to 15 minutes before it
+  reports `blocked-load` ([Deliveries](runner.md#deliveries), step 4). Without it, the limit is
+  twice the machine's CPU count (`os.availableParallelism()`), read when the runner loads the
+  configuration. `check` and `status` report the effective limit and whether it is `configured`
+  or the `default`. A `loadLimit` of 0 or below is rejected; use `pause` to hold an app's
+  deliveries.
 - `ci` (optional): `pollSeconds` (1 to 3600, default 60) and `timeoutSeconds` (1 to 86400,
   default 1800) of the CI watch, which waits for every push workflow run on the pushed commit
   ([Deliveries](runner.md#deliveries)). No check names are configured.

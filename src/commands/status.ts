@@ -2,10 +2,11 @@
 import { kitStateDir } from "../lib/app.ts";
 import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
+import { cpuCount } from "../lib/overrides.ts";
 import { busPaths } from "../state/paths.ts";
 import { appReport, rootRunnerReport } from "../status/root.ts";
 import {
-  configProblems,
+  appConfig,
   parseAndOpen,
   resolutionFailure,
   runningToolRoot,
@@ -24,8 +25,9 @@ export const status: Handler = (io, root, args) => {
   } catch (error) {
     return resolutionFailure(io, app, error);
   }
+  const cpus = cpuCount(io.env);
   const report = (location: (typeof selected)[number]) =>
-    appReport({ location, problems: configProblems(location) });
+    appReport({ ...appConfig(cpus, location), location });
   const apps = selected.map(report);
   // The runner is idle only when every delivery app is, whichever app is selected.
   const all = app === undefined ? apps : selectedApps(listing, undefined).map(report);

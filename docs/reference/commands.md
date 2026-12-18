@@ -51,9 +51,11 @@ that its `app` field equals the listed app ID and that the checkout supplies its
 [Git settings](configuration.md#git-settings). It also compares Delivery Kit reusable workflow and action calls within
 each checkout's `.github/workflows/` to the running package's `SOURCE_COMMIT`. Use the same
 full commit SHA in each hosted call. It prints
-`{"schema": 1, "apps", "ok", "problems"}`. Each `apps[]` entry is `{appId, config, problems}`
-with the absolute `config` path. The top-level `problems` holds root problems: one for each set
-of apps whose schedules share a minute of the week on some date, naming the first shared minute and
+`{"schema": 1, "apps", "ok", "problems"}`. Each `apps[]` entry is
+`{appId, config, loadLimit, loadLimitSource, problems}` with the absolute `config` path, the
+effective [`loadLimit`](configuration.md#app-delivery-kitjson) and its source, `configured` or
+`default`; both are null when the configuration does not load. The top-level `problems` holds
+root problems: one for each set of apps whose schedules share a minute of the week on some date, naming the first shared minute and
 the count, such as `schedule minute Mon 09:00 of the week is used by A, B (5 shared minutes of
 the week)`, and one when the root lists no delivery apps. With `APP`, it holds only those
 involving `APP`. Each problem is text and is repeated on stderr prefixed `delivery-kit:`. It
@@ -163,19 +165,20 @@ deployment receipt at the reported path before replacing the runner.
 
 Each `apps[]` entry of `status` reports one app from its bus:
 
-| Field                                          | Content                                                                                                                                               |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appId`, `config`, `repo`, `state`             | The app ID, the absolute `delivery-kit.json` path, the checkout from `role list` and the app's bus directory.                                         |
-| `problems`                                     | Configuration problems, as text.                                                                                                                      |
-| `status`, `runner_lock_held`, `loop_lock_held` | `running` or `not running`, and whether the app runner holds each bus lock.                                                                           |
-| `identity`, `identity_status`                  | Null or only the app runner PID, and `current`, `unattested`, `stale`, `absent` or `unreadable`.                                                      |
-| `config_status`                                | `loaded`, `changed`, `unknown` or null, described below.                                                                                              |
-| `control`                                      | Desired and observed delivery control ([State](state.md#desired-and-observed-delivery-control)).                                                      |
-| `delivery`                                     | CI and deployment for the last push ([Recent delivery status](runner.md#recent-delivery-status)).                                                     |
-| `gate_failed`                                  | The commit SHAs in `gate-failed/`.                                                                                                                    |
-| `outbox_pending`, `outbox_parked`              | [Messages](runner.md#delivery-messages) waiting to be sent, and messages Coordination Kit refused for good in `outbox/parked/`; null when unreadable. |
-| `idle`, `idle_blockers`                        | True when `idle_blockers`, listed below, is empty.                                                                                                    |
-| `deployment_receipt_blockers`                  | The deployment receipt entries of `idle_blockers`.                                                                                                    |
+| Field                                          | Content                                                                                                                                                                              |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `appId`, `config`, `repo`, `state`             | The app ID, the absolute `delivery-kit.json` path, the checkout from `role list` and the app's bus directory.                                                                        |
+| `problems`                                     | Configuration problems, as text.                                                                                                                                                     |
+| `load_limit`, `load_limit_source`              | The effective [`loadLimit`](configuration.md#app-delivery-kitjson) of `delivery-kit.json` on this machine, and `configured` or `default`; null when the configuration does not load. |
+| `status`, `runner_lock_held`, `loop_lock_held` | `running` or `not running`, and whether the app runner holds each bus lock.                                                                                                          |
+| `identity`, `identity_status`                  | Null or only the app runner PID, and `current`, `unattested`, `stale`, `absent` or `unreadable`.                                                                                     |
+| `config_status`                                | `loaded`, `changed`, `unknown` or null, described below.                                                                                                                             |
+| `control`                                      | Desired and observed delivery control ([State](state.md#desired-and-observed-delivery-control)).                                                                                     |
+| `delivery`                                     | CI and deployment for the last push ([Recent delivery status](runner.md#recent-delivery-status)).                                                                                    |
+| `gate_failed`                                  | The commit SHAs in `gate-failed/`.                                                                                                                                                   |
+| `outbox_pending`, `outbox_parked`              | [Messages](runner.md#delivery-messages) waiting to be sent, and messages Coordination Kit refused for good in `outbox/parked/`; null when unreadable.                                |
+| `idle`, `idle_blockers`                        | True when `idle_blockers`, listed below, is empty.                                                                                                                                   |
+| `deployment_receipt_blockers`                  | The deployment receipt entries of `idle_blockers`.                                                                                                                                   |
 
 `identity_status` is `current` when `runner.lock` is held with the identity record's token,
 `unattested` when it is held with another token and `stale` when it is free. Use it and the lock

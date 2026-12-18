@@ -364,8 +364,9 @@ GitHub Actions builds the deployment artifact.
 
 ## Test overrides
 
-Two environment variables are test-only overrides for the contract harness, never configuration.
-`run` honours them. An invalid value stops the command.
+Three environment variables are test-only overrides for the contract harness, never configuration.
+`run` honours them, and `check` and `status` also honour `DELIVERY_KIT_TEST_CPUS`. An invalid
+value stops the command.
 
 - `DELIVERY_KIT_TEST_CLOCK` names a JSON file `{epoch, realStartMs, speed, maxRealSleep?}`.
   Virtual time is `epoch` plus the sum of a `clock-offsets` file beside it (one number per line)
@@ -375,3 +376,5 @@ Two environment variables are test-only overrides for the contract harness, neve
   sleep promptly.
 - `DELIVERY_KIT_TEST_LOADAVG` is a one-minute load average, a decimal number of at least 0 such as
   `0.5`, read in place of the host load.
+- `DELIVERY_KIT_TEST_CPUS` is a CPU count, a positive integer such as `4`, read in place of the
+  host's for the default `loadLimit`.

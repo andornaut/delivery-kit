@@ -5,6 +5,7 @@
 // and leaves the other apps running; once no app runner is left, the root runner stops too. The
 // app set is read once, at startup.
 import { realpathSync } from "node:fs";
+import { availableParallelism } from "node:os";
 
 import { VERSION } from "../compatibility.ts";
 import { type AppLocation, type DeliveryApp, loadApp } from "../lib/app.ts";
@@ -39,6 +40,11 @@ interface RootOptions {
   readonly log?: (line: string) => void;
   /** The `--notify` addresses, recorded in runner.json. */
   readonly notify?: readonly string[];
+  /**
+   * The CPU count an omitted loadLimit doubles, read when the apps load; defaults to
+   * os.availableParallelism().
+   */
+  readonly cpus?: () => number;
 }
 
 /** Each app runner's context, built from its loaded configuration. */
@@ -99,10 +105,11 @@ export async function runRoot(
       }
     }
     const failures: { id: string; error: unknown }[] = [];
+    const cpus = (options.cpus ?? availableParallelism)();
     const running = apps.flatMap((location) => {
       let loadedApp: ReturnType<typeof loadApp>;
       try {
-        loadedApp = loadApp(location);
+        loadedApp = loadApp(cpus, location);
       } catch (error) {
         log(`bus: ${location.id}: not started: ${errorMessage(error)}`);
         failures.push({ error, id: location.id });

@@ -8,6 +8,9 @@ import { join } from "node:path";
 import { CONFIG_FILE, type DeliveryApp, kitStateDir, loadApp } from "../lib/app.ts";
 import { installFakeCoordinationKit } from "./coordination.ts";
 
+/** The CPU count fixtures load configurations with, in place of the host's. */
+export const FIXTURE_CPUS = 4;
+
 /** The fixture apps by ID, with the display names their Coordination Kit reports. */
 export const FIXTURE_APPS = { "archies-dog-walks": "Archie", "chibis-way-home": "Chibi" } as const;
 export type FixtureApp = keyof typeof FIXTURE_APPS;
@@ -80,8 +83,13 @@ export function fixtureApp(
   app: FixtureApp = "archies-dog-walks",
 ): DeliveryApp {
   const state = join(kitStateDir({ root }), "apps", app, "bus");
-  return loadApp({ config: join(repo, CONFIG_FILE), id: app, name: FIXTURE_APPS[app], repo, state })
-    .app;
+  return loadApp(FIXTURE_CPUS, {
+    config: join(repo, CONFIG_FILE),
+    id: app,
+    name: FIXTURE_APPS[app],
+    repo,
+    state,
+  }).app;
 }
 
 export function writeFixtureJson(path: string, value: unknown): void {

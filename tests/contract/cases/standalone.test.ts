@@ -75,7 +75,15 @@ suite("apps", () => {
     const check = await execute(impl.check(ws));
     expect(check.code, check.stderr).toBe(0);
     expect(JSON.parse(check.stdout)).toEqual({
-      apps: [{ appId: "catalog", config: join(ws.repo, "delivery-kit.json"), problems: [] }],
+      apps: [
+        {
+          appId: "catalog",
+          config: join(ws.repo, "delivery-kit.json"),
+          loadLimit: 24,
+          loadLimitSource: "configured",
+          problems: [],
+        },
+      ],
       ok: true,
       problems: [],
       schema: 1,

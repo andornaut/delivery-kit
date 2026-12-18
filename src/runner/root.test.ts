@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import type { AppLocation } from "../lib/app.ts";
+import type { ProjectConfig } from "../lib/project-config.ts";
 import { readDeliveryControl } from "../state/control.ts";
 import { busPaths } from "../state/paths.ts";
 import { receiptStem } from "../state/request-receipts.ts";
@@ -97,6 +98,37 @@ it("stops with every app's cause once no app runner is left", async () => {
     new RootStopped([]),
   );
   expect(lockHeld(paths.runnerLock)).toBe(false);
+});
+
+it("loads an app without loadLimit with twice the CPU count it reads at load", async () => {
+  const test = makeApp((config) => {
+    delete (config as Record<string, unknown>).loadLimit;
+  });
+  const paths = busPaths(join(test.root, ".delivery-kit"));
+  const cliPath = join(test.base, "cli.js");
+  writeFileSync(cliPath, "loaded build");
+  const location: AppLocation = {
+    config: test.app.configFile,
+    id: test.app.id,
+    name: test.app.name,
+    repo: test.repo,
+    state: test.app.busDir,
+  };
+  const loaded: ProjectConfig[] = [];
+  const controller = new AbortController();
+  const running = runRoot(
+    { cliPath, cpus: () => 3, log: () => undefined, signal: controller.signal },
+    paths,
+    [location],
+    (_app, config) => {
+      loaded.push(config);
+      return testContext(test);
+    },
+  );
+  await until(() => lockHeld(busPaths(test.app.busDir).loopLock));
+  controller.abort();
+  await running;
+  expect(loaded).toMatchObject([{ loadLimit: 6, loadLimitSource: "default" }]);
 });
 
 // CLEANUP (added 2026-12-17): remove once every Delivery Kit root has started an 18.x runner, which

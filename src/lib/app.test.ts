@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { initCheckout, projectConfig } from "../testing/fixtures.ts";
+import { FIXTURE_CPUS, initCheckout, projectConfig } from "../testing/fixtures.ts";
 import { deliveryApps, kitStateDir, loadApp, namedApp } from "./app.ts";
 import { CoordinationRefusal } from "./coordination.ts";
 
@@ -76,11 +76,11 @@ describe("delivery apps", () => {
 
   it("load only a delivery-kit.json whose app is the listed app, named as listed", () => {
     const listed = listing();
-    expect(loadApp(namedApp(listed, "archies-dog-walks"))).toMatchObject({
+    expect(loadApp(FIXTURE_CPUS, namedApp(listed, "archies-dog-walks"))).toMatchObject({
       app: { id: "archies-dog-walks", name: "Archie Listed" },
       config: { git: { github: "owner/game", main: "main", remote: "origin" } },
     });
-    expect(() => loadApp(namedApp(listed, "zeta"))).toThrow(
+    expect(() => loadApp(FIXTURE_CPUS, namedApp(listed, "zeta"))).toThrow(
       "/app: is archies-dog-walks, not the listed app zeta",
     );
   });

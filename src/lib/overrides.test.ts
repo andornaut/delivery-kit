@@ -1,10 +1,10 @@
 import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { testClock, testLoad, testOptions } from "./overrides.ts";
+import { cpuCount, testClock, testCpuCount, testLoad, testOptions } from "./overrides.ts";
 
 describe("DELIVERY_KIT_TEST_CLOCK", () => {
   it("reads epoch, offsets and scaled wall time, and shortens sleeps by the speed", async () => {
@@ -45,6 +45,17 @@ describe("DELIVERY_KIT_TEST_LOADAVG", () => {
     expect(testOptions({ DELIVERY_KIT_TEST_LOADAVG: "0.5" }).loadAverage?.()).toBe(0.5);
     for (const value of ["-1", "abc", "1e3", "NaN"]) {
       expect(() => testLoad({ DELIVERY_KIT_TEST_LOADAVG: value })).toThrow("decimal number");
+    }
+  });
+});
+
+describe("DELIVERY_KIT_TEST_CPUS", () => {
+  it("replaces the host CPU count with a positive integer and rejects anything else", () => {
+    expect(testCpuCount({})).toBeUndefined();
+    expect(cpuCount({ DELIVERY_KIT_TEST_CPUS: "16" })).toBe(16);
+    expect(cpuCount({})).toBe(availableParallelism());
+    for (const value of ["0", "-2", "1.5", "abc"]) {
+      expect(() => testCpuCount({ DELIVERY_KIT_TEST_CPUS: value })).toThrow("positive integer");
     }
   });
 });

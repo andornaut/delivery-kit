@@ -17,6 +17,7 @@ import {
 import { isRecord } from "./values.ts";
 
 type DeployMode = "cloudflare" | "none";
+export type LoadLimitSource = "configured" | "default";
 
 /** The settings delivery-kit.json holds. */
 export interface ProjectSettings {
@@ -27,8 +28,13 @@ export interface ProjectSettings {
   readonly cron: string;
   /** The gate commands, each run in order with `sh -c` in the exact-commit worktree. */
   readonly gate: readonly string[];
-  /** Deliveries start only below this one-minute load; 0 holds every delivery. Default 30. */
+  /**
+   * Deliveries start only below this one-minute load: the configured value, or twice the CPU
+   * count when delivery-kit.json omits it.
+   */
   readonly loadLimit: number;
+  /** Whether `loadLimit` is set in delivery-kit.json (`configured`) or derived (`default`). */
+  readonly loadLimitSource: LoadLimitSource;
   /** The CI watch settings; the whole section may be omitted. */
   readonly ci: {
     /** Default 60. */
@@ -44,8 +50,11 @@ export interface ProjectConfig extends ProjectSettings {
   readonly git: GitSettings;
 }
 
-/** The highest one-minute load limit, and the default. */
-const MAX_LOAD_LIMIT = 30;
+/** The one-minute load limit of an app that omits `loadLimit`: twice the CPU count. */
+function defaultLoadLimit(cpuCount: number): number {
+  return 2 * cpuCount;
+}
+
 /** The CI watch settings an app may omit. */
 const CI_DEFAULTS = { pollSeconds: 60, timeoutSeconds: 1800 } as const;
 
@@ -89,14 +98,8 @@ function checkGate(issues: Issues, value: unknown): void {
 }
 
 function checkLoadLimit(issues: Issues, value: unknown): void {
-  if (
-    value !== undefined &&
-    (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > MAX_LOAD_LIMIT)
-  ) {
-    issues.add(
-      "/loadLimit",
-      `must be a number above 0 and at most ${MAX_LOAD_LIMIT}; use pause to hold deliveries`,
-    );
+  if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value <= 0)) {
+    issues.add("/loadLimit", "must be a number above 0; use pause to hold deliveries");
   }
 }
 
@@ -167,7 +170,7 @@ const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
   name: () => "removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
   profile: () =>
     `removed in Delivery Kit 17; ci.pollSeconds (${CI_DEFAULTS.pollSeconds}), ci.timeoutSeconds ` +
-    `(${CI_DEFAULTS.timeoutSeconds}) and loadLimit (${MAX_LOAD_LIMIT}) default when omitted`,
+    `(${CI_DEFAULTS.timeoutSeconds}) and loadLimit (twice the CPU count) default when omitted`,
   reports: () => "removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
   resources: (value) =>
     `replaced by top-level loadLimit in Delivery Kit 17${
@@ -197,8 +200,12 @@ function checkShape(issues: Issues, value: unknown): value is Json {
   return true;
 }
 
-/** Validate every section of the delivery configuration. */
+/**
+ * Validate every section of the delivery configuration. An omitted `loadLimit` becomes twice
+ * `cpuCount`.
+ */
 export function validateProjectConfig(
+  cpuCount: number,
   value: unknown,
   subject = "delivery-kit.json",
 ): ProjectSettings {
@@ -226,13 +233,15 @@ export function validateProjectConfig(
   }
   issues.throwIfAny(subject);
   const settings = value as Json;
+  const configured = settings.loadLimit as number | undefined;
   return {
     ...settings,
     ci: { ...CI_DEFAULTS, ...(settings.ci as Json | undefined) },
-    loadLimit: settings.loadLimit ?? MAX_LOAD_LIMIT,
+    loadLimit: configured ?? defaultLoadLimit(cpuCount),
+    loadLimitSource: configured === undefined ? "default" : "configured",
   } as ProjectSettings;
 }
 
-export function loadProjectConfig(path: string): ProjectSettings {
-  return validateProjectConfig(readJson(path), path);
+export function loadProjectConfig(cpuCount: number, path: string): ProjectSettings {
+  return validateProjectConfig(cpuCount, readJson(path), path);
 }

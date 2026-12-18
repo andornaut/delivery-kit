@@ -94,14 +94,18 @@ export function appMismatch(location: AppLocation, config: ProjectSettings): str
 }
 
 /**
- * Load the app's delivery-kit.json and derive its checkout's Git settings; throws when the file is
- * invalid or names another app, or when the Git settings cannot be derived.
+ * Load the app's delivery-kit.json, with an omitted loadLimit derived from `cpuCount`, and derive
+ * its checkout's Git settings; throws when the file is invalid or names another app, or when the
+ * Git settings cannot be derived.
  */
-export function loadApp(location: AppLocation): {
+export function loadApp(
+  cpuCount: number,
+  location: AppLocation,
+): {
   readonly app: DeliveryApp;
   readonly config: ProjectConfig;
 } {
-  const settings = loadProjectConfig(location.config);
+  const settings = loadProjectConfig(cpuCount, location.config);
   const mismatch = appMismatch(location, settings);
   if (mismatch !== undefined) {
     throw new Error(mismatch);

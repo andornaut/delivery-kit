@@ -28,7 +28,7 @@ function rootStatus(io: Io, listing: RoleListing): () => RunnerStatus {
     rootRunnerReport(
       paths,
       toolRoot,
-      apps.map((location) => appReport({ location, problems: [] })),
+      apps.map((location) => appReport({ config: undefined, location, problems: [] })),
     );
 }
 

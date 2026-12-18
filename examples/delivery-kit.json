@@ -3,6 +3,5 @@
   "app": "catalog",
   "cron": "0 * * * *",
   "gate": ["make typecheck", "make test-smoke"],
-  "loadLimit": 24,
   "deploy": { "mode": "cloudflare", "skipPattern": "\\.md$" }
 }

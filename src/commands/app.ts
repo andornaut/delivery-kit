@@ -13,6 +13,7 @@ import {
   type RoleListing,
 } from "../lib/coordination.ts";
 import { dumpsJson } from "../lib/json.ts";
+import { cpuCount } from "../lib/overrides.ts";
 import { APP_ID, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage, MESSAGE_ADDRESS } from "../lib/values.ts";
 import { toolRootOf } from "../state/pin.ts";
@@ -187,7 +188,7 @@ export function resolveApp(
     return located;
   }
   try {
-    const { app: deliveryApp, config } = loadApp(located.location);
+    const { app: deliveryApp, config } = loadApp(cpuCount(io.env), located.location);
     return { ...located, config, deliveryApp };
   } catch (error) {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
@@ -212,12 +213,14 @@ export function selectedApps(listing: RoleListing, app: string | undefined): App
   return app === undefined ? deliveryApps(listing) : [namedApp(listing, app)];
 }
 
-/** The problem loading an app's delivery-kit.json, as a list. */
-export function configProblems(location: AppLocation): string[] {
+/** An app's loaded configuration, or undefined with the problem loading it. */
+export function appConfig(
+  cpus: number,
+  location: AppLocation,
+): { readonly config: ProjectConfig | undefined; readonly problems: string[] } {
   try {
-    loadApp(location);
-    return [];
+    return { config: loadApp(cpus, location).config, problems: [] };
   } catch (error) {
-    return [errorMessage(error)];
+    return { config: undefined, problems: [errorMessage(error)] };
   }
 }

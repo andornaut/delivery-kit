@@ -10,12 +10,14 @@ import { ValidationError } from "./validate.ts";
 type Json = Record<string, unknown>;
 
 const KIT_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+/** The CPU count the tests pass in place of the host's. */
+const CPUS = 6;
 
 function issuesFor(mutate: (config: Json) => void): readonly string[] {
   const config = projectConfig();
   mutate(config);
   try {
-    validateProjectConfig(config);
+    validateProjectConfig(CPUS, config);
   } catch (error) {
     if (error instanceof ValidationError) {
       return error.issues;
@@ -31,7 +33,7 @@ function section(config: Json, key: string): Json {
 
 describe("validateProjectConfig", () => {
   it("accepts the documented app configuration", () => {
-    expect(validateProjectConfig(projectConfig()).gate).toEqual([
+    expect(validateProjectConfig(CPUS, projectConfig()).gate).toEqual([
       "test -f README.md",
       "echo checked",
     ]);
@@ -40,7 +42,7 @@ describe("validateProjectConfig", () => {
   it.each(["examples/delivery-kit.json", "examples/solo/delivery-kit.json"])(
     "accepts the shipped example %s",
     (path) => {
-      expect(() => loadProjectConfig(join(KIT_ROOT, path))).not.toThrow();
+      expect(() => loadProjectConfig(CPUS, join(KIT_ROOT, path))).not.toThrow();
     },
   );
 
@@ -49,7 +51,7 @@ describe("validateProjectConfig", () => {
     (name) => {
       expect(issuesFor((config) => (config.profile = name))).toEqual([
         "/profile: removed in Delivery Kit 17; ci.pollSeconds (60), ci.timeoutSeconds (1800) and " +
-          "loadLimit (30) default when omitted",
+          "loadLimit (twice the CPU count) default when omitted",
       ]);
     },
   );
@@ -57,13 +59,13 @@ describe("validateProjectConfig", () => {
   it("defaults an omitted CI section, poll and timeout and keeps explicit values", () => {
     const defaults = { pollSeconds: 60, timeoutSeconds: 1800 };
     const empty: Json = { ...projectConfig(), ci: {} };
-    expect(validateProjectConfig(empty).ci).toEqual(defaults);
+    expect(validateProjectConfig(CPUS, empty).ci).toEqual(defaults);
     expect(empty.ci).toEqual({});
     const omitted: Json = projectConfig();
     delete omitted.ci;
-    expect(validateProjectConfig(omitted).ci).toEqual(defaults);
+    expect(validateProjectConfig(CPUS, omitted).ci).toEqual(defaults);
     const explicit = { pollSeconds: 5, timeoutSeconds: 240 };
-    expect(validateProjectConfig({ ...projectConfig(), ci: explicit }).ci).toEqual(explicit);
+    expect(validateProjectConfig(CPUS, { ...projectConfig(), ci: explicit }).ci).toEqual(explicit);
   });
 
   it("rejects the removed CI names with a pointer and has no default gate", () => {
@@ -74,12 +76,22 @@ describe("validateProjectConfig", () => {
     expect(issuesFor((config) => delete config.gate)).toEqual(["/gate: is required"]);
   });
 
-  it("defaults an omitted loadLimit to 30 and keeps a fractional limit", () => {
+  it("defaults an omitted loadLimit to twice the CPU count", () => {
     const omitted: Json = projectConfig();
     delete omitted.loadLimit;
-    expect(validateProjectConfig(omitted).loadLimit).toBe(30);
+    expect(validateProjectConfig(CPUS, omitted)).toMatchObject({
+      loadLimit: 12,
+      loadLimitSource: "default",
+    });
+    expect(validateProjectConfig(1, omitted).loadLimit).toBe(2);
     expect(omitted).not.toHaveProperty("loadLimit");
-    expect(validateProjectConfig({ ...projectConfig(), loadLimit: 2.5 }).loadLimit).toBe(2.5);
+  });
+
+  it.each([2.5, 31, 512])("keeps an explicit loadLimit of %s over the default", (limit) => {
+    expect(validateProjectConfig(CPUS, { ...projectConfig(), loadLimit: limit })).toMatchObject({
+      loadLimit: limit,
+      loadLimitSource: "configured",
+    });
   });
 
   it.each([
@@ -107,10 +119,10 @@ describe("validateProjectConfig", () => {
         (c: Json) => (section(c, "deploy").futureSetting = true),
         "/deploy/futureSetting",
       ],
-      ["a load limit above 30", (c: Json) => (c.loadLimit = 31), "/loadLimit"],
       ["a negative load limit", (c: Json) => (c.loadLimit = -1), "/loadLimit"],
       ["a zero load limit", (c: Json) => (c.loadLimit = 0), "/loadLimit"],
       ["a load limit that is not a number", (c: Json) => (c.loadLimit = null), "/loadLimit"],
+      ["an infinite load limit", (c: Json) => (c.loadLimit = Infinity), "/loadLimit"],
       ["an invalid cron expression", (c: Json) => (c.cron = "60 * * * *"), "/cron"],
       ["a missing cron expression", (c: Json) => delete c.cron, "/cron"],
       ["a missing app ID", (c: Json) => delete c.app, "/app"],
@@ -223,7 +235,7 @@ describe("validateProjectConfig", () => {
 
   it("points a zero loadLimit to pause", () => {
     expect(issuesFor((c: Json) => (c.loadLimit = 0))).toEqual([
-      "/loadLimit: must be a number above 0 and at most 30; use pause to hold deliveries",
+      "/loadLimit: must be a number above 0; use pause to hold deliveries",
     ]);
   });
 

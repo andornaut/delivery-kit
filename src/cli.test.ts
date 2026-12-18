@@ -43,6 +43,8 @@ describe("check", () => {
     const entry = (app: string) => ({
       appId: app,
       config: join(repos[app as keyof typeof repos], "delivery-kit.json"),
+      loadLimit: 24,
+      loadLimitSource: "configured",
       problems: [],
     });
     const result = await run(root, "check");

@@ -18,6 +18,7 @@ import { setDesiredDelivery } from "../state/control.ts";
 import type { RunnerStarted } from "../state/events.ts";
 import {
   FIXTURE_APPS,
+  FIXTURE_CPUS,
   FIXTURE_GITHUB_URL,
   fixtureApp,
   makeFixture,
@@ -220,7 +221,7 @@ export function makeApp(
       state: "enabled",
     },
   );
-  const loaded = loadApp({
+  const loaded = loadApp(FIXTURE_CPUS, {
     config: join(app.repo, CONFIG_FILE),
     id: app.id,
     name: FIXTURE_APPS[APP],

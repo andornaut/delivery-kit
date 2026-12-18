@@ -56,7 +56,7 @@ export interface AppConfig {
   schedule?: unknown;
   /** The gate commands; the Delivery Kit 16 object form is rejected. */
   gate?: unknown;
-  /** The one-minute load limit; omitted, it defaults to 30. */
+  /** The one-minute load limit; omitted, it defaults to twice the CPU count (hostCpus). */
   loadLimit?: unknown;
   /** Removed in Delivery Kit 17: replaced by `loadLimit`. */
   resources?: unknown;
@@ -154,6 +154,11 @@ export class Workspace {
    * departures; cases set a reading at or above loadLimit to force a load block.
    */
   hostLoad: number;
+  /**
+   * Harness-only fixture value, never written to delivery-kit.json: the CPU count Delivery Kit
+   * reads in place of the host's, so the default loadLimit is twice this.
+   */
+  hostCpus = 4;
   /** Extra environment for every CLI invocation (test overrides and adapter variables). */
   env: Record<string, string> = {};
 
