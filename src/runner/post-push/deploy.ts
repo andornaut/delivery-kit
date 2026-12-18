@@ -46,8 +46,8 @@ export function deployNeeded(
 async function finishPending(context: BusContext, pending: CiDeploy): Promise<boolean | undefined> {
   const { config } = context;
   const { sha } = pending;
-  if (config.deploy.mode !== "cloudflare") {
-    context.log(`deployment pending for ${sha}; deploy.mode must be cloudflare before retrying`);
+  if (config.deploy === undefined) {
+    context.log(`deployment pending for ${sha}; deploy must be set before retrying`);
     return false;
   }
   let current: string | undefined;
@@ -280,7 +280,7 @@ export async function prepareDeploy(
   needed: boolean,
   attempt: string,
 ): Promise<void> {
-  if (!needed || context.config.deploy.mode !== "cloudflare") {
+  if (!needed || context.config.deploy === undefined) {
     return;
   }
   const workflow = join(gated.work, DELIVERY_WORKFLOW_PATH);
@@ -412,7 +412,7 @@ async function stagePending(
 ): Promise<void> {
   const { paths } = context;
   const { sha } = gated;
-  if (needed && context.config.deploy.mode === "cloudflare") {
+  if (needed && context.config.deploy !== undefined) {
     const prepared = readPrepared(paths);
     if (prepared?.sha !== sha) {
       throw new Error(`no hosted deployment prepared for pushed ${sha}`);
@@ -434,7 +434,8 @@ async function stagePending(
     context.events.emit(
       "deploy_disabled",
       sha,
-      `Deployment disabled for pushed ${sha}: deploy.mode is none; CI pending until verified.`,
+      `Deployment disabled for pushed ${sha}: delivery-kit.json has no deploy; CI pending until ` +
+        "verified.",
     );
     context.log(`deployment disabled for ${sha}`);
   }

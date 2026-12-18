@@ -14,9 +14,11 @@ apply a change.
 Each app uses schema 1. See the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)
 or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/blob/main/examples/delivery-kit.json).
 
-- `app`: the app's Coordination Kit app ID, a lowercase letter or digit followed by up to 63
-  lowercase letters, digits or hyphens. It must equal the app ID that `role list` reports for the
-  checkout.
+The file names no app. Its app is the one that Coordination Kit `role list` reports with the
+directory holding the file as its `path`; each app path holds at most one app, and `check`
+reports apps that share a path. A `delivery-kit.json` outside every listed app path belongs to no
+app and is ignored.
+
 - `cron`: one standard 5-field cron expression of scheduled deliveries in the system time zone,
   such as `"0 * * * *"` for minute 00 of each hour. The fields are minute (0 to 59), hour (0 to
   23), day of month (1 to 31), month (1 to 12) and day of week (0 to 7, where 0 and 7
@@ -46,7 +48,8 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
 - `ci` (optional): `pollSeconds` (1 to 3600, default 60) and `timeoutSeconds` (1 to 86400,
   default 1800) of the CI watch, which waits for every push workflow run on the pushed commit
   ([Deliveries](runner.md#deliveries)). No check names are configured.
-- `deploy`: `mode` is `cloudflare` or `none`. Cloudflare uses the
+- `deploy` (optional): without it, Delivery Kit does not deploy; a delivery pushes and watches CI
+  only. `mode` is `cloudflare`, the
   [protected GitHub delivery workflow](cloudflare-delivery.md) on the delivered branch. The
   optional `skipPattern` is a regular expression over the paths changed in the pushed range (the
   previous remote head of the delivered branch to the pushed SHA, both sides of a rename). A push whose every changed path
@@ -64,16 +67,18 @@ the app ID by default).
 `check` reports an unknown key as a problem. These keys are rejected with a pointer to the setting
 to use:
 
-| Key                 | Use instead                                                                          |
-| ------------------- | ------------------------------------------------------------------------------------ |
-| `name`              | `apps.<id>.name` in Coordination Kit                                                 |
-| `git`               | The checkout's [Git settings](#git-settings)                                         |
-| `profile`           | The defaults of `ci.pollSeconds`, `ci.timeoutSeconds` and `loadLimit`                |
-| `reports`           | `status`                                                                             |
-| `schedule`          | `cron`; the problem gives the expression equivalent to `schedule.minutes`            |
-| `resources`         | `loadLimit`; the gate commands provide any isolation that `cpus` and `memoryMiB` set |
-| `ci.requiredNames`  | None: every push workflow run on the commit must pass                                |
-| `gate` as an object | A list of commands                                                                   |
+| Key                  | Use instead                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------ |
+| `app`                | None: `role list` names the app whose path holds the file                            |
+| `name`               | `apps.<id>.name` in Coordination Kit                                                 |
+| `git`                | The checkout's [Git settings](#git-settings)                                         |
+| `profile`            | The defaults of `ci.pollSeconds`, `ci.timeoutSeconds` and `loadLimit`                |
+| `reports`            | `status`                                                                             |
+| `schedule`           | `cron`; the problem gives the expression equivalent to `schedule.minutes`            |
+| `resources`          | `loadLimit`; the gate commands provide any isolation that `cpus` and `memoryMiB` set |
+| `ci.requiredNames`   | None: every push workflow run on the commit must pass                                |
+| `gate` as an object  | A list of commands                                                                   |
+| `deploy.mode` `none` | No `deploy` key                                                                      |
 
 ### Git settings
 

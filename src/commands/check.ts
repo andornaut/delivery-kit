@@ -1,7 +1,7 @@
 // check [APP]: validate each delivery app's delivery-kit.json, the Git settings of its checkout and
 // its hosted workflow pins, and the schedule across the root's apps, and print the outcome as one
 // JSON line.
-import { type AppLocation, appMismatch } from "../lib/app.ts";
+import { type AppLocation, sharedPathProblem } from "../lib/app.ts";
 import { checkoutGit } from "../lib/checkout.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import type { RoleListing } from "../lib/coordination.ts";
@@ -33,9 +33,9 @@ function checkApp(cpus: number, source: string | null, location: AppLocation): C
     return { config: undefined, location, problems: [errorMessage(error), ...derived.problems] };
   }
   const problems: string[] = [];
-  const mismatch = appMismatch(location, config);
-  if (mismatch !== undefined) {
-    problems.push(mismatch);
+  const shared = sharedPathProblem(location);
+  if (shared !== undefined) {
+    problems.push(shared);
   }
   problems.push(...derived.problems);
   try {

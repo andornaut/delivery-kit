@@ -22,13 +22,11 @@ import { KIT_ROOT, SHA, type Workspace, writeJson } from "./workspace.ts";
 const CLI = join(KIT_ROOT, "dist", "cli.js");
 
 /**
- * Complete the 1.0 required fields a case leaves out with neutral defaults. Fields a case sets,
- * including deliberately invalid values, pass through unchanged.
+ * The case's configuration as delivery-kit.json. Fields a case sets, including deliberately
+ * invalid values, pass through unchanged.
  */
 export function nodeConfig(ws: Workspace): Record<string, unknown> {
   const c = structuredClone(ws.config) as Record<string, Record<string, unknown>>;
-  const identity = c as Record<string, unknown>;
-  identity.app ??= ws.app;
   // Cases spell "no exclusions" as an empty pattern; the configuration omits the field.
   if (c.deploy?.skipPattern === "") delete c.deploy.skipPattern;
   return c;

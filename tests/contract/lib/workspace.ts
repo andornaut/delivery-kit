@@ -44,7 +44,7 @@ const BASE = "b".repeat(40);
 /** The committed app `delivery-kit.json` (plan schema 1). Values are passed through as given. */
 export interface AppConfig {
   schema?: unknown;
-  /** The app ID; the harness fills in the fixture's app when it is absent. */
+  /** Refused: Coordination Kit `role list` names the app whose path holds the file. */
   app?: unknown;
   /** Removed in Delivery Kit 17: the display name comes from Coordination Kit. */
   name?: unknown;
@@ -61,6 +61,7 @@ export interface AppConfig {
   /** Removed in Delivery Kit 17: replaced by `loadLimit`. */
   resources?: unknown;
   ci?: { pollSeconds?: unknown; timeoutSeconds?: unknown };
+  /** The deployment route; omitted, the app is not deployed. */
   deploy?: { mode?: unknown; skipPattern?: unknown };
   /** Removed in Delivery Kit 17 with scheduled ticks. */
   reports?: unknown;

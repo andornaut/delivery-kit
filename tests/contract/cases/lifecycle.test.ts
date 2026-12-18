@@ -16,7 +16,6 @@ function quiet(ws: Workspace): void {
     cron: "0 * * * *",
     gate: ["true"],
     loadLimit: 24,
-    deploy: { mode: "none", skipPattern: "" },
   };
   // No departure is due while the case runs: the next slot is 59 virtual minutes away.
   ws.setClock(at(1), 1);

@@ -1,7 +1,5 @@
 {
   "schema": 1,
-  "app": "reports",
   "cron": "0 * * * *",
-  "gate": ["make lint", "make test"],
-  "deploy": { "mode": "none" }
+  "gate": ["make lint", "make test"]
 }

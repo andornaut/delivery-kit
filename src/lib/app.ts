@@ -1,17 +1,13 @@
 // The delivery apps of a Coordination Kit root: each listed app whose checkout holds
-// delivery-kit.json. Delivery Kit keeps all its state in `<root>/.delivery-kit/`: the root
-// runner's identity and locks there, and each app's bus in `apps/<id>/bus/`.
+// delivery-kit.json. The file names no app: its app is the listed app whose path holds it.
+// Delivery Kit keeps all its state in `<root>/.delivery-kit/`: the root runner's identity and
+// locks there, and each app's bus in `apps/<id>/bus/`.
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { checkoutGit } from "./checkout.ts";
 import { CoordinationRefusal, type ListedApp, type RoleListing } from "./coordination.ts";
-import {
-  APP_ID,
-  loadProjectConfig,
-  type ProjectConfig,
-  type ProjectSettings,
-} from "./project-config.ts";
+import { APP_ID, loadProjectConfig, type ProjectConfig } from "./project-config.ts";
 
 export const CONFIG_FILE = "delivery-kit.json";
 
@@ -34,6 +30,8 @@ export interface AppLocation {
   readonly repo: string;
   readonly config: string;
   readonly state: string;
+  /** The other listed apps whose path is this checkout; a delivery app's path holds only it. */
+  readonly sharedWith: readonly string[];
 }
 
 /** Delivery Kit's state directory: `.delivery-kit` in the Coordination Kit root. */
@@ -45,13 +43,20 @@ function exists(path: string): boolean {
   return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 }
 
+function realPath(path: string): string {
+  return exists(path) ? realpathSync(path) : path;
+}
+
 function location(listing: RoleListing, listed: ListedApp, checkout: string): AppLocation {
-  const repo = exists(checkout) ? realpathSync(checkout) : checkout;
+  const repo = realPath(checkout);
   return {
     config: join(repo, CONFIG_FILE),
     id: listed.app,
     name: listed.name,
     repo,
+    sharedWith: listing.apps
+      .filter(({ app, path }) => app !== listed.app && path !== null && realPath(path) === repo)
+      .map(({ app }) => app),
     state: join(kitStateDir(listing), "apps", listed.app, "bus"),
   };
 }
@@ -86,17 +91,22 @@ export function namedApp(listing: RoleListing, app: string): AppLocation {
   return found;
 }
 
-/** The problem when delivery-kit.json `app` is not the listed app, else undefined. */
-export function appMismatch(location: AppLocation, config: ProjectSettings): string | undefined {
-  return config.app === location.id
-    ? undefined
-    : `${location.config}: /app: is ${config.app}, not the listed app ${location.id}`;
+/** The problem when other listed apps share the app's path, else undefined. */
+export function sharedPathProblem(location: AppLocation): string | undefined {
+  if (location.sharedWith.length === 0) {
+    return undefined;
+  }
+  const ids = [location.id, ...location.sharedWith].sort().join(", ");
+  return (
+    `${location.repo} is the path of Coordination Kit apps ${ids}; each app path holds at most ` +
+    "one app"
+  );
 }
 
 /**
  * Load the app's delivery-kit.json, with an omitted loadLimit derived from `cpuCount`, and derive
- * its checkout's Git settings; throws when the file is invalid or names another app, or when the
- * Git settings cannot be derived.
+ * its checkout's Git settings; throws when the file is invalid, when other listed apps share its
+ * path, or when the Git settings cannot be derived.
  */
 export function loadApp(
   cpuCount: number,
@@ -106,9 +116,9 @@ export function loadApp(
   readonly config: ProjectConfig;
 } {
   const settings = loadProjectConfig(cpuCount, location.config);
-  const mismatch = appMismatch(location, settings);
-  if (mismatch !== undefined) {
-    throw new Error(mismatch);
+  const shared = sharedPathProblem(location);
+  if (shared !== undefined) {
+    throw new Error(shared);
   }
   const derived = checkoutGit(location.repo);
   if (derived.git === undefined) {
@@ -118,7 +128,7 @@ export function loadApp(
     app: {
       busDir: location.state,
       configFile: location.config,
-      id: settings.app,
+      id: location.id,
       name: location.name,
       repo: location.repo,
     },

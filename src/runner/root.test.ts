@@ -31,6 +31,7 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
     id: test.app.id,
     name: test.app.name,
     repo: test.repo,
+    sharedWith: [],
     state: test.app.busDir,
   };
   const brokenRepo = join(test.base, "broken");
@@ -41,6 +42,7 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
     id: "broken",
     name: "broken",
     repo: brokenRepo,
+    sharedWith: [],
     state: join(paths.dir, "apps", "broken", "bus"),
   };
   const lines: string[] = [];
@@ -88,6 +90,7 @@ it("stops with every app's cause once no app runner is left", async () => {
     id: "missing",
     name: "missing",
     repo: join(test.base, "missing"),
+    sharedWith: [],
     state: join(paths.dir, "apps", "missing", "bus"),
   };
   const options = { log: () => undefined, signal: new AbortController().signal };
@@ -112,6 +115,7 @@ it("loads an app without loadLimit with twice the CPU count it reads at load", a
     id: test.app.id,
     name: test.app.name,
     repo: test.repo,
+    sharedWith: [],
     state: test.app.busDir,
   };
   const loaded: ProjectConfig[] = [];
@@ -161,6 +165,7 @@ it("rewrites older control and request records before an app runner claims the b
     id: test.app.id,
     name: test.app.name,
     repo: test.repo,
+    sharedWith: [],
     state: test.app.busDir,
   };
   const running = runRoot(

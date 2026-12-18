@@ -12,7 +12,6 @@ function minimal(ws: Workspace): void {
     cron: "0 * * * *",
     gate: ["true"],
     loadLimit: 24,
-    deploy: { mode: "none", skipPattern: "" },
   };
 }
 
@@ -87,6 +86,23 @@ suite("entry", () => {
         "removed with the gate container",
     );
     expect(ws.list()).toEqual(before);
+    expect(ws.effects()).toEqual([]);
+  });
+
+  contract("check refuses an app key and deploy mode none with pointers", async () => {
+    const ws = workspace();
+    minimal(ws);
+    ws.config.app = ws.app;
+    ws.config.deploy = { mode: "none" };
+    const result = await execute(impl.check(ws));
+    expect(result.code).toBe(EXIT_INVALID);
+    for (const problem of [
+      "/app: refused; Delivery Kit takes the app from Coordination Kit role list by the directory " +
+        "holding this file",
+      '/deploy/mode: "none" is refused; remove deploy for no deployment',
+    ]) {
+      expect(result.stderr).toContain(problem);
+    }
     expect(ws.effects()).toEqual([]);
   });
 

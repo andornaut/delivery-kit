@@ -62,8 +62,9 @@ commit as the install pin.
 
 ## Configure an app
 
-Commit a [`delivery-kit.json`](../reference/configuration.md) in the app's checkout. Set the app
-ID, gate commands, deployment mode and `cron` schedule for the actual project. Add
+Commit a [`delivery-kit.json`](../reference/configuration.md) in the app's checkout. Set the gate
+commands, the `cron` schedule and, to deploy, `deploy` for the actual project. Coordination Kit
+`role list` names the app by the checkout path. Add
 `.delivery-kit/` (or `/.*-kit/` for every kit's state) to the root's `.gitignore`; the root
 runner and each app's bus live there ([State](../reference/state.md)).
 
@@ -71,28 +72,26 @@ runner and each app's bus live there ([State](../reference/state.md)).
 
 Install Delivery Kit and the supported Coordination Kit in the same checkout and run
 `coordination-kit init` there. The checkout becomes a one-app root, so its configuration is
-`<root>/delivery-kit.json`, with the same app ID:
+`<root>/delivery-kit.json`:
 
 ```json
 {
   "schema": 1,
-  "app": "example",
   "cron": "0 * * * *",
-  "gate": ["make lint", "make test"],
-  "deploy": { "mode": "none" }
+  "gate": ["make lint", "make test"]
 }
 ```
 
 Use the app's own commands in `gate`. After a push, delivery waits for every push workflow run on
-the commit to pass. `loadLimit`, `ci.pollSeconds` and `ci.timeoutSeconds` default when omitted
+the commit to pass. Without `deploy`, nothing is deployed. `loadLimit`, `ci.pollSeconds` and
+`ci.timeoutSeconds` default when omitted
 (see the
 [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)).
 
 ### An existing Coordination Kit workspace
 
 Each app that `role list` reports with a path can have delivery. Commit `delivery-kit.json` in
-that app's checkout with `app` set to its Coordination Kit app ID and a `cron` schedule that
-shares no minute with another app of the root. Delivery Kit writes nothing into the app checkout
+that app's checkout with a `cron` schedule that shares no minute with another app of the root. Delivery Kit writes nothing into the app checkout
 except gate and Git metadata.
 
 Each app runner sends each delivery event to its app's default role. Add other recipients, such

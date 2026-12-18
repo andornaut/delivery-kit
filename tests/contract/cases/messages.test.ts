@@ -311,7 +311,6 @@ suite("messages", () => {
         cron: "0 * * * *",
         gate: ["true"],
         loadLimit: 24,
-        deploy: { mode: "none", skipPattern: "" },
       };
       ws.setClock(at(1), 1);
       ws.installCoordinationKit({ hang: 300 });

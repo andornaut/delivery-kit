@@ -428,7 +428,7 @@ suite("departure", () => {
       for (const [title, runs, status, event] of CI_OUTCOMES) {
         const ws = workspace();
         bus(ws, { github: "fixture/project" });
-        ws.config.deploy = { mode: "none", skipPattern: "" };
+        delete ws.config.deploy;
         ws.config.ci = { pollSeconds: 1, timeoutSeconds: 1 };
         ws.updateControl((c) => (c.gh = { checks: { [SHA]: [...runs] } }));
         impl.offer(ws, ["bus/feature"]);
@@ -460,7 +460,7 @@ suite("departure", () => {
   contract("a detached CI watch does not hold the runner, loop or merge locks", async () => {
     const ws = workspace();
     bus(ws, { github: "fixture/project" });
-    ws.config.deploy = { mode: "none", skipPattern: "" };
+    delete ws.config.deploy;
     ws.config.ci = { pollSeconds: 1, timeoutSeconds: 30 };
     ws.updateControl(
       (c) =>
@@ -483,6 +483,9 @@ suite("departure", () => {
         await probe.release();
       }
       expect(ws.read("ci", `${SHA}.status`).trim()).toBe("running");
+      // Without deploy, the push is the whole delivery: nothing is staged for deployment.
+      expect(kinds(ws)).toContain("deploy_disabled");
+      expect(ws.exists("deploy-pending")).toBe(false);
     } finally {
       await runner.stop();
     }

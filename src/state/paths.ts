@@ -22,7 +22,7 @@ export interface BusPaths {
   readonly lastDeploy: string;
   readonly lastDeploySha: string;
   readonly lastDeploySkippedSha: string;
-  /** The last pushed SHA whose deployment `deploy.mode` `none` disabled. */
+  /** The last pushed SHA whose deployment an absent `deploy` disabled. */
   readonly lastDeployDisabledSha: string;
   readonly deployPending: string;
   readonly deployDir: string;

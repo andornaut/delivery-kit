@@ -1,6 +1,7 @@
-// An app's committed delivery-kit.json: its ID and delivery settings. It holds project values only:
-// no conversation IDs, absolute paths or secret material. The display name comes from Coordination
-// Kit and the Git settings from the checkout.
+// An app's committed delivery-kit.json: its delivery settings. It holds project values only: no
+// app ID, conversation IDs, absolute paths or secret material. The app ID and display name come
+// from Coordination Kit, by the app path that holds the file, and the Git settings from the
+// checkout.
 import type { GitSettings } from "./checkout.ts";
 import { parseCron } from "./cron.ts";
 import { readJson } from "./durable.ts";
@@ -8,7 +9,6 @@ import {
   checkArray,
   checkEnum,
   checkInteger,
-  checkName,
   checkObject,
   checkString,
   Issues,
@@ -16,14 +16,11 @@ import {
 } from "./validate.ts";
 import { isRecord } from "./values.ts";
 
-type DeployMode = "cloudflare" | "none";
 export type LoadLimitSource = "configured" | "default";
 
 /** The settings delivery-kit.json holds. */
 export interface ProjectSettings {
   readonly schema: 1;
-  /** The app ID: its Coordination Kit address and event `appId`. */
-  readonly app: string;
   /** A 5-field cron expression of scheduled deliveries, in system local time. */
   readonly cron: string;
   /** The gate commands, each run in order with `sh -c` in the exact-commit worktree. */
@@ -42,7 +39,8 @@ export interface ProjectSettings {
     /** Default 1800. */
     readonly timeoutSeconds: number;
   };
-  readonly deploy: { readonly mode: DeployMode; readonly skipPattern?: string };
+  /** The deployment route; without it, Delivery Kit does not deploy. */
+  readonly deploy?: { readonly mode: "cloudflare"; readonly skipPattern?: string };
 }
 
 /** An app's delivery settings with the Git settings of its checkout. */
@@ -128,7 +126,11 @@ function checkDeploy(issues: Issues, value: unknown): void {
   if (!checkObject(issues, "/deploy", { optional: ["skipPattern"], required: ["mode"] }, value)) {
     return;
   }
-  checkEnum(issues, "/deploy/mode", ["cloudflare", "none"], value.mode);
+  if (value.mode === "none") {
+    issues.add("/deploy/mode", '"none" is refused; remove deploy for no deployment');
+  } else {
+    checkEnum(issues, "/deploy/mode", ["cloudflare"], value.mode);
+  }
   if (
     value.skipPattern !== undefined &&
     checkString(issues, "/deploy/skipPattern", null, value.skipPattern)
@@ -141,7 +143,7 @@ function checkDeploy(issues: Issues, value: unknown): void {
   }
 }
 
-const SECTIONS = ["schema", "app", "cron", "gate", "deploy"];
+const SECTIONS = ["schema", "cron", "gate"];
 
 /** Whether an object value holds any of `keys`. */
 function holds(value: unknown, keys: readonly string[]): boolean {
@@ -164,8 +166,11 @@ function cronHint(value: unknown): string {
   return `; ${JSON.stringify(list)} becomes ${JSON.stringify(cron)}`;
 }
 
-/** Top-level keys Delivery Kit 17 removed, with the pointer each removed value gets. */
+/** Refused top-level keys, with the pointer each refused value gets. */
 const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
+  app: () =>
+    "refused; Delivery Kit takes the app from Coordination Kit role list by the directory " +
+    "holding this file",
   git: () => "removed in Delivery Kit 17; derived from the checkout's Git remote",
   name: () => "removed in Delivery Kit 17; set the display name in Coordination Kit apps.<id>.name",
   profile: () =>
@@ -183,8 +188,8 @@ const REMOVED: Readonly<Record<string, (value: unknown) => string>> = {
 };
 
 function checkShape(issues: Issues, value: unknown): value is Json {
-  const shape = { optional: ["ci", "loadLimit"], required: SECTIONS };
-  // A removed key gets a pointer instead of an unknown-key report.
+  const shape = { optional: ["ci", "deploy", "loadLimit"], required: SECTIONS };
+  // A refused key gets a pointer instead of an unknown-key report.
   for (const [key, pointer] of Object.entries(REMOVED)) {
     if (isRecord(value) && Object.hasOwn(value, key)) {
       issues.add(`/${key}`, pointer(value[key]));
@@ -214,9 +219,6 @@ export function validateProjectConfig(
   // Check every section present, so a missing section does not hide problems in the others.
   if (isRecord(value)) {
     const present = (key: string) => Object.hasOwn(value, key);
-    if (present("app")) {
-      checkName(issues, "/app", APP_ID, value.app);
-    }
     if (present("cron")) {
       checkCron(issues, value.cron);
     }

@@ -47,7 +47,7 @@ usage go to stderr with the exit codes below, and stdout stays empty unless note
 | `--version`, `help`, `--help` | Text, for people.                                                                    |
 
 `check [APP]` validates the `delivery-kit.json` of `APP`, or of every delivery app, including
-that its `app` field equals the listed app ID and that the checkout supplies its
+that no other listed app shares its path and that the checkout supplies its
 [Git settings](configuration.md#git-settings). It also compares Delivery Kit reusable workflow and action calls within
 each checkout's `.github/workflows/` to the running package's `SOURCE_COMMIT`. Use the same
 full commit SHA in each hosted call. It prints
@@ -78,7 +78,7 @@ syntax hint.
   `config-missing` or `config-invalid`) exits 3 with the same line and code, or with
   `{"error": CODE}` when the command names no app.
 - **Configuration:** an `APP` whose checkout has no `delivery-kit.json` exits 1. An invalid one,
-  or one whose `app` differs from `APP`, exits 1 for `deliver`; `check` and `status` report it as
+  or one whose path another listed app shares, exits 1 for `deliver`; `check` and `status` report it as
   a problem of that app, and `pause` and `resume` do not load it.
 - **Runner:** `run` and `start` exit 3 when a root runner holds the root's locks. `run` exits 130
   on `SIGINT` and 143 on `SIGTERM`. When no app runner is left (none could start, or every one

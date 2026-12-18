@@ -27,7 +27,7 @@ The app bus holds:
   A status is `pending` or `running` while the watch runs, then `success`, `failure`,
   `superseded`, `timeout` or `unauthenticated`.
 - `last-push`, `last-push.sha`, `last-deploy`, `last-deploy.sha`, `last-deploy-skipped.sha` and
-  `last-deploy-disabled.sha` (the last push whose deployment `deploy.mode` `none` disabled).
+  `last-deploy-disabled.sha` (the last push whose deployment an absent `deploy` disabled).
 - `last-complete.sha`: the last commit the runner saw complete.
 - `push-intent.json`: the push a delivery is about to make (`schema` 1, `sha`, the delivery's
   event `key`, `gated` and `deploy`), written before the push and removed once its outcome is

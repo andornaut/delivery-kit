@@ -449,7 +449,7 @@ async function finishGatedPush(
     pushDetail(context, head, recovered, "full gate passed; CI pending; deployment pending."),
   );
   context.log(`${attempt.when} bus: ${recovered ? "recovered the push of" : "pushed"} ${head}`);
-  const hosted = needed && context.config.deploy.mode === "cloudflare";
+  const hosted = needed && context.config.deploy !== undefined;
   try {
     if (!recovered || !hosted) {
       await stageDeploy(context, gated, needed);
@@ -533,7 +533,7 @@ async function gateAndPush(
   changed: readonly string[] | undefined,
 ): Promise<number> {
   const { app, config, paths } = context;
-  const needed = deployNeeded(config.deploy.skipPattern, changed);
+  const needed = deployNeeded(config.deploy?.skipPattern, changed);
   const work = join(paths.dir, `gate-${head}`);
   // A worktree left by an interrupted departure is replaced.
   await removeWorktree(context, work);
@@ -644,7 +644,7 @@ async function gateWorktree(
     context,
     attempt,
     { deploy: needed, gated: true, sha: head },
-    needed && config.deploy.mode === "cloudflare",
+    needed && config.deploy !== undefined,
   );
   if (failed !== undefined) {
     await removeWorktree(context, work);

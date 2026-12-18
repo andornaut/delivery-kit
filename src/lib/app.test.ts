@@ -35,6 +35,22 @@ function listing() {
   };
 }
 
+/** A root whose two listed apps share one checkout path. */
+function sharedListing() {
+  const root = scratch();
+  const path = join(root, "shared");
+  mkdirSync(path);
+  initCheckout(path);
+  writeFileSync(join(path, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
+  return {
+    apps: [
+      { app: "one", name: "one", path },
+      { app: "two", name: "two", path: join(root, ".", "shared") },
+    ],
+    root,
+  };
+}
+
 describe("delivery apps", () => {
   it("keep state in <root>/.delivery-kit and list only checkouts with delivery-kit.json", () => {
     const listed = listing();
@@ -46,6 +62,7 @@ describe("delivery apps", () => {
         id: "archies-dog-walks",
         name: "Archie Listed",
         repo: join(listed.root, "archie"),
+        sharedWith: [],
         state: state("archies-dog-walks"),
       },
       {
@@ -53,6 +70,7 @@ describe("delivery apps", () => {
         id: "zeta",
         name: "zeta",
         repo: join(listed.root, "zeta"),
+        sharedWith: [],
         state: state("zeta"),
       },
     ]);
@@ -74,14 +92,37 @@ describe("delivery apps", () => {
     expect(namedApp(listed, "zeta").id).toBe("zeta");
   });
 
-  it("load only a delivery-kit.json whose app is the listed app, named as listed", () => {
+  it("take the app of a delivery-kit.json from the listed app whose path holds it", () => {
     const listed = listing();
     expect(loadApp(FIXTURE_CPUS, namedApp(listed, "archies-dog-walks"))).toMatchObject({
       app: { id: "archies-dog-walks", name: "Archie Listed" },
       config: { git: { github: "owner/game", main: "main", remote: "origin" } },
     });
-    expect(() => loadApp(FIXTURE_CPUS, namedApp(listed, "zeta"))).toThrow(
-      "/app: is archies-dog-walks, not the listed app zeta",
+    // The same file content belongs to whichever listed app holds it.
+    expect(loadApp(FIXTURE_CPUS, namedApp(listed, "zeta")).app).toMatchObject({
+      id: "zeta",
+      repo: join(listed.root, "zeta"),
+    });
+  });
+
+  it("ignore a delivery-kit.json outside every listed app path", () => {
+    const listed = listing();
+    writeFileSync(join(listed.root, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
+    expect(deliveryApps(listed).map((location) => location.id)).toEqual([
+      "archies-dog-walks",
+      "zeta",
+    ]);
+  });
+
+  it("refuse to load an app whose path another listed app shares", () => {
+    const listed = sharedListing();
+    const path = join(listed.root, "shared");
+    expect(deliveryApps(listed).map(({ id, sharedWith }) => [id, sharedWith])).toEqual([
+      ["one", ["two"]],
+      ["two", ["one"]],
+    ]);
+    expect(() => loadApp(FIXTURE_CPUS, namedApp(listed, "two"))).toThrow(
+      `${path} is the path of Coordination Kit apps one, two; each app path holds at most one app`,
     );
   });
 });

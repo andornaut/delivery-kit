@@ -91,7 +91,7 @@ export async function departureLoop(
     let next = context.clock.now() + untilNext(timezone, cron, context.clock.now());
     // Logged after the first clock reading: the contract harness waits for this line.
     context.log(
-      `bus: scheduled ${cron.text} (${timezone}), deployment route ${config.deploy.mode}; ` +
+      `bus: scheduled ${cron.text} (${timezone}), deployment route ${config.deploy?.mode ?? "none"}; ` +
         `next delivery at ${stamp(timezone, next)}`,
     );
     // A failed request is not retried before the next scheduled slot.

@@ -176,11 +176,13 @@ describe("check", () => {
     ]);
   });
 
-  it("reports a delivery-kit.json that names another app", async () => {
+  it("refuses an app key in delivery-kit.json with a pointer to role list", async () => {
     const { repos, root } = makeFixture();
     const path = join(repos[APP], "delivery-kit.json");
-    writeFixtureJson(path, { ...projectConfig(CHIBI), cron: "10 * * * *" });
-    const problem = `${path}: /app: is ${CHIBI}, not the listed app ${APP}`;
+    writeFixtureJson(path, { ...projectConfig(), app: APP });
+    const problem =
+      `${path} is invalid:\n  /app: refused; Delivery Kit takes the app from Coordination Kit ` +
+      "role list by the directory holding this file";
     const result = await run(root, "check", APP);
     expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${problem}\n` });
     expect(JSON.parse(result.out)).toMatchObject({ apps: [{ appId: APP, problems: [problem] }] });

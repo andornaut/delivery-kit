@@ -71,7 +71,7 @@ describe("runRunner", () => {
 
   it("records the runner, serves a request and stops on abort", async () => {
     const test = makeApp((config) => {
-      (config.deploy as Record<string, unknown>).mode = "none";
+      delete config.deploy;
     });
     mergeFastForward(test, "feature");
     const events = recordingEvents();
@@ -126,7 +126,7 @@ describe("runRunner", () => {
 describe("requests stopped by shutdown", () => {
   it("leaves the receipt started for recovery to mark interrupted", async () => {
     const test = makeApp((config) => {
-      (config.deploy as Record<string, unknown>).mode = "none";
+      delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
     const clock = manualClock(Date.UTC(2026, 10, 4, 3, 15, 0) / 1000);
@@ -160,7 +160,7 @@ describe("requests stopped by shutdown", () => {
 
   it("finishes the request when a gate step is stopped while the runner keeps running", async () => {
     const test = makeApp((config) => {
-      (config.deploy as Record<string, unknown>).mode = "none";
+      delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
     const clock = manualClock(Date.UTC(2026, 10, 4, 3, 15, 0) / 1000);

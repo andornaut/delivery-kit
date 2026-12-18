@@ -82,7 +82,7 @@ describe("delivery admission", () => {
 
   it("enables missing control on the first claim and departs", async () => {
     const test = makeApp((config) => {
-      config.deploy!.mode = "none";
+      delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
     unlinkSync(join(test.app.busDir, "delivery-control.json"));
@@ -98,7 +98,7 @@ describe("delivery admission", () => {
 
   it("finishes an admitted gate and push after pause, then blocks the next departure", async () => {
     const test = makeApp((config) => {
-      config.deploy!.mode = "none";
+      delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
     const gate = hostGate();
@@ -143,7 +143,7 @@ describe("paused resident runner", () => {
 
   it("honours a reservation when pause occurs before the request is claimed", async () => {
     const test = makeApp((config) => {
-      config.deploy!.mode = "none";
+      delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
     const context = testContext(test, { exec: fakeExec(hostGate()) });
@@ -178,7 +178,7 @@ describe("paused resident runner", () => {
 
   it("keeps requests pending across scheduled slots and restart, then serves them on resume", async () => {
     const test = makeApp((config) => {
-      config.deploy!.mode = "none";
+      delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
     desired(test.app.busDir, "paused");
@@ -319,7 +319,7 @@ describe("paused resident runner", () => {
 describe("departure errors", () => {
   it("reports an unexpected request failure as blocked-departure and keeps the runner", async () => {
     const test = makeApp((config) => {
-      config.deploy!.mode = "none";
+      delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
     const events = recordingEvents();

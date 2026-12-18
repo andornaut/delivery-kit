@@ -136,8 +136,8 @@ in `src/state/events.ts`.
 `blocked-full-gate` is a failed gate: the SHA is never gated again.
 `blocked-gate` is a gate that could not run; a forbidden tracked path refusal also records the
 SHA as failed. `blocked-departure` is an unexpected error that
-ended one delivery; the next delivery tries again. `deploy_disabled` reports a push under
-`deploy.mode` `none`. `ci_superseded` reports a commit whose push runs a later push cancelled;
+ended one delivery; the next delivery tries again. `deploy_disabled` reports a push of an app
+without `deploy`. `ci_superseded` reports a commit whose push runs a later push cancelled;
 the later commit's delivery decides. A null status is progress or a notice, not an outcome. A scheduled minute
 sends no event of its own; read the delivery state with `status`.
 

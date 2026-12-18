@@ -202,7 +202,7 @@ export function makeApp(
   const origin = join(base, "origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
   gitSync(app.repo, "add", "--", "delivery-kit.json");
-  if (config.deploy?.mode === "cloudflare") {
+  if (config.deploy !== undefined) {
     const workflows = join(app.repo, ".github/workflows");
     mkdirSync(workflows, { recursive: true });
     writeFileSync(join(workflows, "delivery-artifact.yml"), "name: Fixture producer\n");
@@ -226,6 +226,7 @@ export function makeApp(
     id: app.id,
     name: FIXTURE_APPS[APP],
     repo: app.repo,
+    sharedWith: [],
     state: app.busDir,
   });
   return { app, base, config: loaded.config, origin, repo: app.repo, root };

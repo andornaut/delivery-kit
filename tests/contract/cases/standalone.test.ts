@@ -16,7 +16,7 @@ import { githubCheckout, type Workspace, writeJson } from "../lib/workspace.ts";
 function configure(ws: Workspace, cron: string): void {
   ws.setGithub(`fixture/${ws.app}`);
   ws.config.cron = cron;
-  ws.config.deploy = { mode: "none" };
+  delete ws.config.deploy;
 }
 
 async function enable(ws: Workspace, reason: string): Promise<void> {
@@ -168,7 +168,7 @@ suite("apps", () => {
       const plain = join(ws.root, "plain");
       mkdirSync(plain);
       githubCheckout(second, "fixture/second");
-      writeJson(join(second, "delivery-kit.json"), { ...nodeConfig(ws), app: "second" });
+      writeJson(join(second, "delivery-kit.json"), nodeConfig(ws));
       ws.listApps({ [ws.app]: ws.repo, plain, second });
       const shared =
         `schedule minute Sun 00:00 of the week is used by ${ws.app}, second` +
@@ -210,6 +210,37 @@ suite("apps", () => {
     },
     CASE_TIMEOUT_MS,
   );
+
+  contract("check takes each app from the listed path that holds delivery-kit.json", async () => {
+    const ws = workspace();
+    configure(ws, "0 * * * *");
+    writeJson(ws.configFile, nodeConfig(ws));
+    const apps = async () => {
+      const result = await execute(impl.bare(ws, ["check"]));
+      return JSON.parse(result.stdout) as { apps: { appId: string; problems: string[] }[] };
+    };
+    ws.listApps({ renamed: ws.repo });
+    expect((await apps()).apps).toMatchObject([{ appId: "renamed", problems: [] }]);
+    // Two listed apps on one path: the file belongs to neither.
+    ws.listApps({ one: ws.repo, two: ws.repo });
+    const shared =
+      `${ws.repo} is the path of Coordination Kit apps one, two; each app path holds at most ` +
+      "one app";
+    expect((await apps()).apps).toMatchObject([
+      { appId: "one", problems: [shared] },
+      { appId: "two", problems: [shared] },
+    ]);
+    // A delivery-kit.json outside every listed app path names no app.
+    const elsewhere = join(ws.root, "elsewhere");
+    mkdirSync(elsewhere);
+    writeJson(join(ws.coordinationRoot, "delivery-kit.json"), nodeConfig(ws));
+    ws.listApps({ [ws.app]: elsewhere });
+    expect(await apps()).toMatchObject({
+      apps: [],
+      problems: [expect.stringContaining("lists no delivery apps")],
+    });
+    expect(ws.effects()).toEqual([]);
+  });
 
   contract("APP on the runner commands and the removed path options are usage errors", async () => {
     const ws = workspace();

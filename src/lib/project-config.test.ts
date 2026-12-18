@@ -125,8 +125,7 @@ describe("validateProjectConfig", () => {
       ["an infinite load limit", (c: Json) => (c.loadLimit = Infinity), "/loadLimit"],
       ["an invalid cron expression", (c: Json) => (c.cron = "60 * * * *"), "/cron"],
       ["a missing cron expression", (c: Json) => delete c.cron, "/cron"],
-      ["a missing app ID", (c: Json) => delete c.app, "/app"],
-      ["an invalid app ID", (c: Json) => (c.app = "Archie"), "/app"],
+      ["a deploy without a mode", (c: Json) => delete section(c, "deploy").mode, "/deploy/mode"],
       ["invalid deploy modes", (c: Json) => (section(c, "deploy").mode = "rsync"), "/deploy/mode"],
       [
         "the retired wrangler deploy mode",
@@ -230,6 +229,26 @@ describe("validateProjectConfig", () => {
     expect(issues).toEqual([
       '/gate: replaced by an array of commands in Delivery Kit 17, such as ["make lint", ' +
         '"make test"]; image, install and step names are gone',
+    ]);
+  });
+
+  it("deploys nothing without deploy and refuses mode none with a pointer to removing it", () => {
+    const omitted: Json = projectConfig();
+    delete omitted.deploy;
+    expect(validateProjectConfig(CPUS, omitted).deploy).toBeUndefined();
+    expect(validateProjectConfig(CPUS, projectConfig()).deploy).toEqual({
+      mode: "cloudflare",
+      skipPattern: "\\.md$",
+    });
+    expect(issuesFor((c: Json) => (c.deploy = { mode: "none" }))).toEqual([
+      '/deploy/mode: "none" is refused; remove deploy for no deployment',
+    ]);
+  });
+
+  it("refuses an app key with a pointer to Coordination Kit role list", () => {
+    expect(issuesFor((c: Json) => (c.app = "archies-dog-walks"))).toEqual([
+      "/app: refused; Delivery Kit takes the app from Coordination Kit role list by the directory " +
+        "holding this file",
     ]);
   });
 

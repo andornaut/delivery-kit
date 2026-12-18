@@ -8,13 +8,12 @@ import { contract, suite, workspaces } from "../lib/cases.ts";
 
 import type { Workspace } from "../lib/workspace.ts";
 
-function setup(ws: Workspace, options: { mode?: "none" | "cloudflare" } = {}): void {
+function setup(ws: Workspace): void {
   ws.config = {
     schema: 1,
     cron: "0 * * * *",
     gate: ["true"],
     loadLimit: 24,
-    deploy: { mode: options.mode ?? "none", skipPattern: "" },
   };
 }
 
