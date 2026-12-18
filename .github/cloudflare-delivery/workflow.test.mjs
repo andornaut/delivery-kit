@@ -22,6 +22,7 @@ import {
   buildOutput,
   cfDeploy,
   defaultBranch,
+  githubGet,
   pack,
   prepare,
   pushRunsPassed,
@@ -872,4 +873,42 @@ test("the pinned cf accepts the staged output and ignores inherited overrides", 
     writeFileSync(join(cwd, ".env"), "X=1");
     assert.throws(() => runCf(env, cwd, { dryRun: true, output: "pipe" }), /only the staged/u);
   }
+});
+
+test("GitHub reads retry 5xx and network errors twice, and never 4xx", async () => {
+  const env = { GH_TOKEN: "token", GITHUB_API_URL: "https://api.example", GITHUB_REPOSITORY: repo };
+  const reply = (status) => ({ json: async () => ({ status }), ok: status === 200, status });
+  const reader = (answers) => {
+    const waits = [];
+    let calls = 0;
+    const get = githubGet(env, {
+      fetch: async () => {
+        const answer = answers[calls++];
+        if (answer instanceof Error) {
+          throw answer;
+        }
+        return reply(answer);
+      },
+      sleep: async (ms) => {
+        waits.push(ms);
+      },
+    });
+    return { calls: () => calls, get, waits };
+  };
+
+  const recovered = reader([503, new TypeError("fetch failed"), 200]);
+  assert.deepEqual(await recovered.get("branches"), { status: 200 });
+  assert.deepEqual(recovered.waits, [2_000, 5_000]);
+
+  const failing = reader([502, 500, 503]);
+  await assert.rejects(failing.get("branches"), {
+    message: "GitHub API returned 503 for branches",
+    status: 503,
+  });
+  assert.equal(failing.calls(), 3);
+
+  const missing = reader([404]);
+  await assert.rejects(missing.get("branches"), { status: 404 });
+  assert.equal(missing.calls(), 1);
+  assert.deepEqual(missing.waits, []);
 });

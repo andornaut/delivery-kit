@@ -896,26 +896,47 @@ export function runCf(env, cwd, { dryRun, output = "inherit" }) {
   return result;
 }
 
-function githubGet(env) {
+/** Waits before the second and third attempt of a GitHub read. */
+const GITHUB_RETRY_MS = [2_000, 5_000];
+
+/**
+ * A GET of a repository API path. A 5xx status, a network error or the per-request timeout is
+ * retried twice; any other failure, including 403 and 404, throws at once.
+ */
+export function githubGet(env, { fetch = globalThis.fetch, sleep = pause } = {}) {
   return async (path) => {
-    const response = await fetch(
-      env.GITHUB_API_URL + "/repos/" + env.GITHUB_REPOSITORY + (path === "" ? "" : "/" + path),
-      {
-        headers: {
-          Accept: "application/vnd.github+json",
-          Authorization: "Bearer " + env.GH_TOKEN,
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
-        redirect: "error",
-        signal: AbortSignal.timeout(25_000),
-      },
-    );
-    if (!response.ok) {
-      const error = new Error("GitHub API returned " + response.status + " for " + path);
-      error.status = response.status;
-      throw error;
+    for (let attempt = 0; ; attempt += 1) {
+      let response;
+      try {
+        response = await fetch(
+          env.GITHUB_API_URL + "/repos/" + env.GITHUB_REPOSITORY + (path === "" ? "" : "/" + path),
+          {
+            headers: {
+              Accept: "application/vnd.github+json",
+              Authorization: "Bearer " + env.GH_TOKEN,
+              "X-GitHub-Api-Version": "2022-11-28",
+            },
+            redirect: "error",
+            signal: AbortSignal.timeout(25_000),
+          },
+        );
+      } catch (error) {
+        if (attempt >= GITHUB_RETRY_MS.length) {
+          throw error;
+        }
+        await sleep(GITHUB_RETRY_MS[attempt]);
+        continue;
+      }
+      if (response.ok) {
+        return response.json();
+      }
+      if (response.status < 500 || attempt >= GITHUB_RETRY_MS.length) {
+        const error = new Error("GitHub API returned " + response.status + " for " + path);
+        error.status = response.status;
+        throw error;
+      }
+      await sleep(GITHUB_RETRY_MS[attempt]);
     }
-    return response.json();
   };
 }
 

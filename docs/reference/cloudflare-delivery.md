@@ -60,6 +60,9 @@ The callable reads the repository's current default branch from GitHub for each 
 verifies the push, its workflow runs and the branch head against it. The admission action takes
 it from the push event. Neither needs app configuration.
 
+Each GitHub API read retries twice, after 2 and 5 seconds, on a 5xx status, a network error or
+its 25-second timeout. A 4xx status fails at once.
+
 The read-only eligibility job checks the exact default-branch push, actor and lightweight
 `refs/tags/delivery-kit-admitted/<sha>` tag. A confirmed missing tag skips both
 jobs. For the runner's actor, eligibility retries 404s for 30 seconds to
