@@ -1,13 +1,15 @@
 // CLEANUP (added 2026-12-17): remove once every Delivery Kit root has started an 18.x runner,
 // which rewrites each app's older control and request records in place. Then delete this module,
-// its test and the call in runner/root.ts.
+// its test and the calls in runner/root.ts, commands/control.ts and commands/deliver.ts.
 //
 // The root runner calls this for every app under its root locks, before any app runner claims or
-// reads the bus. Each rewrite is atomic and repeatable; a record that cannot be rewritten is left
-// in place and reported, and status keeps reporting it as invalid or unreadable.
+// reads the bus; pause, resume and deliver call it for their app before they read the bus. Each
+// rewrite is atomic and repeatable; a record that cannot be rewritten is left in place and
+// reported, and status keeps reporting it as invalid or unreadable.
 import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 
+import type { Io } from "../lib/cli.ts";
 import {
   fsyncDirectory,
   readJsonIfExists,
@@ -158,4 +160,11 @@ export function migrateLegacyBus(now: () => string, busDir: string): MigrationRe
     result.problems.push(`${busPaths(busDir).requestsDir}: not migrated: ${errorMessage(error)}`);
   }
   return result;
+}
+
+/** Rewrite one app bus before a command reads it, printing each problem as a warning on stderr. */
+export function migrateBeforeCommand(io: Io, busDir: string): void {
+  for (const problem of migrateLegacyBus(() => new Date().toISOString(), busDir).problems) {
+    io.err(`delivery-kit: warning: ${problem}\n`);
+  }
 }

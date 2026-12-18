@@ -135,7 +135,9 @@ A receipt whose name is not its key's SHA-256 is invalid.
 <!-- CLEANUP (added 2026-12-17): remove once every Delivery Kit root has started an 18.x runner. -->
 
 On start, the root runner rewrites older records (a control record that names a requester, a
-receipt named by its request ID) into these formats and logs any it cannot rewrite.
+receipt named by its request ID) into these formats and logs any it cannot rewrite. `pause`,
+`resume` and `deliver` first rewrite their app's records the same way and print any they cannot
+rewrite as a warning on stderr.
 
 ## Repository writes
 

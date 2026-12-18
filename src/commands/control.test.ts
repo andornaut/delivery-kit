@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -104,6 +104,39 @@ describe("pause and resume", () => {
     expect(readDeliveryControl(bus).desired.state).toBe("paused");
     expect((await run(root, "resume", APP)).code).toBe(0);
     expect(readDeliveryControl(bus).desired.state).toBe("enabled");
+  });
+
+  // CLEANUP (added 2026-12-17): remove once every Delivery Kit root has started an 18.x runner.
+  it("rewrites a control record that names a requester before pausing or resuming", async () => {
+    const test = fixture();
+    mkdirSync(join(test.store.dir, "requests"), { recursive: true });
+    const updatedAt = "2026-11-01T08:00:00.000Z";
+    const legacy = {
+      activities: {},
+      desired: { reason: "on", requester: "operator", revision: 1, state: "enabled", updatedAt },
+      lastFailure: null,
+      observed: null,
+      revision: 2,
+      schema: 1,
+    };
+    writeFileSync(test.file, JSON.stringify(legacy));
+    const broken = join(test.store.dir, "requests", "broken.json");
+    writeFileSync(broken, "{");
+    const paused = await run(test.root, "pause", APP, "--reason", "hold");
+    expect(paused.code).toBe(0);
+    expect(paused.err).toMatch(/^delivery-kit: warning: .*broken\.json: not migrated: /u);
+    expect(readDeliveryControl(test.store).desired).toMatchObject({
+      reason: "hold",
+      requester: null,
+      revision: 4,
+      state: "paused",
+    });
+    writeFileSync(test.file, JSON.stringify(legacy));
+    expect((await run(test.root, "resume", APP)).code).toBe(0);
+    expect(readDeliveryControl(test.store).desired).toMatchObject({
+      requester: null,
+      state: "enabled",
+    });
   });
 
   it("increments revisions on explicit updates and refuses to overwrite a corrupt pause", async () => {
