@@ -19,6 +19,8 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+import { forbiddenName } from "./lib/tracked-paths.ts";
+
 export interface SourceIdentityEntry {
   readonly path: string;
   readonly mode: string;
@@ -73,22 +75,6 @@ function hasControl(value: string): boolean {
   return [...value].some(
     (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
   );
-}
-
-// Names of Git metadata, agent instructions and secret files. A name that only contains a word
-// such as "secret" (secret-room.ts) is ordinary source.
-const FORBIDDEN_NAMES = [
-  /^(?:\.git|\.gitmodules|\.gitconfig|\.git-credentials|\.ssh|\.private|\.aws|\.gnupg)$/iu,
-  /^(?:\.npmrc|\.netrc|\.claude|\.codex|agents\.md|gemini\.md|claude(?:\.local)?\.md)$/iu,
-  /^\.env(?:\..+)?$/iu,
-  /^(?:credentials?|secrets?)(?:\.(?:json|ya?ml|toml|ini|env|conf|cfg|txt|xml))?$/iu,
-  /^id_(?:rsa|ed25519|ecdsa)(?:\.|$)/iu,
-  /\.(?:pem|key|p12|pfx|jks|keystore|crt|cer)$/iu,
-];
-const ALLOWED_NAMES = /^\.env\.example$/iu;
-
-function forbiddenName(part: string): boolean {
-  return !ALLOWED_NAMES.test(part) && FORBIDDEN_NAMES.some((pattern) => pattern.test(part));
 }
 
 /** Caller approval is mandatory; filename checks cannot identify secret content. */

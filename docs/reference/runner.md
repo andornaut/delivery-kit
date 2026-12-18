@@ -104,8 +104,8 @@ in `src/state/events.ts`.
   null. A deploy event recorded before an earlier commit completes can list items that commit
   also lists; the consumer records each item once.
 - **Capture evidence:** `attempt` identifies the candidate before load and source checks.
-  `attempt-captured` retains its attempt key and records the full SHA after the gate verifies the
-  immutable source snapshot, before executing a gate. A docs-only delivery records the SHA
+  `attempt-captured` retains its attempt key and records the full SHA after source admission
+  verifies the gate worktree, before executing a gate. A docs-only delivery records the SHA
   selected for the pinned push after preflight, identified as docs-only in the event detail.
   Idle scheduled minutes, stale requests and failures before capture have no capture event.
   Gate, push, CI and deploy outcomes retain their own evidence.
@@ -324,10 +324,11 @@ and run the app's own container.
 
 - The delivery adds a detached worktree of the exact commit at `<bus>/gate-<sha>`.
 - Source admission runs first. The worktree must hold the commit's complete tracked tree at
-  HEAD and nothing else: an untracked or ignored entry, an unsupported filesystem entry or a
-  different HEAD blocks the gate, and a forbidden tracked path refuses it
-  ([Source identity library](libraries.md#source-identity-library)). No command runs before
-  admission passes.
+  HEAD and nothing else: an untracked or ignored entry, an entry whose type differs from the
+  tracked one or a different HEAD blocks the gate, and a forbidden tracked path refuses it
+  ([Source identity library](libraries.md#source-identity-library)). Tracked symbolic links and
+  gitlinks are admitted as they are; a gitlink's directory is not inspected. Admission builds no
+  source pack. No command runs before admission passes.
 - Each command then runs in list order with `sh -c` in that worktree, in its own process group,
   with the runner's environment. Delivery Kit sets no variables of its own; a command reads the
   commit from the worktree (`git rev-parse HEAD`).

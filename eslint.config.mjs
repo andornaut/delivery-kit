@@ -34,7 +34,8 @@ const NO_COORDINATION_KIT = {
 // and re-exports included; never another group in its own layer, a higher layer or support code.
 // Support code (src/testing/, scripts/, tests/) and tests never ship and are exempt.
 const LAYERS = [
-  ["lib", "compatibility.ts", "source-identity.ts"],
+  ["lib"],
+  ["compatibility.ts", "source-identity.ts"],
   ["state"],
   ["status", "gate"],
   ["runner", "supervision"],

@@ -8,8 +8,9 @@ See [Developing](../guides/developing.md) for package contents, checks and relea
 Public interfaces follow semver.
 
 The source is layered, and each module imports only its own group and lower layers: `src/lib/`
-(child processes, the Coordination Kit CLI, files, clock, zoned time and the test clock and load
-overrides), `src/compatibility.ts` and `src/source-identity.ts`; then `src/state/` (the bus
+(child processes, the Coordination Kit CLI, files, clock, zoned time, the test clock and load
+overrides, and the forbidden tracked path names); then `src/compatibility.ts` and
+`src/source-identity.ts`; then `src/state/` (the bus
 directory's files); then `src/status/` (the read-only report) and `src/gate/` (the gate
 commands); then `src/runner/` (the resident process, deliveries, CI and deployment) and
 `src/supervision/` (detached runner start and guarded stop); then `src/commands/`; then

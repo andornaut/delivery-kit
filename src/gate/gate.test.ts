@@ -197,21 +197,39 @@ describe("runGate", () => {
     expect(steps(exec)).toEqual([]);
   });
 
-  it("names a tracked symbolic link that admission refuses", async () => {
+  /** An app whose HEAD tracks a symbolic link `link` and a gitlink `submodule`, in a worktree. */
+  function linkedWorktree() {
     const test = makeApp();
     symlinkSync("README.md", join(test.repo, "link"));
+    const base = gitSync(test.repo, "rev-parse", "HEAD");
     gitSync(test.repo, "add", "link");
-    gitSync(test.repo, "commit", "-q", "-m", "link");
-    const head = gitSync(test.repo, "rev-parse", "HEAD");
-    const work = join(test.base, "gate-link");
-    gitSync(test.repo, "worktree", "add", "-q", "--detach", work, head);
+    gitSync(test.repo, "update-index", "--add", "--cacheinfo", `160000,${base},submodule`);
+    gitSync(test.repo, "commit", "-q", "-m", "links");
+    const sha = gitSync(test.repo, "rev-parse", "HEAD");
+    const work = join(test.base, "gate-links");
+    gitSync(test.repo, "worktree", "add", "-q", "--detach", work, sha);
     const exec = fakeExec(hostGate());
-    const outcome = await runGate(testContext(test, { exec }), noVerification, {
-      logs: mkdtempSync(join(tmpdir(), "logs-")),
-      sha: head,
-      work,
+    const logs = mkdtempSync(join(tmpdir(), "logs-"));
+    return { context: testContext(test, { exec }), exec, input: { logs, sha, work }, work };
+  }
+
+  it("admits tracked symbolic links and gitlinks as they are", async () => {
+    const { context, exec, input } = linkedWorktree();
+    const gate = ["test -L link && test -d submodule"];
+    expect(
+      await runGate({ ...context, config: { ...context.config, gate } }, noVerification, input),
+    ).toEqual({
+      ok: true,
+      output: "step 1 (test -L link && test -d submodule) passed",
     });
-    expect(outcome).toEqual({
+    expect(steps(exec)).toEqual([["-c", gate[0]]]);
+  });
+
+  it("names a tracked symbolic link that the worktree replaced", async () => {
+    const { context, exec, input, work } = linkedWorktree();
+    rmSync(join(work, "link"));
+    writeFileSync(join(work, "link"), "not a link\n");
+    expect(await runGate(context, noVerification, input)).toEqual({
       failure: "infrastructure",
       ok: false,
       reason: 'gate source contains an unsupported filesystem entry: "link"',
