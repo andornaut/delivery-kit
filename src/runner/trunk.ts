@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 
 import { assertNotInterrupted, type Exec, git, gitOk } from "../lib/exec.ts";
-import { readTrimmed } from "../lib/files.ts";
+import { readTrimmed, writeLines } from "../lib/files.ts";
 import { type BusPaths, gateFailedFile } from "../state/paths.ts";
 import type { BusContext } from "./context.ts";
 
@@ -13,6 +13,12 @@ const REMOTE_HEAD_TIMEOUT_MS = 25_000;
 /** The exact commit local main points at. */
 export function mainHead(exec: Exec, repo: string, main: string): Promise<string> {
   return git(exec, repo, ["rev-parse", "--verify", `refs/heads/${main}^{commit}`]);
+}
+
+/** Record `sha` as the last push, now. */
+export function recordPush(context: BusContext, sha: string): void {
+  writeLines(context.paths.lastPush, String(context.clock.now()));
+  writeLines(context.paths.lastPushSha, sha);
 }
 
 /** The app remote's main SHA, or undefined when the remote has no such branch. */

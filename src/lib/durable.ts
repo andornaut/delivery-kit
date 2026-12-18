@@ -35,6 +35,19 @@ export function fsyncDirectory(directory: string): void {
   }
 }
 
+/** Remove `path` if it exists, then fsync its directory so the removal survives a crash. */
+export function removeDurable(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return;
+    }
+    throw error;
+  }
+  fsyncDirectory(dirname(path));
+}
+
 export function writeDurable(
   path: string,
   data: string | Uint8Array,

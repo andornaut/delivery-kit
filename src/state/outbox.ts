@@ -4,10 +4,10 @@
 // same key. Coordination Kit stores each key once, so a retry never duplicates a message.
 // A message Coordination Kit refuses for good moves to `bus/outbox/parked/<key>.json` unchanged,
 // beside a `<key>.cause` JSON record of the refusal, and is never sent again automatically.
-import { readdirSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { readdirSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { fsyncDirectory, writeDurable, writeJsonDurable } from "../lib/durable.ts";
+import { fsyncDirectory, removeDurable, writeDurable, writeJsonDurable } from "../lib/durable.ts";
 import { ensureDir, errnoCode } from "../lib/files.ts";
 import { messageAddress } from "./events.ts";
 import type { BusPaths } from "./paths.ts";
@@ -115,15 +115,7 @@ export function pendingMessages(paths: BusPaths): PendingMessage[] {
 
 /** Remove a message Coordination Kit has stored. */
 export function removeMessage(paths: BusPaths, key: string): void {
-  try {
-    unlinkSync(outboxFile(paths, key));
-  } catch (error) {
-    if (errnoCode(error) === "ENOENT") {
-      return;
-    }
-    throw error;
-  }
-  fsyncDirectory(paths.outboxDir);
+  removeDurable(outboxFile(paths, key));
 }
 
 /** The pending message count for `status`; null when the outbox cannot be read. */

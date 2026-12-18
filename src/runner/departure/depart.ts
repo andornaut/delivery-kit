@@ -27,6 +27,7 @@ import {
   DOCS_PREFIX,
   docsOnly,
   mainHead,
+  recordPush,
   remoteMain,
   removeWorktree,
   skipReason,
@@ -316,11 +317,6 @@ function nonFastForward(
       `local main ${head}; nothing pushed`,
     REMEDY.merge,
   );
-}
-
-function recordPush(context: BusContext, sha: string): void {
-  writeLines(context.paths.lastPush, String(context.clock.now()));
-  writeLines(context.paths.lastPushSha, sha);
 }
 
 /**

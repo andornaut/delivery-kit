@@ -1,8 +1,8 @@
 // Hosted deployment of the exact pushed SHA, observed after it passes CI.
-import { lstatSync, renameSync, unlinkSync } from "node:fs";
+import { lstatSync, renameSync } from "node:fs";
 import { join } from "node:path";
 
-import { fsyncDirectory } from "../../lib/durable.ts";
+import { fsyncDirectory, removeDurable } from "../../lib/durable.ts";
 import { git, rethrowInterrupted } from "../../lib/exec.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import {
@@ -16,7 +16,7 @@ import {
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
 import { type DeploymentAttempt, type PendingLifecycle, withPendingLifecycle } from "../session.ts";
-import { remoteMain, removeWorktree } from "../trunk.ts";
+import { recordPush, remoteMain, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
 import { admissionRef, DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
 
@@ -322,8 +322,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
       return undefined;
     }
     if (readTrimmed(paths.lastPushSha) !== prepared.sha) {
-      writeLines(paths.lastPush, String(context.clock.now()));
-      writeLines(paths.lastPushSha, prepared.sha);
+      recordPush(context, prepared.sha);
     }
     context.events.emit(
       "push",
@@ -388,8 +387,7 @@ async function stagePending(
   const previous = readPrepared(paths);
   if (previous !== undefined) {
     recordAbandoned(paths, previous);
-    unlinkSync(preparedFile(paths));
-    fsyncDirectory(paths.deployDir);
+    removeDurable(preparedFile(paths));
   }
   if (!needed) {
     skipDeploy(context, sha, "every changed path matches deploy.skipPattern");

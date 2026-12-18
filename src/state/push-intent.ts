@@ -1,10 +1,7 @@
 // The push intent: the push a departure is about to make, written durably before it pushes and
 // removed once the push and its outcome are recorded. A leftover intent is reconciled by the next
 // departure against the remote main.
-import { unlinkSync } from "node:fs";
-
-import { fsyncDirectory, readJsonIfExists, writeJsonDurable } from "../lib/durable.ts";
-import { errnoCode } from "../lib/files.ts";
+import { readJsonIfExists, removeDurable, writeJsonDurable } from "../lib/durable.ts";
 import { isRecord } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
 
@@ -46,13 +43,5 @@ export function readPushIntent(paths: BusPaths): PushIntent | "invalid" | undefi
 }
 
 export function clearPushIntent(paths: BusPaths): void {
-  try {
-    unlinkSync(paths.pushIntent);
-  } catch (error) {
-    if (errnoCode(error) === "ENOENT") {
-      return;
-    }
-    throw error;
-  }
-  fsyncDirectory(paths.dir);
+  removeDurable(paths.pushIntent);
 }
