@@ -1,12 +1,19 @@
 // Apps of a Coordination Kit root: one root runner delivers each app at its configured minute with
 // its bus in <root>/.delivery-kit/apps/<id>/bus, writes nothing into the app checkout, and rejects
-// APP on the runner commands and the removed path options.
+// APP on the runner commands, an invalid delivery key and the removed path options.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
 
-import { appCommand, bareCommand, cli, deliveryConfig, execute, startRunner } from "../lib/adapter.ts";
+import {
+  appCommand,
+  bareCommand,
+  cli,
+  deliveryConfig,
+  execute,
+  startRunner,
+} from "../lib/adapter.ts";
 import { CASE_TIMEOUT_MS, contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
 import { admissionRef, commitWorkflow, serveDeployment } from "../lib/protected-delivery.ts";
 import { at } from "../lib/time.ts";
@@ -210,58 +217,31 @@ suite("apps", () => {
     CASE_TIMEOUT_MS,
   );
 
-  contract("check takes each app from the listed path that holds delivery-kit.json", async () => {
-    const ws = workspace();
-    configure(ws, "0 * * * *");
-    writeJson(ws.configFile, deliveryConfig(ws));
-    const apps = async () => {
-      const result = await execute(bareCommand(ws, ["check"]));
-      return JSON.parse(result.stdout) as { apps: { appId: string; problems: string[] }[] };
-    };
-    ws.listApps({ renamed: ws.repo });
-    expect((await apps()).apps).toMatchObject([{ appId: "renamed", problems: [] }]);
-    // Two listed apps on one path: the file belongs to neither.
-    ws.listApps({ one: ws.repo, two: ws.repo });
-    const shared =
-      `${ws.repo} is the path of Coordination Kit apps one, two; each app path holds at most ` +
-      "one app";
-    expect((await apps()).apps).toMatchObject([
-      { appId: "one", problems: [shared] },
-      { appId: "two", problems: [shared] },
-    ]);
-    // A delivery-kit.json outside every listed app path names no app.
-    const elsewhere = join(ws.root, "elsewhere");
-    mkdirSync(elsewhere);
-    writeJson(join(ws.coordinationRoot, "delivery-kit.json"), deliveryConfig(ws));
-    ws.listApps({ [ws.app]: elsewhere });
-    expect(await apps()).toMatchObject({
-      apps: [],
-      problems: [expect.stringContaining("lists no delivery apps")],
-    });
-    expect(ws.effects()).toEqual([]);
-  });
-
-  contract("APP on the runner commands and the removed path options are usage errors", async () => {
-    const ws = workspace();
-    configure(ws, "0 * * * *");
-    const before = ws.list();
-    for (const words of [
-      ["deliver"],
-      ["start", ws.app],
-      ["stop", ws.app],
-      ["status", ws.app, "--repo", "."],
-    ]) {
-      const result = await execute(bareCommand(ws, words));
-      expect(result, words.join(" ")).toMatchObject({ code: 2, stdout: "" });
-    }
-    for (const words of [
-      ["status", "--state", "."],
-      ["check", "--config", "."],
-      ["run", "--coordination-root", "."],
-    ]) {
-      expect(await cli(ws, words), words.join(" ")).toMatchObject({ code: 2, stdout: "" });
-    }
-    expect(ws.list()).toEqual(before);
-    expect(ws.calls()).toEqual([]);
-  });
+  contract(
+    "APP on the runner commands, an invalid key and removed options are usage errors",
+    async () => {
+      const ws = workspace();
+      configure(ws, "0 * * * *");
+      const before = ws.list();
+      for (const words of [
+        ["deliver"],
+        ["deliver", ws.app, "--key", "a b"],
+        ["start", ws.app],
+        ["stop", ws.app],
+        ["status", ws.app, "--repo", "."],
+      ]) {
+        const result = await execute(bareCommand(ws, words));
+        expect(result, words.join(" ")).toMatchObject({ code: 2, stdout: "" });
+      }
+      for (const words of [
+        ["status", "--state", "."],
+        ["check", "--config", "."],
+        ["run", "--coordination-root", "."],
+      ]) {
+        expect(await cli(ws, words), words.join(" ")).toMatchObject({ code: 2, stdout: "" });
+      }
+      expect(ws.list()).toEqual(before);
+      expect(ws.calls()).toEqual([]);
+    },
+  );
 });

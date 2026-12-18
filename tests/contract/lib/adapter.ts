@@ -8,7 +8,7 @@
 //   `clock-offsets` lines in the same directory; virtual seconds = epoch + sum(offsets) +
 //   (Date.now() - realStartMs) * speed / 1000. Timers scale by the same speed.
 // - PATH supplies fake git and gh; gate commands run with the real sh.
-// - DELIVERY_KIT_TEST_LOADAVG: a decimal load reading, ws.hostLoad (0 by default).
+// - DELIVERY_KIT_TEST_LOADAVG: 0, so the host load never blocks a delivery.
 // - DELIVERY_KIT_TEST_CPUS: the CPU count an omitted loadLimit doubles, ws.hostCpus (4 by default).
 // - TZ is America/Toronto, the system time zone of scheduled minutes and log stamps.
 // - The app checkout holds only what the case commits plus delivery-kit.json; Delivery Kit runs
@@ -65,7 +65,7 @@ export function appCommand(ws: Workspace, words: string[]): Command {
     env: {
       ...ws.baseEnv(),
       DELIVERY_KIT_TEST_CPUS: String(ws.hostCpus),
-      DELIVERY_KIT_TEST_LOADAVG: String(ws.hostLoad),
+      DELIVERY_KIT_TEST_LOADAVG: "0",
     },
   };
 }

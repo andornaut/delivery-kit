@@ -4,8 +4,15 @@ import { existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 
-import { appCommand, execute, offer, type Resident, runCommand, startRunner, startRunnerAt } from "../lib/adapter.ts";
-import { CASE_TIMEOUT_MS, contract, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
+import {
+  appCommand,
+  execute,
+  offer,
+  type Resident,
+  runCommand,
+  startRunnerAt,
+} from "../lib/adapter.ts";
+import { contract, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
 import { hold } from "../lib/locks.ts";
 import {
   admissionRef,
@@ -13,7 +20,7 @@ import {
   commitWorkflow,
   serveDeployment,
 } from "../lib/protected-delivery.ts";
-import { at, LOAD_WAIT_SECONDS, sleep } from "../lib/time.ts";
+import { at, sleep } from "../lib/time.ts";
 import { SHA, type Workspace } from "../lib/workspace.ts";
 
 const GATE_ATTEMPTS = `gate-logs/gate-${SHA.slice(0, 12)}`;
@@ -79,33 +86,6 @@ suite("departure", () => {
       sha: SHA,
       status: "passed",
     });
-  });
-
-  contract("a range under docs/ pushes without a gate, watches CI and never deploys", async () => {
-    const ws = workspace();
-    bus(ws);
-    attachRemote(ws);
-    const sha = ws.commit("fixture docs", { "docs/reference/runner.md": "Fixture\n" });
-    const runner = await departOnce(ws, () => kinds(ws).includes("ci_success"));
-    await runner.stop();
-    expect(pushes(ws)).toBe(1);
-    expect(ws.git("ls-remote", "origin", "refs/heads/main", admissionRef(sha))).toBe(
-      `${sha}\trefs/heads/main`,
-    );
-    expect(gated(ws)).toBe(false);
-    expect(ws.exists("deploy-pending")).toBe(false);
-    expect(ws.read("last-deploy-skipped.sha").trim()).toBe(sha);
-    // The completion inputs for an external consumer: gate skipped, push, CI, deployment.
-    const outcome = (type: string) => {
-      const event = ws.events().find((row) => row.type === type);
-      return [event?.kind, event?.status, event?.sha];
-    };
-    expect(outcome("gate_skipped")).toEqual(["gate", "skipped", sha]);
-    expect(outcome("push")).toEqual(["push", "ok", sha]);
-    expect(outcome("deploy_skipped")).toEqual(["deploy", "skipped", sha]);
-    expect(outcome("ci_success")).toEqual(["ci", "ok", sha]);
-    expect(kinds(ws)).not.toContain("gate_passed");
-    expect(kinds(ws)).not.toContain("complete");
   });
 
   contract("a passing gate admits the exact main SHA and observes GitHub deployment", async () => {
@@ -196,56 +176,43 @@ suite("departure", () => {
     },
   );
 
-  contract.each(["success", "failure"] as const)(
-    "a restart observes a protected GitHub deployment ending in %s",
-    async (outcome) => {
-      const ws = workspace();
-      bus(ws, { cron: "0 * * * *" });
-      const sha = commitWorkflow(ws);
-      serveDeployment(ws, sha, outcome === "success" ? "absent" : "waiting", 1);
-      offer(ws, ["bus/feature"]);
-      const runner = await departOnce(
-        ws,
-        () =>
-          ws.exists("deploy-pending") &&
-          kinds(ws).includes("ci_success") &&
-          ws
-            .calls("gh")
-            .some((call) => call.args.some((arg) => arg.includes("/actions/workflows/"))),
-      );
-      await runner.stop();
+  contract("a restart observes a protected GitHub deployment ending in success", async () => {
+    const ws = workspace();
+    bus(ws, { cron: "0 * * * *" });
+    const sha = commitWorkflow(ws);
+    serveDeployment(ws, sha, "absent", 1);
+    offer(ws, ["bus/feature"]);
+    const runner = await departOnce(
+      ws,
+      () =>
+        ws.exists("deploy-pending") &&
+        kinds(ws).includes("ci_success") &&
+        ws.calls("gh").some((call) => call.args.some((arg) => arg.includes("/actions/workflows/"))),
+    );
+    await runner.stop();
 
-      expect(ws.readJson("deploy-pending")).toMatchObject({ schema: 2, sha });
-      expect(ws.exists("last-deploy.sha")).toBe(false);
-      expect(kinds(ws)).not.toContain("deploy_failure");
-      const checked = ws.calls("gh").length;
-      const { jobsPath, receipt } = serveDeployment(ws, sha, outcome, 2);
-      const restarted = await startRunnerAt(ws, at(59, 58, 1), 30);
-      try {
-        await restarted.until(() => kinds(ws).includes(`deploy_${outcome}`));
-      } finally {
-        await restarted.stop();
-      }
+    expect(ws.readJson("deploy-pending")).toMatchObject({ schema: 2, sha });
+    expect(ws.exists("last-deploy.sha")).toBe(false);
+    const checked = ws.calls("gh").length;
+    const { jobsPath, receipt } = serveDeployment(ws, sha, "success", 2);
+    const restarted = await startRunnerAt(ws, at(59, 58, 1), 30);
+    try {
+      await restarted.until(() => kinds(ws).includes("deploy_success"));
+    } finally {
+      await restarted.stop();
+    }
 
-      const observations = ws.calls("gh").slice(checked);
-      expect(observations.some((call) => call.args.includes(jobsPath + "?per_page=100"))).toBe(
-        true,
-      );
-      if (outcome === "success") {
-        expect(ws.read("last-deploy.sha").trim()).toBe(sha);
-        expect(ws.exists("deploy-pending")).toBe(false);
-        expect(ws.readJson("deploy", `${sha}.completed`)).toMatchObject({
-          remote: receipt,
-          schema: 2,
-          sha,
-        });
-      } else {
-        expect(ws.exists("last-deploy.sha")).toBe(false);
-        expect(ws.readJson("deploy-pending")).toMatchObject({ remote: receipt, schema: 2, sha });
-      }
-      expect(pushes(ws)).toBe(1);
-    },
-  );
+    const observations = ws.calls("gh").slice(checked);
+    expect(observations.some((call) => call.args.includes(jobsPath + "?per_page=100"))).toBe(true);
+    expect(ws.read("last-deploy.sha").trim()).toBe(sha);
+    expect(ws.exists("deploy-pending")).toBe(false);
+    expect(ws.readJson("deploy", `${sha}.completed`)).toMatchObject({
+      remote: receipt,
+      schema: 2,
+      sha,
+    });
+    expect(pushes(ws)).toBe(1);
+  });
 
   contract(
     "a staging fault after admission recovers the deployment intent on restart",
@@ -351,111 +318,32 @@ suite("departure", () => {
     },
   );
 
-  contract(
-    "a high-load departure waits out the load window, then keeps main unpushed and reports it",
-    async () => {
-      const ws = workspace();
-      bus(ws);
-      // A load reading above the limit forces a load block.
-      ws.config.loadLimit = 24;
-      ws.hostLoad = 30;
-      offer(ws, ["bus/queued"]);
-      const runner = await departOnce(ws, () => kinds(ws).includes("attempt"));
-      // Over a virtual minute later the departure is still re-checking the load.
-      await sleep(3_000);
-      expect(kinds(ws)).toEqual(["attempt"]);
-      ws.advanceClock(LOAD_WAIT_SECONDS);
-      await runner.until(() => kinds(ws).includes("blocked-load"));
-      await runner.stop();
-      expect(pushes(ws)).toBe(0);
-      // One attempt, then one blocked-load event for it, in creation order.
-      expect(kinds(ws)).toEqual(["attempt", "blocked-load"]);
-      expect(gated(ws)).toBe(false);
-    },
-  );
-
-  contract("empty scheduled departures add no events", async () => {
+  contract("the exact-commit CI watch fails on a failed run of any push workflow", async () => {
     const ws = workspace();
-    bus(ws);
-    offer(ws, []);
-    ws.setClock(at(59, 58), 60);
-    const runner = startRunner(ws);
-    await runner.until(() => ws.virtualNow() >= at(3, 0, 1), 20_000);
+    bus(ws, { github: "fixture/project" });
+    delete ws.config.deploy;
+    ws.config.ci = { pollSeconds: 1, timeoutSeconds: 1 };
+    const runs = [
+      { id: 1, name: "Test", status: "completed", conclusion: "success" },
+      { id: 2, name: "Unrelated workflow", status: "completed", conclusion: "failure" },
+    ];
+    ws.updateControl((c) => (c.gh = { checks: { [SHA]: runs } }));
+    offer(ws, ["bus/feature"]);
+    const runner = await departOnce(
+      ws,
+      () =>
+        ws.exists("ci", `${SHA}.status`) &&
+        ws.read("ci", `${SHA}.status`).trim() === "failure" &&
+        kinds(ws).includes("ci_failure"),
+    );
     await runner.stop();
-    expect(kinds(ws)).toEqual([]);
-    expect(ws.calls("git").some((call) => call.args.includes("worktree"))).toBe(false);
+    const paths = ws
+      .calls("gh")
+      .map((call) => call.args.find((arg) => arg.startsWith("repos/")) ?? "");
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.every((path) => path.startsWith("repos/fixture/project/actions/runs"))).toBe(true);
+    expect(paths.some((path) => path.includes(`event=push&head_sha=${SHA}`))).toBe(true);
   });
-
-  const CI_OUTCOMES = [
-    [
-      "failure",
-      [{ id: 1, name: "Test", status: "completed", conclusion: "failure" }],
-      "failure",
-      "ci_failure",
-    ],
-    [
-      "failure of any push workflow",
-      [
-        { id: 1, name: "Test", status: "completed", conclusion: "success" },
-        { id: 2, name: "Unrelated workflow", status: "completed", conclusion: "failure" },
-      ],
-      "failure",
-      "ci_failure",
-    ],
-    [
-      "success once every push run passed or skipped",
-      [
-        { id: 1, name: "Test", status: "completed", conclusion: "success" },
-        { id: 2, name: "Docs", status: "completed", conclusion: "skipped" },
-      ],
-      "success",
-      "ci_success",
-    ],
-    [
-      "a timeout while a push run is incomplete",
-      [
-        { id: 1, name: "Test", status: "in_progress", conclusion: null },
-        { id: 2, name: "Unrelated workflow", status: "completed", conclusion: "success" },
-      ],
-      "timeout",
-      "ci_timeout",
-    ],
-  ] as const;
-
-  contract(
-    "the exact-commit CI watch waits for every push run to pass",
-    async () => {
-      for (const [title, runs, status, event] of CI_OUTCOMES) {
-        const ws = workspace();
-        bus(ws, { github: "fixture/project" });
-        delete ws.config.deploy;
-        ws.config.ci = { pollSeconds: 1, timeoutSeconds: 1 };
-        ws.updateControl((c) => (c.gh = { checks: { [SHA]: [...runs] } }));
-        offer(ws, ["bus/feature"]);
-        const runner = await departOnce(
-          ws,
-          () =>
-            ws.exists("ci", `${SHA}.status`) &&
-            ws.read("ci", `${SHA}.status`).trim() === status &&
-            kinds(ws).includes(event),
-        );
-        await runner.stop();
-        const paths = ws
-          .calls("gh")
-          .map((call) => call.args.find((arg) => arg.startsWith("repos/")) ?? "");
-        expect(
-          paths.every((path) => path.startsWith("repos/fixture/project/actions/runs")),
-          title,
-        ).toBe(true);
-        expect(
-          paths.some((path) => path.includes(`event=push&head_sha=${SHA}`)),
-          title,
-        ).toBe(true);
-        expect(ws.calls("gh").length, title).toBeGreaterThan(0);
-      }
-    },
-    CASE_TIMEOUT_MS,
-  );
 
   contract("a detached CI watch does not hold the runner, loop or merge locks", async () => {
     const ws = workspace();

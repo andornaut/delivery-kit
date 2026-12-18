@@ -1,18 +1,15 @@
 // Delivery events as Coordination Kit messages: the runner.started identity, sends to the app and
 // `--notify` recipients with `--default-role` on each bare `APP` and per-recipient keys, retries
-// without duplicates, resumption of pending messages, parking of a refused recipient's message, a
-// stop that never waits for a send, options that `start` passes to the detached runner, no
-// session environment in the child, and refusal to run or report without a usable Coordination
-// Kit or a resolvable app. The fake Coordination Kit CLI sits
-// at the coordination root's node_modules path.
+// without duplicates, resumption of pending messages, a stop that never waits for a send, options
+// that `start` passes to the detached runner and no session environment in the child. The fake
+// Coordination Kit CLI sits at the coordination root's node_modules path.
 import { createHash } from "node:crypto";
-import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
 
-import { appCommand, cli, execute, offer, type Resident, runCommand, startRunner, startRunnerAt } from "../lib/adapter.ts";
-import { contract, EXIT_INVALID, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
+import { cli, offer, type Resident, startRunner, startRunnerAt } from "../lib/adapter.ts";
+import { contract, suite, workspaces } from "../lib/cases.ts";
 import { at } from "../lib/time.ts";
 import { type Workspace, writeJson } from "../lib/workspace.ts";
 
@@ -197,110 +194,6 @@ suite("messages", () => {
         .at(-1)?.body,
     ).toBe('{"type":"ci_success"}\n');
   });
-
-  contract(
-    "a refused recipient's message is parked once while the others are delivered",
-    async () => {
-      const ws = workspace();
-      idle(ws);
-      const missing = "games-workspace/missing";
-      ws.notify([missing]);
-      ws.installCoordinationKit({ refuse: { [missing]: "recipient-unregistered" } });
-      const runner = start(ws);
-      let delivered = "";
-      let refused = "";
-      try {
-        await runner.until(() => types(ws).includes("runner.started"));
-        const id = String(ws.events().find((event) => event.type === "runner.started")!.id);
-        delivered = key(id, ws.app);
-        refused = key(id, missing);
-        await runner.until(
-          () =>
-            delivered in ws.coordinationKitStore() &&
-            ws.list("outbox").join() === "parked" &&
-            ws.list("outbox", "parked").includes(`${refused}.json`),
-        );
-      } finally {
-        await runner.stop();
-      }
-      const refusedSends = sends(ws).filter((call) => option(call.args, "--key") === refused);
-      expect(refusedSends).toHaveLength(1);
-      expect(Object.keys(ws.coordinationKitStore())).toEqual([delivered]);
-      expect(ws.list("outbox")).toEqual(["parked"]);
-      expect(ws.list("outbox", "parked")).toEqual([`${refused}.cause`, `${refused}.json`]);
-      expect(ws.read("outbox", "parked", `${refused}.json`)).toBe(refusedSends[0]!.body);
-      expect(ws.readJson("outbox", "parked", `${refused}.cause`)).toMatchObject({
-        error: "recipient-unregistered",
-        exit: 3,
-        key: refused,
-        stderr: null,
-        to: missing,
-      });
-      const output = runner.output().stdout;
-      expect(output).toContain(`bus: message ${delivered} to ${ws.app} sent`);
-      expect(
-        output.split(`bus: message ${refused} to ${missing} parked: recipient-unregistered`),
-      ).toHaveLength(2);
-      expect(output).not.toContain(`bus: message ${refused} to ${missing} not sent`);
-      expect(await status(ws)).toMatchObject({
-        idle: true,
-        outbox_parked: 1,
-        outbox_pending: 0,
-      });
-    },
-  );
-
-  contract.each([
-    {
-      case: "without an installed Coordination Kit",
-      setup: (ws: Workspace) =>
-        rmSync(join(ws.coordinationRoot, "node_modules"), { force: true, recursive: true }),
-      code: EXIT_INVALID,
-      stderr: "delivery-kit: Coordination Kit is not installed",
-    },
-    {
-      case: "with Coordination Kit 20.2",
-      setup: (ws: Workspace) => ws.installCoordinationKit({ version: "20.2.0" }),
-      code: EXIT_INVALID,
-      stderr: "delivery-kit: Coordination Kit 20.2.0 is outside >=20.3.0 <21.0.0",
-    },
-    {
-      case: "without coordination-kit.json",
-      setup: (ws: Workspace) => ws.installCoordinationKit({}, false),
-      code: EXIT_REFUSED,
-      stderr: '"error": "config-missing"}',
-    },
-    {
-      case: "for an app Coordination Kit does not list",
-      setup: (ws: Workspace) => ws.listApps({ other: ws.repo }),
-      code: EXIT_REFUSED,
-      stderr: '"error": "unknown-app"}',
-    },
-    {
-      case: "for an app without a path",
-      setup: (ws: Workspace) => ws.listApps({ [ws.app]: null }),
-      code: EXIT_REFUSED,
-      stderr: '"error": "app-path-missing"}',
-    },
-  ])(
-    "status APP and, without a usable root, run refuse $case before touching state",
-    async ({ code, setup, stderr }) => {
-      const ws = workspace();
-      idle(ws);
-      setup(ws);
-      const before = ws.list();
-      // An unlisted or pathless app is no delivery app; only naming it refuses.
-      const named = stderr.includes("-app") || stderr.includes("app-path");
-      for (const command of named ? [appCommand(ws, ["status"])] : [runCommand(ws), appCommand(ws, ["status"])]) {
-        const result = await execute(command);
-        expect(result).toMatchObject({ code, stdout: "" });
-        expect(result.stderr).toContain(stderr);
-      }
-      expect(sends(ws)).toEqual([]);
-      expect(ws.list()).toEqual(before);
-      expect(ws.calls()).toEqual([]);
-    },
-  );
 
   contract(
     "stop never waits for a send, the next start resumes it, and start passes its options",

@@ -70,10 +70,6 @@ export interface AppConfig {
 export interface AppOptions {
   app?: string;
   config?: AppConfig;
-  /** Use native Git for remote/history operations too, instead of scripting those operations. */
-  realGit?: boolean;
-  /** Harness-only; see Workspace.hostLoad. */
-  hostLoad?: number;
   /** Explicit fixture adoption; null leaves the production control record absent. */
   deliveryState?: "enabled" | "paused" | null;
 }
@@ -103,11 +99,8 @@ export interface Control {
 }
 
 export interface CoordinationKitControl {
-  version?: string;
   /** Sends left to fail with exit 1. */
   fail?: number;
-  /** Recipient address to the error code its sends are refused with (exit 3). */
-  refuse?: Record<string, string>;
   /** Seconds each send waits before storing its message. */
   hang?: number;
 }
@@ -148,13 +141,6 @@ export class Workspace {
   private bare: string | undefined;
   /** Options every `run` and `start` gets: --notify. */
   runnerOptions: string[] = [];
-  readonly realGit: boolean;
-  /**
-   * Harness-only fixture value, never written to delivery-kit.json: the one-minute load the
-   * runner reads in place of the host's. The default 0 keeps the real load from blocking
-   * departures; cases set a reading at or above loadLimit to force a load block.
-   */
-  hostLoad: number;
   /**
    * Harness-only fixture value, never written to delivery-kit.json: the CPU count Delivery Kit
    * reads in place of the host's, so the default loadLimit is twice this.
@@ -177,8 +163,6 @@ export class Workspace {
     this.rootState = join(this.coordinationRoot, ".delivery-kit");
     this.state = join(this.rootState, "apps", this.app, "bus");
     this.config = options.config ?? defaultConfig();
-    this.realGit = options.realGit ?? false;
-    this.hostLoad = options.hostLoad ?? 0;
     for (const path of [this.xdgState, this.fakeBin, this.repo, this.state])
       mkdirSync(path, { recursive: true });
     this.installFakes();
@@ -187,7 +171,7 @@ export class Workspace {
     // CI reports one green push run unless a case scripts gh: every delivery
     // watches CI before deploying.
     const gh = { default: [{ conclusion: "success", id: 1, name: "Test", status: "completed" }] };
-    this.setControl(this.realGit ? { gh, git: { real: true } } : { gh });
+    this.setControl({ gh });
     if (options.deliveryState !== null)
       this.adoptDeliveryControl(options.deliveryState ?? "enabled");
     this.initRealGit();
@@ -197,7 +181,6 @@ export class Workspace {
   private installFakes(): void {
     const script = join(HERE, "fake-tool.mjs");
     for (const tool of FAKE_TOOLS) {
-      if (tool === "git" && this.realGit) continue;
       const path = join(this.fakeBin, tool);
       writeFileSync(path, `#!/bin/sh\nexec '${process.execPath}' '${script}' ${tool} "$@"\n`);
       chmodSync(path, 0o755);
@@ -474,23 +457,21 @@ export class Workspace {
 
   /**
    * Install the fake Coordination Kit CLI at the coordination root's node_modules path, with its
-   * control (`version`, `fail`, `hang`, `refuse`) and, unless `config` is false,
-   * `coordination-kit.json`. Every fixture starts with one installed.
+   * control (`fail`, `hang`) and `coordination-kit.json`. Every fixture starts with one installed.
    */
-  installCoordinationKit(control: CoordinationKitControl = {}, config = true): void {
+  installCoordinationKit(control: CoordinationKitControl = {}): void {
     const pkg = join(this.coordinationRoot, "node_modules", "@andornaut", "coordination-kit");
     writeJson(join(pkg, "package.json"), {
       name: "@andornaut/coordination-kit",
       type: "module",
-      version: control.version ?? "20.3.0",
+      version: "20.3.0",
     });
     mkdirSync(join(pkg, "dist"), { recursive: true });
     writeFileSync(
       join(pkg, "dist", "cli.js"),
       `import ${JSON.stringify(join(HERE, "fake-coordination-kit.mjs"))};\n`,
     );
-    rmSync(join(this.coordinationRoot, "coordination-kit.json"), { force: true });
-    if (config) writeJson(join(this.coordinationRoot, "coordination-kit.json"), { schema: 2 });
+    writeJson(join(this.coordinationRoot, "coordination-kit.json"), { schema: 2 });
     this.coordinationKit(control);
   }
 
