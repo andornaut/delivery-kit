@@ -59,7 +59,7 @@ export interface RunJob {
 }
 
 /** A push run with the jobs of its attempt, which are read once the run has completed. */
-export interface WatchedRun extends PushRun {
+interface WatchedRun extends PushRun {
   readonly jobs?: readonly RunJob[];
 }
 
@@ -329,7 +329,7 @@ function cancelledOnly(run: WatchedRun): boolean {
   );
 }
 
-export function runsState(runs: readonly WatchedRun[]): RunsState {
+function runsState(runs: readonly WatchedRun[]): RunsState {
   const incomplete: string[] = [];
   const failed: string[] = [];
   const cancelled: WatchedRun[] = [];
@@ -441,7 +441,7 @@ async function supersession(
  * success once every push run has completed and passed, or once `settled` with no push run;
  * otherwise undefined (keep polling).
  */
-export function ciDecision(settled: boolean, state: RunsState): "failure" | "success" | undefined {
+function ciDecision(settled: boolean, state: RunsState): "failure" | "success" | undefined {
   if (state.failed.length > 0) {
     return "failure";
   }
@@ -465,7 +465,7 @@ function timeoutDetail(state: RunsState): string {
 }
 
 /** The event detail for a finished watch of the pushed `sha`. */
-export function ciOutcomeDetail(
+function ciOutcomeDetail(
   timeoutSeconds: number,
   sha: string,
   result: Exclude<CiResult, "busy">,

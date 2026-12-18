@@ -9,8 +9,6 @@ import { holdLock } from "../../lib/lock.ts";
 import { fakeExec, makeApp, manualClock, recordingEvents, testContext } from "../../testing/app.ts";
 import { FIXTURE_GITHUB } from "../../testing/fixtures.ts";
 import {
-  ciDecision,
-  ciOutcomeDetail,
   type CiSource,
   commitDescends,
   GitHubAuthError,
@@ -19,10 +17,8 @@ import {
   pushRuns,
   resumeStoppedCi,
   type RunJob,
-  runsState,
   unfinishedCi,
   watchCi,
-  type WatchedRun,
 } from "./ci.ts";
 
 const SHA = "c".repeat(40);
@@ -133,6 +129,9 @@ describe("watchCi", () => {
       expect.objectContaining({ jobs: [job("unit", "success"), job("e2e", "skipped")] }),
     ]);
     expect(events.list.map(([kind]) => kind)).toEqual(["ci_pending", "ci_success"]);
+    expect(events.list.at(-1)?.[2]).toBe(
+      `CI success for ${SHA}; deployment completion is tracked separately.`,
+    );
   });
 
   it("fails on a failed job even when its run concluded success, and on a failed run", async () => {
@@ -281,6 +280,9 @@ describe("watchCi", () => {
     expect(polls).toBe(1);
     expect(status()).toBe("unauthenticated\n");
     expect(events.list.at(-1)?.[0]).toBe("ci_auth_failed");
+    expect(events.list.at(-1)?.[2]).toContain(
+      "GitHub authentication failed; completion not confirmed.",
+    );
   });
 
   it("restarts a timed-out or unauthenticated watch and leaves the others", () => {
@@ -360,26 +362,6 @@ describe("pushRuns", () => {
   });
 });
 
-describe("ciDecision", () => {
-  function completed(conclusion: string, jobs: RunJob[] = []): WatchedRun {
-    const fields = { attempt: 1, id: 1, path: ".github/workflows/test.yml", workflowId: 1 };
-    return { ...fields, conclusion, jobs, name: "Test", status: "completed" };
-  }
-
-  it("passes success and skipped only, and no run only once settled", () => {
-    const decide = (conclusion: string, jobs: RunJob[] = []) =>
-      ciDecision(false, runsState([completed(conclusion, jobs)]));
-    expect(decide("success", [job("a", "success"), job("b", "skipped")])).toBe("success");
-    expect(decide("skipped")).toBe("success");
-    for (const failed of ["neutral", "cancelled", "timed_out", "failure", "action_required"]) {
-      expect(decide(failed), failed).toBe("failure");
-      expect(decide("success", [job("a", failed)]), failed).toBe("failure");
-    }
-    expect(ciDecision(false, runsState([]))).toBeUndefined();
-    expect(ciDecision(true, runsState([]))).toBe("success");
-  });
-});
-
 describe("listAll", () => {
   function pages(total: number, sizes: number[]) {
     const requested: string[] = [];
@@ -415,41 +397,6 @@ describe("listAll", () => {
     await expect(
       listAll(() => Promise.resolve({ jobs: "none", total_count: 0 }), "x", "jobs"),
     ).rejects.toThrow("malformed GitHub jobs listing");
-  });
-});
-
-describe("ciOutcomeDetail", () => {
-  const SHA_A = "a".repeat(40);
-  const build: WatchedRun = {
-    attempt: 1,
-    conclusion: null,
-    id: 1,
-    name: "Build",
-    path: ".github/workflows/build.yml",
-    status: "in_progress",
-    workflowId: 1,
-  };
-  const state = {
-    cancelled: [],
-    failed: ["Test / unit (failure)"],
-    incomplete: ["Build (in_progress)"],
-    runs: [build],
-  };
-
-  it("names the result, the failed runs and the timeout's incomplete runs", () => {
-    expect(ciOutcomeDetail(600, SHA_A, "success", state)).toBe(
-      `CI success for ${SHA_A}; deployment completion is tracked separately.`,
-    );
-    expect(ciOutcomeDetail(600, SHA_A, "failure", state)).toContain(
-      `CI FAILED for pushed ${SHA_A}: push runs failed: Test / unit (failure); watch stopped on`,
-    );
-    expect(ciOutcomeDetail(600, SHA_A, "unauthenticated", state)).toContain(
-      "GitHub authentication failed; completion not confirmed.",
-    );
-    expect(ciOutcomeDetail(600, SHA_A, "timeout", state)).toContain(
-      "the watch timed out after 600 seconds (push runs still incomplete: Build (in_progress));",
-    );
-    expect(ciOutcomeDetail(600, SHA_A, "timeout", runsState([]))).toContain("(no push runs found)");
   });
 });
 

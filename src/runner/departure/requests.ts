@@ -108,35 +108,6 @@ export function captureRequest(store: RequestStore, key: string): Promise<string
   });
 }
 
-/** The pending record started, or undefined when it is not pending. */
-export function startedRecord(record: RequestRecord): RequestRecord | undefined {
-  return record.state === "pending" ? { ...record, state: "started" } : undefined;
-}
-
-/** The started record interrupted, or undefined when it is not started. */
-export function interruptedRecord(record: RequestRecord): RequestRecord | undefined {
-  return record.state === "started" ? { ...record, state: "interrupted" } : undefined;
-}
-
-/** The record rejected because main moved from its captured HEAD, or undefined when it matches. */
-export function rejectedRecord(head: string, record: RequestRecord): RequestRecord | undefined {
-  return head === record.head
-    ? undefined
-    : { ...record, reason: "main moved since the request", state: "rejected" };
-}
-
-/** The started record finished with the delivery's exit, or undefined when it is not started. */
-export function finishedRecord(exit: number, record: RequestRecord): RequestRecord | undefined {
-  return record.state === "started"
-    ? {
-        ...record,
-        completion: "delivery flow only; consult exact-commit CI and deployment state",
-        delivery_exit: exit,
-        state: "finished",
-      }
-    : undefined;
-}
-
 /** Whether a request receipt is pending; read without the lock, since claiming re-reads under it. */
 export function hasPendingRequest(paths: BusPaths): boolean {
   try {
@@ -160,10 +131,9 @@ function receiptsByKey(paths: BusPaths): { path: string; record: RequestRecord }
 export function claimRequest(store: RequestStore): Promise<string | undefined> {
   return withRequests(store, () => {
     for (const { path, record } of receiptsByKey(store.paths)) {
-      const started = startedRecord(record);
-      if (started !== undefined) {
-        writeRecord(path, started);
-        return started.key;
+      if (record.state === "pending") {
+        writeRecord(path, { ...record, state: "started" });
+        return record.key;
       }
     }
     return undefined;
@@ -174,9 +144,8 @@ export function claimRequest(store: RequestStore): Promise<string | undefined> {
 export function recoverRequests(store: RequestStore): Promise<void> {
   return withRequests(store, () => {
     for (const { path, record } of receiptsByKey(store.paths)) {
-      const interrupted = interruptedRecord(record);
-      if (interrupted !== undefined) {
-        writeRecord(path, interrupted);
+      if (record.state === "started") {
+        writeRecord(path, { ...record, state: "interrupted" });
       }
     }
   });
@@ -186,20 +155,26 @@ export function recoverRequests(store: RequestStore): Promise<void> {
 export function validateRequest(store: RequestStore, key: string, head: string): Promise<boolean> {
   return withRequests(store, () => {
     const path = recordPath(store, key);
-    const rejected = rejectedRecord(head, readReceipt(path));
-    if (rejected !== undefined) {
-      writeRecord(path, rejected);
+    const record = readReceipt(path);
+    if (head === record.head) {
+      return true;
     }
-    return rejected === undefined;
+    writeRecord(path, { ...record, reason: "main moved since the request", state: "rejected" });
+    return false;
   });
 }
 
 export function finishRequest(store: RequestStore, key: string, exit: number): Promise<void> {
   return withRequests(store, () => {
     const path = recordPath(store, key);
-    const finished = finishedRecord(exit, readReceipt(path));
-    if (finished !== undefined) {
-      writeRecord(path, finished);
+    const record = readReceipt(path);
+    if (record.state === "started") {
+      writeRecord(path, {
+        ...record,
+        completion: "delivery flow only; consult exact-commit CI and deployment state",
+        delivery_exit: exit,
+        state: "finished",
+      });
     }
   });
 }

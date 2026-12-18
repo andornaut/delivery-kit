@@ -135,28 +135,6 @@ function completePending(context: BusContext, pending: CiDeploy, detail: string)
 }
 
 /** Deploy `pending`, reporting a failure; true once deployed. */
-async function attempt(context: BusContext, pending: CiDeploy): Promise<boolean> {
-  // Hosted work runs upstream. Serialize local reconciliation without claiming a local deploy.
-  return (await finishPending(context, pending)) === true;
-}
-
-/**
- * Whether a trigger queued behind `prior` takes the outcome of `last`: an attempt at the same
- * pending deployment that finished while the trigger waited.
- */
-export function sharesAttempt(
-  last: DeploymentAttempt | undefined,
-  prior: DeploymentAttempt | undefined,
-  pending: CiDeploy,
-): last is DeploymentAttempt {
-  return (
-    last !== undefined &&
-    last !== prior &&
-    last.pending.sha === pending.sha &&
-    last.pending.attempt === pending.attempt
-  );
-}
-
 function attemptOnce(
   context: BusContext,
   lifecycle: PendingLifecycle,
@@ -164,10 +142,18 @@ function attemptOnce(
   pending: CiDeploy,
 ): Promise<boolean> {
   const last = lifecycle.lastAttempt;
-  if (sharesAttempt(last, prior, pending)) {
+  // A trigger queued behind `prior` takes the outcome of an attempt at the same pending
+  // deployment that finished while it waited.
+  if (
+    last !== undefined &&
+    last !== prior &&
+    last.pending.sha === pending.sha &&
+    last.pending.attempt === pending.attempt
+  ) {
     return last.result;
   }
-  const result = attempt(context, pending);
+  // Hosted work runs upstream. Serialize local reconciliation without claiming a local deploy.
+  const result = finishPending(context, pending).then((finished) => finished === true);
   return result.finally(() => {
     // A trigger queued during this attempt sees its outcome. A later departure can retry.
     lifecycle.lastAttempt = { pending, result };

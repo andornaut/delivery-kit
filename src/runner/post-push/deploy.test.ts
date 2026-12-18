@@ -14,7 +14,6 @@ import {
   deployAfterCi,
   deployNeeded,
   retryDeploy,
-  sharesAttempt,
   stageDeploy,
   supersedeAfterCi,
 } from "./deploy.ts";
@@ -184,22 +183,5 @@ describe("deployNeeded", () => {
     expect(deployNeeded(undefined, ["docs/a.md"])).toBe(true);
     expect(deployNeeded("", ["docs/a.md"])).toBe(true);
     expect(deployNeeded("^docs/", undefined)).toBe(true);
-  });
-});
-
-describe("sharesAttempt", () => {
-  const pending = { attempt: "a", schema: 2, sha: "a".repeat(40) } as const;
-  const attempt = { pending, result: Promise.resolve(true) };
-
-  it("shares an attempt at the same pending deployment that finished while it waited", () => {
-    expect(sharesAttempt(attempt, undefined, pending)).toBe(true);
-    expect(sharesAttempt(attempt, { ...attempt }, { ...pending })).toBe(true);
-  });
-
-  it("starts its own attempt otherwise", () => {
-    expect(sharesAttempt(undefined, undefined, pending)).toBe(false);
-    expect(sharesAttempt(attempt, attempt, pending)).toBe(false);
-    expect(sharesAttempt(attempt, undefined, { ...pending, attempt: "b" })).toBe(false);
-    expect(sharesAttempt(attempt, undefined, { ...pending, sha: "b".repeat(40) })).toBe(false);
   });
 });
