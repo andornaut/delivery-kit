@@ -91,7 +91,7 @@ describe("roleList", () => {
 
   it("passes on Coordination Kit's refusal code", () => {
     const root = scratch();
-    installFakeCoordinationKit(root, { solo: "/s" }, { config: false });
+    installFakeCoordinationKit(root, { solo: "/s" }, { noConfig: true });
     const kit = openCoordinationKit({}, root);
     expect(refusal(() => roleList({}, kit))).toBe("config-missing");
   });

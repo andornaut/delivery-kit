@@ -66,14 +66,9 @@ const FAKE_CLI = [
  * A workspace root with a fake Coordination Kit CLI module that reports `version` and records
  * each call's argv, environment and body file to calls.jsonl.
  */
-function fakeRoot(
-  version: string,
-  options: { config?: boolean; exit?: number; stderr?: string } = {},
-): string {
+function fakeRoot(version: string, options: { exit?: number; stderr?: string } = {}): string {
   const root = mkdtempSync(join(tmpdir(), "delivery-kit-ck-"));
-  if (options.config !== false) {
-    writeFileSync(join(root, "coordination-kit.json"), "{}\n");
-  }
+  writeFileSync(join(root, "coordination-kit.json"), "{}\n");
   const cli = join(root, COORDINATION_KIT_CLI);
   mkdirSync(dirname(cli), { recursive: true });
   const control = { exit: options.exit ?? 0, stderr: options.stderr, version };

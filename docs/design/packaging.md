@@ -3,9 +3,10 @@
 The package is `@andornaut/delivery-kit`. It exports only its CLI and `package.json`, and the CLI
 bundle imports only Node built-ins. Delivery Kit calls Coordination Kit only through its CLI
 ([Coordination Kit boundary](architecture.md#coordination-kit-boundary)); contract cases use a
-fake CLI at that path. Public interfaces follow semver. Every Boolean setting, in configuration,
-CLI options or environment, defaults to false, so omitting it means false; a setting that should be
-on by default is named for the opposite, such as `skipX`.
+fake CLI at that path. Public interfaces follow semver. Every Boolean with a default, in
+configuration, CLI options, environment settings or code (parameters, option objects, optional
+fields), defaults to false, so omitting it means false; one that should be on by default is named
+for the opposite, such as `skipX`.
 See [Development](../guides/development.md) for package contents, checks and release procedure.
 
 The source is layered, and each module imports only its own group and lower layers: `src/lib/`

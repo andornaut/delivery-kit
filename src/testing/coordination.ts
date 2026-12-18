@@ -37,14 +37,14 @@ export function installFakeCoordinationKit(
   apps: Readonly<Record<string, string | null>>,
   options: {
     readonly version?: string;
-    readonly config?: boolean;
+    readonly noConfig?: boolean;
     readonly names?: Readonly<Record<string, string | null>>;
   } = {},
 ): void {
   const cli = join(root, COORDINATION_KIT_CLI);
   mkdirSync(dirname(cli), { recursive: true });
   writeFileSync(cli, FAKE_CLI);
-  if (options.config !== false) {
+  if (options.noConfig !== true) {
     writeFileSync(join(root, "coordination-kit.json"), '{"schema": 2}\n');
   }
   writeFileSync(
