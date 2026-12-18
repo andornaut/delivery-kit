@@ -6,7 +6,7 @@ root.
 
 ## Prerequisites
 
-- A Coordination Kit root with Coordination Kit `>=21.0.0 <22.0.0` installed in
+- A Coordination Kit root with Coordination Kit `>=22.0.0 <23.0.0` installed in
   `node_modules/@andornaut/coordination-kit/`. See
   [Coordination Kit getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
   Commands that read the apps exit 1 with any other version.
@@ -21,17 +21,17 @@ root.
 
 The root runner uses the Delivery Kit installed at the Coordination Kit root; apps do not pin
 it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For
-[Delivery Kit 19.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v19.0.0), install
+[Delivery Kit 20.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v20.0.0), install
 the release asset:
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v19.0.0/delivery-kit-19.0.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v20.0.0/delivery-kit-20.0.0.tgz
 ```
 
 ### Install without npm
 
 From the Coordination Kit root, keep `node_modules/` ignored. This example installs the
-[Delivery Kit 19.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v19.0.0) and
+[Delivery Kit 20.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v20.0.0) and
 replaces any existing package directory; stop the root runner first when one is running
 ([Replace the runner](operations.md#replace-the-runner)). Retain the version, SHA-256 and source
 commit as the install pin.
@@ -39,7 +39,7 @@ commit as the install pin.
 ```bash
 (
   set -eu
-  dk_version=19.0.0
+  dk_version=20.0.0
   dk_tmp=$(mktemp -d)
   trap 'rm -r -- "$dk_tmp"' EXIT
   dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
