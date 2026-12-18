@@ -6,13 +6,21 @@ import { ESLint } from "eslint";
 import { expect, it } from "vitest";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const pinned = readFileSync(join(root, ".nvmrc"), "utf8").trim().replace(/^v/u, "");
 
 it("requires at least the pinned Node version", () => {
-  const pinned = readFileSync(join(root, ".nvmrc"), "utf8").trim().replace(/^v/u, "");
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
     engines: { node: string };
   };
   expect(manifest.engines.node).toBe(`>=${pinned}`);
+});
+
+it("runs the hosted delivery tools on the pinned Node version", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/cloudflare-delivery.yml"), "utf8");
+  const versions = [...workflow.matchAll(/^\s*node-version:\s*(\S+)\s*$/gmu)].map(
+    (match) => match[1],
+  );
+  expect(versions).toEqual([pinned]);
 });
 
 it("does not lint other worktrees", async () => {
