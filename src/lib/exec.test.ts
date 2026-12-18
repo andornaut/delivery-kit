@@ -154,6 +154,53 @@ describe("spawnExec grace periods", () => {
       rmSync(cwd, { force: true, recursive: true });
     }
   }, 10_000);
+
+  // The group reports processes for `lingerMs` after SIGKILL, as one in uninterruptible sleep would.
+  async function killedGroupLingers(lingerMs: number): Promise<{ elapsed: number; polls: number }> {
+    const kill = process.kill.bind(process);
+    let killedAt: number | undefined;
+    let polls = 0;
+    const spy = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      if (pid < 0 && signal === 0 && killedAt !== undefined) {
+        polls++;
+        if (Date.now() - killedAt < lingerMs) {
+          return true;
+        }
+      }
+      if (pid < 0 && signal === "SIGKILL") {
+        killedAt = Date.now();
+      }
+      return kill(pid, signal);
+    });
+    try {
+      const result = await spawnExec({
+        args: ["-c", '(trap "" TERM; exec sleep 30) >/dev/null 2>&1 & wait'],
+        command: "sh",
+        killGraceMs: 300,
+        processGroup: true,
+        timeoutMs: 200,
+      });
+      expect(result).toMatchObject({ signal: "SIGKILL", status: null, timedOut: true });
+      expect(killedAt).toBeDefined();
+      return { elapsed: Date.now() - (killedAt ?? 0), polls };
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it("returns after SIGKILL only once the group has exited", async () => {
+    const { elapsed, polls } = await killedGroupLingers(700);
+    expect(elapsed).toBeGreaterThanOrEqual(700);
+    expect(elapsed).toBeLessThan(2_000);
+    expect(polls).toBeGreaterThanOrEqual(7);
+  }, 10_000);
+
+  it("returns 5 s after SIGKILL when processes remain in the group", async () => {
+    const { elapsed, polls } = await killedGroupLingers(Number.POSITIVE_INFINITY);
+    expect(elapsed).toBeGreaterThanOrEqual(5_000);
+    expect(elapsed).toBeLessThan(6_500);
+    expect(polls).toBeGreaterThanOrEqual(40);
+  }, 10_000);
 });
 
 describe("spawnExec allowed children", () => {

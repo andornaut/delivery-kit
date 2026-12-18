@@ -65,24 +65,38 @@ function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
   }
 }
 
-/** Resolve once the group led by `pid` is empty, or after `graceMs` with SIGKILL sent to it. */
+/**
+ * How long a group is still watched after SIGKILL: a process in uninterruptible sleep exits only
+ * once its system call returns.
+ */
+const KILLED_GROUP_WAIT_MS = 5_000;
+
+/**
+ * Resolve once the group led by `pid` is empty. After `graceMs` the group gets SIGKILL and is
+ * watched for up to KILLED_GROUP_WAIT_MS more; it resolves then even with processes left.
+ */
 function reapGroup(pid: number, graceMs: number): Promise<void> {
   const deadline = Date.now() + graceMs;
+  let killedDeadline: number | undefined;
   return new Promise((resolve) => {
     const check = (): void => {
-      const left = deadline - Date.now();
       try {
-        if (signalGroup(pid, 0) && left > 0) {
-          setTimeout(check, Math.min(GROUP_POLL_MS, left));
+        const left = (killedDeadline ?? deadline) - Date.now();
+        if (!signalGroup(pid, 0) || (killedDeadline !== undefined && left <= 0)) {
+          resolve();
           return;
         }
-        if (left <= 0) {
+        if (killedDeadline === undefined && left <= 0) {
           signalGroup(pid, "SIGKILL");
+          killedDeadline = Date.now() + KILLED_GROUP_WAIT_MS;
+          setTimeout(check, GROUP_POLL_MS);
+          return;
         }
+        setTimeout(check, Math.min(GROUP_POLL_MS, left));
       } catch {
         // A group this runner may not signal is not its own; leave it.
+        resolve();
       }
-      resolve();
     };
     setTimeout(check, Math.min(GROUP_POLL_MS, graceMs));
   });
