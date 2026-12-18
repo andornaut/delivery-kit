@@ -85,3 +85,4 @@ Reference: [libraries](../reference/libraries.md), [install](../guides/single-ap
 | dk-0119 | Release Delivery Kit 14 without Coordination Kit calls                | [dk-0119.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0119.md) |
 | dk-0120 | Send delivery messages through the Coordination Kit CLI               | [dk-0120.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0120.md) |
 | dk-0122 | Simplify app configuration for Delivery Kit 17                        | [dk-0122.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0122.md) |
+| dk-0127 | Align the documentation with the stack layout                         | [dk-0127.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0127.md) |
