@@ -70,10 +70,23 @@ function migrateControl(now: () => string, busDir: string, result: MigrationResu
   );
 }
 
-/** The current receipt text for a receipt named by its request ID, which is also its key. */
+/**
+ * The current receipt text for a receipt named by its request ID, which is also its key. The
+ * record holds either `id` and `departure_exit`, or already the current `key` and `delivery_exit`
+ * with the key equal to that ID.
+ */
 function currentReceipt(text: string, id: string): string {
   const value: unknown = JSON.parse(text);
-  if (!isRecord(value) || value.id !== id || "key" in value || "delivery_exit" in value) {
+  if (!isRecord(value) || "id" in value === "key" in value) {
+    throw new Error("not a receipt named by its request ID");
+  }
+  if ("key" in value) {
+    if (value.key !== id || "departure_exit" in value) {
+      throw new Error("not a receipt named by its request ID");
+    }
+    return `${dumpsJson(parseRequestReceipt(text, receiptStem(id)))}\n`;
+  }
+  if (value.id !== id || "delivery_exit" in value) {
     throw new Error("not a receipt named by its request ID");
   }
   const { departure_exit: exit, id: key, ...rest } = value;

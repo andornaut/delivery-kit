@@ -137,6 +137,25 @@ describe("migrateLegacyBus", () => {
     });
   });
 
+  it("renames a receipt already in the current shape but still named by its request ID", () => {
+    const dir = bus();
+    const fields = { completion: "deployed", delivery_exit: 0, head: HEAD, state: "finished" };
+    const current = join(busPaths(dir).requestsDir, "oneoff-7.json");
+    writeFileSync(current, `${JSON.stringify({ ...fields, key: "oneoff-7" })}\n`);
+    const other = join(busPaths(dir).requestsDir, "oneoff-8.json");
+    writeFileSync(other, `${JSON.stringify({ ...fields, key: "oneoff-9" })}\n`);
+    const mixed = join(busPaths(dir).requestsDir, "oneoff-10.json");
+    writeFileSync(mixed, `${JSON.stringify({ ...fields, departure_exit: 0, key: "oneoff-10" })}\n`);
+    const result = migrateLegacyBus(now, dir);
+    expect(result.migrated).toEqual([current]);
+    expect([...result.problems].sort()).toEqual(
+      [mixed, other].map((path) => `${path}: not migrated: not a receipt named by its request ID`),
+    );
+    expect(existsSync(current)).toBe(false);
+    expect(receipt(dir, "oneoff-7")).toEqual({ ...fields, key: "oneoff-7" });
+    expect([other, mixed].every((path) => existsSync(path))).toBe(true);
+  });
+
   it("changes nothing on a second run and finishes a rename interrupted after the write", () => {
     const dir = bus();
     legacyControl(dir);
