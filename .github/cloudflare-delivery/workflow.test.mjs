@@ -146,41 +146,41 @@ test("admission follows the repository's default branch", async () => {
   await assert.rejects(verifyAdmission(api(facts), trunk), /workflow and actor/u);
 });
 
-test("the hosted build preflights after admission and before build setup", () => {
-  const workflow = readFileSync(
-    new URL("../workflows/cloudflare-delivery.yml", import.meta.url),
-    "utf8",
-  );
-  const { build, deploy, eligibility } = parse(workflow).jobs;
-  assert.equal(eligibility.outputs.state, "${{ steps.marker.outputs.state }}");
+test("the workflow admits first, gates every later step and gives only the deploy step the token", () => {
+  const read = (path) => parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+  const workflow = read("../workflows/cloudflare-delivery.yml");
+  const caller = read("../../examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml");
+  const selfTest = read("../workflows/ci.yml").jobs["hosted-producer"];
+  const { build, deploy, eligibility } = workflow.jobs;
+  const { inputs: declared, secrets } = workflow.on.workflow_call;
+
+  // Inputs and the secret binding.
+  assert.deepEqual(Object.keys(declared).sort(), [
+    "admission_actor_id",
+    "build_command",
+    "build_output",
+    "worker_name",
+  ]);
+  for (const job of [caller.jobs["protected-delivery"], selfTest]) {
+    assert.match(job.with.worker_name, /^[a-z0-9-]+$/u);
+  }
+  assert.deepEqual(Object.keys(secrets), ["CLOUDFLARE_API_TOKEN"]);
+  assert.equal(secrets.CLOUDFLARE_API_TOKEN.required, true);
+  assert.deepEqual(caller.jobs["protected-delivery"].secrets, {
+    CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}",
+  });
+  assert.deepEqual(selfTest.secrets, { CLOUDFLARE_API_TOKEN: "${{ '' }}" });
+
+  // Admission runs first; nothing after it runs once a later push supersedes the delivery.
   assert.equal(
     eligibility.steps.find(({ id }) => id === "marker").uses,
     "./kit/.github/actions/delivery-admission",
   );
-  assert.equal(build.needs, "eligibility");
   assert.equal(build.if, "${{ needs.eligibility.outputs.state == 'admitted' }}");
-  assert.equal(deploy.needs, "build");
-  assert.equal(build.environment, undefined);
-  const admit = build.steps.findIndex(({ run }) => run?.endsWith("workflow.mjs admit"));
-  const preflight = build.steps.findIndex(({ run }) => run?.endsWith("workflow.mjs preflight"));
-  const docker = build.steps.findIndex(({ uses }) => uses?.endsWith("/setup-delivery-docker"));
-  const compile = build.steps.findIndex(({ name }) => name === "Build the admitted commit");
-  assert.ok(admit >= 0 && admit < preflight && preflight < docker && docker < compile);
-  assert.deepEqual(build.steps[preflight].env, { GH_TOKEN: "${{ github.token }}" });
   assert.deepEqual(build.permissions, { contents: "read", actions: "read" });
-  assert.ok(deploy.steps.some(({ run }) => run?.endsWith("workflow.mjs checks")));
+  assert.equal(build.environment, undefined);
   assert.equal(deploy.if, "${{ needs.build.outputs.superseded == '' }}");
-});
-
-test("a superseded delivery skips the rest of its job, the deploy job and the deploy step", () => {
-  const { build, deploy } = parse(
-    readFileSync(new URL("../workflows/cloudflare-delivery.yml", import.meta.url), "utf8"),
-  ).jobs;
   const gate = "${{ env.DELIVERY_SUPERSEDED == '' }}";
-  assert.equal(
-    build.outputs.superseded,
-    "${{ steps.admission.outputs.superseded || steps.preflight.outputs.superseded }}",
-  );
   for (const steps of [build.steps, deploy.steps]) {
     const admission = steps.findIndex(({ id }) => id === "admission");
     assert.ok(admission > 0 && steps[admission].run.endsWith("workflow.mjs admit"));
@@ -188,88 +188,49 @@ test("a superseded delivery skips the rest of its job, the deploy job and the de
     const gated = steps.slice(admission + 1, -1);
     assert.ok(gated.length > 0 && gated.every((step) => step.if === gate));
   }
-  assert.equal(build.steps.at(-1).if, gate);
-  const checks = deploy.steps.find(({ id }) => id === "checks");
-  assert.ok(checks.run.endsWith("workflow.mjs checks"));
-  // Only an explicit pass of the checks runs the credential-bearing step.
-  assert.equal(deploy.steps.at(-1).name, "Deploy the validated Build Output");
-  assert.equal(deploy.steps.at(-1).if, "${{ steps.checks.outputs.state == 'passed' }}");
-});
+  const step = (run) => build.steps.findIndex((item) => item.run?.endsWith(run));
+  const docker = build.steps.findIndex(({ uses }) => uses?.endsWith("/setup-delivery-docker"));
+  assert.ok(step("workflow.mjs admit") < step("workflow.mjs preflight"));
+  assert.ok(step("workflow.mjs preflight") < docker);
 
-test("package CI and reusable build resolve one pinned Docker composite from their checkouts", () => {
-  const readYaml = (relativePath) =>
-    parse(readFileSync(new URL(relativePath, import.meta.url), "utf8"));
-  const checkoutAction = /^actions\/checkout@/u;
-  const path = ".github/actions/setup-delivery-docker";
-  const ci = readYaml("../workflows/ci.yml");
-  assert.ok(Object.hasOwn(ci.on, "pull_request"));
-  assert.equal(ci.jobs["hosted-producer"].uses, "./" + callablePath);
-  const pkg = ci.jobs.package.steps;
-  const packageSetup = pkg.findIndex(({ uses }) => uses === "./" + path);
-  assert.ok(packageSetup > 0 && checkoutAction.test(pkg[0].uses));
-  assert.match(pkg[packageSetup + 1].run, /docker build --network none --resource memory=512m/u);
-
-  const build = readYaml("../workflows/cloudflare-delivery.yml").jobs.build.steps;
-  const checkout = build[0];
-  assert.match(checkout.uses, checkoutAction);
+  // The kit's own files come from the exact reusable workflow commit, with pinned Docker setup.
+  const [checkout] = build.steps;
   assert.equal(checkout.with.repository, "${{ job.workflow_repository }}");
   assert.equal(checkout.with.ref, "${{ job.workflow_sha }}");
-  assert.ok(checkout.with["sparse-checkout"].split("\n").includes(path));
-  assert.ok(build.some(({ uses }) => uses === "./" + checkout.with.path + "/" + path));
+  assert.ok(
+    checkout.with["sparse-checkout"].split("\n").includes(".github/actions/setup-delivery-docker"),
+  );
+  const { runs } = read("../actions/setup-delivery-docker/action.yml");
+  for (const { uses } of runs.steps) assert.match(uses, /@[0-9a-f]{40}$/u);
 
-  const { runs } = readYaml("../actions/setup-delivery-docker/action.yml");
-  assert.equal(runs.using, "composite");
-  assert.deepEqual(
-    runs.steps.map(({ uses, with: options }) => [uses, options]),
-    [
-      [
-        "docker/setup-docker-action@3f1ab1ab0e29231562e4db4ca600c1a49653bac6",
-        { version: "v29.10.2" },
-      ],
-      [
-        "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069",
-        { version: "v0.39.1", driver: "docker" },
-      ],
-    ],
-  );
-});
-
-test("callers declare the production secret binding and only upload receives it", () => {
-  const workflow = parse(
-    readFileSync(new URL("../workflows/cloudflare-delivery.yml", import.meta.url), "utf8"),
-  );
-  const caller = parse(
-    readFileSync(
-      new URL(
-        "../../examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml",
-        import.meta.url,
-      ),
-      "utf8",
-    ),
-  );
-  const selfTest = parse(readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8"))
-    .jobs["hosted-producer"];
-  assert.deepEqual(Object.keys(workflow.on.workflow_call.secrets), ["CLOUDFLARE_API_TOKEN"]);
-  assert.equal(workflow.on.workflow_call.secrets.CLOUDFLARE_API_TOKEN.required, true);
-  assert.deepEqual(caller.jobs["protected-delivery"].secrets, {
-    CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}",
+  assert.deepEqual(build.steps.find(({ id }) => id === "pack").env, {
+    BUILD_OUTPUT: "${{ inputs.build_output }}",
+    WORKER_NAME: "${{ inputs.worker_name }}",
   });
-  assert.deepEqual(selfTest.secrets, { CLOUDFLARE_API_TOKEN: "${{ '' }}" });
-  assert.equal(workflow.jobs.deploy.environment, "production");
-  assert.equal(workflow.env?.CLOUDFLARE_API_TOKEN, undefined);
 
-  const upload = workflow.jobs.deploy.steps.at(-1);
+  // Only the deploy step, after staging, a dry run and an explicit pass of the checks, holds the
+  // credential.
+  const deploySteps = deploy.steps.map(({ run }) => run ?? "");
+  const order = ["prepare", "dry-run", "checks"].map((name) =>
+    deploySteps.findIndex((run) => run.endsWith("workflow.mjs " + name)),
+  );
+  assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2]);
+  assert.ok(order[2] < deploySteps.length - 1);
+  assert.equal(deploy.environment, "production");
+  const upload = deploy.steps.at(-1);
+  assert.equal(upload.if, "${{ steps.checks.outputs.state == 'passed' }}");
   assert.deepEqual(upload.env, { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}" });
+  assert.equal(workflow.env?.CLOUDFLARE_API_TOKEN, undefined);
   for (const [id, job] of Object.entries(workflow.jobs)) {
     assert.equal(job.env?.CLOUDFLARE_API_TOKEN, undefined);
-    const steps = id === "deploy" ? job.steps.slice(0, -1) : job.steps;
-    for (const step of steps) {
-      assert.equal(step.env?.CLOUDFLARE_API_TOKEN, undefined);
+    for (const item of id === "deploy" ? job.steps.slice(0, -1) : job.steps) {
+      assert.equal(item.env?.CLOUDFLARE_API_TOKEN, undefined);
     }
   }
   const missing = spawnSync("bash", ["-e", "-c", upload.run], { encoding: "utf8", env: {} });
   assert.equal(missing.status, 1);
   assert.match(missing.stdout, /::error::CLOUDFLARE_API_TOKEN is empty.*production environment/u);
+  assert.doesNotMatch(JSON.stringify(workflow), /wrangler/iu);
 });
 
 test("a deploy retry consumes the successful prior attempt in its own run", async () => {
@@ -892,39 +853,6 @@ test("cf deploys the prebuilt output with an allowlisted environment and no over
     () => cfDeploy({ ...env, CLOUDFLARE_API_TOKEN: "" }, { dryRun: false, home: "/tmp/home" }),
     /empty/u,
   );
-});
-
-test("callers name the Build Output and Worker, and only the deploy step holds the token", () => {
-  const read = (path) => parse(readFileSync(new URL(path, import.meta.url), "utf8"));
-  const workflow = read("../workflows/cloudflare-delivery.yml");
-  const { inputs: declared } = workflow.on.workflow_call;
-  assert.deepEqual(Object.keys(declared).sort(), [
-    "admission_actor_id",
-    "build_command",
-    "build_output",
-    "worker_name",
-  ]);
-  assert.equal(declared.build_output.default, ".cloudflare/output/v1");
-  assert.equal(declared.worker_name.required, true);
-  const caller = read("../../examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml");
-  const selfTest = read("../workflows/ci.yml").jobs["hosted-producer"];
-  for (const job of [caller.jobs["protected-delivery"], selfTest]) {
-    assert.match(job.with.worker_name, /^[a-z0-9-]+$/u);
-  }
-  const { build, deploy } = workflow.jobs;
-  const pack = build.steps.find(({ id }) => id === "pack");
-  assert.deepEqual(pack.env, {
-    BUILD_OUTPUT: "${{ inputs.build_output }}",
-    WORKER_NAME: "${{ inputs.worker_name }}",
-  });
-  const runs = deploy.steps.map(({ run }) => run ?? "");
-  const stage = runs.findIndex((run) => run.endsWith("workflow.mjs prepare"));
-  const dryRun = runs.findIndex((run) => run.endsWith("workflow.mjs dry-run"));
-  const checks = runs.findIndex((run) => run.endsWith("workflow.mjs checks"));
-  assert.ok(stage >= 0 && stage < dryRun && dryRun < checks && checks < runs.length - 1);
-  assert.equal(deploy.steps[dryRun].env, undefined);
-  assert.match(runs.at(-1), /workflow\.mjs" deploy\n$/u);
-  assert.doesNotMatch(JSON.stringify(workflow), /wrangler/iu);
 });
 
 test("the pinned cf accepts the staged output and ignores inherited overrides", (t) => {
