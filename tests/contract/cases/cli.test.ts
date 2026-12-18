@@ -6,9 +6,8 @@ import { join } from "node:path";
 
 import { expect } from "vitest";
 
-import { execute, impl } from "../lib/adapter.ts";
+import { bareCommand, deliveryConfig, execute } from "../lib/adapter.ts";
 import { contract, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
-import { nodeConfig } from "../lib/node-adapter.ts";
 import { githubCheckout, KIT_ROOT, type Workspace, writeJson } from "../lib/workspace.ts";
 
 const EXIT_USAGE = 2;
@@ -16,10 +15,10 @@ const EXIT_USAGE = 2;
 /** The fixture app at minute 0 and a second delivery app, `second`, at minute 30. */
 function twoApps(ws: Workspace): void {
   ws.config = { schema: 1, cron: "0 * * * *", gate: ["true"], loadLimit: 24 };
-  writeJson(ws.configFile, nodeConfig(ws));
+  writeJson(ws.configFile, deliveryConfig(ws));
   const second = join(ws.root, "second");
   githubCheckout(second, "fixture/second");
-  writeJson(join(second, "delivery-kit.json"), { ...nodeConfig(ws), cron: "30 * * * *" });
+  writeJson(join(second, "delivery-kit.json"), { ...deliveryConfig(ws), cron: "30 * * * *" });
   ws.listApps({ [ws.app]: ws.repo, second });
 }
 
@@ -28,7 +27,7 @@ suite("cli", () => {
 
   contract("help prints on stdout for -h, --help and help WORDS", async () => {
     const ws = workspace();
-    const bare = (...words: string[]) => execute(impl.bare(ws, words));
+    const bare = (...words: string[]) => execute(bareCommand(ws, words));
     const general = await bare("-h");
     expect(general).toMatchObject({ code: 0, stderr: "" });
     expect(general.stdout).toMatch(/^usage: delivery-kit /u);
@@ -47,7 +46,7 @@ suite("cli", () => {
 
   contract("--version --json names the schema, version and running bundle digest", async () => {
     const ws = workspace();
-    const result = await execute(impl.bare(ws, ["--version", "--json"]));
+    const result = await execute(bareCommand(ws, ["--version", "--json"]));
     expect(result).toMatchObject({ code: 0, stderr: "" });
     const { version } = JSON.parse(readFileSync(join(KIT_ROOT, "package.json"), "utf8")) as {
       version: string;
@@ -58,7 +57,7 @@ suite("cli", () => {
     expect(result.stdout).toBe(
       `{"schema": 1, "version": "${version}", "distSha256": "${digest}"}\n`,
     );
-    expect((await execute(impl.bare(ws, ["--version"]))).stdout).toBe(`${version}\n`);
+    expect((await execute(bareCommand(ws, ["--version"]))).stdout).toBe(`${version}\n`);
   });
 
   contract("a usage error prints the problem and one hint line on stderr", async () => {
@@ -69,7 +68,7 @@ suite("cli", () => {
       [["--format", "yaml", "check"], "Hint: run delivery-kit check --help"],
     ];
     for (const [words, hint] of cases) {
-      const result = await execute(impl.bare(ws, words));
+      const result = await execute(bareCommand(ws, words));
       expect(result, words.join(" ")).toMatchObject({ code: EXIT_USAGE, stdout: "" });
       const [problem, ...rest] = result.stderr.split("\n");
       expect(problem, words.join(" ")).toMatch(/^delivery-kit: \S/u);
@@ -82,7 +81,7 @@ suite("cli", () => {
     const ws = workspace();
     twoApps(ws);
     const ids = async (words: string[]) => {
-      const result = await execute(impl.bare(ws, words));
+      const result = await execute(bareCommand(ws, words));
       expect(result.code, result.stderr).toBe(0);
       return (JSON.parse(result.stdout) as { apps: { appId: string }[] }).apps.map(
         ({ appId }) => appId,
@@ -92,7 +91,7 @@ suite("cli", () => {
       expect(await ids([command, "second", ws.app, "second"]), command).toEqual([ws.app, "second"]);
       expect(await ids([command, "second"]), command).toEqual(["second"]);
     }
-    const unknown = await execute(impl.bare(ws, ["check", ws.app, "unknown"]));
+    const unknown = await execute(bareCommand(ws, ["check", ws.app, "unknown"]));
     expect(unknown).toEqual({
       code: EXIT_REFUSED,
       signal: null,
@@ -111,7 +110,7 @@ suite("cli", () => {
   contract("--format text renders status and check for people", async () => {
     const ws = workspace();
     twoApps(ws);
-    const text = (...words: string[]) => execute(impl.bare(ws, ["--format", "text", ...words]));
+    const text = (...words: string[]) => execute(bareCommand(ws, ["--format", "text", ...words]));
     expect(await text("check")).toMatchObject({
       code: 0,
       stdout: [

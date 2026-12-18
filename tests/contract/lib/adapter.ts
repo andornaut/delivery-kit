@@ -1,10 +1,36 @@
-// The implementation adapter maps abstract CLI operations to command lines for the built CLI.
+// Command lines for the built CLI: `node dist/cli.js COMMAND [APP] [options]` from the Coordination
+// Kit root, whose fake Coordination Kit lists the app's checkout. App commands get the fixture app;
+// `run`, `start` and `stop` act on the root runner, and `run` and `start` also get the case's
+// --notify options.
+//
+// Test hooks the CLI honours (environment overrides, never configuration):
+// - DELIVERY_KIT_TEST_CLOCK: JSON file {epoch, realStartMs, speed}, plus optional
+//   `clock-offsets` lines in the same directory; virtual seconds = epoch + sum(offsets) +
+//   (Date.now() - realStartMs) * speed / 1000. Timers scale by the same speed.
+// - PATH supplies fake git and gh; gate commands run with the real sh.
+// - DELIVERY_KIT_TEST_LOADAVG: a decimal load reading, ws.hostLoad (0 by default).
+// - DELIVERY_KIT_TEST_CPUS: the CPU count an omitted loadLimit doubles, ws.hostCpus (4 by default).
+// - TZ is America/Toronto, the system time zone of scheduled minutes and log stamps.
+// - The app checkout holds only what the case commits plus delivery-kit.json; Delivery Kit runs
+//   from the built bundle, the root's one installation.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 
-import type { Command, Implementation } from "./implementation.ts";
-import { nodeImplementation } from "./node-adapter.ts";
-import type { Workspace } from "./workspace.ts";
+import { KIT_ROOT, SHA, type Workspace, writeJson } from "./workspace.ts";
+
+const CLI = join(KIT_ROOT, "dist", "cli.js");
+
+export interface Command {
+  argv: string[];
+  cwd: string;
+  env: Record<string, string>;
+  /**
+   * A log file the command writes instead of stdout (the runner's runner.log). A resident started
+   * from it replays the file's new content as stdout and stderr data.
+   */
+  logFile?: string;
+}
 
 export interface Result {
   code: number | null;
@@ -13,7 +39,56 @@ export interface Result {
   stderr: string;
 }
 
-export const impl: Implementation = nodeImplementation;
+/**
+ * The case's configuration as delivery-kit.json. Fields a case sets, including deliberately
+ * invalid values, pass through unchanged.
+ */
+export function deliveryConfig(ws: Workspace): Record<string, unknown> {
+  const c = structuredClone(ws.config) as Record<string, Record<string, unknown>>;
+  // Cases spell "no exclusions" as an empty pattern; the configuration omits the field.
+  if (c.deploy?.skipPattern === "") delete c.deploy.skipPattern;
+  return c;
+}
+
+/** The commands that take the fixture app as APP; the runner commands take none. */
+const APP_COMMANDS = new Set(["check", "deliver", "pause", "resume", "status"]);
+
+/** A command with the app's configuration and state context. */
+export function appCommand(ws: Workspace, words: string[]): Command {
+  writeJson(ws.configFile, deliveryConfig(ws));
+  const [verb = "", ...rest] = words;
+  const runner = verb === "run" || verb === "start" ? ws.runnerOptions : [];
+  const app = APP_COMMANDS.has(verb) ? [ws.app] : [];
+  return {
+    argv: [process.execPath, CLI, verb, ...app, ...rest, ...runner],
+    cwd: ws.coordinationRoot,
+    env: {
+      ...ws.baseEnv(),
+      DELIVERY_KIT_TEST_CPUS: String(ws.hostCpus),
+      DELIVERY_KIT_TEST_LOADAVG: String(ws.hostLoad),
+    },
+  };
+}
+
+/** A command line without configuration or state context. */
+export function bareCommand(ws: Workspace, words: string[]): Command {
+  return { argv: [process.execPath, CLI, ...words], cwd: ws.coordinationRoot, env: ws.baseEnv() };
+}
+
+/** The foreground root runner, whose output is its runner.log. */
+export function runCommand(ws: Workspace): Command {
+  return { ...appCommand(ws, ["run"]), logFile: join(ws.state, "runner.log") };
+}
+
+/**
+ * Make new work available to the next delivery: local main moves to the scripted commit (an empty
+ * list leaves nothing new).
+ */
+export function offer(ws: Workspace, branches: string[]): void {
+  ws.updateControl((c) => {
+    c.git = { ...c.git, localMain: branches.length ? (c.sha ?? SHA) : ws.remoteHead };
+  });
+}
 
 export function execute(
   command: Command,
@@ -44,13 +119,13 @@ export function execute(
   });
 }
 
-/** Run an operation on the selected implementation. */
+/** Run an app command. */
 export function cli(
   ws: Workspace,
   words: string[],
   options?: { input?: string; timeoutMs?: number },
 ): Promise<Result> {
-  return execute(impl.command(ws, words), options);
+  return execute(appCommand(ws, words), options);
 }
 
 export interface Resident {
@@ -156,7 +231,7 @@ export interface Runner extends Resident {
  * replayed from this run's runner.log, is the armed signal.
  */
 export function startRunner(ws: Workspace): Runner {
-  const runner = start(impl.run(ws));
+  const runner = start(runCommand(ws));
   return {
     ...runner,
     async armed() {

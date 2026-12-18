@@ -6,9 +6,8 @@ import { join } from "node:path";
 
 import { expect } from "vitest";
 
-import { cli, execute, impl, startRunner } from "../lib/adapter.ts";
+import { appCommand, bareCommand, cli, deliveryConfig, execute, startRunner } from "../lib/adapter.ts";
 import { CASE_TIMEOUT_MS, contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
-import { nodeConfig } from "../lib/node-adapter.ts";
 import { admissionRef, commitWorkflow, serveDeployment } from "../lib/protected-delivery.ts";
 import { at } from "../lib/time.ts";
 import { githubCheckout, type Workspace, writeJson } from "../lib/workspace.ts";
@@ -72,7 +71,7 @@ suite("apps", () => {
     ws.config.deploy = { mode: "cloudflare" };
     const head = commitWorkflow(ws);
     serveDeployment(ws, head);
-    const check = await execute(impl.check(ws));
+    const check = await execute(appCommand(ws, ["check"]));
     expect(check.code, check.stderr).toBe(0);
     expect(JSON.parse(check.stdout)).toEqual({
       apps: [
@@ -162,18 +161,18 @@ suite("apps", () => {
     async () => {
       const ws = workspace();
       configure(ws, "0 * * * *");
-      writeJson(ws.configFile, nodeConfig(ws));
+      writeJson(ws.configFile, deliveryConfig(ws));
       // A second delivery app shares minute 00; a listed app without delivery-kit.json is ignored.
       const second = join(ws.root, "second");
       const plain = join(ws.root, "plain");
       mkdirSync(plain);
       githubCheckout(second, "fixture/second");
-      writeJson(join(second, "delivery-kit.json"), nodeConfig(ws));
+      writeJson(join(second, "delivery-kit.json"), deliveryConfig(ws));
       ws.listApps({ [ws.app]: ws.repo, plain, second });
       const shared =
         `schedule minute Sun 00:00 of the week is used by ${ws.app}, second` +
         " (168 shared minutes of the week)";
-      const check = await execute(impl.bare(ws, ["check"]));
+      const check = await execute(bareCommand(ws, ["check"]));
       expect(check.code).toBe(EXIT_INVALID);
       expect(JSON.parse(check.stdout)).toMatchObject({
         apps: [
@@ -192,7 +191,7 @@ suite("apps", () => {
         expect(readFileSync(rootLog, "utf8")).toMatch(
           new RegExp(`delivery apps: ${ws.app}, second\n.*bus: second: not started: `, "su"),
         );
-        const report = await execute(impl.bare(ws, ["status"]));
+        const report = await execute(bareCommand(ws, ["status"]));
         expect(report.code, report.stderr).toBe(0);
         const { apps, runner: root } = JSON.parse(report.stdout) as {
           apps: Record<string, unknown>[];
@@ -214,9 +213,9 @@ suite("apps", () => {
   contract("check takes each app from the listed path that holds delivery-kit.json", async () => {
     const ws = workspace();
     configure(ws, "0 * * * *");
-    writeJson(ws.configFile, nodeConfig(ws));
+    writeJson(ws.configFile, deliveryConfig(ws));
     const apps = async () => {
-      const result = await execute(impl.bare(ws, ["check"]));
+      const result = await execute(bareCommand(ws, ["check"]));
       return JSON.parse(result.stdout) as { apps: { appId: string; problems: string[] }[] };
     };
     ws.listApps({ renamed: ws.repo });
@@ -233,7 +232,7 @@ suite("apps", () => {
     // A delivery-kit.json outside every listed app path names no app.
     const elsewhere = join(ws.root, "elsewhere");
     mkdirSync(elsewhere);
-    writeJson(join(ws.coordinationRoot, "delivery-kit.json"), nodeConfig(ws));
+    writeJson(join(ws.coordinationRoot, "delivery-kit.json"), deliveryConfig(ws));
     ws.listApps({ [ws.app]: elsewhere });
     expect(await apps()).toMatchObject({
       apps: [],
@@ -252,7 +251,7 @@ suite("apps", () => {
       ["stop", ws.app],
       ["status", ws.app, "--repo", "."],
     ]) {
-      const result = await execute(impl.bare(ws, words));
+      const result = await execute(bareCommand(ws, words));
       expect(result, words.join(" ")).toMatchObject({ code: 2, stdout: "" });
     }
     for (const words of [

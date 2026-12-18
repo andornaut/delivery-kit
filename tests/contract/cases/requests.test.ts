@@ -3,7 +3,7 @@
 
 import { expect } from "vitest";
 
-import { execute, impl } from "../lib/adapter.ts";
+import { appCommand, execute } from "../lib/adapter.ts";
 import { contract, suite, workspaces } from "../lib/cases.ts";
 
 import type { Workspace } from "../lib/workspace.ts";
@@ -18,7 +18,7 @@ function setup(ws: Workspace): void {
 }
 
 async function capture(ws: Workspace, key: string) {
-  return execute(impl.deliver(ws, key));
+  return execute(appCommand(ws, ["deliver", "--key", key]));
 }
 
 /** Whether any gate ran: each gate attempt first opens its gate-logs directory. */

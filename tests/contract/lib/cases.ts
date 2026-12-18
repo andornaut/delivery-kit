@@ -1,15 +1,9 @@
-// Shared helpers for every contract file. Each case drives the built 1.0 CLI (dist/cli.js).
+// Shared helpers for every contract file. Each case drives the built CLI (dist/cli.js).
 import { afterEach, describe, it } from "vitest";
 
-import { impl } from "./adapter.ts";
 import { type AppOptions, Workspace } from "./workspace.ts";
 
-const skipped = impl.available !== true;
-
-/** A contract group; skipped with its reason when the bundle is not built. */
-export function suite(name: string, body: () => void): void {
-  describe.skipIf(skipped)(name, body);
-}
+export const suite = describe;
 
 export const contract = it;
 

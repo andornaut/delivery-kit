@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 
-import { execute, impl, type Resident, startRunner, startRunnerAt } from "../lib/adapter.ts";
+import { appCommand, execute, offer, type Resident, runCommand, startRunner, startRunnerAt } from "../lib/adapter.ts";
 import { CASE_TIMEOUT_MS, contract, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
 import { hold } from "../lib/locks.ts";
 import {
@@ -63,7 +63,7 @@ suite("departure", () => {
     const ws = workspace();
     bus(ws);
     ws.updateControl((c) => (c.git = { files: "README.md\nart/inventory.md" }));
-    impl.offer(ws, ["bus/docs"]);
+    offer(ws, ["bus/docs"]);
     const runner = await departOnce(ws, () => kinds(ws).includes("deploy_skipped"));
     await runner.stop();
     expect(kinds(ws)).toEqual(expect.arrayContaining(["gate_passed", "push", "deploy_skipped"]));
@@ -203,7 +203,7 @@ suite("departure", () => {
       bus(ws, { cron: "0 * * * *" });
       const sha = commitWorkflow(ws);
       serveDeployment(ws, sha, outcome === "success" ? "absent" : "waiting", 1);
-      impl.offer(ws, ["bus/feature"]);
+      offer(ws, ["bus/feature"]);
       const runner = await departOnce(
         ws,
         () =>
@@ -284,7 +284,7 @@ suite("departure", () => {
     const ws = workspace();
     bus(ws);
     ws.config.gate = ["echo check", "echo failing >&2; exit 4", "echo never"];
-    impl.offer(ws, ["bus/test-input"]);
+    offer(ws, ["bus/test-input"]);
     const runner = await departOnce(ws, () => kinds(ws).includes("blocked-full-gate"));
     await runner.stop();
     const blocked = ws.events().filter((event) => event.type === "blocked-full-gate");
@@ -318,19 +318,19 @@ suite("departure", () => {
     async () => {
       const ws = workspace();
       bus(ws);
-      expect((await execute(impl.command(ws, ["run", "--now"]))).code).toBe(2);
+      expect((await execute(appCommand(ws, ["run", "--now"]))).code).toBe(2);
       ws.setClock(at(30), 1);
       ws.write("loop.lock", "");
       const loop = await hold(ws.path("loop.lock"));
       try {
-        const result = await execute(impl.run(ws), { timeoutMs: 10_000 });
+        const result = await execute(runCommand(ws), { timeoutMs: 10_000 });
         expect(result.code).toBe(EXIT_REFUSED);
       } finally {
         await loop.release();
       }
       const runner = await hold(ws.path("runner.lock"));
       try {
-        const result = await execute(impl.run(ws), { timeoutMs: 10_000 });
+        const result = await execute(runCommand(ws), { timeoutMs: 10_000 });
         expect(result.code).toBe(EXIT_REFUSED);
       } finally {
         await runner.release();
@@ -339,7 +339,7 @@ suite("departure", () => {
       mkdirSync(ws.rootState, { recursive: true });
       const root = await hold(join(ws.rootState, "runner.lock"));
       try {
-        const result = await execute(impl.run(ws), { timeoutMs: 10_000 });
+        const result = await execute(runCommand(ws), { timeoutMs: 10_000 });
         expect(result.code).toBe(EXIT_REFUSED);
         expect(result.stderr).toContain(
           "a runner is already active for this Coordination Kit root",
@@ -359,7 +359,7 @@ suite("departure", () => {
       // A load reading above the limit forces a load block.
       ws.config.loadLimit = 24;
       ws.hostLoad = 30;
-      impl.offer(ws, ["bus/queued"]);
+      offer(ws, ["bus/queued"]);
       const runner = await departOnce(ws, () => kinds(ws).includes("attempt"));
       // Over a virtual minute later the departure is still re-checking the load.
       await sleep(3_000);
@@ -377,7 +377,7 @@ suite("departure", () => {
   contract("empty scheduled departures add no events", async () => {
     const ws = workspace();
     bus(ws);
-    impl.offer(ws, []);
+    offer(ws, []);
     ws.setClock(at(59, 58), 60);
     const runner = startRunner(ws);
     await runner.until(() => ws.virtualNow() >= at(3, 0, 1), 20_000);
@@ -431,7 +431,7 @@ suite("departure", () => {
         delete ws.config.deploy;
         ws.config.ci = { pollSeconds: 1, timeoutSeconds: 1 };
         ws.updateControl((c) => (c.gh = { checks: { [SHA]: [...runs] } }));
-        impl.offer(ws, ["bus/feature"]);
+        offer(ws, ["bus/feature"]);
         const runner = await departOnce(
           ws,
           () =>
@@ -466,7 +466,7 @@ suite("departure", () => {
       (c) =>
         (c.gh = { default: [{ id: 1, name: "Test", status: "in_progress", conclusion: null }] }),
     );
-    impl.offer(ws, ["bus/feature"]);
+    offer(ws, ["bus/feature"]);
     const runner = await departOnce(
       ws,
       () => ws.exists("ci", `${SHA}.status`) && ws.read("ci", `${SHA}.status`).trim() === "running",
@@ -501,7 +501,7 @@ suite("departure", () => {
       const stamps = ["last-push", "last-push.sha", "last-deploy", "last-deploy.sha"];
       for (const name of stamps) ws.write(name, "old\n");
       const before = Object.fromEntries(stamps.map((name) => [name, ws.inode(name)]));
-      impl.offer(ws, ["bus/feature"]);
+      offer(ws, ["bus/feature"]);
       const runner = await departOnce(ws, () => ws.read("last-deploy.sha").trim() === sha);
       await runner.stop();
       for (const name of stamps) expect(ws.inode(name), name).not.toBe(before[name]);

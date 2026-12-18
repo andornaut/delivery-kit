@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 
-import { execute, impl, type Resident, startRunner } from "../lib/adapter.ts";
+import { appCommand, execute, type Resident, runCommand, startRunner } from "../lib/adapter.ts";
 import { contract, EXIT_INVALID, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
 import { hold } from "../lib/locks.ts";
 import { at } from "../lib/time.ts";
@@ -54,7 +54,7 @@ function quiet(ws: Workspace, ci = false): void {
 }
 
 async function report(ws: Workspace): Promise<Report> {
-  const result = await execute(impl.status(ws));
+  const result = await execute(appCommand(ws, ["status"]));
   expect(result.code, result.stderr).toBe(0);
   return (JSON.parse(result.stdout) as { apps: Report[] }).apps[0]!;
 }
@@ -97,7 +97,7 @@ suite("status", () => {
     quiet(ws);
     ws.hostCpus = 6;
     const limits = async () => {
-      const checked = await execute(impl.check(ws));
+      const checked = await execute(appCommand(ws, ["check"]));
       const app = (JSON.parse(checked.stdout) as { apps: Record<string, unknown>[] }).apps[0]!;
       const reported = await report(ws);
       return {
@@ -228,7 +228,7 @@ suite("status", () => {
     const runner = await started(ws);
     try {
       const token = ws.read("runner.lock");
-      const duplicate = await execute(impl.run(ws), { timeoutMs: 10_000 });
+      const duplicate = await execute(runCommand(ws), { timeoutMs: 10_000 });
       expect(duplicate.code).toBe(EXIT_REFUSED);
       expect(ws.read("runner.lock")).toBe(token);
       expect((await report(ws)).identity_status).toBe("current");

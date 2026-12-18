@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { expect } from "vitest";
 
-import { cli, execute, impl, type Resident, startRunner, startRunnerAt } from "../lib/adapter.ts";
+import { appCommand, cli, execute, offer, type Resident, runCommand, startRunner, startRunnerAt } from "../lib/adapter.ts";
 import { contract, EXIT_INVALID, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
 import { at } from "../lib/time.ts";
 import { type Workspace, writeJson } from "../lib/workspace.ts";
@@ -85,7 +85,7 @@ suite("messages", () => {
   contract("each event reaches the app and every --notify address once per key", async () => {
     const ws = workspace();
     idle(ws);
-    impl.offer(ws, []);
+    offer(ws, []);
     // The app's own ID and a repeated address add no second send.
     ws.notify(["games-workspace", ws.app, "games-workspace/game-coordinator", "games-workspace"]);
     ws.installCoordinationKit();
@@ -291,7 +291,7 @@ suite("messages", () => {
       const before = ws.list();
       // An unlisted or pathless app is no delivery app; only naming it refuses.
       const named = stderr.includes("-app") || stderr.includes("app-path");
-      for (const command of named ? [impl.status(ws)] : [impl.run(ws), impl.status(ws)]) {
+      for (const command of named ? [appCommand(ws, ["status"])] : [runCommand(ws), appCommand(ws, ["status"])]) {
         const result = await execute(command);
         expect(result).toMatchObject({ code, stdout: "" });
         expect(result.stderr).toContain(stderr);

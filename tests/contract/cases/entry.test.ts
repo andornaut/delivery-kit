@@ -2,7 +2,7 @@
 
 import { expect } from "vitest";
 
-import { cli, execute, impl } from "../lib/adapter.ts";
+import { appCommand, cli, execute, runCommand } from "../lib/adapter.ts";
 import { contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
@@ -75,7 +75,7 @@ suite("entry", () => {
     };
     ws.config.resources = { cpus: 4, loadLimit: 24, memoryMiB: 4096 };
     const before = ws.list();
-    const result = await execute(impl.run(ws));
+    const result = await execute(runCommand(ws));
     expect(result.code, result.stderr).toBe(EXIT_INVALID);
     expect(result.stderr).toContain(
       '/gate: replaced by an array of commands in Delivery Kit 17, such as ["make lint", ' +
@@ -94,7 +94,7 @@ suite("entry", () => {
     minimal(ws);
     ws.config.app = ws.app;
     ws.config.deploy = { mode: "none" };
-    const result = await execute(impl.check(ws));
+    const result = await execute(appCommand(ws, ["check"]));
     expect(result.code).toBe(EXIT_INVALID);
     for (const problem of [
       "/app: refused; Delivery Kit takes the app from Coordination Kit role list by the directory " +
@@ -110,7 +110,7 @@ suite("entry", () => {
     const ws = workspace();
     minimal(ws);
     ws.config.reports = { scheduledTicks: true };
-    const result = await execute(impl.check(ws));
+    const result = await execute(appCommand(ws, ["check"]));
     expect(result.code).toBe(EXIT_INVALID);
     expect(result.stderr).toContain(
       "/reports: removed in Delivery Kit 17 with scheduled ticks; read delivery state with status",
@@ -124,7 +124,7 @@ suite("entry", () => {
     delete ws.config.cron;
     ws.config.schedule = { minutes: ["00"] };
     ws.config.resources = { loadLimit: 24 };
-    const result = await execute(impl.check(ws));
+    const result = await execute(appCommand(ws, ["check"]));
     const problems = [
       "/resources: replaced by top-level loadLimit in Delivery Kit 17",
       '/schedule: replaced by top-level cron in Delivery Kit 17; ["00"] becomes "0 * * * *"',
