@@ -1,14 +1,15 @@
 name: Delivery artifact
 on:
   push:
-    # The repository's default branch, which Delivery Kit delivers.
-    branches: [main]
+    branches: ["**"]
 
 permissions: {}
 
 jobs:
   protected-delivery:
     name: Protected delivery
+    # Only the repository's default branch, which Delivery Kit delivers.
+    if: github.ref_name == github.event.repository.default_branch
     permissions:
       contents: read
       actions: read
