@@ -38,7 +38,8 @@ suite("requests", () => {
       setup(ws);
       for (const key of ["../escape", "a b", "a".repeat(257), ""]) {
         const result = await capture(ws, key);
-        expect(result.code, key).not.toBe(0);
+        // A usage error.
+        expect(result.code, key).toBe(2);
       }
       expect(ws.list("requests").filter((name) => name.endsWith(".json"))).toEqual([]);
       expect(gated(ws)).toBe(false);

@@ -67,8 +67,8 @@ syntax hint.
 
 - **Usage:** an unknown command, `help` topic or option, a missing or extra positional, an `APP`
   that is not an app ID, a missing `deliver --key` or `pause --reason`, and an invalid `--root`,
-  `--notify`, `--reason` or `--timeout` exit 2 with usage on stderr, before the Coordination Kit
-  root is resolved. An unknown command or `help` topic is named.
+  `--notify`, `--key`, `--reason` or `--timeout` exit 2 with usage on stderr, before the
+  Coordination Kit root is resolved. An unknown command or `help` topic is named.
 - **App resolution:** a missing Coordination Kit CLI, a version outside the supported range or
   an unreadable `role list` exits 1. An `APP` that `role list` does not report, or reports with
   a null `path`, exits 3 with one stderr JSON line `{"app": APP, "error": CODE}`, where `CODE` is
@@ -117,8 +117,8 @@ in the caller's own records.
 - `deliver` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
   `-`. Reusing a key returns its existing receipt, `{head, key, state}` plus the outcome fields
   once the runner finishes it ([Delivery request receipts](state.md#delivery-request-receipts)).
-  An invalid key exits 1, and so does a new key when the delivered branch's local HEAD is
-  already pushed or its gate already failed. Omitting `--key` exits 2.
+  A new key exits 1 when the delivered branch's local HEAD is already pushed or its gate already
+  failed. Omitting `--key` or giving an invalid key exits 2.
 - `pause` and `resume` persist the desired state approved for the app. Each changes admission
   for subsequent deliveries without starting a runner or terminating an active batch. Each finds
   `APP` in `role list` without loading its `delivery-kit.json` or Git settings, so a

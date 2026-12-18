@@ -251,6 +251,8 @@ describe("app resolution", () => {
     const outside = makeFixture().base;
     for (const argv of [
       ["deliver", APP],
+      ["deliver", APP, "--key", "not a key"],
+      ["deliver", APP, "--key="],
       ["pause", APP],
       ["pause", APP, "--reason", " "],
       ["resume", APP, "--reason="],
@@ -263,11 +265,9 @@ describe("app resolution", () => {
     }
     expect((await run(outside, "deliver", APP)).err).toContain("deliver requires --key");
     expect((await run(outside, "pause", APP)).err).toContain("pause requires --reason");
-    // An invalid key is not a usage error: the root is resolved first.
-    expect(await run(outside, "deliver", APP, "--key", "not a key")).toMatchObject({
-      code: EXIT_INVALID,
-      err: expect.stringContaining("Coordination Kit is not installed"),
-    });
+    expect((await run(outside, "deliver", APP, "--key", "a/b")).err).toContain(
+      "--key must be 1 to 256 characters",
+    );
   });
 
   it("refuses an unknown app or one without a path as a JSON line", async () => {

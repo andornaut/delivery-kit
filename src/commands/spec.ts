@@ -1,6 +1,7 @@
 // Command options and forms shared by the argument parser and help text.
 import type { ParseArgsConfig } from "node:util";
 
+import { REQUEST_KEY_PATTERN } from "../state/request-receipts.ts";
 import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
 const NOTIFY = { notify: { multiple: true, type: "string" } } as const;
@@ -40,6 +41,12 @@ export const SPECS = {
   deliver: {
     app: "required",
     arguments: "APP --key KEY",
+    checks: {
+      key: (value) =>
+        REQUEST_KEY_PATTERN.test(value)
+          ? undefined
+          : "must be 1 to 256 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'",
+    },
     details:
       "KEY is 1 to 256 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'.\n" +
       "Reuse the same KEY to retrieve the existing receipt.",

@@ -33,7 +33,7 @@ describe("deliver", () => {
     expect((await run(test.root, "request", "--app", APP, "--id", "r1")).code).toBe(2);
     for (const invalid of ["!", "a/b", "k".repeat(257), ""]) {
       // eslint-disable-next-line no-await-in-loop
-      expect((await run(test.root, "deliver", APP, "--key", invalid)).code).toBe(1);
+      expect((await run(test.root, "deliver", APP, "--key", invalid)).code).toBe(2);
     }
     expect(readdirSync(requests).filter((name) => name.endsWith(".json"))).toHaveLength(1);
     expect(await run(test.root, "status", "unknown")).toEqual({
