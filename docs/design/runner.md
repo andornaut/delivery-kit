@@ -89,3 +89,4 @@ and the contract suite exercises the installed CLI.
 | dk-0121 | Report runner failures and tighten the command surface                             | [dk-0121.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0121.md) |
 | dk-0123 | Apply the Delivery Kit 17 review decisions                                         | [dk-0123.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0123.md) |
 | dk-0124 | Take start's notify addresses only from the command line                           | [dk-0124.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0124.md) |
+| dk-0125 | Wait for every push run to pass and admit skills and submodules                    | [dk-0125.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0125.md) |
