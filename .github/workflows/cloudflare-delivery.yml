@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-24.04
     # Keep the short ref lookup within 3 minutes, including checkout and tag visibility.
     # Build gets 30 minutes for setup, compilation and artifact upload. Deploy gets 40
-    # minutes for staging, the 30-minute required-check wait and cf upload.
+    # minutes for staging, the 30-minute wait for the commit's other push runs and cf upload.
     # These caps bound runner time on a stall. Drift recognizes "has hung rather than".
     timeout-minutes: 3
     permissions:
@@ -96,7 +96,7 @@ jobs:
           CALLABLE_REPOSITORY: ${{ job.workflow_repository }}
           CALLABLE_PATH: ${{ job.workflow_file_path }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs admit
-      - name: Preflight required check coverage and job names
+      - name: Fail early on a failed push run of the admitted commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs preflight
@@ -180,15 +180,13 @@ jobs:
         run: node kit/.github/cloudflare-delivery/workflow.mjs prepare
       - name: Check the staged Build Output without credentials
         run: node kit/.github/cloudflare-delivery/workflow.mjs dry-run
-      - name: Verify the required check identities and recheck admission
+      - name: Wait for every other push run to pass and recheck admission
         env:
           GH_TOKEN: ${{ github.token }}
           ADMISSION_ACTOR_ID: ${{ inputs.admission_actor_id }}
           CALLABLE_SHA: ${{ job.workflow_sha }}
           CALLABLE_REPOSITORY: ${{ job.workflow_repository }}
           CALLABLE_PATH: ${{ job.workflow_file_path }}
-          PUSH_BEFORE: ${{ github.event.before }}
-          PUSH_FORCED: ${{ github.event.forced }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs checks
       - name: Deploy the validated Build Output
         env:

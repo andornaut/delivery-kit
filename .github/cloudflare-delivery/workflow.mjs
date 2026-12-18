@@ -22,6 +22,9 @@ const branchPattern = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/u;
 const directoryLimit = 100_000;
 const bytesLimit = 2 * 1024 ** 3;
 const jobPagesLimit = 10;
+// How long after this delivery's run is created a commit without other push runs passes.
+const settleMs = 2 * 60_000;
+const passing = new Set(["skipped", "success"]);
 
 function invariant(ok, message) {
   if (!ok) {
@@ -171,40 +174,12 @@ export async function verifyArtifact(get, identity, { attempt, digest, id }) {
   );
 }
 
-/** The admitted commit's ci.requiredNames: the one definition of its required jobs. */
-export async function requiredNames(get, sha) {
-  const file = await get("contents/delivery-kit.json?ref=" + sha);
-  invariant(
-    file.type === "file" &&
-      file.path === "delivery-kit.json" &&
-      file.encoding === "base64" &&
-      typeof file.content === "string" &&
-      positive(file.size) &&
-      file.size <= 64 * 1024,
-    "The admitted commit must carry a readable delivery-kit.json",
-  );
-  const bytes = Buffer.from(file.content, "base64");
-  invariant(bytes.length === file.size, "Incomplete delivery-kit.json");
-  const config = JSON.parse(bytes.toString("utf8"));
-  const ci = config?.ci;
-  const names = object(ci) ? ci.requiredNames : undefined;
-  invariant(
-    Array.isArray(names) &&
-      names.length > 0 &&
-      names.length <= 100 &&
-      names.every((name) => typeof name === "string" && name.trim() === name && name.length > 0) &&
-      new Set(names).size === names.length,
-    "The admitted commit's delivery-kit.json must list distinct ci.requiredNames",
-  );
-  return names;
-}
-
 /**
- * The workflow file of each required name: the newest exact-commit push run of each workflow
- * other than the delivery caller holds the name in one of its last ten attempts. A name that no
- * run holds yet is missing; a name that runs of two workflows hold is refused.
+ * The newest exact-commit push run of each workflow file in this repository, other than the
+ * delivery caller and the callable workflow, sorted by file. `caller` is this delivery's own run
+ * when GitHub lists it.
  */
-export async function requiredChecks(get, identity, names) {
+async function pushRuns(get, identity) {
   const query = new URLSearchParams({
     branch: identity.branch,
     event: "push",
@@ -212,10 +187,17 @@ export async function requiredChecks(get, identity, names) {
     per_page: "100",
   });
   const newest = new Map();
+  let caller;
   for (const run of rows(await get("actions/runs?" + query), "workflow_runs")) {
     const workflow = /^\.github\/workflows\/([a-zA-Z0-9_-]+\.ya?ml)(?:@|$)/u.exec(run.path)?.[1];
     const path = ".github/workflows/" + workflow;
-    if (workflow === undefined || path === callerPath || path === callablePath) {
+    if (workflow === undefined || path === callablePath) {
+      continue;
+    }
+    if (path === callerPath) {
+      if (run.id === identity.runId && exactRun(run, identity, path, run.workflow_id)) {
+        caller = run;
+      }
       continue;
     }
     const prior = newest.get(workflow);
@@ -225,6 +207,7 @@ export async function requiredChecks(get, identity, names) {
         positive(run.id) &&
         positive(run.run_number) &&
         positive(run.run_attempt) &&
+        positive(run.check_suite_id) &&
         (prior === undefined ||
           (prior.workflow_id === run.workflow_id && prior.run_number !== run.run_number)),
       "GitHub returned ambiguous workflow run identities",
@@ -233,70 +216,113 @@ export async function requiredChecks(get, identity, names) {
       newest.set(workflow, run);
     }
   }
-  const owners = new Map();
-  for (const [workflow, run] of [...newest].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    const held = new Set();
-    for (let attempt = run.run_attempt; attempt > Math.max(0, run.run_attempt - 10); attempt--) {
-      for (const job of await attemptJobs(get, run, attempt)) {
-        held.add(job.name);
-      }
+  const runs = [...newest]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([workflow, run]) => ({ run, workflow }));
+  return { caller, runs };
+}
+
+/**
+ * The newest occurrence of each job name across the run's last ten attempts. A failed-jobs-only
+ * rerun lists only the jobs it reran, so earlier attempts supply the rest.
+ */
+async function latestJobs(get, identity, { run, workflow }) {
+  const latest = [];
+  const seen = new Set();
+  for (let attempt = run.run_attempt; attempt > Math.max(0, run.run_attempt - 10); attempt--) {
+    const jobs = await attemptJobs(get, run, attempt);
+    invariant(
+      jobs.every(
+        (job) =>
+          job.run_id === run.id && job.head_sha === identity.sha && typeof job.name === "string",
+      ),
+      "GitHub returned jobs outside the exact workflow run: " + workflow,
+    );
+    latest.push(...jobs.filter((job) => !seen.has(job.name)));
+    for (const job of jobs) {
+      seen.add(job.name);
     }
-    for (const name of names.filter((required) => held.has(required))) {
+  }
+  return latest;
+}
+
+/**
+ * Whether every other push run on the admitted commit has passed. Each newest run must complete
+ * with every job passed or skipped; a queued or running one is waited for, and any other result
+ * throws. With no other run listed, the commit passes settleMs after this delivery's run was
+ * created.
+ */
+export async function pushRunsState(get, identity, now = Date.now()) {
+  const { caller, runs } = await pushRuns(get, identity);
+  if (runs.length === 0) {
+    const created = Date.parse(caller?.created_at ?? "");
+    const settled = Number.isFinite(created) && now - created >= settleMs;
+    return {
+      passed: settled,
+      runs,
+      waiting: settled ? [] : ["other push workflow runs to appear"],
+    };
+  }
+  const waiting = [];
+  for (const entry of runs) {
+    const { run, workflow } = entry;
+    if (run.status !== "completed") {
+      waiting.push(workflow);
+      continue;
+    }
+    invariant(
+      passing.has(run.conclusion),
+      "Push workflow " + workflow + " concluded " + String(run.conclusion),
+    );
+    entry.jobs = await latestJobs(get, identity, entry);
+    for (const job of entry.jobs) {
       invariant(
-        !owners.has(name),
-        "Required name " +
-          JSON.stringify(name) +
-          " is a job of both " +
-          owners.get(name) +
-          " and " +
-          workflow,
+        job.status === "completed" && passing.has(job.conclusion),
+        "Push workflow job " + workflow + " / " + job.name + " did not pass: " + job.conclusion,
       );
-      owners.set(name, workflow);
     }
   }
-  const checks = [];
-  for (const name of names.filter((required) => owners.has(required))) {
-    const workflow = owners.get(name);
-    const check = checks.find((entry) => entry.workflow === workflow);
-    if (check === undefined) {
-      checks.push({ workflow, jobs: [name] });
-    } else {
-      check.jobs.push(name);
-    }
-  }
-  return { checks, missing: names.filter((name) => !owners.has(name)) };
+  return { passed: waiting.length === 0, runs, waiting };
 }
 
-async function newestRun(get, identity, workflow) {
-  const query = new URLSearchParams({
-    branch: identity.branch,
-    event: "push",
-    head_sha: identity.sha,
-    per_page: "100",
-  });
-  const data = await get("actions/workflows/" + workflow.id + "/runs?" + query);
-  const runs = rows(data, "workflow_runs");
-  invariant(
+/**
+ * pushRunsState, with each job of a passing commit bound to its GitHub Actions check in its run's
+ * check suite, and the newest runs listed again to confirm that none changed meanwhile.
+ */
+export async function pushRunsPassed(get, identity, now = Date.now()) {
+  const state = await pushRunsState(get, identity, now);
+  if (!state.passed) {
+    return state;
+  }
+  for (const { jobs, run, workflow } of state.runs) {
+    for (const job of jobs) {
+      const label = workflow + " / " + job.name;
+      const checkId = /\/check-runs\/([1-9][0-9]*)$/u.exec(job.check_run_url ?? "")?.[1];
+      invariant(checkId !== undefined, "GitHub job has no check run: " + label);
+      const check = await get("check-runs/" + checkId);
+      invariant(
+        check.id === Number(checkId) &&
+          check.name === job.name &&
+          check.head_sha === identity.sha &&
+          check.status === "completed" &&
+          check.conclusion === job.conclusion &&
+          check.app?.slug === "github-actions" &&
+          check.check_suite?.id === run.check_suite_id,
+        "Check did not come from the expected GitHub Actions run: " + label,
+      );
+    }
+  }
+  const { runs } = await pushRuns(get, identity);
+  const unchanged =
+    runs.length === state.runs.length &&
     runs.every(
-      (run) =>
-        exactRun(run, identity, workflow.path, workflow.id) &&
-        positive(run.id) &&
-        positive(run.run_number) &&
-        positive(run.run_attempt) &&
-        positive(run.check_suite_id),
-    ) && new Set(runs.map((run) => run.run_number)).size === runs.length,
-    "GitHub returned ambiguous workflow run identities",
-  );
-  return runs.sort((a, b) => b.run_number - a.run_number)[0];
-}
-
-async function requiredWorkflow(get, filename) {
-  const workflow = await get("actions/workflows/" + filename);
-  invariant(
-    positive(workflow.id) && workflow.path === ".github/workflows/" + filename,
-    "Required GitHub workflow identity does not match: " + filename,
-  );
-  return workflow;
+      ({ run, workflow }, index) =>
+        workflow === state.runs[index].workflow &&
+        run.id === state.runs[index].run.id &&
+        run.run_attempt === state.runs[index].run.run_attempt &&
+        run.status === "completed",
+    );
+  return unchanged ? state : { passed: false, runs, waiting: ["runs that changed while verified"] };
 }
 
 /**
@@ -326,176 +352,6 @@ async function attemptJobs(get, run, attempt) {
   }
   invariant(jobs.length === total, "Incomplete GitHub response for jobs");
   return jobs;
-}
-
-async function preflightJobNames(get, identity, check) {
-  const path = ".github/workflows/" + check.workflow;
-  const source = await get("contents/" + path + "?ref=" + identity.sha);
-  invariant(
-    source.type === "file" && source.path === path,
-    "Expected a required workflow file at the admitted commit: " + check.workflow,
-  );
-
-  // A producer can start before another workflow's registration, run or jobs are visible.
-  // A failed or unfinished run need not have scheduled every job.
-  try {
-    const workflow = await requiredWorkflow(get, check.workflow);
-    const run = await newestRun(get, identity, workflow);
-    if (run?.status !== "completed" || run.conclusion !== "success") {
-      return false;
-    }
-    const remaining = new Set(check.jobs);
-    const ambiguous = [];
-    for (let attempt = run.run_attempt; attempt > Math.max(0, run.run_attempt - 10); attempt--) {
-      const jobs = await attemptJobs(get, run, attempt);
-      if (jobs.length === 0 || jobs.some((job) => job.status !== "completed")) {
-        return false;
-      }
-      invariant(
-        jobs.every((job) => job.run_id === run.id && job.head_sha === identity.sha),
-        "Preflight observed jobs outside the exact required workflow run: " + check.workflow,
-      );
-      for (const name of remaining) {
-        const matches = jobs.filter((job) => job.name === name).length;
-        if (matches > 1) {
-          ambiguous.push(name);
-        }
-        if (matches > 0) {
-          remaining.delete(name);
-        }
-      }
-      if (remaining.size === 0) {
-        break;
-      }
-    }
-
-    const current = await newestRun(get, identity, workflow);
-    if (
-      current?.id !== run.id ||
-      current.run_attempt !== run.run_attempt ||
-      current.status !== "completed" ||
-      current.conclusion !== "success"
-    ) {
-      return false;
-    }
-    invariant(
-      remaining.size === 0 && ambiguous.length === 0,
-      "Required names missing or ambiguous in the latest completed run of " +
-        check.workflow +
-        ": " +
-        [...remaining, ...ambiguous].map((name) => JSON.stringify(name)).join(", "),
-    );
-    return true;
-  } catch (error) {
-    if (error.status === 404) {
-      return false;
-    }
-    throw error;
-  }
-}
-
-/** The required names whose job-name validation waits for the protected deploy. */
-export async function preflightRequiredChecks(get, identity) {
-  const names = await requiredNames(get, identity.sha);
-  const { checks, missing } = await requiredChecks(get, identity, names);
-  const deferred = [...missing];
-  for (const check of checks) {
-    if (!(await preflightJobNames(get, identity, check))) {
-      deferred.push(...check.jobs);
-    }
-  }
-  return names.filter((name) => deferred.includes(name));
-}
-
-async function docsOnly(get, identity) {
-  const { before, forced, sha } = identity;
-  if (forced !== "false" || !shaPattern.test(before) || /^0+$/u.test(before) || before === sha) {
-    return false;
-  }
-  const diff = await get("compare/" + before + "..." + sha + "?per_page=1");
-  // The Compare API caps the first page's file list at 300. At the cap the
-  // list could omit paths, so it cannot prove a docs-only change.
-  return (
-    diff.status === "ahead" &&
-    diff.base_commit?.sha === before &&
-    diff.merge_base_commit?.sha === before &&
-    Array.isArray(diff.files) &&
-    diff.files.length > 0 &&
-    diff.files.length < 300 &&
-    diff.files.every(
-      (file) =>
-        typeof file.filename === "string" &&
-        file.filename.startsWith("docs/") &&
-        (file.previous_filename === undefined || file.previous_filename.startsWith("docs/")),
-    )
-  );
-}
-
-async function verifyJobs(get, identity, run, { jobs: names }) {
-  const remaining = new Set(names);
-  // GitHub omits successful jobs from a failed-jobs-only rerun. For each name use
-  // its latest occurrence in this run, without falling back past a failing occurrence.
-  for (let attempt = run.run_attempt; attempt > Math.max(0, run.run_attempt - 10); attempt--) {
-    const jobs = await attemptJobs(get, run, attempt);
-    for (const name of remaining) {
-      const matching = jobs.filter((job) => job.name === name);
-      if (matching.length === 0) {
-        continue;
-      }
-      const [job] = matching;
-      const checkId = /\/check-runs\/([1-9][0-9]*)$/u.exec(job.check_run_url ?? "")?.[1];
-      const docsSkip = job.conclusion === "skipped" && (await docsOnly(get, identity));
-      invariant(
-        matching.length === 1 &&
-          job.run_id === run.id &&
-          job.head_sha === identity.sha &&
-          job.status === "completed" &&
-          (job.conclusion === "success" || docsSkip) &&
-          checkId !== undefined,
-        "Required GitHub job failed or has ambiguous identity: " + name,
-      );
-      const check = await get("check-runs/" + checkId);
-      invariant(
-        check.id === Number(checkId) &&
-          check.name === name &&
-          check.head_sha === identity.sha &&
-          check.status === "completed" &&
-          check.conclusion === job.conclusion &&
-          check.app?.slug === "github-actions" &&
-          check.check_suite?.id === run.check_suite_id,
-        "Required check did not come from the expected GitHub Actions run: " + name,
-      );
-      remaining.delete(name);
-    }
-    if (remaining.size === 0) {
-      return;
-    }
-  }
-  throw new Error("Required jobs are missing: " + [...remaining].join(", "));
-}
-
-export async function checksPassed(get, identity, checks) {
-  const verified = [];
-  for (const check of checks) {
-    const workflow = await requiredWorkflow(get, check.workflow);
-    const run = await newestRun(get, identity, workflow);
-    if (run === undefined || run.status !== "completed") {
-      return false;
-    }
-    invariant(
-      run.conclusion === "success",
-      "Newest required GitHub workflow failed: " + check.workflow,
-    );
-    await verifyJobs(get, identity, run, check);
-    verified.push({ run, workflow });
-  }
-  const stillCurrent = await Promise.all(
-    verified.map(async ({ run, workflow }) => {
-      const current = await newestRun(get, identity, workflow);
-      return current?.id === run.id && current.run_attempt === run.run_attempt;
-    }),
-  );
-  return stillCurrent.every(Boolean);
 }
 
 function relativePath(value) {
@@ -966,14 +822,12 @@ function githubGet(env) {
 async function main(command, env) {
   const identity = {
     actor: env.GITHUB_ACTOR_ID,
-    before: env.PUSH_BEFORE,
     attempt: number(env.GITHUB_RUN_ATTEMPT),
     callerRef: env.GITHUB_WORKFLOW_REF,
     callableCommit: env.CALLABLE_SHA,
     callablePath: env.CALLABLE_PATH,
     callableRepository: env.CALLABLE_REPOSITORY,
     event: env.GITHUB_EVENT_NAME,
-    forced: env.PUSH_FORCED,
     ref: env.GITHUB_REF,
     repo: env.GITHUB_REPOSITORY,
     repositoryId: number(env.GITHUB_REPOSITORY_ID),
@@ -992,37 +846,29 @@ async function main(command, env) {
       await verifyAdmission(get, { ...identity, actorId: number(env.ADMISSION_ACTOR_ID) });
       break;
     case "preflight": {
-      const deferred = await preflightRequiredChecks(get, identity);
+      const { passed, waiting } = await pushRunsState(get, identity);
       console.log(
-        deferred.length === 0
-          ? "Observed every ci.requiredNames job in completed exact-commit workflow runs."
-          : "Job-name validation deferred to the protected deploy for: " +
-              deferred.map((name) => JSON.stringify(name)).join(", "),
+        passed
+          ? "Every other push workflow run on the admitted commit passed."
+          : "The protected deploy waits for " + waiting.join(", ") + ".",
       );
       break;
     }
     case "checks": {
       const admitted = { ...identity, actorId: number(env.ADMISSION_ACTOR_ID) };
-      const names = await requiredNames(get, identity.sha);
       const deadline = Date.now() + 30 * 60_000;
-      let missing;
+      let waiting;
       do {
         await verifyAdmission(get, admitted);
-        const required = await requiredChecks(get, identity, names);
-        missing = required.missing;
-        if (missing.length === 0 && (await checksPassed(get, identity, required.checks))) {
+        const result = await pushRunsPassed(get, identity);
+        if (result.passed) {
           await verifyAdmission(get, admitted);
           return;
         }
+        waiting = result.waiting;
         await pause(30_000);
       } while (Date.now() < deadline);
-      throw new Error(
-        "Timed out waiting for required GitHub checks" +
-          (missing.length === 0
-            ? ""
-            : "; no exact-commit push run has " +
-              missing.map((name) => JSON.stringify(name)).join(", ")),
-      );
+      throw new Error("Timed out waiting for " + waiting.join(", "));
     }
     case "artifact":
       await verifyArtifact(get, identity, {

@@ -18,12 +18,11 @@ delivery artifact and Deploy to Cloudflare.
 | build_output       | App-relative Build Output version directory that build_command writes, default .cloudflare/output/v1. Set it when the build writes elsewhere, such as under a non-root Vite root. |
 | worker_name        | Required Worker name. The Build Output must declare exactly this name.                                                                                                            |
 
-The admitted commit's `delivery-kit.json` `ci.requiredNames` is the only list of required
-jobs. The callable finds each name among the jobs of the newest exact-commit push run of every
-workflow except the delivery caller, and refuses a name that runs of two workflows hold. Before
-building, it checks the names against completed exact-commit runs when those runs are available
-and stable. The protected deploy validates the actual jobs and checks even if those runs were
-still pending, or held no required name yet, before the build.
+Every other push run on the admitted commit must pass before upload: the newest exact-commit
+push run of each workflow in the repository, except the delivery caller and this callable
+workflow, completes with every job passed or skipped. The build fails early when one of those
+runs has already failed, and the protected deploy waits for the rest. A commit with no other
+push run passes 2 minutes after the caller's run was created.
 
 The caller grants contents, actions and checks read access. Supply
 DELIVERY_ADMISSION_ACTOR_ID as a repository variable. Store
@@ -72,14 +71,12 @@ build output and does not rerun the build. If the artifact expires, that rerun
 fails. A rerun that includes the build produces a new attempt's artifact.
 
 GitHub serializes production jobs within the caller repository. After the
-environment wait, the deploy job checks admission and waits for the newest
-same-repository push run of each required workflow at the exact SHA. It binds
-each required job to a successful GitHub Actions check in that run's check
-suite. A failed-jobs-only rerun can reuse a successful job from an earlier
-attempt of the same run. Required jobs must succeed. A required job may be skipped only on a
-nonempty diff on the exact non-forced push whose every path is under `docs/`. The check includes both sides of renames. An incomplete diff fails
-to qualify the skip. The runner should admit only commits for which
-deployment is needed.
+environment wait, the deploy job checks admission and polls every 30 seconds until those
+runs pass. A queued or running run is waited for. Any other run or job conclusion fails the
+deploy. It binds each job to its GitHub Actions check in that run's check suite and lists the
+runs again to confirm that none changed meanwhile. A failed-jobs-only rerun keeps the jobs it
+did not rerun from earlier attempts of the same run. The runner should admit only commits for
+which deployment is needed.
 
 The final branch and marker reads happen immediately before the credential-bearing
 step. GitHub and Cloudflare cannot make those reads and the upload one atomic
@@ -93,8 +90,8 @@ Each caller owns its Cloudflare Worker target.
 - Build has 30 minutes for tool setup, the caller's locked install and build,
   and artifact preparation and upload.
 - Deploy has 40 minutes for tool setup, artifact validation and staging, the
-  required-check wait and the cf upload. Required-check polling has its
-  own 30-minute limit inside that job budget.
+  wait for the other push runs and the cf upload. That wait has its own
+  30-minute limit inside the job budget.
 
 ## Preserve the build check for other events
 
@@ -158,7 +155,7 @@ cf runs from that directory with only PATH, a new empty HOME,
 variable is inherited, so `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`,
 `CLOUDFLARE_ACCESS_*`, the `CLOUDFLARE_CI_*` Worker name and tag overrides
 and `WRANGLER_API_ENVIRONMENT` never apply. stdin is closed, so cf runs
-non-interactively. Before the required-check wait, an uncredentialed
+non-interactively. Before the wait for the other push runs, an uncredentialed
 `cf deploy --prebuilt --provision=false --dry-run` checks the staged output.
 The deploy step then runs the same command without `--dry-run`, with
 `--tag` set to the full commit SHA and `--message` naming the delivery. It

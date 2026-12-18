@@ -20,13 +20,11 @@ import { parse } from "yaml";
 import {
   buildOutput,
   cfDeploy,
-  checksPassed,
   defaultBranch,
   pack,
-  preflightRequiredChecks,
   prepare,
-  requiredChecks,
-  requiredNames,
+  pushRunsPassed,
+  pushRunsState,
   runCf,
   verifyAdmission,
   verifyArtifact,
@@ -51,7 +49,6 @@ const identity = {
   callableRepository: "org/kit",
   callerRef: repo + "/" + callerPath + "@refs/heads/main",
   event: "push",
-  forced: "false",
   ref: "refs/heads/main",
   repo,
   repositoryId: 4,
@@ -296,162 +293,186 @@ test("a deploy retry consumes the successful prior attempt in its own run", asyn
   );
 });
 
-const names = ["Changes", "Lint", "Test"];
-const checks = [{ workflow: "test.yml", jobs: names }];
 const runsQuery = "runs?branch=main&event=push&head_sha=" + sha + "&per_page=100";
-const workflowRuns = "actions/workflows/8/" + runsQuery;
 const repositoryRuns = "actions/" + runsQuery;
-
-function checkFacts({
-  conclusion = "success",
-  files = [{ filename: "docs/example.md" }],
-  runs = [run()],
-} = {}) {
-  const facts = new Map([
-    ["actions/workflows/test.yml", { id: 8, path: workflowPath }],
-    [workflowRuns, { total_count: runs.length, workflow_runs: runs }],
-    [repositoryRuns, { total_count: runs.length, workflow_runs: runs }],
-    [
-      "compare/" + before + "..." + sha + "?per_page=1",
-      {
-        base_commit: { sha: before },
-        files,
-        merge_base_commit: { sha: before },
-        status: "ahead",
-      },
-    ],
-  ]);
-  const jobs = names.map((name, index) => {
-    const id = 50 + index;
-    const result = name === "Test" ? conclusion : "success";
-    facts.set("check-runs/" + id, {
-      app: { slug: "github-actions" },
-      check_suite: { id: 32 },
-      conclusion: result,
-      head_sha: sha,
-      id,
-      name,
-      status: "completed",
-    });
-    return {
-      check_run_url: "https://api.example.invalid/check-runs/" + id,
-      conclusion: result,
-      head_sha: sha,
-      name,
-      run_id: 72,
-      status: "completed",
-    };
-  });
-  facts.set("actions/runs/72/attempts/1/jobs?per_page=100", { jobs, total_count: jobs.length });
-  return facts;
-}
-
-const configQuery = "contents/delivery-kit.json?ref=" + sha;
-const workflowSourceQuery = "contents/" + workflowPath + "?ref=" + sha;
-const firstAttemptQuery = "actions/runs/72/attempts/1/jobs?per_page=100";
-
-function deliveryConfigFile(value) {
-  const config = JSON.stringify(value);
-  return {
-    type: "file",
-    path: "delivery-kit.json",
-    encoding: "base64",
-    content: Buffer.from(config).toString("base64"),
-    size: Buffer.byteLength(config),
-  };
-}
-
-function requiredNamesFile(requiredNames) {
-  return deliveryConfigFile({ ci: { requiredNames } });
-}
-
-test("reads the admitted commit's explicit, distinct ci.requiredNames", async () => {
-  const read = (config) =>
-    requiredNames(api(new Map([[configQuery, deliveryConfigFile(config)]])), sha);
-  assert.deepEqual(await read({ ci: { requiredNames: ["Lint", "Test"] } }), ["Lint", "Test"]);
-  for (const config of [
-    { profile: "standard-ci" },
-    { ci: null },
-    { ci: { requiredNames: null } },
-    { ci: { requiredNames: [] } },
-    { ci: { requiredNames: ["Test", "Test"] } },
-    { ci: { requiredNames: [" Test"] } },
-    {},
-  ]) {
-    await assert.rejects(read(config), /must list distinct ci.requiredNames/u);
-  }
+const created = Date.parse("2026-01-01T00:00:00Z");
+const later = created + 10 * 60_000;
+const caller = run({
+  created_at: new Date(created).toISOString(),
+  id: 70,
+  path: callerPath + "@refs/heads/main",
+  workflow_id: 10,
 });
-
-function job(name, runId = 72) {
-  return { conclusion: "success", head_sha: sha, name, run_id: runId, status: "completed" };
-}
-
-function discoveryFacts(runs, jobs) {
-  const facts = new Map([[repositoryRuns, { total_count: runs.length, workflow_runs: runs }]]);
-  for (const [runId, names] of Object.entries(jobs)) {
-    const listed = names.map((name) => job(name, Number(runId)));
-    facts.set("actions/runs/" + runId + "/attempts/1/jobs?per_page=100", {
-      jobs: listed,
-      total_count: listed.length,
-    });
-  }
-  return facts;
-}
-
 const attributions = run({
+  check_suite_id: 33,
   id: 80,
   path: ".github/workflows/ai-attributions.yml",
   run_number: 5,
   workflow_id: 9,
 });
-const caller = run({ id: 90, path: callerPath + "@refs/heads/main", workflow_id: 10 });
+let nextCheck = 100;
 
-test("each required name maps to the one workflow whose newest exact-commit run holds it", async () => {
-  const older = run({ id: 71, run_number: 2 });
-  const facts = discoveryFacts([older, run(), attributions, caller], {
-    71: ["Old"],
-    72: names,
-    80: ["AI attributions"],
-  });
-  assert.deepEqual(
-    await requiredChecks(api(facts), identity, ["AI attributions", ...names, "Old", "Missing"]),
+function job(name, { conclusion = "success", runId = 72, status = "completed" } = {}) {
+  const id = nextCheck++;
+  return {
+    check_run_url: "https://api.example.invalid/check-runs/" + id,
+    conclusion,
+    head_sha: sha,
+    name,
+    run_id: runId,
+    status,
+  };
+}
+
+function jobsQuery(runId, attempt = 1) {
+  return "actions/runs/" + runId + "/attempts/" + attempt + "/jobs?per_page=100";
+}
+
+/** Runs, and each listed attempt's jobs by "<run>" or "<run>/<attempt>", with their checks. */
+function pushFacts(runs, attempts = {}) {
+  const facts = new Map([[repositoryRuns, { total_count: runs.length, workflow_runs: runs }]]);
+  for (const [key, jobs] of Object.entries(attempts)) {
+    const [runId, attempt] = key.split("/").map(Number);
+    const suite = runs.find(({ id }) => id === runId)?.check_suite_id;
+    facts.set(jobsQuery(runId, attempt), { jobs, total_count: jobs.length });
+    for (const { check_run_url: url, conclusion, name, status } of jobs) {
+      const id = Number(url.split("/").at(-1));
+      facts.set("check-runs/" + id, {
+        app: { slug: "github-actions" },
+        check_suite: { id: suite },
+        conclusion,
+        head_sha: sha,
+        id,
+        name,
+        status,
+      });
+    }
+  }
+  return facts;
+}
+
+function greenFacts(overrides = {}) {
+  return pushFacts(
+    [run({ id: 71, run_number: 2, conclusion: "failure" }), run(), attributions, caller],
     {
-      checks: [
-        { workflow: "ai-attributions.yml", jobs: ["AI attributions"] },
-        { workflow: "test.yml", jobs: names },
-      ],
-      missing: ["Old", "Missing"],
+      72: [job("Lint"), job("Test", { conclusion: "skipped" })],
+      80: [job("AI attributions", { runId: 80 })],
+      ...overrides,
     },
   );
-  const twice = discoveryFacts([run(), attributions], { 72: names, 80: ["Lint"] });
+}
+
+test("every other newest push run must pass with each job passed or skipped", async () => {
+  // The caller's own run and the older failed test.yml run have no job lookups to make.
+  const facts = greenFacts();
+  assert.deepEqual((await pushRunsPassed(api(facts), identity, later)).waiting, []);
+  const unchecked = new Map([...facts].filter(([path]) => !path.startsWith("check-runs/")));
+  assert.equal((await pushRunsState(api(unchecked), identity, later)).passed, true);
+
+  const failedJob = greenFacts({
+    80: [job("AI attributions", { conclusion: "failure", runId: 80 })],
+  });
+  for (const check of [pushRunsState, pushRunsPassed]) {
+    await assert.rejects(
+      check(api(failedJob), identity, later),
+      /ai-attributions.yml \/ AI attributions did not pass: failure/u,
+    );
+  }
+  const cancelled = greenFacts({ 80: [job("Tidy", { conclusion: "cancelled", runId: 80 })] });
+  await assert.rejects(pushRunsState(api(cancelled), identity, later), /Tidy did not pass/u);
+  const failedRun = pushFacts([run(), { ...attributions, conclusion: "startup_failure" }], {
+    72: [job("Test")],
+  });
   await assert.rejects(
-    requiredChecks(api(twice), identity, names),
-    /"Lint" is a job of both ai-attributions.yml and test.yml/u,
+    pushRunsState(api(failedRun), identity, later),
+    /ai-attributions.yml concluded startup_failure/u,
   );
-  const foreign = discoveryFacts([run({ head_sha: before })], { 72: names });
-  await assert.rejects(requiredChecks(api(foreign), identity, names), /ambiguous/u);
+});
+
+test("queued and running push runs are waited for, newest run first", async () => {
+  const running = { ...attributions, conclusion: null, status: "in_progress" };
+  const facts = pushFacts([run(), running, caller], { 72: [job("Test")] });
+  const { passed, waiting } = await pushRunsPassed(api(facts), identity, later);
+  assert.deepEqual({ passed, waiting }, { passed: false, waiting: ["ai-attributions.yml"] });
+  const newer = run({ conclusion: null, id: 73, run_number: 4, status: "queued" });
+  const superseded = pushFacts([run(), newer], {});
+  assert.deepEqual((await pushRunsState(api(superseded), identity, later)).waiting, ["test.yml"]);
+});
+
+test("a commit with no other push runs passes once the settle time has elapsed", async () => {
+  const facts = pushFacts([caller]);
+  for (const [at, passed] of [
+    [created + 60_000, false],
+    [created + 2 * 60_000, true],
+  ]) {
+    assert.equal((await pushRunsPassed(api(facts), identity, at)).passed, passed);
+  }
+  // Without this delivery's own run there is no creation time to settle from.
+  assert.equal((await pushRunsState(api(pushFacts([])), identity, later)).passed, false);
+});
+
+test("push runs, jobs and checks bind to the exact commit and GitHub Actions suite", async () => {
+  const foreign = pushFacts([run({ head_sha: before })]);
+  await assert.rejects(pushRunsState(api(foreign), identity, later), /ambiguous/u);
+  const stray = greenFacts({ 80: [job("AI attributions", { runId: 81 })] });
+  await assert.rejects(pushRunsState(api(stray), identity, later), /outside the exact/u);
+
+  const facts = greenFacts();
+  const [path, check] = [...facts].find(([key]) => key.startsWith("check-runs/"));
+  facts.set(path, { ...check, app: { slug: "other-app" } });
+  await assert.rejects(pushRunsPassed(api(facts), identity, later), /GitHub Actions/u);
+  facts.set(path, { ...check, check_suite: { id: 99 } });
+  await assert.rejects(pushRunsPassed(api(facts), identity, later), /GitHub Actions/u);
+});
+
+test("a failed-jobs-only rerun keeps the earlier attempt's other jobs", async () => {
+  const retried = run({ run_attempt: 2 });
+  const rerun = (lint) =>
+    pushFacts([retried], {
+      "72/2": [job("Test")],
+      "72/1": [job("Lint", { conclusion: lint }), job("Test", { conclusion: "failure" })],
+    });
+  assert.equal((await pushRunsPassed(api(rerun("success")), identity, later)).passed, true);
+  await assert.rejects(
+    pushRunsState(api(rerun("failure")), identity, later),
+    /test.yml \/ Lint did not pass/u,
+  );
+});
+
+test("a run that changes during verification is checked again", async () => {
+  const facts = greenFacts();
+  let listings = 0;
+  const get = async (url) => {
+    if (url === repositoryRuns && ++listings === 2) {
+      const retry = run({ conclusion: null, run_attempt: 2, status: "in_progress" });
+      return { total_count: 2, workflow_runs: [retry, attributions] };
+    }
+    return api(facts)(url);
+  };
+  assert.equal((await pushRunsPassed(get, identity, later)).passed, false);
 });
 
 test("an attempt with more than 100 jobs is read page by page and must add up", async () => {
-  const query = "actions/runs/80/attempts/1/jobs?per_page=100";
-  const many = Array.from({ length: 249 }, (_, index) => job("Matrix " + index, 80));
-  many.push(job("AI attributions", 80));
+  const query = jobsQuery(80);
+  const many = Array.from({ length: 250 }, (_, index) => job("Matrix " + index, { runId: 80 }));
   const paged = (pages, total = many.length) => {
-    const facts = discoveryFacts([run(), attributions], { 72: names });
+    const facts = pushFacts([run(), attributions], { 72: [job("Test")] });
     pages.forEach((jobs, index) => {
       facts.set(index === 0 ? query : query + "&page=" + (index + 1), { jobs, total_count: total });
     });
     return facts;
   };
-  const required = ["AI attributions", ...names];
   const pages = [many.slice(0, 100), many.slice(100, 200), many.slice(200)];
-  assert.deepEqual(await requiredChecks(api(paged(pages)), identity, required), {
-    checks: [
-      { workflow: "ai-attributions.yml", jobs: ["AI attributions"] },
-      { workflow: "test.yml", jobs: names },
-    ],
-    missing: [],
-  });
+  assert.equal((await pushRunsState(api(paged(pages)), identity, later)).passed, true);
+  const failing = [...many.slice(0, 249), { ...many[249], conclusion: "failure" }];
+  await assert.rejects(
+    pushRunsState(
+      api(paged([failing.slice(0, 100), failing.slice(100, 200), failing.slice(200)])),
+      identity,
+      later,
+    ),
+    /Matrix 249 did not pass/u,
+  );
   for (const facts of [
     paged([pages[0], pages[1].slice(1), pages[2]]),
     paged([pages[0], pages[1], []]),
@@ -460,137 +481,10 @@ test("an attempt with more than 100 jobs is read page by page and must add up", 
     paged([pages[0]], 1001),
   ]) {
     await assert.rejects(
-      requiredChecks(api(facts), identity, required),
+      pushRunsState(api(facts), identity, later),
       /Incomplete GitHub response for jobs/u,
     );
   }
-});
-
-function preflightFacts(options) {
-  const facts = checkFacts(options);
-  facts.set(configQuery, requiredNamesFile(names));
-  facts.set(workflowSourceQuery, { type: "file", path: workflowPath });
-  return facts;
-}
-
-test("producer rejects a missing config and the wrong exact-commit workflow file", async () => {
-  const facts = preflightFacts();
-  facts.set(configQuery, deliveryConfigFile({ profile: "standard-ci" }));
-  await assert.rejects(preflightRequiredChecks(api(facts), identity), /ci.requiredNames/u);
-  facts.set(configQuery, requiredNamesFile(names));
-  facts.set(workflowSourceQuery, { type: "dir", path: workflowPath });
-  await assert.rejects(preflightRequiredChecks(api(facts), identity), /workflow file/u);
-});
-
-test("producer validates stable completed job names without checking conclusions or check suites", async () => {
-  const facts = preflightFacts({ conclusion: "skipped" });
-  for (const path of facts.keys()) {
-    if (path.startsWith("check-runs/") || path.startsWith("compare/")) {
-      facts.delete(path);
-    }
-  }
-  assert.deepEqual(await preflightRequiredChecks(api(facts), identity), []);
-  const { jobs } = facts.get(firstAttemptQuery);
-  facts.set(firstAttemptQuery, {
-    jobs: jobs.map((job) => (job.name === "Test" ? { ...job, name: "Typo" } : job)),
-    total_count: jobs.length,
-  });
-  // No run holds Test yet, so its validation waits for the protected deploy.
-  assert.deepEqual(await preflightRequiredChecks(api(facts), identity), ["Test"]);
-  facts.set(firstAttemptQuery, { jobs: [...jobs, jobs[2]], total_count: jobs.length + 1 });
-  await assert.rejects(
-    preflightRequiredChecks(api(facts), identity),
-    /missing or ambiguous.*"Test"/u,
-  );
-});
-
-test("producer defers runs and jobs still being created", async () => {
-  for (const runs of [[], [run({ status: "in_progress" })], [run({ conclusion: "failure" })]]) {
-    const facts = preflightFacts({ runs });
-    assert.deepEqual(await preflightRequiredChecks(api(facts), identity), names);
-  }
-  const facts = preflightFacts();
-  facts.set(firstAttemptQuery, { jobs: [], total_count: 0 });
-  assert.deepEqual(await preflightRequiredChecks(api(facts), identity), names);
-  facts.set(firstAttemptQuery, preflightFacts().get(firstAttemptQuery));
-  const get = async (url) => {
-    if (url === "actions/workflows/test.yml") {
-      throw Object.assign(new Error("Workflow registration is not visible yet"), { status: 404 });
-    }
-    return api(facts)(url);
-  };
-  assert.deepEqual(await preflightRequiredChecks(get, identity), names);
-});
-
-test("producer folds names within a partial retry and defers if the run changes during probing", async () => {
-  const facts = preflightFacts({ runs: [run({ run_attempt: 2 })] });
-  const { jobs } = facts.get(firstAttemptQuery);
-  const retryQuery = "actions/runs/72/attempts/2/jobs?per_page=100";
-  facts.set(retryQuery, { jobs: [jobs[2]], total_count: 1 });
-  facts.set(firstAttemptQuery, { jobs: jobs.slice(0, 2), total_count: 2 });
-  assert.deepEqual(await preflightRequiredChecks(api(facts), identity), []);
-
-  facts.set(retryQuery, { jobs: [{ ...jobs[2], name: "Typo" }], total_count: 1 });
-  const get = async (url) => {
-    if (url === retryQuery) {
-      const retry = run({ run_attempt: 3, status: "in_progress" });
-      facts.set(workflowRuns, { total_count: 1, workflow_runs: [retry] });
-    }
-    return api(facts)(url);
-  };
-  assert.deepEqual(await preflightRequiredChecks(get, identity), names);
-});
-
-test("a newer pending or failed run takes precedence over an older success", async () => {
-  await assert.equal(await checksPassed(api(checkFacts()), identity, checks), true);
-  const newer = run({ id: 73, run_number: 4, status: "in_progress" });
-  assert.equal(
-    await checksPassed(api(checkFacts({ runs: [run(), newer] })), identity, checks),
-    false,
-  );
-  await assert.rejects(
-    checksPassed(
-      api(checkFacts({ runs: [run(), { ...newer, conclusion: "failure", status: "completed" }] })),
-      identity,
-      checks,
-    ),
-    /Newest required/u,
-  );
-});
-
-test("required jobs bind to the verified workflow, exact commit and GitHub Actions suite", async () => {
-  const facts = checkFacts();
-  const check = facts.get("check-runs/52");
-  facts.set("check-runs/52", { ...check, app: { slug: "other-app" } });
-  await assert.rejects(checksPassed(api(facts), identity, checks), /GitHub Actions/u);
-  facts.set("check-runs/52", { ...check, check_suite: { id: 99 } });
-  await assert.rejects(checksPassed(api(facts), identity, checks), /GitHub Actions/u);
-});
-
-test("a successful required job can survive a same-run partial retry", async () => {
-  const facts = checkFacts({ runs: [run({ run_attempt: 2 })] });
-  const earlier = facts.get("actions/runs/72/attempts/1/jobs?per_page=100");
-  facts.set("actions/runs/72/attempts/2/jobs?per_page=100", {
-    jobs: earlier.jobs.filter((job) => job.name === "Test"),
-    total_count: 1,
-  });
-  assert.equal(await checksPassed(api(facts), identity, checks), true);
-});
-
-test("a required job can skip only on the same bounded docs-only push diff", async () => {
-  const facts = checkFacts({ conclusion: "skipped" });
-  assert.equal(await checksPassed(api(facts), identity, checks), true);
-  const testOnly = [{ workflow: "test.yml", jobs: ["Test"] }];
-  assert.equal(await checksPassed(api(facts), identity, testOnly), true);
-  await assert.rejects(
-    checksPassed(api(facts), { ...identity, forced: "true" }, checks),
-    /Required GitHub job/u,
-  );
-  const rename = [{ filename: "docs/new.md", previous_filename: "src/old.ts" }];
-  await assert.rejects(
-    checksPassed(api(checkFacts({ conclusion: "skipped", files: rename })), identity, checks),
-    /Required GitHub job/u,
-  );
 });
 
 const accountId = "0123456789abcdef0123456789abcdef";
