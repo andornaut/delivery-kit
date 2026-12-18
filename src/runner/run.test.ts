@@ -184,6 +184,9 @@ describe("requests stopped by shutdown", () => {
       key: "r1",
       state: "finished",
     });
+    expect(context.lines.join("\n")).toContain(
+      "bus: delivery stopped by a signal from outside the runner (",
+    );
   });
 });
 

@@ -638,7 +638,7 @@ describe("shutdown", () => {
   }
   const killed: ExecResult = { signal: "SIGTERM", status: null, stderr: "", stdout: "" };
 
-  it("ends quietly when the shutdown signal kills ls-remote", async () => {
+  it("ends quietly when a signal kills ls-remote, naming shutdown only during one", async () => {
     const test = makeApp();
     mergeFastForward(test, "feature");
     const { context, events } = interruptible(
@@ -646,9 +646,16 @@ describe("shutdown", () => {
       (spec) => spec.args.includes("ls-remote"),
       killed,
     );
-    expect(await depart(context)).toBe(1);
+    const shutdown = new AbortController();
+    shutdown.abort();
+    expect(await depart(context, { signal: shutdown.signal })).toBe(1);
     expect(events.list).toEqual([]);
-    expect(context.lines.at(-1)).toContain("delivery stopped by shutdown");
+    expect(context.lines.at(-1)).toContain("bus: delivery stopped by shutdown (");
+    expect(await depart(context, { signal: new AbortController().signal })).toBe(1);
+    expect(events.list).toEqual([]);
+    expect(context.lines.at(-1)).toContain(
+      "bus: delivery stopped by a signal from outside the runner (",
+    );
   });
 
   it("still reports a genuine ls-remote failure", async () => {

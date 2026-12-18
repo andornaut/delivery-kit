@@ -168,8 +168,10 @@ async function departAdmitted(context: BusContext, options: DepartOptions): Prom
         // reported. A later departure starts this HEAD again. Only during the runner's shutdown
         // does a request's receipt stay started, for the next runner start to mark interrupted;
         // a child stopped from outside while the runner keeps running finishes the request.
-        context.log(`${attempt.when} bus: delivery stopped by shutdown (${error.message})`);
-        if (requestKey !== undefined && (signal ?? context.signal)?.aborted === true) {
+        const shutdown = (signal ?? context.signal)?.aborted === true;
+        const cause = shutdown ? "by shutdown" : "by a signal from outside the runner";
+        context.log(`${attempt.when} bus: delivery stopped ${cause} (${error.message})`);
+        if (requestKey !== undefined && shutdown) {
           throw error;
         }
         return 1;
