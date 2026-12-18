@@ -117,4 +117,29 @@ describe("sharedWeekMinutes", () => {
       { count: 1, ids: ["app-0", "app-1"], minute: "Fri 00:00" },
     ]);
   });
+
+  it("finds the shared days a walk of the 400-year Gregorian cycle finds", () => {
+    // Every schedule runs at 00:00 only, so the apps matching a date share that minute.
+    const texts = ["0 0 29 2 *", "0 0 * 2 3", "0 0 31 * 1", "0 0 13 * 5", "0 0 1 * 0,6"];
+    const crons = texts.map((text) => parseCron(text));
+    const weekdays = new Map<string, Set<number>>();
+    for (let time = Date.UTC(2000, 0, 1); time < Date.UTC(2400, 0, 1); time += 86_400_000) {
+      const date = new Date(time);
+      const ids = crons.flatMap((cron, index) =>
+        cronDay(cron, date.getUTCDate(), date.getUTCMonth() + 1, date.getUTCDay())
+          ? [`app-${index}`]
+          : [],
+      );
+      if (ids.length > 1) {
+        weekdays.set(ids.join(), (weekdays.get(ids.join()) ?? new Set()).add(date.getUTCDay()));
+      }
+    }
+    const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const walked = [...weekdays]
+      .map(([ids, days]) => ({ count: days.size, first: Math.min(...days), ids: ids.split(",") }))
+      .sort((a, b) => a.first - b.first || (a.ids.join() < b.ids.join() ? -1 : 1))
+      .map(({ count, first, ids }) => ({ count, ids, minute: `${names[first]} 00:00` }));
+    expect(walked.length).toBeGreaterThan(3);
+    expect(share(...texts)).toEqual(walked);
+  });
 });

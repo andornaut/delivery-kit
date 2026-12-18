@@ -18,6 +18,15 @@ import { DELIVERY_WORKFLOW_PATH } from "./remote-deploy.ts";
 
 type CiResult = "busy" | "failure" | "success" | "superseded" | "timeout" | "unauthenticated";
 
+/** The event each finished watch emits. */
+export const CI_EVENTS = {
+  failure: "ci_failure",
+  success: "ci_success",
+  superseded: "ci_superseded",
+  timeout: "ci_timeout",
+  unauthenticated: "ci_auth_failed",
+} as const;
+
 /** Watch results the next delivery restarts: the runs may still finish or become readable. */
 const RESUMABLE: ReadonlySet<string> = new Set(["timeout", "unauthenticated"]);
 
@@ -218,6 +227,20 @@ function text(value: unknown): value is string {
   return typeof value === "string";
 }
 
+/** Whether `row` is a push run on `delivered`'s branch in its repository. */
+function deliveredPush(
+  delivered: { readonly repository: string; readonly branch: string },
+  { event, head_branch, repository }: Record<string, unknown>,
+): boolean {
+  return (
+    event === "push" &&
+    head_branch === delivered.branch &&
+    isRecord(repository) &&
+    text(repository.full_name) &&
+    repository.full_name.toLowerCase() === delivered.repository.toLowerCase()
+  );
+}
+
 /**
  * The newest run of each push workflow on `sha` in `repository`'s delivered branch, sorted by
  * name then path. The hosted delivery workflow is left out, since it waits on this result.
@@ -227,17 +250,12 @@ export function pushRuns(
   sha: string,
   rows: readonly Record<string, unknown>[],
 ): PushRun[] {
-  const slug = delivered.repository.toLowerCase();
   const newest = new Map<number, PushRun>();
   for (const row of rows) {
-    const { conclusion, event, head_branch, head_sha, id, name, path, repository, status } = row;
+    const { conclusion, head_sha, id, name, path, status } = row;
     if (
-      event !== "push" ||
+      !deliveredPush(delivered, row) ||
       head_sha !== sha ||
-      head_branch !== delivered.branch ||
-      !isRecord(repository) ||
-      !text(repository.full_name) ||
-      repository.full_name.toLowerCase() !== slug ||
       (text(path) && path.split("@")[0] === DELIVERY_WORKFLOW_PATH)
     ) {
       continue;
@@ -346,20 +364,15 @@ export function newerRunCommit(
   run: PushRun,
   rows: readonly Record<string, unknown>[],
 ): string | undefined {
-  const slug = delivered.repository.toLowerCase();
   const workflowPath = run.path.split("@")[0];
   let newest: { readonly id: number; readonly sha: string } | undefined;
   for (const row of rows) {
-    const { event, head_branch, head_sha, id, path, repository, workflow_id } = row;
+    const { head_sha, id, path, workflow_id } = row;
     if (
-      event === "push" &&
-      head_branch === delivered.branch &&
+      deliveredPush(delivered, row) &&
       workflow_id === run.workflowId &&
       text(path) &&
       path.split("@")[0] === workflowPath &&
-      isRecord(repository) &&
-      text(repository.full_name) &&
-      repository.full_name.toLowerCase() === slug &&
       positiveInteger(id) &&
       id > run.id &&
       text(head_sha) &&
@@ -624,17 +637,7 @@ export async function watchCi(
     }
     writeLines(ciStatusFile(context.paths, sha), result);
     const detail = ciOutcomeDetail(context.config.ci.timeoutSeconds, sha, result, state);
-    if (result === "success") {
-      context.events.emit("ci_success", sha, detail);
-    } else if (result === "superseded") {
-      context.events.emit("ci_superseded", sha, detail);
-    } else if (result === "failure") {
-      context.events.emit("ci_failure", sha, detail);
-    } else if (result === "unauthenticated") {
-      context.events.emit("ci_auth_failed", sha, detail);
-    } else {
-      context.events.emit("ci_timeout", sha, detail);
-    }
+    context.events.emit(CI_EVENTS[result], sha, detail);
     return result;
   } finally {
     lock.release();

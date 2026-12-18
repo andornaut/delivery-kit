@@ -242,28 +242,21 @@ describe("hosted deployment observer", () => {
       ["deploy_failure", expect.any(String), expect.stringContaining("admission skipped"), SHA],
     ]);
   });
-  it("retires a pending deployment that the hosted run ended as superseded", async () => {
+  it.each([
+    // The protected job skipped its deploy step after a later push superseded the commit.
+    ["the hosted run", [job(BUILD, "success", 12), job(DELIVERY_JOB, "success", 13, 1, "skipped")]],
+    [
+      "the build, before the protected job,",
+      [job(ADMISSION, "success", 11), job(BUILD, "success", 12), job(DELIVERY_JOB, "skipped", 13)],
+    ],
+  ])("retires a pending deployment that %s ended as superseded", async (_, jobs) => {
     const { context, events, github, pass } = setup();
     github.conclusion = "success";
-    // The protected job skipped its deploy step after a later push superseded the commit.
-    github.jobs = [job(BUILD, "success", 12), job(DELIVERY_JOB, "success", 13, 1, "skipped")];
+    github.jobs = jobs;
     await pass();
     expect(readPending(context.paths)).toBeUndefined();
     expect(existsSync(join(context.paths.deployDir, `${SHA}.superseded`))).toBe(true);
     expect(existsSync(context.paths.lastDeploySha)).toBe(false);
-    expect(events.list).toEqual([]);
-  });
-
-  it("retires a pending deployment whose build ended as superseded before the protected job", async () => {
-    const { context, events, github, pass } = setup();
-    github.conclusion = "success";
-    github.jobs = [
-      job(ADMISSION, "success", 11),
-      job(BUILD, "success", 12),
-      job(DELIVERY_JOB, "skipped", 13),
-    ];
-    await pass();
-    expect(existsSync(join(context.paths.deployDir, `${SHA}.superseded`))).toBe(true);
     expect(events.list).toEqual([]);
   });
 

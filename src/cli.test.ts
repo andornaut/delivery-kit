@@ -646,18 +646,6 @@ describe("several apps", () => {
       out: "",
     });
   });
-
-  it("reports a shared minute when it involves any named app", async () => {
-    const { repos, root } = makeFixture();
-    writeFixtureJson(join(repos[CHIBI], "delivery-kit.json"), {
-      ...projectConfig(CHIBI),
-      cron: "0,30 9 * * 1-5",
-    });
-    const problems = async (...apps: string[]) =>
-      JSON.parse((await run(root, "check", ...apps)).out).problems as unknown[];
-    expect(await problems(APP, CHIBI)).toHaveLength(1);
-    expect(await problems(CHIBI)).toHaveLength(1);
-  });
 });
 
 describe("text format", () => {

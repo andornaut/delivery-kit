@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { CI_EVENTS } from "../runner/post-push/ci.ts";
 import {
   EVENT_TYPES,
   eventId,
@@ -33,9 +34,12 @@ function sources(directory: string): string[] {
   });
 }
 
-/** Every event type the source emits: literal emit() types, blocked stages and runner.started. */
+/**
+ * Every event type the source emits: literal emit() types, blocked stages, the CI watch outcomes
+ * and runner.started.
+ */
 function emittedTypes(): string[] {
-  const types = new Set<string>(["runner.started"]);
+  const types = new Set<string>(["runner.started", ...Object.values(CI_EVENTS)]);
   for (const path of sources(SRC)) {
     const text = readFileSync(path, "utf8");
     for (const match of text.matchAll(/events\.emit\(\s*"([^"]+)"/gu)) {

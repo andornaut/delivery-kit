@@ -132,8 +132,6 @@ export function cronOf(text: string): Cron {
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-/** Days in the 400-year Gregorian cycle, after which dates and weekdays repeat. */
-const CYCLE_DAYS = 146_097;
 
 /** A minute of the week several schedules share: the first of the minutes those apps share. */
 export interface SharedMinute {
@@ -152,35 +150,24 @@ function weekMinuteLabel(minute: number): string {
 
 /**
  * The minutes of the week that two or more schedules share on some calendar date, grouped by the
- * apps that share them, ordered by the first shared minute. Each date of the 400-year Gregorian
- * cycle is checked, so schedules that only meet on different dates do not share a minute.
+ * apps that share them, ordered by the first shared minute. Schedules that only meet on different
+ * dates do not share a minute. Each month, day and weekday combination is checked: every one,
+ * 29 February included, occurs in the 400-year Gregorian cycle.
  */
 export function sharedWeekMinutes(
   schedules: readonly { readonly id: string; readonly cron: Cron }[],
 ): SharedMinute[] {
   // Each weekday with each set of schedules whose day fields match a date of that weekday.
   const dayGroups = new Map<string, { weekday: number; members: number[] }>();
-  let month = 1;
-  let day = 1;
-  let year = 2000;
-  let weekday = 6; // 2000-01-01 was a Saturday.
-  for (let index = 0; index < CYCLE_DAYS; index += 1) {
-    const members = schedules.flatMap((schedule, at) =>
-      cronDay(schedule.cron, day, month, weekday) ? [at] : [],
-    );
-    if (members.length > 1) {
-      dayGroups.set(`${weekday}:${members.join(",")}`, { members, weekday });
-    }
-    weekday = (weekday + 1) % 7;
-    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-    const length = month === 2 && !leap ? 28 : (MONTH_DAYS[month - 1] ?? 31);
-    day += 1;
-    if (day > length) {
-      day = 1;
-      month += 1;
-      if (month > 12) {
-        month = 1;
-        year += 1;
+  for (const [index, length] of MONTH_DAYS.entries()) {
+    for (let day = 1; day <= length; day += 1) {
+      for (let weekday = 0; weekday < 7; weekday += 1) {
+        const members = schedules.flatMap((schedule, at) =>
+          cronDay(schedule.cron, day, index + 1, weekday) ? [at] : [],
+        );
+        if (members.length > 1) {
+          dayGroups.set(`${weekday}:${members.join(",")}`, { members, weekday });
+        }
       }
     }
   }

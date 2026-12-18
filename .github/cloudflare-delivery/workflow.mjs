@@ -50,16 +50,20 @@ function workflowPath(actual, expected, branch) {
   return [expected, expected + "@" + branch, expected + "@refs/heads/" + branch].includes(actual);
 }
 
-function exactRun(run, identity, path, workflowId) {
+/** A push run of `path` on the delivered branch in this repository, for any commit. */
+function branchRun(run, identity, path, workflowId) {
   return (
     run.event === "push" &&
     run.head_branch === identity.branch &&
-    run.head_sha === identity.sha &&
     run.repository?.id === identity.repositoryId &&
     run.head_repository?.id === identity.repositoryId &&
     run.workflow_id === workflowId &&
     workflowPath(run.path, path, identity.branch)
   );
+}
+
+function exactRun(run, identity, path, workflowId) {
+  return branchRun(run, identity, path, workflowId) && run.head_sha === identity.sha;
 }
 
 function rows(result, field) {
@@ -292,12 +296,7 @@ async function newerRun(get, identity, { run, workflow }) {
   for (const other of result.workflow_runs) {
     if (
       object(other) &&
-      other.event === "push" &&
-      other.head_branch === identity.branch &&
-      other.repository?.id === identity.repositoryId &&
-      other.head_repository?.id === identity.repositoryId &&
-      other.workflow_id === run.workflow_id &&
-      workflowPath(other.path, ".github/workflows/" + workflow, identity.branch) &&
+      branchRun(other, identity, ".github/workflows/" + workflow, run.workflow_id) &&
       positive(other.run_number) &&
       other.run_number > run.run_number &&
       shaPattern.test(other.head_sha ?? "") &&

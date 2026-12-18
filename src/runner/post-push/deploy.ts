@@ -7,7 +7,6 @@ import { git, rethrowInterrupted } from "../../lib/exec.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import {
   type CiDeploy,
-  deployPendingExists,
   type GatedWorktree,
   preparedFile,
   readPending,
@@ -43,8 +42,17 @@ export function deployNeeded(
   return changed.some((name) => !skip.test(name));
 }
 
-async function finishPending(context: BusContext, pending: CiDeploy): Promise<boolean | undefined> {
-  const { config } = context;
+/** Retire a pending deployment that a later push superseded; `why` completes the log line. */
+function retire(context: BusContext, pending: CiDeploy, why: string): void {
+  movePending(context, pending, "superseded");
+  context.log(`deployment pending ${pending.sha} superseded${why}`);
+}
+
+const CANCELLED = ": a later push cancelled its push runs";
+
+/** Observe the hosted deployment of `pending` while it is the remote main; true once deployed. */
+async function finishPending(context: BusContext, pending: CiDeploy): Promise<boolean> {
+  const { config, paths } = context;
   const { sha } = pending;
   if (config.deploy === undefined) {
     context.log(`deployment pending for ${sha}; deploy must be set before retrying`);
@@ -66,28 +74,23 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<bo
     );
     return false;
   }
-  return observeHosted(context, pending);
-}
-
-async function observeHosted(context: BusContext, pending: CiDeploy): Promise<boolean | undefined> {
-  const { paths } = context;
-  const { sha } = pending;
   let result: Awaited<ReturnType<typeof observeRemoteDeployment>>;
   try {
     result = await observeRemoteDeployment(context, sha, pending.remote);
   } catch (error) {
     rethrowInterrupted(error);
     context.log(`bus: hosted deployment observation deferred for ${sha}: ${String(error)}`);
-    return undefined;
+    return false;
   }
   if (result === undefined || result.state === "waiting") {
-    return undefined;
+    return false;
   }
   if (result.state === "superseded") {
-    movePending(context, pending, "superseded");
-    context.log(
-      `deployment pending ${sha} superseded: GitHub delivery run ${result.runId} attempt ` +
-        `${result.attempt} ended without deploying after a later push cancelled its push runs`,
+    retire(
+      context,
+      pending,
+      `: GitHub delivery run ${result.runId} attempt ${result.attempt} ended without ` +
+        "deploying after a later push cancelled its push runs",
     );
     return false;
   }
@@ -107,7 +110,7 @@ async function observeHosted(context: BusContext, pending: CiDeploy): Promise<bo
     return false;
   }
   if (readTrimmed(ciStatusFile(paths, sha)) !== "success") {
-    return undefined;
+    return false;
   }
   writeLines(paths.deployPending, JSON.stringify(observed));
   completePending(context, observed, `${detail} succeeded; CI passed.`);
@@ -143,7 +146,7 @@ function attemptOnce(
     return last.result;
   }
   // Hosted work runs upstream. Serialize local reconciliation without claiming a local deploy.
-  const result = finishPending(context, pending).then((finished) => finished === true);
+  const result = finishPending(context, pending);
   return result.finally(() => {
     // A trigger queued during this attempt sees its outcome. A later departure can retry.
     lifecycle.lastAttempt = { pending, result };
@@ -164,12 +167,6 @@ export async function deployAfterCi(context: BusContext, sha: string): Promise<b
   });
 }
 
-/** Retire a pending deployment whose push runs a later push cancelled. */
-function retireCancelled(context: BusContext, pending: CiDeploy): void {
-  movePending(context, pending, "superseded");
-  context.log(`deployment pending ${pending.sha} superseded: a later push cancelled its push runs`);
-}
-
 /**
  * After the CI watch of `sha` found it superseded by a later push: retire its pending deployment,
  * which the later commit's delivery replaces.
@@ -178,7 +175,7 @@ export async function supersedeAfterCi(context: BusContext, sha: string): Promis
   await withPendingLifecycle(context, () => {
     const pending = readPending(context.paths);
     if (pending?.sha === sha) {
-      retireCancelled(context, pending);
+      retire(context, pending, CANCELLED);
     }
     return Promise.resolve();
   });
@@ -207,7 +204,7 @@ export async function retryDeploy(context: BusContext): Promise<boolean> {
     }
     const ci = readTrimmed(ciStatusFile(context.paths, pending.sha));
     if (ci === "superseded") {
-      retireCancelled(context, pending);
+      retire(context, pending, CANCELLED);
       return true;
     }
     if (ci !== "success") {
@@ -236,19 +233,15 @@ export async function retryPendingDelivery(context: BusContext): Promise<void> {
   ) {
     context.startCi(recovered);
   }
-  if (deployPendingExists(context.paths)) {
-    // A failed retry is reported and kept; it does not hold back a newer main.
-    await retryDeploy(context);
-  }
+  // A failed retry is reported and kept; it does not hold back a newer main.
+  await retryDeploy(context);
 }
 
 function supersede(context: BusContext, sha: string): void {
   const previous = readPending(context.paths);
-  if (previous === undefined || previous.sha === sha) {
-    return;
+  if (previous !== undefined && previous.sha !== sha) {
+    retire(context, previous, ` by pushed ${sha}`);
   }
-  movePending(context, previous, "superseded");
-  context.log(`deployment pending ${previous.sha} superseded by pushed ${sha}`);
 }
 
 /** Record the CI build intent before push. A failure leaves main unpushed. */

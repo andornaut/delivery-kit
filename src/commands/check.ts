@@ -4,7 +4,7 @@
 import { type AppLocation, appProblems } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import type { RoleListing } from "../lib/coordination.ts";
-import { cronOf, type SharedMinute, sharedWeekMinutes } from "../lib/cron.ts";
+import { cronOf, sharedWeekMinutes } from "../lib/cron.ts";
 import { sortedJson } from "../lib/json.ts";
 import { cpuCount } from "../lib/overrides.ts";
 import { type Problem, problemText } from "../lib/problems.ts";
@@ -30,22 +30,6 @@ function checkApp(cpus: number, source: string | null, location: AppLocation): C
     }
   }
   return { config: settings, location, problems };
-}
-
-/** The minutes of the week that apps share, by the apps that share them. */
-function sharedMinutes(apps: readonly Checked[]): SharedMinute[] {
-  return sharedWeekMinutes(
-    apps.flatMap(({ config, location }) =>
-      config === undefined ? [] : [{ cron: cronOf(config.cron), id: location.id }],
-    ),
-  );
-}
-
-/** The root problem for apps that share minutes of the week, naming the first shared minute. */
-function sharedProblem(shared: SharedMinute): Problem {
-  const more = shared.count === 1 ? "" : ` (${shared.count} shared minutes of the week)`;
-  const message = `schedule minute ${shared.minute} of the week is used by ${shared.ids.join(", ")}${more}`;
-  return { code: "schedule-shared", message };
 }
 
 /** The outcome of checking a root: each selected app's problems and the root problems. */
@@ -77,9 +61,17 @@ export function checkRoot(io: Io, listing: RoleListing, named: readonly string[]
   const cpus = cpuCount(io.env);
   const checked = all.map((location) => checkApp(cpus, source, location));
   const ids = new Set(selected.map((location) => location.id));
-  const problems = sharedMinutes(checked)
+  const schedules = checked.flatMap(({ config, location }) =>
+    config === undefined ? [] : [{ cron: cronOf(config.cron), id: location.id }],
+  );
+  // One root problem per set of apps sharing minutes of the week, naming the first shared minute.
+  const problems: Problem[] = sharedWeekMinutes(schedules)
     .filter((shared) => named.length === 0 || shared.ids.some((id) => ids.has(id)))
-    .map(sharedProblem);
+    .map(({ count, ids: users, minute }) => {
+      const more = count === 1 ? "" : ` (${count} shared minutes of the week)`;
+      const message = `schedule minute ${minute} of the week is used by ${users.join(", ")}${more}`;
+      return { code: "schedule-shared", message };
+    });
   if (all.length === 0) {
     problems.push({
       code: "apps-none",
