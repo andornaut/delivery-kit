@@ -2,7 +2,7 @@ import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync } f
 import { join } from "node:path";
 
 import { errnoCode, readText } from "../lib/files.ts";
-import { isRecord, SHA_PATTERN } from "../lib/values.ts";
+import { DIGEST, isRecord, positiveInteger, SHA_PATTERN } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
 
 export interface GatedWorktree {
@@ -34,14 +34,8 @@ export interface CiDeploy {
 export type PreparedDeploy = SealedDeploy | CiDeploy;
 export type PendingDeploy = GatedWorktree | PreparedDeploy;
 
-export const DIGEST = /^[0-9a-f]{64}$/u;
-
 export function preparedFile(paths: BusPaths): string {
   return join(paths.deployDir, "prepared.json");
-}
-
-function positiveInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
 function parseRemote(value: unknown): RemoteDeploymentReceipt {

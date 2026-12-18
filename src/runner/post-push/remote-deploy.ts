@@ -1,6 +1,6 @@
 // Observe the producer workflow. GitHub owns the protected deployment job.
 import { assertNotInterrupted } from "../../lib/exec.ts";
-import { isRecord, SHA_PATTERN } from "../../lib/values.ts";
+import { isRecord, positiveInteger, SHA_PATTERN } from "../../lib/values.ts";
 import type { RemoteDeploymentReceipt } from "../../state/deployment-receipts.ts";
 import type { BusContext } from "../context.ts";
 
@@ -92,10 +92,6 @@ function retryDeadline(
   const next = now + state.secondaryDelay;
   state.secondaryDelay = Math.min(state.secondaryDelay * 2, 900);
   return next;
-}
-
-function positiveInteger(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
 async function list(

@@ -1,8 +1,7 @@
 // Commit completion for the `work` range of deploy events. A commit is complete once its push, CI
 // and deploy events are ok (deploy ok or skipped); the runner keeps the last one in
 // bus/last-complete.sha. Progress for commits still in flight lives for the runner's lifetime.
-import { spawnSync } from "node:child_process";
-
+import { gitSync } from "../lib/checkout.ts";
 import { readTrimmed, writeLines } from "../lib/files.ts";
 import {
   completesDeploy,
@@ -14,21 +13,10 @@ import {
 } from "./events.ts";
 import type { BusPaths } from "./paths.ts";
 
-const GIT_TIMEOUT_MS = 10_000;
-
 interface CommitProgress {
   push: boolean;
   ci: boolean;
   deploy: boolean;
-}
-
-function git(repo: string, args: readonly string[]): string | undefined {
-  const result = spawnSync("git", ["-C", repo, ...args], {
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-    timeout: GIT_TIMEOUT_MS,
-  });
-  return result.status === 0 ? result.stdout : undefined;
 }
 
 /**
@@ -36,7 +24,7 @@ function git(repo: string, args: readonly string[]): string | undefined {
  * `base`, sorted; null when either commit or the diff is unavailable.
  */
 export function workDone(repo: string, base: string, sha: string): string[] | null {
-  const diff = git(repo, [
+  const diff = gitSync(repo, [
     "diff",
     "--name-only",
     "--no-renames",
@@ -46,21 +34,21 @@ export function workDone(repo: string, base: string, sha: string): string[] | nu
     "--",
     "docs/work/",
   ]);
-  if (diff === undefined) {
+  if (!diff.ok) {
     return null;
   }
   const done: string[] = [];
-  for (const path of diff.split("\0").filter(Boolean)) {
+  for (const path of diff.out.split("\0").filter(Boolean)) {
     const id = WORK_FILE.exec(path)?.[1];
     if (id === undefined) {
       continue;
     }
-    const after = git(repo, ["show", `${sha}:${path}`]);
-    if (after === undefined || workStatus(after) !== "done") {
+    const after = gitSync(repo, ["show", `${sha}:${path}`]);
+    if (!after.ok || workStatus(after.out) !== "done") {
       continue;
     }
-    const before = git(repo, ["show", `${base}:${path}`]);
-    if (before === undefined || workStatus(before) !== "done") {
+    const before = gitSync(repo, ["show", `${base}:${path}`]);
+    if (!before.ok || workStatus(before.out) !== "done") {
       done.push(id);
     }
   }

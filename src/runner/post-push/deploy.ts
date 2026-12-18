@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { fsyncDirectory } from "../../lib/durable.ts";
 import { git, Interrupted } from "../../lib/exec.ts";
 import { ensureDir, errnoCode, readTrimmed, writeLines } from "../../lib/files.ts";
+import { DIGEST } from "../../lib/values.ts";
 import {
   type CiDeploy,
   deployPendingExists,
-  DIGEST,
   type GatedWorktree,
   isCiDeployment,
   type PendingDeploy,

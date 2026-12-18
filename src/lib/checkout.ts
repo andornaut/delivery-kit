@@ -34,22 +34,27 @@ export function githubRepository(url: string): string | undefined {
     : `${match[1]}/${name}`;
 }
 
-function git(repo: string, args: readonly string[]): { ok: boolean; out: string; err: string } {
+/** Run git synchronously in `repo`: its untrimmed stdout and first diagnostic line. */
+export function gitSync(
+  repo: string,
+  args: readonly string[],
+): { ok: boolean; out: string; err: string } {
   const result = spawnSync("git", ["-C", repo, ...args], {
     encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
     stdio: ["ignore", "pipe", "pipe"],
     timeout: GIT_TIMEOUT_MS,
   });
   return {
     err: result.error?.message ?? result.stderr?.trim().split("\n")[0] ?? "",
     ok: result.status === 0,
-    out: result.stdout?.trim() ?? "",
+    out: result.stdout ?? "",
   };
 }
 
 /** The checkout's only remote, or the problem. */
 function onlyRemote(repo: string): { remote?: string; problem?: string } {
-  const listed = git(repo, ["remote"]);
+  const listed = gitSync(repo, ["remote"]);
   if (!listed.ok) {
     return { problem: `${repo}: Git remotes are unreadable: ${listed.err}` };
   }
@@ -65,14 +70,15 @@ function onlyRemote(repo: string): { remote?: string; problem?: string } {
 }
 
 function remoteHead(repo: string, remote: string): { main?: string; problem?: string } {
-  const head = git(repo, ["symbolic-ref", "--quiet", "--short", `refs/remotes/${remote}/HEAD`]);
+  const head = gitSync(repo, ["symbolic-ref", "--quiet", "--short", `refs/remotes/${remote}/HEAD`]);
   const prefix = `${remote}/`;
-  if (!head.ok || !head.out.startsWith(prefix)) {
+  const name = head.out.trim();
+  if (!head.ok || !name.startsWith(prefix)) {
     return {
       problem: `${repo}: remote ${remote} has no HEAD; run git remote set-head ${remote} --auto`,
     };
   }
-  const main = head.out.slice(prefix.length);
+  const main = name.slice(prefix.length);
   return BRANCH_PATTERN.test(main)
     ? { main }
     : { problem: `${repo}: remote ${remote} HEAD names the unsupported branch ${main}` };
@@ -83,8 +89,8 @@ function remoteHead(repo: string, remote: string): { main?: string; problem?: st
  * `insteadOf` rewrite, and never printed: it can hold credentials.
  */
 function remoteGithub(repo: string, remote: string): { github?: string; problem?: string } {
-  const url = git(repo, ["config", "--get", `remote.${remote}.url`]);
-  const github = url.ok ? githubRepository(url.out) : undefined;
+  const url = gitSync(repo, ["config", "--get", `remote.${remote}.url`]);
+  const github = url.ok ? githubRepository(url.out.trim()) : undefined;
   return github === undefined
     ? {
         problem:

@@ -3,8 +3,8 @@ import { chmodSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from "node:f
 import { dirname, join, resolve, sep } from "node:path";
 
 import { fsyncDirectory } from "../../lib/durable.ts";
+import { DIGEST } from "../../lib/values.ts";
 
-const DIGEST = /^[a-f0-9]{64}$/u;
 const MODE = 0o777;
 
 function directory(path: string): boolean {
