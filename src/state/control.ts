@@ -114,7 +114,9 @@ function selected(
   return first?.[1];
 }
 
-function validateDeliveryControl(store: ControlStore, value: unknown): DeliveryControl {
+// CLEANUP (added 2026-12-17): stop exporting once every Delivery Kit root has started an 18.x
+// runner, which rewrites older records through state/migration.ts.
+export function validateDeliveryControl(store: ControlStore, value: unknown): DeliveryControl {
   const invalid = (): never => {
     throw new ControlInvalid(busPaths(store.dir).deliveryControl);
   };
