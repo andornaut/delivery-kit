@@ -76,16 +76,7 @@ suite("departure", () => {
     expect(kinds(ws)).toEqual(expect.arrayContaining(["gate_passed", "push", "deploy_skipped"]));
     expect(pushCalls(ws)[0]?.args).not.toContain(`${SHA}:${admissionRef(SHA)}`);
     expect(ws.read("last-deploy-skipped.sha").trim()).toBe(SHA);
-    const attempts = ws.list(GATE_ATTEMPTS);
-    expect(attempts).toEqual([expect.stringMatching(/^attempt\..+\.json$/u)]);
-    expect(ws.readJson(`${GATE_ATTEMPTS}/${attempts[0]!}`)).toMatchObject({
-      association: { scheduledAt: expect.any(Number) },
-      nextBoundary: "closed",
-      owner: { appId: ws.app, kind: "runner" },
-      payload: null,
-      sha: SHA,
-      status: "passed",
-    });
+    expect(ws.list(GATE_ATTEMPTS)).toEqual([]);
   });
 
   contract("a passing gate admits the exact main SHA and observes GitHub deployment", async () => {
@@ -264,17 +255,8 @@ suite("departure", () => {
     expect(ws.read("gate-failed", SHA)).toContain(
       "full-gate\nstep 2 (echo failing >&2; exit 4) exited 4\n",
     );
-    const files = ws.list(GATE_ATTEMPTS);
-    const receipt = files.find((file) => file.endsWith(".json"))!;
-    expect(files).toContain(receipt.slice(0, -5));
-    const payload = ws.path(GATE_ATTEMPTS, receipt.slice(0, -5));
-    expect(ws.readJson(`${GATE_ATTEMPTS}/${receipt}`)).toMatchObject({
-      nextBoundary: "operator confirms diagnostic use ended",
-      payload,
-      sha: SHA,
-      status: "step-failed",
-    });
-    expect(readFileSync(`${payload}/commit.sha`, "utf8").trim()).toBe(SHA);
+    const [attempt] = ws.list(GATE_ATTEMPTS);
+    const payload = ws.path(GATE_ATTEMPTS, attempt!);
     expect(readFileSync(`${payload}/1.log`, "utf8")).toBe("check\n");
     expect(readFileSync(`${payload}/2.log`, "utf8")).toBe("failing\n");
     expect(existsSync(`${payload}/3.log`)).toBe(false);

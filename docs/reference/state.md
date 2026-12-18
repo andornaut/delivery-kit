@@ -48,14 +48,9 @@ cancelled the commit's push runs, or ended its hosted run without deploying) and
 `deploy/<sha>.abandoned` (a prepared record replaced before its push) records keep the binding
 and outcome.
 
-Each new gate log attempt is a directory `gate-logs/gate-<short-sha>/attempt.<id>/` holding
-`commit.sha` and one `<n>.log` per gate command, with a sibling `attempt.<id>.json` receipt.
-The receipt records the app runner, full SHA, scheduled time
-or ad hoc request (`association` is `{scheduledAt}` with the scheduled epoch or
-`{requestKey}`), gate outcome, and any live log payload. After a verified pass,
-the gate's output has been consumed and the runner removes its exact log directory.
-The receipt remains with `payload: null`. Failed or interrupted gates preserve
-diagnostics until the delivery operator confirms the last consumer is done.
+Each gate attempt logs to a directory `gate-logs/gate-<short-sha>/attempt.<id>/` with one
+`<n>.log` per gate command. The runner removes the directory after a verified pass; a failed or
+interrupted gate keeps it for diagnosis.
 
 Durable record replacement uses a temporary file, file fsync, rename and directory fsync. Outbox
 messages use the same procedure, and their removal syncs the directory. Locks use

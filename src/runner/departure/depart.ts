@@ -1,4 +1,5 @@
 // One trunk-based departure under departure.lock. See "Deliveries" in docs/reference/runner.md.
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { runGate, treeFingerprint } from "../../gate/gate.ts";
@@ -32,7 +33,6 @@ import {
   removeWorktree,
   skipReason,
 } from "../trunk.ts";
-import { openGateAttempt } from "./gate-attempt.ts";
 import { requestStore, validateRequest } from "./requests.ts";
 
 /** Seconds after its slot (a request: after it starts) that a departure re-checks a high load. */
@@ -522,6 +522,13 @@ async function gateAndPush(
   }
 }
 
+/** A fresh log directory for one gate attempt at `sha`. */
+function gateLogs(context: BusContext, sha: string): string {
+  const directory = join(context.paths.gateLogsDir, `gate-${sha.slice(0, 12)}`);
+  mkdirSync(directory, { recursive: true });
+  return mkdtempSync(join(directory, "attempt."));
+}
+
 /** Gate the exact-commit worktree `gated.work`, then push it. */
 async function gateWorktree(
   context: BusContext,
@@ -530,8 +537,7 @@ async function gateWorktree(
 ): Promise<number> {
   const { config, paths } = context;
   const { needed, sha: head, work } = gated;
-  const gateAttempt = openGateAttempt(context, { ...attempt, sha: head });
-  const { logs } = gateAttempt;
+  const logs = gateLogs(context, head);
   context.log(`${attempt.when} bus delivers main ${head}; gate logs: ${logs}`);
   const before = await treeFingerprint(context.exec, work);
   const unchanged = async (): Promise<string | undefined> =>
@@ -549,16 +555,12 @@ async function gateWorktree(
       ),
     sha: head,
     work,
-  }).catch((error: unknown) => {
-    gateAttempt.finish(error instanceof Interrupted ? "interrupted" : "unknown");
-    throw error;
   });
   if (!outcome.ok) {
     context.log(
       outcome.failure === "step" ? `${outcome.reason}; see ${outcome.log}` : outcome.reason,
     );
     if (outcome.failure === "infrastructure") {
-      gateAttempt.finish("infrastructure-failed");
       await removeWorktree(context, work);
       return blocked(
         context,
@@ -572,7 +574,6 @@ async function gateWorktree(
     ensureDir(paths.gateFailedDir);
     if (outcome.failure === "refused") {
       writeLines(gateFailedFile(paths, head), attempt.when, "source", outcome.reason);
-      gateAttempt.finish("refused");
       await removeWorktree(context, work);
       return blocked(
         context,
@@ -584,7 +585,6 @@ async function gateWorktree(
       );
     }
     writeLines(gateFailedFile(paths, head), attempt.when, outcome.stage, outcome.reason);
-    gateAttempt.finish("step-failed");
     await removeWorktree(context, work);
     return blocked(
       context,
@@ -600,7 +600,8 @@ async function gateWorktree(
   }
   // The gate outcome a completion consumer needs; gate_skipped is the docs-only counterpart.
   context.events.emit("gate_passed", head, `Gate passed for ${head}.`);
-  gateAttempt.finish("passed");
+  // A passing gate's logs have served their purpose; a failed gate keeps them for diagnosis.
+  rmSync(logs, { force: true, recursive: true });
   try {
     await prepareDeploy(context, { sha: head, work }, needed, attempt.key);
   } catch (error) {
