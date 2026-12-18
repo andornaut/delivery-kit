@@ -37,10 +37,10 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   secret-like variable inline (for example `TOKEN=x npm ci`) is rejected. Keep full lint, tests
   and the protected build in hosted CI when the local gate is a subset. An object form
   (`image`, `install`, `steps`) is rejected with a pointer to the list.
-- `loadLimit` (optional, default 30): a number 0 to 30 that controls admission. A delivery
-  starts only while the one-minute load average is below it, waiting up to 15 minutes before it
-  reports `blocked-load` ([Deliveries](runner.md#deliveries), step 4). A `loadLimit` of 0 blocks
-  every delivery that reaches the load check.
+- `loadLimit` (optional, default 30): a number above 0 and at most 30 that controls admission. A
+  delivery starts only while the one-minute load average is below it, waiting up to 15 minutes
+  before it reports `blocked-load` ([Deliveries](runner.md#deliveries), step 4). A `loadLimit` of
+  0 is rejected; use `pause` to hold an app's deliveries.
 - `ci`: `requiredNames` (required: a non-empty list of unique check names, each 1 to 128
   characters without `|`, that must exist and pass for the exact pushed commit), `pollSeconds`
   (optional, 1 to 3600, default 60) and `timeoutSeconds` (optional, 1 to 86400, default 1800).

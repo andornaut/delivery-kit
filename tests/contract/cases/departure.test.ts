@@ -380,9 +380,9 @@ suite("departure", () => {
     async () => {
       const ws = workspace();
       bus(ws);
-      // A zero limit against the real host load forces a load block.
-      ws.hostLoad = "real";
-      ws.config.loadLimit = 0;
+      // A load reading above the limit forces a load block.
+      ws.config.loadLimit = 24;
+      ws.hostLoad = 30;
       impl.offer(ws, ["bus/queued"]);
       const runner = await departOnce(ws, () => kinds(ws).includes("attempt"));
       // Over a virtual minute later the departure is still re-checking the load.

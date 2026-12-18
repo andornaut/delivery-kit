@@ -66,15 +66,13 @@ export interface AppConfig {
   reports?: unknown;
 }
 
-export type HostLoad = "ignore" | "real";
-
 export interface AppOptions {
   app?: string;
   config?: AppConfig;
   /** Use native Git for remote/history operations too, instead of scripting those operations. */
   realGit?: boolean;
   /** Harness-only; see Workspace.hostLoad. */
-  hostLoad?: HostLoad;
+  hostLoad?: number;
   /** Explicit fixture adoption; null leaves the production control record absent. */
   deliveryState?: "enabled" | "paused" | null;
 }
@@ -152,11 +150,11 @@ export class Workspace {
   runnerOptions: string[] = [];
   readonly realGit: boolean;
   /**
-   * Harness-only fixture flag, never written to delivery-kit.json. "ignore" (the default)
-   * keeps the host's real load from blocking departures; "real" applies loadLimit
-   * against the actual load, which cases use with loadLimit 0 to force a load block.
+   * Harness-only fixture value, never written to delivery-kit.json: the one-minute load the
+   * runner reads in place of the host's. The default 0 keeps the real load from blocking
+   * departures; cases set a reading at or above loadLimit to force a load block.
    */
-  hostLoad: HostLoad;
+  hostLoad: number;
   /** Extra environment for every CLI invocation (test overrides and adapter variables). */
   env: Record<string, string> = {};
 
@@ -175,7 +173,7 @@ export class Workspace {
     this.state = join(this.rootState, "apps", this.app, "bus");
     this.config = options.config ?? defaultConfig();
     this.realGit = options.realGit ?? false;
-    this.hostLoad = options.hostLoad ?? "ignore";
+    this.hostLoad = options.hostLoad ?? 0;
     for (const path of [this.xdgState, this.fakeBin, this.repo, this.state])
       mkdirSync(path, { recursive: true });
     this.installFakes();

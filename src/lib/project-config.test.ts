@@ -72,12 +72,11 @@ describe("validateProjectConfig", () => {
     expect(issuesFor((config) => delete config.gate)).toEqual(["/gate: is required"]);
   });
 
-  it("defaults an omitted loadLimit to 30 and keeps an explicit zero", () => {
+  it("defaults an omitted loadLimit to 30 and keeps a fractional limit", () => {
     const omitted: Json = projectConfig();
     delete omitted.loadLimit;
     expect(validateProjectConfig(omitted).loadLimit).toBe(30);
     expect(omitted).not.toHaveProperty("loadLimit");
-    expect(validateProjectConfig({ ...projectConfig(), loadLimit: 0 }).loadLimit).toBe(0);
     expect(validateProjectConfig({ ...projectConfig(), loadLimit: 2.5 }).loadLimit).toBe(2.5);
   });
 
@@ -108,6 +107,7 @@ describe("validateProjectConfig", () => {
       ],
       ["a load limit above 30", (c: Json) => (c.loadLimit = 31), "/loadLimit"],
       ["a negative load limit", (c: Json) => (c.loadLimit = -1), "/loadLimit"],
+      ["a zero load limit", (c: Json) => (c.loadLimit = 0), "/loadLimit"],
       ["a load limit that is not a number", (c: Json) => (c.loadLimit = null), "/loadLimit"],
       ["an invalid cron expression", (c: Json) => (c.cron = "60 * * * *"), "/cron"],
       ["a missing cron expression", (c: Json) => delete c.cron, "/cron"],
@@ -216,6 +216,12 @@ describe("validateProjectConfig", () => {
     expect(issues).toEqual([
       '/gate: replaced by an array of commands in Delivery Kit 17, such as ["make lint", ' +
         '"make test"]; image, install and step names are gone',
+    ]);
+  });
+
+  it("points a zero loadLimit to pause", () => {
+    expect(issuesFor((c: Json) => (c.loadLimit = 0))).toEqual([
+      "/loadLimit: must be a number above 0 and at most 30; use pause to hold deliveries",
     ]);
   });
 

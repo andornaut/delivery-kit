@@ -92,9 +92,12 @@ function checkGate(issues: Issues, value: unknown): void {
 function checkLoadLimit(issues: Issues, value: unknown): void {
   if (
     value !== undefined &&
-    (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > MAX_LOAD_LIMIT)
+    (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > MAX_LOAD_LIMIT)
   ) {
-    issues.add("/loadLimit", `must be a number from 0 through ${MAX_LOAD_LIMIT}`);
+    issues.add(
+      "/loadLimit",
+      `must be a number above 0 and at most ${MAX_LOAD_LIMIT}; use pause to hold deliveries`,
+    );
   }
 }
 
