@@ -20,16 +20,8 @@ including from nested directories and type-only declarations. It rejects runtime
 in `src/`, `scripts/` and `tests/` with `import-x/no-cycle`. Imports
 of only types are written `import type`, so the cycle rule sees every runtime import.
 
-Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgrading.md),
+Reference: [libraries](../reference/libraries.md), [install](../guides/single-app.md#install-and-pin),
 [Developing](../guides/developing.md), [Compatibility and releases](../guides/developing.md#compatibility-and-releases).
-
-## Workspace retirement
-
-Delivery Kit 15 and later have no workspace configuration. Coordination Kit's `role list` supplies the root
-and each app's ID and checkout, each app keeps its own `delivery-kit.json`, and all state lives
-in `<root>/.delivery-kit/`. The runner uses the root's installation and reads no app pin; an app
-that imports `build/source-identity` keeps a library-only pin. See
-[Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150).
 
 ## Work items
 

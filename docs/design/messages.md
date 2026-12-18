@@ -1,7 +1,7 @@
 # Messages
 
 Coordination Kit owns role messages, their delivery guards and the Claude spool. The work items
-below shipped in Delivery Kit before Delivery Kit 5.0 moved them there
+below shipped in Delivery Kit before they moved there
 ([ck-0001](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0001.md)).
 
 ## Work items

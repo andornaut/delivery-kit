@@ -62,8 +62,9 @@ describe("actual release package", () => {
     expect(readme).toMatch(/\]\((?:\.\/)?docs\/reference\/runner\.md(?:#[^)]*)?\)/u);
     expect(readme).toContain("[Get started](docs/guides/single-app.md)");
     const setup = readFileSync(join(pkg, "docs/guides/single-app.md"), "utf8");
-    expect(setup).toContain("(upgrading.md#install-and-pin)");
-    expect(setup).toContain("(upgrading.md#install-delivery-kit-without-npm)");
+    expect(setup).toContain("\n## Install and pin\n");
+    expect(setup).toContain("\n### Install without npm\n");
+    expect(setup).toContain("\n### Upgrade\n");
     for (const doc of packagedDocs(root)) {
       expect(readFileSync(join(pkg, doc))).toEqual(readFileSync(join(root, doc)));
     }

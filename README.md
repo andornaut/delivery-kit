@@ -11,7 +11,7 @@ GitHub Actions workflow deploys admitted Cloudflare releases.
 
 Delivery Kit addresses each app by its Coordination Kit app ID and reads the app's
 `delivery-kit.json`. It requires a
-[supported Coordination Kit release](docs/guides/upgrading.md#install-and-pin), which supplies
+[supported Coordination Kit release](docs/guides/single-app.md#install-and-pin), which supplies
 the app's checkout and display name. One root runner per root runs every app that has a
 `delivery-kit.json`, keeps state in `<root>/.delivery-kit/`, keeps each app's
 delivery schedule local and sends typed delivery events
@@ -25,4 +25,4 @@ as Coordination Kit messages.
 
 ## Licence
 
-[MIT](LICENSE). The licence does not cover consumer art assets or game values.
+[MIT](LICENSE). The licence covers Delivery Kit, not the assets or values of the projects that use it.

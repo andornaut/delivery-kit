@@ -14,9 +14,7 @@ that Coordination Kit `role list` reports (a real path). Ignore it in the root r
   `runner.out` (the output of a root runner that `start` spawned) directly in
   `<root>/.delivery-kit/`. `status` prints the path as `runner.state`.
 - Each delivery app's bus is `<root>/.delivery-kit/apps/<id>/bus/`. `status` prints the absolute
-  path as the app's `state`. The bus ignores files it does not use, so a Delivery Kit 14 bus
-  moved there keeps its control, receipts, outbox and runner records
-  ([Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150)).
+  path as the app's `state`. The bus ignores files it does not use.
 
 The app bus holds:
 

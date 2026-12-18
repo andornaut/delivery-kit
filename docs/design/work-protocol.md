@@ -1,7 +1,7 @@
 # Work protocol
 
 Coordination Kit owns the work protocol, enrollment and request accounting. The work items below
-shipped in Delivery Kit before Delivery Kit 5.0 moved them there
+shipped in Delivery Kit before they moved there
 ([ck-0001](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0001.md)).
 
 ## Work items

@@ -5,7 +5,7 @@ requests. Each command is one verb, then an `APP` positional where the command t
 Coordination Kit app ID.
 
 Delivery Kit requires a
-[supported Coordination Kit release](../guides/upgrading.md#install-and-pin). Each command
+[supported Coordination Kit release](../guides/single-app.md#install-and-pin). Each command
 resolves the Coordination Kit root from `--root DIR` or `--root=DIR`, then a nonempty
 `COORDINATION_KIT_ROOT`, then the working directory, the same order the Coordination Kit CLI
 uses. Supply `--root` at most once, before the `--` option terminator. The command then runs
@@ -84,10 +84,7 @@ syntax hint.
   otherwise, naming each app's cause.
 
 The main help groups app operations, runner supervision and foreground execution. Use
-`help stop` for the stop syntax and default timeout. The forms removed in 15.0 (`apps`,
-`check-config`, `request`, `control`, the `runner` group, `APP` on `run`, `start` and `stop`,
-`--app`, `--repo`, `--state`, `--config` and `--coordination-root`) are usage errors (exit 2);
-see [Upgrading to 15.0](../guides/upgrading.md#upgrading-to-150).
+`help stop` for the stop syntax and default timeout.
 
 ## Message recipients
 
@@ -152,6 +149,14 @@ in the caller's own records.
   `started` true and `status` `{running, idle}`. After the launch call returns, the command waits up to 30 s to
   attest startup. It exits 1 if attestation fails or the root runner exits during startup.
 
+For `stop`, an app is idle with no active delivery, deploy retry, CI watch or pending delivery
+request; pending Coordination Kit messages never delay it, and a recycled PID is never
+signalled. `start` spawns the running Node binary directly in its own session, creates
+`<root>/.delivery-kit/` if needed and attests both root locks, a current identity and a
+`runner.json` naming the new PID. Neither command changes desired delivery control or starts
+any other tool. Both attest the root runner with the status report and `runner.json`; repair a
+deployment receipt at the reported path before replacing the runner.
+
 ### App status
 
 Each `apps[]` entry of `status` reports one app from its bus:
@@ -194,9 +199,8 @@ and missing deployment receipts are allowed.
 | `ci_dir_unreadable`, `requests_dir_unreadable`, `gate_failed_dir_unreadable` | The `ci/`, `requests/` or `gate-failed/` directory cannot be read. An unreadable directory never counts as empty.                        |
 | `events_legacy_outbox`, `events_legacy_outbox_unreadable`                    | An unmigrated legacy `bus/events` outbox, which keeps the app runner from starting, or one that cannot be checked.                       |
 
-## Moved commands
+## Coordination Kit commands
 
-The `inbox`, `message`, `ledger`, `harness`, `protocol`, `claude` and `codex` groups are
-Coordination Kit commands. Their former Delivery Kit forms are usage errors (exit 2). See the
-command mapping in
-[Upgrading to 5.0](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/upgrading.md#upgrading-to-50).
+Messaging, inboxes, the role registry, harnesses, the work protocol and agent sessions are
+[Coordination Kit](https://github.com/andornaut/coordination-kit) commands. Delivery Kit has no
+such command; the names are usage errors (exit 2).

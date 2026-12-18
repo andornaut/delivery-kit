@@ -35,8 +35,8 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   container: build the commands from the app's existing targets, which provide any isolation
   (for example a Make target that runs the app's own container). A command that assigns a
   secret-like variable inline (for example `TOKEN=x npm ci`) is rejected. Keep full lint, tests
-  and the protected build in hosted CI when the local gate is a subset. The Delivery Kit 16
-  object form (`image`, `install`, `steps`) is rejected with a pointer to the list.
+  and the protected build in hosted CI when the local gate is a subset. An object form
+  (`image`, `install`, `steps`) is rejected with a pointer to the list.
 - `loadLimit` (optional, default 30): a number 0 to 30 that controls admission. A delivery
   starts only while the one-minute load average is below it, waiting up to 15 minutes before it
   reports `blocked-load` ([Deliveries](runner.md#deliveries), step 4). A `loadLimit` of 0 blocks
@@ -54,11 +54,10 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   range that changes only `docs/` paths skips the gate and deployment when no deployment is
   pending ([Deliveries](runner.md#deliveries)).
 
-The keys `name`, `git`, `profile`, `reports`, `schedule` and `resources`, removed in Delivery
-Kit 17, are rejected with a pointer to their replacement. `profile` names the built-in
+The keys `name`, `git`, `profile`, `reports`, `schedule` and `resources` are rejected with a
+pointer to their replacement. `profile` names the built-in
 defaults, `schedule` (including `schedule.minutes`, where `["00"]` becomes `"0 * * * *"`)
-points to `cron`, and `resources` (including `cpus` and `memoryMiB`, removed with the gate
-container) points to `loadLimit`. Read the delivery state with `status`, and give message
+points to `cron`, and `resources` (including `cpus` and `memoryMiB`) points to `loadLimit`. Read the delivery state with `status`, and give message
 recipients with `--notify` on `run` or `start` ([Message recipients](commands.md#message-recipients)). Event details use the display name that
 Coordination Kit `role list` reports for the app (`apps.<id>.name` in `coordination-kit.json`,
 the app ID by default).

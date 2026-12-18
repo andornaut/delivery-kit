@@ -4,7 +4,7 @@ Coordination Kit owns role messaging, inbox reads and wakes, and runs independen
 schedules no reviews. The runner sends delivery events to Coordination Kit as messages through its
 installed CLI.
 
-Reference: [review](../reference/review.md), [coordination-kit messages](https://github.com/andornaut/coordination-kit/blob/main/docs/design/messages.md).
+Reference: [delivery messages](../reference/runner.md#delivery-messages), [coordination-kit messages](https://github.com/andornaut/coordination-kit/blob/main/docs/design/messages.md).
 
 ## Work items
 

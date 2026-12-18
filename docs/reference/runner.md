@@ -45,7 +45,7 @@ attributes each message to the `delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
   CLI file exists and that `--root <root> --version --json` reports a `version` in the
-  [supported range](../guides/upgrading.md#install-and-pin), and reads the apps with
+  [supported range](../guides/single-app.md#install-and-pin), and reads the apps with
   `role list`; otherwise it exits without starting ([Commands](commands.md)). Each app runner logs
   `bus: Coordination Kit VERSION messaging on; recipients ...`.
 - **Recipients:** the app and each `--notify` address, once each, so a `--notify` address equal
@@ -59,8 +59,8 @@ attributes each message to the `delivery-kit` sender alone.
   sending, and removes it once the send exits 0. A background loop sends pending messages oldest
   first and retries a failed key after 5 seconds, doubling to at most 300 seconds. A send
   interrupted by a crash or shutdown is retried with the same key at the next start, so it never
-  duplicates a message. Deliveries never wait for a send, and `stop` and drain never wait
-  for pending messages. `status` reports the count as `outbox_pending`.
+  duplicates a message. Deliveries never wait for a send, and startup, `stop` and drain
+  never wait for pending messages. `status` reports the count as `outbox_pending`.
 - **Exit codes:** `msg send` exit 0 means stored, or a duplicate when stdout reports
   `"duplicate": true`. Exit 2 (usage error) and exit 3 (refused, with one stderr line
   `{"error": CODE}` such as `recipient-unregistered`, `message-role-unregistered`,
@@ -145,42 +145,12 @@ starting, are described in [State](state.md#earlier-event-files).
 
 ## Supervision
 
-`start` inherits the caller's environment. Git push and `gh` authentication must work
-in the root runner's environment. Both commands act on the root runner in `<root>/.delivery-kit/`.
-
-- `stop [--timeout SECONDS]` polls `status` (default timeout 900 s) until every app is idle: no
-  active delivery, deploy retry, CI watch or pending delivery request. It never waits
-  for pending Coordination Kit messages. It then sends `SIGTERM` to the PID in the root
-  `runner.json`, but only while the root `runner.lock` holds the token `runner.json` records for
-  that PID, so a recycled PID is never signalled. It waits up to 150 s for both root
-  locks to be free and prints one JSON line `{schema, locksFree, method, pid, stopped}`, `method`
-  being `signal` or `none`. It exits 0 when the root runner stopped with both locks free, or when
-  none was running (`method` `none`, `pid` null). On a timeout, or when the PID does not hold the
-  identity, it exits 1 and leaves the runner running and untouched.
-- `start [--notify ADDR]...` exits 3 and starts nothing while either root lock is held. It spawns
-  the running Node binary directly with the running Delivery Kit CLI as `run --root ROOT`,
-  passing the absolute Coordination Kit root and the same `--notify` values as flags, detached in
-  its own session from the root with stdout and stderr appended to
-  `<root>/.delivery-kit/runner.out`, creating its parent directory if needed. It waits up to 30 s
-  for both root locks, a current identity and a `runner.json` naming that PID, then prints
-  `{schema, method, pid, started, status}`, where `method` is `spawn`, `started` is true and
-  `status` is `{running, idle}`. A root runner that does not come up, or exits first, exits 1.
-
-Neither command changes desired delivery control or starts any other tool. Both use the status
-report and `runner.json` to attest the root runner. Both refuse replacement when `status` cannot
-verify a present pending or prepared deployment receipt of any app. Use the reported path and
-reason to repair the receipt before attempting replacement. When starts race, the root locks
-admit only one root runner.
-
-Replace a supervised root runner in a quiet window with `stop`, then `start`. The
-[upgrade order](../guides/upgrading.md#upgrade-order) adds the package install and the checks
-that follow `start`.
-
-## Observer adoption
-
-`status` reports no observer adoption. Verify root runner identity and both root locks with
-`status`, and message delivery with each app's `outbox_pending`, `outbox_parked` and
-Coordination Kit.
+[`start` and `stop`](commands.md#command-semantics) supervise the root runner in
+`<root>/.delivery-kit/`. The root runner inherits the environment of the `start` caller, so Git
+push and `gh` authentication must work there. The root locks admit only one root runner when
+starts race. Replace it in a quiet window with `stop`, then `start`;
+[Upgrade](../guides/single-app.md#upgrade) adds the package install and the checks after
+`start`.
 
 ## Runner record
 

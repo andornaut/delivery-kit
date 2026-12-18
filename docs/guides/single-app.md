@@ -1,9 +1,9 @@
-# Single-app setup
+# Get started
 
 Delivery Kit addresses an app by its Coordination Kit app ID and takes the app's checkout from
 Coordination Kit `role list`. Every setup therefore needs a Coordination Kit root of a
-[supported release](upgrading.md#install-and-pin), where Delivery Kit is installed and keeps its
-state in `.delivery-kit/`.
+[supported release](#install-and-pin), where Delivery Kit is installed and keeps its state in
+`.delivery-kit/`.
 
 - [A lone repository](#a-lone-repository) becomes a one-app Coordination Kit root.
 - [An existing Coordination Kit workspace](#an-existing-coordination-kit-workspace) adds delivery
@@ -19,11 +19,72 @@ remote with a GitHub URL and a remote HEAD (`git remote set-head origin --auto`)
 [Git settings](../reference/configuration.md#git-settings). The examples run the installed CLI from the Coordination Kit
 root.
 
+## Install and pin
+
+The root runner uses the Delivery Kit installed at the Coordination Kit root; apps do not pin
+it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For
+[Delivery Kit 17.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v17.0.0), use
+Node.js 24.24.0 or later and install the release asset.
+
+```bash
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v17.0.0/delivery-kit-17.0.0.tgz
+```
+
+Delivery Kit requires Coordination Kit `>=20.3.0 <21.0.0` at the same root, installed in
+`node_modules/@andornaut/coordination-kit/`, to list the apps and send delivery messages.
+Commands that read the apps exit 1 with any other version.
+
+### Install without npm
+
+From the Coordination Kit root, use Node.js 24.24.0 or later and keep `node_modules/` ignored.
+This example installs the
+[Delivery Kit 17.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v17.0.0) and
+replaces any existing package directory; stop the root runner first when one is running
+([Upgrade](#upgrade)). Retain the version, SHA-256 and source commit as the install pin.
+
+```bash
+(
+  set -eu
+  dk_version=17.0.0
+  dk_tmp=$(mktemp -d)
+  trap 'rm -r -- "$dk_tmp"' EXIT
+  dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
+  dk_package=node_modules/@andornaut/delivery-kit
+
+  dk_base="https://github.com/andornaut/delivery-kit/releases/download/v$dk_version"
+  for dk_asset in "delivery-kit-$dk_version.tgz" SOURCE_COMMIT SHA256SUMS; do
+    curl --fail --silent --show-error --location \
+      --output "$dk_tmp/$dk_asset" "$dk_base/$dk_asset"
+  done
+  (cd "$dk_tmp" && sha256sum --check SHA256SUMS)
+  test "$(tar -xOf "$dk_archive" package/SOURCE_COMMIT)" = "$(cat "$dk_tmp/SOURCE_COMMIT")"
+  tar -xzf "$dk_archive" -C "$dk_tmp"
+  mkdir -p "$(dirname "$dk_package")"
+  rm -rf -- "$dk_package"
+  mv "$dk_tmp/package" "$dk_package"
+  node "$dk_package/dist/cli.js" --version
+)
+```
+
+### Upgrade
+
+Upgrade a root in a quiet window. Keep each app's bus and control state in place.
+
+1. Stop the root runner with the installed release: `stop` waits until every app is idle.
+2. Change the root's pin and lockfile and run `npm ci`, or repeat the
+   [install without npm](#install-without-npm) with the new version. Upgrade Coordination Kit in
+   the same step when the new release requires it, and apply any configuration changes its
+   release notes list.
+3. Run `check`, then `start` with the same `--notify` addresses.
+4. Verify exactly one holder of each root lock with `status` (`runner.runner_lock_held`,
+   `runner.loop_lock_held`, `runner.identity_status` `current`) and each app's locks in `apps`,
+   then observe the next scheduled delivery.
+
 ## A lone repository
 
-[Install and pin Delivery Kit](upgrading.md#install-and-pin), or use the
-[verified archive without npm](upgrading.md#install-delivery-kit-without-npm), and install
-the supported Coordination Kit in the same checkout. Run `coordination-kit init` there: the
+[Install and pin Delivery Kit](#install-and-pin), or use the
+[verified archive without npm](#install-without-npm), and install the supported Coordination Kit
+in the same checkout. Run `coordination-kit init` there: the
 checkout becomes a one-app root, and its root is the checkout. Commit `<root>/delivery-kit.json`
 with the same app ID:
 
