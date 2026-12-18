@@ -90,3 +90,4 @@ Reference: [libraries](../reference/libraries.md), [install](../guides/getting-s
 | dk-0131 | Move runner commands under a noun and align the output contract       | [dk-0131.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0131.md) |
 | dk-0132 | Allow Coordination Kit 21                                             | [dk-0132.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0132.md) |
 | dk-0133 | Reduce the code without changing behaviour                            | [dk-0133.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0133.md) |
+| dk-0134 | Simplify the kept delivery areas                                      | [dk-0134.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0134.md) |
