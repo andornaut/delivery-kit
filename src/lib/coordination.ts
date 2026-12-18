@@ -7,10 +7,8 @@ import { isFile } from "./files.ts";
 import { errorMessage, isRecord } from "./values.ts";
 
 export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
-export const SUPPORTED_RANGE = ">=20.3.0 <21.0.0";
-const SUPPORTED_MAJOR = 20;
-/** The first minor release that reports each app's display name in `role list`. */
-const SUPPORTED_MINOR = 3;
+export const SUPPORTED_RANGE = ">=21.0.0 <22.0.0";
+const SUPPORTED_MAJOR = 21;
 const TIMEOUT_MS = 30_000;
 /** The Coordination Kit CLI exit for a refusal, with a JSON `{"error": CODE}` stderr line. */
 export const EXIT_REFUSED = 3;
@@ -25,10 +23,8 @@ export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 /** Whether `version` is a release in the supported range. */
 export function supportedVersion(version: string): boolean {
-  const match = /^(\d+)\.(\d+)\.(\d+)$/u.exec(version);
-  return (
-    match !== null && Number(match[1]) === SUPPORTED_MAJOR && Number(match[2]) >= SUPPORTED_MINOR
-  );
+  const match = /^(\d+)\.\d+\.\d+$/u.exec(version);
+  return match !== null && Number(match[1]) === SUPPORTED_MAJOR;
 }
 
 /**

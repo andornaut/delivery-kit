@@ -119,7 +119,7 @@ describe("cliSend", () => {
   ];
 
   it("sends an APP/ROLE address as written, without session environment", async () => {
-    const root = fakeRoot("20.3.0");
+    const root = fakeRoot("21.0.0");
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: SESSION, root });
     const signal = new AbortController().signal;
     expect(await send(message(root, "k1"), signal)).toBe("stored");
@@ -131,7 +131,7 @@ describe("cliSend", () => {
   });
 
   it("sends a bare APP address to the app's default role", async () => {
-    const root = fakeRoot("20.3.0");
+    const root = fakeRoot("21.0.0");
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
     const signal = new AbortController().signal;
     expect(await send(message(root, "k1", "demo"), signal)).toBe("stored");
@@ -145,7 +145,7 @@ describe("cliSend", () => {
   });
 
   it("stops waiting for a send at shutdown and leaves the child to finish", async () => {
-    const root = fakeRoot("20.3.0");
+    const root = fakeRoot("21.0.0");
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
     const stop = new AbortController();
     const started = Date.now();
@@ -159,7 +159,7 @@ describe("cliSend", () => {
   });
 
   it("reports a failed send with its exit status and first stderr line", async () => {
-    const root = fakeRoot("20.3.0", { exit: 1 });
+    const root = fakeRoot("21.0.0", { exit: 1 });
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
     expect(await send(message(root, "k1"), new AbortController().signal)).toEqual({
       failed: "exit 1: refused",
@@ -168,7 +168,7 @@ describe("cliSend", () => {
 
   it("reports a refusal with its error code", async () => {
     const stderr = '{"error":"recipient-unregistered"}\n';
-    const root = fakeRoot("20.3.0", { exit: 3, stderr });
+    const root = fakeRoot("21.0.0", { exit: 3, stderr });
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
     expect(await send(message(root, "k1"), new AbortController().signal)).toEqual({
       refused: { error: "recipient-unregistered", exit: 3, stderr: null },
@@ -266,7 +266,7 @@ function harness(notify: readonly string[] = ["games-workspace"]): Harness {
         notify,
         paths,
         repo: test.repo,
-        kit: { cli: "/fake/cli.js", root: "/fake/root", version: "20.3.0" },
+        kit: { cli: "/fake/cli.js", root: "/fake/root", version: "21.0.0" },
         send: () => send,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       }),
@@ -294,7 +294,7 @@ describe("DeliveryMessages", () => {
       [messageKey(id, "games-workspace/game-coordinator"), "games-workspace/game-coordinator"],
     ]);
     const recipients = `${APP}, games-workspace, games-workspace/game-coordinator`;
-    expect(h.lines[0]).toBe(`bus: Coordination Kit 20.3.0 messaging on; recipients ${recipients}`);
+    expect(h.lines[0]).toBe(`bus: Coordination Kit 21.0.0 messaging on; recipients ${recipients}`);
     expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(1);
     expect(h.lines).toContain(`bus: message ${messageKey(id, APP)} to ${APP} sent`);
   });

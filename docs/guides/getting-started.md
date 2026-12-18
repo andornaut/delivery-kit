@@ -6,7 +6,7 @@ root.
 
 ## Prerequisites
 
-- A Coordination Kit root with Coordination Kit `>=20.3.0 <21.0.0` installed in
+- A Coordination Kit root with Coordination Kit `>=21.0.0 <22.0.0` installed in
   `node_modules/@andornaut/coordination-kit/`. See
   [Coordination Kit getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
   Commands that read the apps exit 1 with any other version.

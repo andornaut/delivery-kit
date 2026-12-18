@@ -1,4 +1,4 @@
-// A fake Coordination Kit 20.3 CLI for contract cases, installed at the coordination root's
+// A fake Coordination Kit 21 CLI for contract cases, installed at the coordination root's
 // node_modules/@andornaut/coordination-kit/dist/cli.js. It reads DK_FAKE_DIR/coordination-kit.json
 // on every invocation: `fail` (sends left to fail with exit 1) and `hang` (seconds a send waits
 // before storing). `role list` reports the apps in DK_FAKE_DIR/coordination-kit-apps.json (app ID
@@ -45,7 +45,7 @@ appendFileSync(
 
 if (args.includes("--version")) {
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, version: "20.3.0", distSha256: "0".repeat(64) })}\n`,
+    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), version: "21.0.0" })}\n`,
   );
   process.exit(0);
 }
@@ -56,12 +56,14 @@ if (args[2] === "role" && args[3] === "list") {
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([app, path]) => ({ app, name: names[app] ?? app, path }));
   process.stdout.write(
-    `${JSON.stringify({ revision: 1, root, stateDir: join(root, "var"), codexControlSocket: null, apps, roles: [] })}\n`,
+    `${JSON.stringify({ schema: 1, revision: 1, root, stateDir: join(root, "var"), codexControlSocket: null, apps, roles: [] })}\n`,
   );
   process.exit(0);
 }
 if (args[2] !== "msg" || args[3] !== "send") {
-  process.stderr.write(`fake coordination-kit: unexpected ${args.join(" ")}\n`);
+  process.stderr.write(
+    `coordination-kit: unexpected ${args.join(" ")}\nHint: run coordination-kit --help\n`,
+  );
   process.exit(2);
 }
 if ((control.fail ?? 0) > 0) {

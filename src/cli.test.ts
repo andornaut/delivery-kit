@@ -267,10 +267,10 @@ describe("app resolution", () => {
 
   it("exits 1 without a supported Coordination Kit", async () => {
     const { repos, root } = makeFixture();
-    installFakeCoordinationKit(root, { [APP]: repos[APP] }, { version: "21.0.0" });
+    installFakeCoordinationKit(root, { [APP]: repos[APP] }, { version: "22.0.0" });
     expect(await run(root, "status", APP)).toEqual({
       code: EXIT_INVALID,
-      err: "delivery-kit: Coordination Kit 21.0.0 is outside >=20.3.0 <21.0.0\n",
+      err: "delivery-kit: Coordination Kit 22.0.0 is outside >=21.0.0 <22.0.0\n",
       out: "",
     });
     const empty = makeFixture().base;

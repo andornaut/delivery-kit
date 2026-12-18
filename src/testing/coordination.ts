@@ -1,5 +1,5 @@
 // A fake Coordination Kit installation for unit tests: `--version --json` and `role list` answer
-// from fake-coordination-kit.json at the root, as Coordination Kit 20.3 prints them.
+// from fake-coordination-kit.json at the root, as Coordination Kit 21 prints them.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -18,9 +18,10 @@ const FAKE_CLI = [
   "    process.exit(3);",
   "  }",
   "  const rootPath = process.argv[3];",
-  "  console.log(JSON.stringify({ revision: 1, root: rootPath, stateDir: rootPath,",
+  "  console.log(JSON.stringify({ schema: 1, revision: 1, root: rootPath, stateDir: rootPath,",
   "    codexControlSocket: null, apps: fake.apps, roles: [] }));",
   "} else {",
+  '  process.stderr.write("coordination-kit: unknown command\\nHint: run coordination-kit --help\\n");',
   "  process.exit(2);",
   "}",
   "",
@@ -53,7 +54,7 @@ export function installFakeCoordinationKit(
         const name = options.names?.[app] === undefined ? app : options.names[app];
         return name === null ? { app, path } : { app, name, path };
       }),
-      version: options.version ?? "20.3.0",
+      version: options.version ?? "21.0.0",
     }),
   );
 }
