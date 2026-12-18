@@ -49,4 +49,4 @@ operations.
 
 ## Design areas
 
-The [design index](README.md) lists each area with its rules, rationale and work items.
+The [design index](README.md) lists each area with its rules and rationale.

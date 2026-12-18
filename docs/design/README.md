@@ -1,9 +1,8 @@
 # Design
 
 Start with [Architecture](architecture.md) for the delivery model and its concepts. Each area below
-states its current design and indexes its work items. Work-item links open the source
-repository; the [work index](https://github.com/andornaut/delivery-kit/blob/main/docs/work/README.md)
-describes the convention.
+states its current design. Work items are in the source repository's
+[work directory](https://github.com/andornaut/delivery-kit/blob/main/docs/work/README.md).
 
 | Area                              | Covers                                                                   | Reference                                                                                                        |
 | --------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |

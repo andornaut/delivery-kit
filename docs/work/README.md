@@ -1,9 +1,8 @@
 # Work items
 
 Each user request is one file, `docs/work/<id>.md`, whether or not it is approved. It records scope and milestones; live
-progress (claims, blocks, receipts and acceptance) stays in the Coordination Kit store. The
-[design index](../design/README.md) groups items by topic. Browse the files in this directory by
-request ID or return to the [documentation index](../README.md).
+progress (claims, blocks, receipts and acceptance) stays in the Coordination Kit store. Browse the files
+in this directory by request ID or return to the [documentation index](../README.md).
 
 | Front matter | Content                                                                  |
 | ------------ | ------------------------------------------------------------------------ |
@@ -18,8 +17,8 @@ request ID or return to the [documentation index](../README.md).
 The sections are Scope, Criteria, Decisions and Outcome. Decisions and Outcome state what was
 decided or delivered, and why, in a line or two each.
 
-- Only `main` edits design index tables and approved scope. Approval commits the work-file stub
-  and its index row on `main`, and that commit allocates the ID.
+- Only `main` edits approved scope. Approval commits the work-file stub on `main`, and that
+  commit allocates the ID.
 - Workers edit only their own work file and the design prose that ships with their feature.
   The integration commit sets `status: done`. A release tag identifies a release revision.
   Record publication, consumer adoption and deployment with their own evidence.
