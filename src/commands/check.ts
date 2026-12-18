@@ -3,7 +3,8 @@
 // JSON line.
 import { type AppLocation, appMismatch } from "../lib/app.ts";
 import { checkoutGit } from "../lib/checkout.ts";
-import { EXIT_INVALID, EXIT_OK, type Handler } from "../lib/cli.ts";
+import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
+import type { RoleListing } from "../lib/coordination.ts";
 import { cronOf, type SharedMinute, sharedWeekMinutes } from "../lib/cron.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { loadProjectConfig, type ProjectSettings } from "../lib/project-config.ts";
@@ -61,31 +62,36 @@ function sharedProblem(shared: SharedMinute): string {
   return `schedule minute ${shared.minute} of the week is used by ${shared.ids.join(", ")}${more}`;
 }
 
+/** The outcome of checking a root: each selected app's problems and the root problems. */
+export interface RootCheck {
+  readonly apps: readonly {
+    readonly appId: string;
+    readonly config: string;
+    readonly problems: readonly string[];
+  }[];
+  readonly problems: readonly string[];
+  /** Every root and app problem, root problems first. */
+  readonly every: readonly string[];
+}
+
 /**
- * Print `{"schema": 1, "ok", "problems", "apps": [{"appId", "config", "problems"}]}` and repeat
- * each problem on stderr. Top-level problems concern the root, such as a scheduled minute two apps
- * share. Any problem exits 1.
+ * Check `APP`, or every delivery app without one, and the schedule across the root's apps. A root
+ * that lists no delivery apps is a root problem. Throws a resolution failure for an unknown APP.
  */
-export const check: Handler = (io, root, args) => {
-  const opened = parseAndOpen(io, root, "check", args);
-  if (typeof opened === "number") {
-    return opened;
-  }
-  const { app, listing } = opened;
-  let selected: AppLocation[];
-  let all: AppLocation[];
-  try {
-    selected = selectedApps(listing, app);
-    all = selectedApps(listing, undefined);
-  } catch (error) {
-    return resolutionFailure(io, app, error);
-  }
+export function checkRoot(io: Io, listing: RoleListing, app: string | undefined): RootCheck {
+  const selected = selectedApps(listing, app);
+  const all = selectedApps(listing, undefined);
   const toolRoot = runningToolRoot(io);
   const source = toolRoot === undefined ? null : packageIdentity(toolRoot).sourceCommit;
   const checked = all.map((location) => checkApp(source, location));
   const problems = sharedMinutes(checked)
     .filter((shared) => app === undefined || shared.ids.includes(app))
     .map(sharedProblem);
+  if (all.length === 0) {
+    problems.push(
+      `${listing.root} lists no delivery apps: no listed app checkout holds delivery-kit.json`,
+    );
+  }
   const ids = new Set(selected.map((location) => location.id));
   const apps = checked
     .filter(({ location }) => ids.has(location.id))
@@ -94,7 +100,27 @@ export const check: Handler = (io, root, args) => {
       config: location.config,
       problems: found,
     }));
-  const every = [...problems, ...apps.flatMap((entry) => entry.problems)];
+  return { apps, every: [...problems, ...apps.flatMap((entry) => entry.problems)], problems };
+}
+
+/**
+ * Print `{"schema": 1, "ok", "problems", "apps": [{"appId", "config", "problems"}]}` and repeat
+ * each problem on stderr. Top-level problems concern the root, such as a scheduled minute two apps
+ * share or a root without delivery apps. Any problem exits 1.
+ */
+export const check: Handler = (io, root, args) => {
+  const opened = parseAndOpen(io, root, "check", args);
+  if (typeof opened === "number") {
+    return opened;
+  }
+  const { app, listing } = opened;
+  let result: RootCheck;
+  try {
+    result = checkRoot(io, listing, app);
+  } catch (error) {
+    return resolutionFailure(io, app, error);
+  }
+  const { apps, every, problems } = result;
   if (every.length > 0) {
     io.err(every.map((problem) => `delivery-kit: ${problem}\n`).join(""));
   }

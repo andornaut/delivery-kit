@@ -58,6 +58,17 @@ describe("check", () => {
     expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
   });
 
+  it("reports a root that lists no delivery apps as a root problem", async () => {
+    const { repos, root } = makeFixture();
+    for (const repo of Object.values(repos)) {
+      rmSync(join(repo, "delivery-kit.json"));
+    }
+    const problem = `${root} lists no delivery apps: no listed app checkout holds delivery-kit.json`;
+    const result = await run(root, "check");
+    expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${problem}\n` });
+    expect(JSON.parse(result.out)).toEqual({ apps: [], ok: false, problems: [problem], schema: 1 });
+  });
+
   it("reports a scheduled minute of the week two apps share as a root problem", async () => {
     const { repos, root } = makeFixture();
     writeFixtureJson(join(repos[CHIBI], "delivery-kit.json"), {

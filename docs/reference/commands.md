@@ -56,7 +56,8 @@ full commit SHA in each hosted call. It prints
 with the absolute `config` path. The top-level `problems` holds root problems: one for each set
 of apps whose schedules share a minute of the week on some date, naming the first shared minute and
 the count, such as `schedule minute Mon 09:00 of the week is used by A, B (5 shared minutes of
-the week)`. With `APP`, it holds only those involving `APP`. Each problem is text and is repeated on stderr prefixed `delivery-kit:`. It
+the week)`, and one when the root lists no delivery apps. With `APP`, it holds only those
+involving `APP`. Each problem is text and is repeated on stderr prefixed `delivery-kit:`. It
 exits 0 with no problems, 1 with any problem and 2 for a usage error. A configuration that cannot
 be read or fails validation is reported as a problem.
 
