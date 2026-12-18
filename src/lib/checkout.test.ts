@@ -70,7 +70,13 @@ describe("checkoutGit", () => {
     git(repo, "init", "-q");
     expect(checkoutGit(repo)).toEqual({
       git: undefined,
-      problems: [`${repo}: has no Git remote; delivery needs exactly one remote`],
+      problems: [
+        {
+          code: "git-remote-count",
+          message: "has no Git remote; delivery needs exactly one remote",
+          path: repo,
+        },
+      ],
     });
   });
 
@@ -79,7 +85,11 @@ describe("checkoutGit", () => {
     initCheckout(repo);
     git(repo, "remote", "add", "upstream", "https://github.com/other/game.git");
     expect(checkoutGit(repo).problems).toEqual([
-      `${repo}: has Git remotes origin, upstream; delivery needs exactly one remote`,
+      {
+        code: "git-remote-count",
+        message: "has Git remotes origin, upstream; delivery needs exactly one remote",
+        path: repo,
+      },
     ]);
   });
 
@@ -88,7 +98,11 @@ describe("checkoutGit", () => {
     git(repo, "init", "-q");
     git(repo, "remote", "add", "upstream", "https://github.com/owner/game.git");
     expect(checkoutGit(repo).problems).toEqual([
-      `${repo}: remote upstream has no HEAD; run git remote set-head upstream --auto`,
+      {
+        code: "git-remote-head-missing",
+        message: "remote upstream has no HEAD; run git remote set-head upstream --auto",
+        path: repo,
+      },
     ]);
   });
 
@@ -97,24 +111,31 @@ describe("checkoutGit", () => {
     initCheckout(repo, "https://token@gitlab.example/owner/game.git");
     const { git: settings, problems } = checkoutGit(repo);
     expect(settings).toBeUndefined();
-    expect(problems).toEqual([`${repo}: remote origin ${URL_PROBLEM}`]);
-    expect(problems.join("")).not.toContain("token");
+    expect(problems).toEqual([
+      { code: "git-remote-url", message: `remote origin ${URL_PROBLEM}`, path: repo },
+    ]);
+    expect(JSON.stringify(problems)).not.toContain("token");
   });
 
   it("reports a missing HEAD and a non-GitHub URL together", () => {
     const repo = scratch();
     git(repo, "init", "-q");
     git(repo, "remote", "add", "origin", "/srv/git/game.git");
-    expect(checkoutGit(repo).problems).toEqual([
-      `${repo}: remote origin has no HEAD; run git remote set-head origin --auto`,
-      `${repo}: remote origin ${URL_PROBLEM}`,
+    expect(checkoutGit(repo).problems.map(({ code }) => code)).toEqual([
+      "git-remote-head-missing",
+      "git-remote-url",
     ]);
   });
 
   it("reports a directory that is not a Git checkout", () => {
     const repo = scratch();
     const { problems } = checkoutGit(repo);
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toMatch(new RegExp(`^${repo}: Git remotes are unreadable: .+`, "u"));
+    expect(problems).toEqual([
+      {
+        code: "git-remote-unreadable",
+        message: expect.stringMatching(/^Git remotes are unreadable: ./u),
+        path: repo,
+      },
+    ]);
   });
 });

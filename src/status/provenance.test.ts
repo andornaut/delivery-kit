@@ -15,8 +15,7 @@ import { runnerReport } from "./status.ts";
 
 const SOURCE = "a".repeat(40);
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
-const unknownComparison = { cli_sha256: "unknown", source_commit: "unknown", version: "unknown" };
-const unknownEvidence = { cli_sha256: null, source_commit: null, version: null };
+const unknownEvidence = { cliSha256: null, sourceCommit: null, version: null };
 
 /** Install a Delivery Kit package at the root; returns its dist/cli.js. */
 function install(root: string, version = "3.0.1", cli = "build A", source = SOURCE): string {
@@ -63,30 +62,23 @@ function fixture() {
 }
 
 describe("root runner provenance", () => {
-  it("compares the startup digest with the package on disk across package replacement", async () => {
+  it("reports the startup evidence beside the package on disk across package replacement", async () => {
     const test = fixture();
     try {
       const { code, err, out } = await invokeWith({ cwd: test.root, entry: test.cli }, "status");
       expect({ code, err }).toEqual({ code: 0, err: "" });
-      const original = { cli_sha256: digest("build A"), source_commit: SOURCE, version: "3.0.1" };
+      const original = { cliSha256: digest("build A"), sourceCommit: SOURCE, version: "3.0.1" };
       expect(JSON.parse(out).runner.provenance).toEqual({
-        archive: { reason: "no_independent_verification", status: "unknown" },
-        comparison: { cli_sha256: "match", source_commit: "match", version: "match" },
         installed: original,
         resident: original,
-        resident_status: "attested",
+        residentStatus: "attested",
       });
       const before = readFileSync(test.paths.runnerJson, "utf8");
-      install(test.root, "3.0.1", "build B");
-      expect(test.report().provenance).toMatchObject({
-        comparison: { cli_sha256: "different", source_commit: "match", version: "match" },
-        installed: { cli_sha256: digest("build B") },
-        resident: original,
-      });
       install(test.root, "3.1.0", "build B", "b".repeat(40));
-      expect(test.report().provenance).toMatchObject({
-        comparison: { cli_sha256: "different", source_commit: "different", version: "different" },
+      expect(test.report().provenance).toEqual({
+        installed: { cliSha256: digest("build B"), sourceCommit: "b".repeat(40), version: "3.1.0" },
         resident: original,
+        residentStatus: "attested",
       });
       expect(readFileSync(test.paths.runnerJson, "utf8")).toBe(before);
     } finally {
@@ -103,12 +95,11 @@ describe("root runner provenance", () => {
         identity.cli_sha256 = startupDigest;
         writeFileSync(test.paths.runnerJson, JSON.stringify(identity));
         expect(test.report()).toMatchObject({
-          identity_status: "current",
+          identityStatus: "current",
           provenance: {
-            comparison: unknownComparison,
-            installed: { cli_sha256: digest("build A") },
+            installed: { cliSha256: digest("build A") },
             resident: unknownEvidence,
-            resident_status: "unknown",
+            residentStatus: "unknown",
           },
         });
       } finally {
@@ -122,24 +113,24 @@ describe("root runner provenance", () => {
     try {
       expect(test.report()).toMatchObject({
         identity: { pid: 42 },
-        provenance: { comparison: { cli_sha256: "match" }, resident_status: "attested" },
+        provenance: { residentStatus: "attested" },
         status: "running",
       });
       test.loop.release();
       expect(test.report()).toMatchObject({
-        loop_lock_held: false,
-        provenance: { comparison: unknownComparison, resident_status: "unknown" },
-        runner_lock_held: true,
+        loopLockHeld: false,
+        provenance: { resident: unknownEvidence, residentStatus: "unknown" },
+        runnerLockHeld: true,
       });
       writeFileSync(test.paths.runnerLock, "other-token\n");
       expect(test.report()).toMatchObject({
-        identity_status: "unattested",
-        provenance: { resident_status: "unknown" },
+        identityStatus: "unattested",
+        provenance: { residentStatus: "unknown" },
       });
       test.release();
       expect(test.report()).toMatchObject({
-        identity_status: "stale",
-        provenance: { comparison: unknownComparison, resident_status: "unknown" },
+        identityStatus: "stale",
+        provenance: { residentStatus: "unknown" },
         status: "not running",
       });
     } finally {
@@ -147,7 +138,7 @@ describe("root runner provenance", () => {
     }
   });
 
-  it("does not treat package metadata as verified archive evidence", () => {
+  it("reports unverifiable package metadata as unknown", () => {
     const test = fixture();
     try {
       writeFileSync(join(test.tool, "SOURCE_COMMIT"), "not-a-commit");
@@ -155,16 +146,11 @@ describe("root runner provenance", () => {
         join(test.tool, "package.json"),
         JSON.stringify({ name: "wrong-package", version: "3.0.1" }),
       );
-      expect(test.report().provenance).toMatchObject({
-        archive: { reason: "no_independent_verification", status: "unknown" },
-        comparison: { cli_sha256: "match", source_commit: "unknown", version: "unknown" },
-        installed: { source_commit: null, version: null },
+      expect(test.report().provenance.installed).toMatchObject({
+        sourceCommit: null,
+        version: null,
       });
-      expect(runnerReport(test.paths, undefined).provenance).toMatchObject({
-        comparison: unknownComparison,
-        installed: unknownEvidence,
-      });
-      expect(test.report().provenance.resident.source_commit).toBe(SOURCE);
+      expect(runnerReport(test.paths, undefined).provenance.installed).toEqual(unknownEvidence);
     } finally {
       test.release();
     }

@@ -274,6 +274,7 @@ suite("departure", () => {
       try {
         const result = await execute(runCommand(ws), { timeoutMs: 10_000 });
         expect(result.code).toBe(EXIT_REFUSED);
+        expect(JSON.parse(result.stderr)).toMatchObject({ error: "app-runners-active" });
       } finally {
         await loop.release();
       }
@@ -290,9 +291,10 @@ suite("departure", () => {
       try {
         const result = await execute(runCommand(ws), { timeoutMs: 10_000 });
         expect(result.code).toBe(EXIT_REFUSED);
-        expect(result.stderr).toContain(
-          "a runner is already active for this Coordination Kit root",
-        );
+        expect(JSON.parse(result.stderr)).toEqual({
+          error: "runner-active",
+          reason: "a runner is already active for this Coordination Kit root",
+        });
       } finally {
         await root.release();
       }

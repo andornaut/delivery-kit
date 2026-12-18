@@ -121,6 +121,19 @@ export function parseOrUsage(io: Io, command: Command, args: string[]): ParsedAr
   }
 }
 
+/** Print a refusal as one JSON line on stderr, `{error, reason?, ...subject}`, and exit 3. */
+export function refuse(
+  io: Io,
+  code: string,
+  reason: string | undefined,
+  subject: Readonly<Record<string, string>> = {},
+): number {
+  io.err(
+    `${sortedJson({ ...subject, error: code, ...(reason === undefined ? {} : { reason }) })}\n`,
+  );
+  return EXIT_REFUSED;
+}
+
 /**
  * Print a resolution failure: a refusal as one JSON line (exit 3), anything else as exit 1. A
  * NamedAppFailure names its app in place of `given`.
@@ -130,10 +143,7 @@ export function resolutionFailure(io: Io, given: string | undefined, failure: un
   const app = named ? failure.app : given;
   const error = named ? failure.failure : failure;
   if (error instanceof CoordinationRefusal) {
-    io.err(
-      `${sortedJson(app === undefined ? { error: error.code } : { app, error: error.code })}\n`,
-    );
-    return EXIT_REFUSED;
+    return refuse(io, error.code, error.reason, app === undefined ? {} : { app });
   }
   io.err(`delivery-kit: ${errorMessage(error)}\n`);
   return EXIT_INVALID;
@@ -251,16 +261,4 @@ export function selectedApps(listing: RoleListing, apps: readonly string[]): App
       }
     })
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-}
-
-/** An app's loaded configuration, or undefined with the problem loading it. */
-export function appConfig(
-  cpus: number,
-  location: AppLocation,
-): { readonly config: ProjectConfig | undefined; readonly problems: string[] } {
-  try {
-    return { config: loadApp(cpus, location).config, problems: [] };
-  } catch (error) {
-    return { config: undefined, problems: [errorMessage(error)] };
-  }
 }

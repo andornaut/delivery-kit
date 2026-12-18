@@ -59,7 +59,7 @@ app and is ignored.
 
 Any other key is unknown, and `check` reports it as a problem.
 
-Message recipients are `--notify` options of `run` and `start`
+Message recipients are `--notify` options of `runner run` and `runner start`
 ([Message recipients](commands.md#message-recipients)). Event details use the display name that
 Coordination Kit `role list` reports for the app (`apps.<id>.name` in `coordination-kit.json`,
 the app ID by default).

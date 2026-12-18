@@ -81,16 +81,22 @@ async function withRequests<T>(store: RequestStore, fn: () => Promise<T> | T): P
   }
 }
 
+/** A receipt as `deliver` prints it, with camelCase keys. */
+function printed(record: RequestRecord): string {
+  const { delivery_exit: deliveryExit, ...rest } = record;
+  return `${sortedJson(deliveryExit === undefined ? rest : { ...rest, deliveryExit })}\n`;
+}
+
 /**
- * Capture the current local main HEAD. Repeating a key returns its existing receipt. A HEAD with
- * nothing new (already pushed) or whose gate already failed is refused.
+ * Capture the current local main HEAD and print its receipt. Repeating a key prints its existing
+ * receipt. A HEAD with nothing new (already pushed) or whose gate already failed is refused.
  */
 export function captureRequest(store: RequestStore, key: string): Promise<string> {
   ensureDir(store.paths.dir);
   return withRequests(store, async () => {
     const path = recordPath(store, key);
     try {
-      return `${sortedJson(readReceipt(path))}\n`;
+      return printed(readReceipt(path));
     } catch (error) {
       if (errnoCode(error) !== "ENOENT") {
         throw error;

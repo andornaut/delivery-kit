@@ -2,8 +2,8 @@
 import { packageIdentity } from "../state/pin.ts";
 
 interface Evidence {
-  readonly cli_sha256: string | null;
-  readonly source_commit: string | null;
+  readonly cliSha256: string | null;
+  readonly sourceCommit: string | null;
   readonly version: string | null;
 }
 
@@ -13,61 +13,36 @@ interface Attestation {
   readonly loopHeld: boolean;
 }
 
-type Comparison = "different" | "match" | "unknown";
-
 export interface ProvenanceReport {
-  readonly archive: { readonly reason: string; readonly status: "unknown" };
-  readonly comparison: Readonly<Record<keyof Evidence, Comparison>>;
   readonly installed: Evidence;
   readonly resident: Evidence;
-  readonly resident_status: "attested" | "unknown";
+  readonly residentStatus: "attested" | "unknown";
 }
 
-function evidence(value: Record<string, unknown> | null): Evidence {
-  const digest = value?.cli_sha256;
-  const source = value?.source_commit;
-  const version = value?.version;
+function evidence(cliSha256: unknown, sourceCommit: unknown, version: unknown): Evidence {
   return {
-    cli_sha256: typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest) ? digest : null,
-    source_commit: typeof source === "string" && /^[a-f0-9]{40}$/.test(source) ? source : null,
+    cliSha256: typeof cliSha256 === "string" && /^[a-f0-9]{64}$/.test(cliSha256) ? cliSha256 : null,
+    sourceCommit:
+      typeof sourceCommit === "string" && /^[a-f0-9]{40}$/.test(sourceCommit) ? sourceCommit : null,
     version: typeof version === "string" && version.trim() !== "" ? version : null,
   };
 }
 
-function compare(resident: string | null, installed: string | null): Comparison {
-  if (resident === null || installed === null) {
-    return "unknown";
-  }
-  return resident === installed ? "match" : "different";
-}
-
+/**
+ * The resident runner's startup evidence from runner.json, attested only while the identity is
+ * current and the loop lock is held, beside the installed package's evidence.
+ */
 export function provenanceReport(
   toolRoot: string | undefined,
   attestation: Attestation,
 ): ProvenanceReport {
   const { identity, identityStatus, loopHeld } = attestation;
-  const startup = evidence(identity);
-  const attested = identityStatus === "current" && loopHeld && startup.cli_sha256 !== null;
-  const resident = attested ? startup : evidence(null);
+  const startup = evidence(identity?.cli_sha256, identity?.source_commit, identity?.version);
+  const attested = identityStatus === "current" && loopHeld && startup.cliSha256 !== null;
   const current = toolRoot === undefined ? null : packageIdentity(toolRoot);
-  const installed = evidence(
-    current === null
-      ? null
-      : {
-          cli_sha256: current.cliSha256,
-          source_commit: current.sourceCommit,
-          version: current.version,
-        },
-  );
   return {
-    archive: { reason: "no_independent_verification", status: "unknown" },
-    comparison: {
-      cli_sha256: compare(resident.cli_sha256, installed.cli_sha256),
-      source_commit: compare(resident.source_commit, installed.source_commit),
-      version: compare(resident.version, installed.version),
-    },
-    installed,
-    resident,
-    resident_status: attested ? "attested" : "unknown",
+    installed: evidence(current?.cliSha256, current?.sourceCommit, current?.version),
+    resident: attested ? startup : evidence(null, null, null),
+    residentStatus: attested ? "attested" : "unknown",
   };
 }

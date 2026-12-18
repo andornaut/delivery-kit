@@ -2,6 +2,7 @@ import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync } f
 import { join } from "node:path";
 
 import { errnoCode, readText } from "../lib/files.ts";
+import type { Problem } from "../lib/problems.ts";
 import { isRecord, positiveInteger, SHA_PATTERN } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
 
@@ -127,12 +128,17 @@ export function inspectDeploymentReceipt(file: string): ReceiptInspection {
   }
 }
 
-/** Probe prepared first, since promotion renames it to pending. */
+/**
+ * Whether a valid pending receipt awaits deployment, and an idle blocker and a problem for each
+ * unreadable or invalid receipt. Probe prepared first, since promotion renames it to pending.
+ */
 export function deploymentReceipts(paths: BusPaths): {
   readonly pending: boolean;
   readonly blockers: readonly string[];
+  readonly problems: readonly Problem[];
 } {
   const blockers: string[] = [];
+  const problems: Problem[] = [];
   let pending = false;
   for (const [kind, file] of [
     ["prepared", preparedFile(paths)],
@@ -141,9 +147,14 @@ export function deploymentReceipts(paths: BusPaths): {
     const receipt = inspectDeploymentReceipt(file);
     if (receipt.state === "invalid" || receipt.state === "unreadable") {
       blockers.push(`deploy_${kind}_${receipt.state}: ${file} (${receipt.reason})`);
+      problems.push({
+        code: `deploy-receipt-${receipt.state}`,
+        message: `the ${kind} deployment receipt is ${receipt.state} (${receipt.reason})`,
+        path: file,
+      });
     } else if (kind === "pending") {
       pending = receipt.state === "valid";
     }
   }
-  return { blockers, pending };
+  return { blockers, pending, problems };
 }

@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import type { Problem } from "../lib/problems.ts";
 import { deploymentReceipts, preparedFile } from "../state/deployment-receipts.ts";
 import { busPaths } from "../state/paths.ts";
 import { statusReport } from "../status/status.ts";
@@ -21,22 +22,22 @@ import {
 const PID = 4242;
 
 const STOPPED: RunnerStatus = {
-  deployment_receipt_blockers: [],
+  deploymentReceiptBlockers: [],
   identity: null,
-  identity_status: "stale",
+  identityStatus: "stale",
   idle: true,
-  loop_lock_held: false,
-  runner_lock_held: false,
+  loopLockHeld: false,
+  runnerLockHeld: false,
 };
 
 function runningStatus(fields: Partial<RunnerStatus> = {}): RunnerStatus {
   return {
-    deployment_receipt_blockers: [],
+    deploymentReceiptBlockers: [],
     identity: { pid: PID, token: "t" },
-    identity_status: "current",
+    identityStatus: "current",
     idle: true,
-    loop_lock_held: true,
-    runner_lock_held: true,
+    loopLockHeld: true,
+    runnerLockHeld: true,
     ...fields,
   };
 }
@@ -100,8 +101,10 @@ describe("runner stop", () => {
       locksFree: true,
       method: "none",
       pid: null,
+      problems: [],
       schema: 1,
       stopped: true,
+      warnings: [],
     });
     expect(lifecycle.calls).toEqual([]);
   });
@@ -129,8 +132,10 @@ describe("runner stop", () => {
       locksFree: true,
       method: "signal",
       pid: PID,
+      problems: [],
       schema: 1,
       stopped: true,
+      warnings: [],
     });
     expect(lifecycle.calls).toEqual([`kill ${PID} SIGTERM`]);
     expect(polls).toBeGreaterThan(5);
@@ -143,8 +148,10 @@ describe("runner stop", () => {
       locksFree: false,
       method: "none",
       pid: PID,
+      problems: [],
       schema: 1,
       stopped: false,
+      warnings: [],
     });
     expect(lifecycle.calls).toEqual([]);
     expect(lifecycle.elapsed()).toBe(60);
@@ -154,7 +161,7 @@ describe("runner stop", () => {
     // runner.json names a PID the current identity does not: it may have been recycled.
     for (const status of [
       runningStatus({ identity: { pid: 9999, token: "t" } }),
-      runningStatus({ identity_status: "unattested" }),
+      runningStatus({ identityStatus: "unattested" }),
     ]) {
       const lifecycle = fake();
       lifecycle.current = status;
@@ -185,7 +192,7 @@ describe("runner stop", () => {
   });
 });
 
-function startTarget(t = target(), problems: readonly string[] = []) {
+function startTarget(t = target(), problems: readonly Problem[] = []) {
   return {
     ...t,
     check: () => problems,
@@ -206,12 +213,12 @@ describe("deployment receipt drain", () => {
 
   it("recognises missing receipts and the hosted pending and prepared format", () => {
     const { paths } = target();
-    expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: false });
+    expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: false, problems: [] });
     mkdirSync(paths.deployDir);
     writeFileSync(preparedFile(paths), ci);
-    expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: false });
+    expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: false, problems: [] });
     writeFileSync(paths.deployPending, ci);
-    expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: true });
+    expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: true, problems: [] });
   });
 
   it.each([
@@ -234,32 +241,34 @@ describe("deployment receipt drain", () => {
         writeFileSync(file, text);
       }
       const blocker = expect.stringContaining(`deploy_${kind}_${state}: ${file}`);
+      const problem = { code: `deploy-receipt-${state}`, message: expect.any(String), path: file };
       const report = statusReport(t.paths);
       expect(report).toMatchObject({
-        deployment_receipt_blockers: [blocker],
+        deploymentReceiptBlockers: [problem],
         idle: false,
-        idle_blockers: [blocker],
+        idleBlockers: [blocker],
       });
       const lifecycle = fake({
         status: (self) => ({
           ...self.current,
-          deployment_receipt_blockers: deploymentReceipts(t.paths).blockers,
+          deploymentReceiptBlockers: deploymentReceipts(t.paths).problems,
         }),
       });
       lifecycle.current = runningStatus();
       expect(await stopRunner(lifecycle, t)).toMatchObject({
-        deployment_receipt_blockers: [blocker],
         locksFree: false,
         method: "none",
+        problems: [problem],
         stopped: false,
+        warnings: [],
       });
       lifecycle.current = STOPPED;
       expect(await stopRunner(lifecycle, t)).toMatchObject({
-        deployment_receipt_blockers: [blocker],
         locksFree: true,
+        problems: [problem],
         stopped: false,
       });
-      await expect(startRunner(lifecycle, t)).rejects.toThrow(`deploy_${kind}_${state}: ${file}`);
+      await expect(startRunner(lifecycle, t)).rejects.toThrow(`${file}: the ${kind} deployment`);
       expect(lifecycle.calls).toEqual([]);
       expect(lifecycle.elapsed()).toBe(0);
       if (text !== null) {
@@ -273,12 +282,16 @@ describe("deployment receipt drain", () => {
     mkdirSync(paths.deployDir);
     symlinkSync("missing", paths.deployPending);
     writeFileSync(preparedFile(paths), '{"schema":3}');
-    expect(deploymentReceipts(paths)).toEqual({
+    expect(deploymentReceipts(paths)).toMatchObject({
       blockers: [
         expect.stringContaining(`deploy_prepared_invalid: ${preparedFile(paths)}`),
         expect.stringContaining(`deploy_pending_unreadable: ${paths.deployPending}`),
       ],
       pending: false,
+      problems: [
+        { code: "deploy-receipt-invalid", path: preparedFile(paths) },
+        { code: "deploy-receipt-unreadable", path: paths.deployPending },
+      ],
     });
   });
 });
@@ -287,8 +300,8 @@ describe("runner start", () => {
   it("refuses while either lock is held and starts nothing", async () => {
     for (const status of [
       runningStatus(),
-      { ...STOPPED, runner_lock_held: true },
-      { ...STOPPED, loop_lock_held: true },
+      { ...STOPPED, runnerLockHeld: true },
+      { ...STOPPED, loopLockHeld: true },
     ]) {
       const t = startTarget();
       const lifecycle = fake({ files: [t.spawn.cliPath] });
@@ -300,12 +313,13 @@ describe("runner start", () => {
   });
 
   it("refuses with the root check's problems and starts nothing", async () => {
-    const t = startTarget(target(), ["schedule minute Mon 09:00 of the week is used by a, b"]);
+    const shared = { code: "schedule-shared", message: "minute Mon 09:00 is shared" };
+    const t = startTarget(target(), [shared]);
     const lifecycle = fake({ files: [t.spawn.cliPath] });
     const refused = await startRunner(lifecycle, t).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(StartRefused);
     expect(refused).toMatchObject({
-      problems: ["schedule minute Mon 09:00 of the week is used by a, b"],
+      problems: [shared],
       running: false,
     });
     expect(lifecycle.calls).toEqual([]);

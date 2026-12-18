@@ -1,7 +1,7 @@
 # Resident runner
 
-Run one root runner per Coordination Kit root with `delivery-kit run` in the foreground or
-`delivery-kit start` for detached supervision. The root runner hosts one app runner per delivery
+Run one root runner per Coordination Kit root with `delivery-kit runner run` in the foreground
+or `delivery-kit runner start` for detached supervision. The root runner hosts one app runner per delivery
 app ([Commands](commands.md)) in its process. Each app runner loads its app's `delivery-kit.json`
 and uses its delivery schedule (`cron`, in the system time zone), with its own bus, locks,
 receipts, control, outbox and messages. Use `deliver APP --key KEY` for an authorized one-off
@@ -59,8 +59,8 @@ attributes each message to the `delivery-kit` sender alone.
   sending, and removes it once the send exits 0. A background loop sends pending messages oldest
   first and retries a failed key after 5 seconds, doubling to at most 300 seconds. A send
   interrupted by a crash or shutdown is retried with the same key at the next start, so it never
-  duplicates a message. Deliveries never wait for a send, and startup, `stop` and drain
-  never wait for pending messages. `status` reports the count as `outbox_pending`.
+  duplicates a message. Deliveries never wait for a send, and startup, `runner stop` and drain
+  never wait for pending messages. `status` reports the count as `outboxPending`.
 - **Exit codes:** `msg send` exit 0 means stored, or a duplicate when stdout reports
   `"duplicate": true`. Exit 2 (usage error) and exit 3 (refused, with one stderr line
   `{"error": CODE}` such as `recipient-unregistered`, `message-role-unregistered`,
@@ -72,7 +72,7 @@ attributes each message to the `delivery-kit` sender alone.
   refusal code or null), `stderr` (the first stderr line, at most 200 printable characters, when
   there is no code, otherwise null) and `parkedAt`, then renames the unchanged body to
   `bus/outbox/parked/<key>.json`. A later event with a parked key is not queued again. `status`
-  reports the parked count as `outbox_parked`, which never holds back `idle`. See
+  reports the parked count as `outboxParked`, which never holds back `idle`. See
   [Retry a parked message](../guides/operations.md#retry-a-parked-message).
 - **Log:** each event is also one `runner.log` line, `bus: event JSON`. Send outcomes are logged as
   `bus: message KEY to ADDRESS sent`, `already stored`, `not sent (CAUSE); retrying in N s` or
@@ -144,8 +144,8 @@ sends no event of its own; read the delivery state with `status`.
 
 ## Supervision
 
-[`start` and `stop`](commands.md#command-semantics) supervise the root runner in
-`<root>/.delivery-kit/`. The root runner inherits the environment of the `start` caller, so Git
+[`runner start` and `runner stop`](commands.md#command-semantics) supervise the root runner in
+`<root>/.delivery-kit/`. The root runner inherits the environment of the `runner start` caller, so Git
 push and `gh` authentication must work there. The root locks admit only one root runner when
 starts race. See [Replace the runner](../guides/operations.md#replace-the-runner).
 
@@ -172,12 +172,12 @@ no app pin: it runs only the package installed in the root.
 
 Each `apps[]` entry of the `status` response includes `delivery` for that app.
 
-| Field               | Recorded value                                                                                              |
-| ------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `push_sha`          | The last pushed commit.                                                                                     |
-| `ci`                | The watch state for `push_sha`: pending, running, success, failure, superseded, timeout or unauthenticated. |
-| `deployment`        | The outcome for `push_sha`: pending, success, failure, superseded or skipped.                               |
-| `last_deployed_sha` | The latest successful deployment stamp, which may precede `push_sha`.                                       |
+| Field             | Recorded value                                                                                             |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `pushSha`         | The last pushed commit.                                                                                    |
+| `ci`              | The watch state for `pushSha`: pending, running, success, failure, superseded, timeout or unauthenticated. |
+| `deployment`      | The outcome for `pushSha`: pending, success, failure, superseded or skipped.                               |
+| `lastDeployedSha` | The latest successful deployment stamp, which may precede `pushSha`.                                       |
 
 Each value is null when its evidence is unavailable. CI and deployment for the
 last push are independent. An older successful deployment can remain current
@@ -189,11 +189,9 @@ while CI or deployment for a newer push is pending or failed.
 
 ```json
 {
-  "archive": { "reason": "no_independent_verification", "status": "unknown" },
-  "comparison": { "cli_sha256": "unknown", "source_commit": "unknown", "version": "unknown" },
-  "installed": { "cli_sha256": null, "source_commit": null, "version": null },
-  "resident": { "cli_sha256": null, "source_commit": null, "version": null },
-  "resident_status": "unknown"
+  "installed": { "cliSha256": null, "sourceCommit": null, "version": null },
+  "resident": { "cliSha256": null, "sourceCommit": null, "version": null },
+  "residentStatus": "unknown"
 }
 ```
 
@@ -201,13 +199,10 @@ while CI or deployment for a newer push is pending or failed.
   CLI digest. Missing, unreadable or invalid evidence is null.
 - `resident` uses the startup capture in the root `runner.json`, including its `cli_sha256`.
   It is `attested` only with the current identity token, both root locks held and a valid
-  startup digest. Otherwise its fields are null and `resident_status` is `unknown`.
-- Each comparison is `match`, `different` or `unknown` when either value is unavailable.
-  Version and source are metadata claims. The digest compares the startup CLI bytes with the
-  current installed CLI; hashing today's installed file cannot reconstruct the startup digest.
-- `archive.status` stays `unknown`: neither package metadata, lockfile integrity nor matching
-  installed/resident digests independently verifies a published archive. No archive verifier or
-  adoption-record attestation is consumed by this report.
+  startup digest. Otherwise its fields are null and `residentStatus` is `unknown`.
+- Compare `resident.cliSha256` with `installed.cliSha256` to see whether the runner still runs
+  the installed CLI. Version and source are metadata claims; hashing today's installed file
+  cannot reconstruct the startup digest.
 
 A provenance match does not establish readiness or authorize replacement. Inspect the existing
 configuration, control, lock, idle and drain fields separately. Status performs no repair,
@@ -359,7 +354,7 @@ and run the app's own container.
   directory ([State](state.md)).
 - The first command that exits nonzero, ends by a signal or runs past four hours fails the gate.
   A command that times out or is stopped by the runner's shutdown gets `SIGTERM` to its process
-  group, then `SIGKILL` 30 s later if any process in it remains, within the 150 s that `stop`
+  group, then `SIGKILL` 30 s later if any process in it remains, within the 150 s that `runner stop`
   waits. The report names the 1-based step and the command, cut to 120 characters, such as
   `step 2 (make test) exited 2`. No later command runs.
 - A passing gate compares Git status and the contents of the files it reports with the
@@ -371,7 +366,7 @@ GitHub Actions builds the deployment artifact.
 ## Test overrides
 
 Three environment variables are test-only overrides for the contract harness, never configuration.
-`run` honours them, and `check` and `status` also honour `DELIVERY_KIT_TEST_CPUS`. An invalid
+`runner run` honours them, and `check` and `status` also honour `DELIVERY_KIT_TEST_CPUS`. An invalid
 value stops the command.
 
 - `DELIVERY_KIT_TEST_CLOCK` names a JSON file `{epoch, realStartMs, speed, maxRealSleep?}`.

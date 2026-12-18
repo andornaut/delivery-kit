@@ -9,6 +9,7 @@ import { busPaths } from "../state/paths.ts";
 import { makeApp } from "../testing/app.ts";
 import { invokeWith, runAt } from "../testing/cli.ts";
 import { parseCommandArgs } from "./app.ts";
+import { durationSeconds } from "./spec.ts";
 import { runArguments } from "./supervise.ts";
 
 describe("run refusal", () => {
@@ -21,7 +22,7 @@ describe("run refusal", () => {
       const result = await runAt(test.root, "runner", "run");
       expect(result).toEqual({
         code: EXIT_REFUSED,
-        err: "delivery-kit: a runner is already active for this Coordination Kit root\n",
+        err: '{"error":"runner-active","reason":"a runner is already active for this Coordination Kit root"}\n',
         out: "",
       });
       expect(EXIT_REFUSED).not.toBe(EXIT_INVALID);
@@ -41,7 +42,7 @@ describe("start checks", () => {
     ).toEqual({
       code: EXIT_INVALID,
       err:
-        `delivery-kit: ${test.root} lists no delivery apps: no listed app checkout holds ` +
+        `delivery-kit: ${test.root}: lists no delivery apps: no listed app checkout holds ` +
         "delivery-kit.json\ndelivery-kit: runner start: the root check reported problems; nothing started\n",
       out: "",
     });
@@ -49,14 +50,15 @@ describe("start checks", () => {
   });
 });
 
-describe("stop --timeout", () => {
-  it("takes 1 to 9999999 whole seconds", () => {
-    for (const value of ["1", "9999999"]) {
+describe("runner stop --timeout", () => {
+  it("takes a DURATION of 1 to 9999999 seconds, minutes or hours", () => {
+    expect(["1s", "15m", "2h", "9999999s"].map(durationSeconds)).toEqual([1, 900, 7200, 9999999]);
+    for (const value of ["15m", "9999999h"]) {
       expect(parseCommandArgs("runner stop", [`--timeout=${value}`]).values.timeout).toBe(value);
     }
-    for (const value of ["0", "10000000", "01", "1.5", "-1", "", "ten"]) {
+    for (const value of ["15", "0s", "10000000s", "01m", "1.5h", "-1s", "", "1d", "ten"]) {
       expect(() => parseCommandArgs("runner stop", [`--timeout=${value}`]), value).toThrow(
-        "--timeout must be a positive whole number of seconds",
+        "--timeout must be a positive whole number followed by s, m or h, such as 15m",
       );
     }
   });

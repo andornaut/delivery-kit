@@ -1,12 +1,12 @@
 // runner run: the root runner for every delivery app of the Coordination Kit root, in the foreground.
 import { deliveryApps, kitStateDir } from "../lib/app.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
+import { EXIT_INVALID, EXIT_OK, type Handler } from "../lib/cli.ts";
 import { cpuCount, testOptions } from "../lib/overrides.ts";
 import { busContext } from "../runner/context.ts";
 import { RootStopped, runRoot } from "../runner/root.ts";
 import { RunnerRefused } from "../runner/run.ts";
 import { busPaths } from "../state/paths.ts";
-import { notifyAddresses, parseAndOpen } from "./app.ts";
+import { notifyAddresses, parseAndOpen, refuse } from "./app.ts";
 
 export const run: Handler = async (io, root, args) => {
   const opened = parseAndOpen(io, root, "runner run", args);
@@ -35,12 +35,14 @@ export const run: Handler = async (io, root, args) => {
     );
   } catch (error) {
     if (error instanceof RunnerRefused) {
-      io.err(`delivery-kit: ${error.message}\n`);
-      return EXIT_REFUSED;
+      return refuse(io, "runner-active", error.message);
     }
     if (error instanceof RootStopped) {
+      if (error.refused) {
+        return refuse(io, "app-runners-active", error.message);
+      }
       io.err(`delivery-kit: ${error.message}\n`);
-      return error.refused ? EXIT_REFUSED : EXIT_INVALID;
+      return EXIT_INVALID;
     }
     throw error;
   } finally {

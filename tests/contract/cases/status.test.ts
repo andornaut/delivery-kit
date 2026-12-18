@@ -11,10 +11,10 @@ import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 interface Report {
   delivery: Record<string, unknown>;
   status: string;
-  identity_status: string;
+  identityStatus: string;
   identity: Record<string, unknown> | null;
-  load_limit: number | null;
-  load_limit_source: string | null;
+  loadLimit: number | null;
+  loadLimitSource: string | null;
   control: Record<string, unknown>;
 }
 
@@ -59,17 +59,16 @@ suite("status", () => {
       expect(result.delivery).toEqual({
         ci: null,
         deployment: null,
-        last_deployed_sha: null,
-        push_sha: null,
+        lastDeployedSha: null,
+        pushSha: null,
       });
       expect(result.control).toMatchObject({
-        desired_state: "paused",
-        migration_required: false,
+        desired: { state: "paused" },
         observed: null,
-        observed_status: "missing",
+        observedStatus: "missing",
         draining: false,
         mismatch: null,
-        mismatch_reason: "observation_missing",
+        mismatchReason: "observation_missing",
       });
     },
   );
@@ -84,7 +83,7 @@ suite("status", () => {
       const reported = await report(ws);
       return {
         check: [checked.code, app.loadLimit, app.loadLimitSource],
-        status: [reported.load_limit, reported.load_limit_source],
+        status: [reported.loadLimit, reported.loadLimitSource],
       };
     };
     delete ws.config.loadLimit;
@@ -107,7 +106,7 @@ suite("status", () => {
       expect(identity.state_dir).toBe(ws.state);
       expect(identity.started_at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
       const result = await report(ws);
-      expect([result.status, result.identity_status]).toEqual(["running", "current"]);
+      expect([result.status, result.identityStatus]).toEqual(["running", "current"]);
       expect(result.identity).toEqual({ pid: runner.child.pid });
       expect(JSON.stringify(result)).not.toContain(identity.token);
       expect(ws.read("runner.lock").trim()).toBe(identity.token);

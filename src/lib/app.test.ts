@@ -86,7 +86,7 @@ describe("delivery apps", () => {
         return error instanceof CoordinationRefusal ? error.code : String(error);
       }
     };
-    expect(code("unknown")).toBe("unknown-app");
+    expect(code("unknown")).toBe("app-unknown");
     expect(code("no-path")).toBe("app-path-missing");
     expect(code("plain")).toContain("plain is not a delivery app");
     expect(namedApp(listed, "zeta").id).toBe("zeta");
@@ -122,7 +122,7 @@ describe("delivery apps", () => {
       ["two", ["one"]],
     ]);
     expect(() => loadApp(FIXTURE_CPUS, namedApp(listed, "two"))).toThrow(
-      `${path} is the path of Coordination Kit apps one, two; each app path holds at most one app`,
+      `${path}: is the path of Coordination Kit apps one, two; each app path holds at most one app`,
     );
   });
 });

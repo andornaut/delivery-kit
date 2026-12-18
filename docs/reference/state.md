@@ -11,7 +11,7 @@ that Coordination Kit `role list` reports (a real path). Ignore it in the root r
 `.delivery-kit/`, or `/.*-kit/` for every kit's state.
 
 - The root runner keeps `runner.lock`, `loop.lock`, `runner.json`, `runner.log` and
-  `runner.out` (the output of a root runner that `start` spawned) directly in
+  `runner.out` (the output of a root runner that `runner start` spawned) directly in
   `<root>/.delivery-kit/`. `status` prints the path as `runner.state`.
 - Each delivery app's bus is `<root>/.delivery-kit/apps/<id>/bus/`. `status` prints the absolute
   path as the app's `state`. The bus ignores files it does not use.
@@ -85,16 +85,15 @@ control; none creates a competing control file or implies permission to deliver.
 
 Each `apps[]` entry of `status` includes a `control` object:
 
-| Field                                 | Content                                                                                |
-| ------------------------------------- | -------------------------------------------------------------------------------------- |
-| `desired`, `desired_status`           | The desired record or null, and `valid`, `missing` or `invalid`.                       |
-| `desired_state`, `migration_required` | `enabled`, `paused` or `unknown`, and whether repair of an invalid record is required. |
-| `observed`, `observed_status`         | The observation or null, and `current`, `stale`, `unattested`, `missing` or `invalid`. |
-| `mismatch`, `mismatch_reason`         | Boolean or null when comparison is unknown, plus a bounded reason code or null.        |
-| `draining`                            | Whether a current admitted batch is finishing while desired control is paused.         |
+| Field                        | Content                                                                                  |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| `desired`                    | The desired record, with `state` `enabled` or `paused`, or null when missing or invalid. |
+| `observed`, `observedStatus` | The observation or null, and `current`, `stale`, `unattested`, `missing` or `invalid`.   |
+| `mismatch`, `mismatchReason` | Boolean or null when comparison is unknown, plus a bounded reason code or null.          |
+| `draining`                   | Whether a current admitted batch is finishing while desired control is paused.           |
 
-`mismatch_reason` is null or one of `control_missing`, `control_invalid`, `observation_missing`,
-`observation_unattested` or `desired_enabled_observed_stopped`.
+`mismatchReason` is null or one of `control_missing`, `control_invalid` (repair the record),
+`observation_missing`, `observation_unattested` or `desired_enabled_observed_stopped`.
 
 The nested records keep their SHA, timestamps and revisions; `observed` omits the runner token.
 A paused runner draining a current batch has `mismatch: false`; an enabled runner attested as
@@ -109,7 +108,8 @@ locks are free and its runner token matches the identity and lock token.
 SHA-256 of the UTF-8 key because a 256-character key does not fit in a file name. The receipt is
 one JSON line with `key`, `head` (the captured full SHA) and `state` (`pending`, `started`,
 `finished`, `rejected` or `interrupted`). A rejected receipt adds `reason`; a finished one adds
-`delivery_exit` and `completion`. Repeating a key returns the stored receipt. The runner marks a
+`delivery_exit` and `completion`, which `deliver` prints as `deliveryExit` and `completion`.
+Repeating a key returns the stored receipt. The runner marks a
 receipt `started` when its delivery begins and `finished` when that delivery ends. A shutdown or
 crash leaves it `started`, and the next runner start marks it `interrupted`; it is never resumed.
 

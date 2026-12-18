@@ -50,13 +50,18 @@ export interface CoordinationKit {
   readonly version: string;
 }
 
-/** A refusal with a Coordination Kit style error code, such as `unknown-app`. */
+/**
+ * A refusal with a kebab-case error code, such as `app-unknown`. A Delivery Kit refusal gives a
+ * `reason`; a Coordination Kit refusal passes its code through without one.
+ */
 export class CoordinationRefusal extends Error {
   readonly code: string;
+  readonly reason: string | undefined;
 
-  constructor(code: string, message: string) {
+  constructor(code: string, message: string, reason?: string) {
     super(message);
     this.code = code;
+    this.reason = reason;
   }
 }
 

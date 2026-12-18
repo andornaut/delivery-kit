@@ -150,7 +150,7 @@ suite("messages", () => {
       `bus: Coordination Kit 20.3.0 messaging on; recipients ${recipients.join(", ")}`,
     );
     expect(ws.list("outbox")).toEqual([]);
-    expect(await status(ws)).toMatchObject({ idle: true, outbox_pending: 0 });
+    expect(await status(ws)).toMatchObject({ idle: true, outboxPending: 0 });
   });
 
   contract("a failed or interrupted send is retried without a duplicate message", async () => {
@@ -166,7 +166,7 @@ suite("messages", () => {
     writeJson(join(ws.fakeDir, "coordination-kit-store.json"), {
       [stored]: { from: "delivery-kit", to: ws.app },
     });
-    expect((await status(ws)).outbox_pending).toBe(2);
+    expect((await status(ws)).outboxPending).toBe(2);
     const runner = start(ws);
     let started = "";
     try {
@@ -218,12 +218,12 @@ suite("messages", () => {
         }
         expect(sends(ws)).toHaveLength(1);
         const before = Date.now();
-        const stopped = await cli(ws, ["runner", "stop", "--timeout", "120"]);
+        const stopped = await cli(ws, ["runner", "stop", "--timeout", "2m"]);
         expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
         expect(JSON.parse(stopped.stdout)).toMatchObject({ locksFree: true, stopped: true });
         expect(Date.now() - before).toBeLessThan(60_000);
         expect(ws.coordinationKitStore()).toEqual({});
-        expect(await status(ws)).toMatchObject({ idle: true, outbox_pending: 2 });
+        expect(await status(ws)).toMatchObject({ idle: true, outboxPending: 2 });
         for (const pid of pids()) {
           try {
             process.kill(pid, "SIGKILL");
@@ -242,7 +242,7 @@ suite("messages", () => {
         ) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        const final = await cli(ws, ["runner", "stop", "--timeout", "120"]);
+        const final = await cli(ws, ["runner", "stop", "--timeout", "2m"]);
         expect(final.code, final.stdout + final.stderr).toBe(0);
       } finally {
         for (const pid of pids()) {

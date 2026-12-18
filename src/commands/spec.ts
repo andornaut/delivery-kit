@@ -23,8 +23,15 @@ export function isControlReason(value: string): boolean {
   return value.trim() !== "" && value.length <= 4096;
 }
 
-/** A `--timeout` value: 1 to 9999999 whole seconds in decimal without leading zeros. */
-export const TIMEOUT_SECONDS = /^[1-9]\d{0,6}$/u;
+/** A `--timeout` DURATION: 1 to 9999999 without leading zeros, then `s`, `m` or `h`. */
+const DURATION = /^([1-9]\d{0,6})([hms])$/u;
+const UNIT_SECONDS: Readonly<Record<string, number>> = { h: 3600, m: 60, s: 1 };
+
+/** The seconds in a `--timeout` DURATION, or undefined when it is not one. */
+export function durationSeconds(value: string): number | undefined {
+  const match = DURATION.exec(value);
+  return match === null ? undefined : Number(match[1]) * (UNIT_SECONDS[match[2] as string] ?? 1);
+}
 
 const REASON_CHECK: OptionCheck = (value) =>
   isControlReason(value) ? undefined : "must have 1 to 4096 characters, not blank";
@@ -97,12 +104,14 @@ export const SPECS = {
   },
   "runner stop": {
     app: "none",
-    arguments: "[--timeout SECONDS]",
+    arguments: "[--timeout DURATION]",
     checks: {
       timeout: (value) =>
-        TIMEOUT_SECONDS.test(value) ? undefined : "must be a positive whole number of seconds",
+        durationSeconds(value) === undefined
+          ? "must be a positive whole number followed by s, m or h, such as 15m"
+          : undefined,
     },
-    details: `The default timeout is ${STOP_TIMEOUT_SECONDS} seconds.`,
+    details: `The default timeout is ${STOP_TIMEOUT_SECONDS / 60}m.`,
     options: { timeout: { type: "string" } },
     summary: "wait until every app is idle, then stop the root runner",
   },

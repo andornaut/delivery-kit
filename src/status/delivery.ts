@@ -44,13 +44,13 @@ export function deliverySummary(paths: BusPaths) {
   const pushSha = sha(readTrimmed(paths.lastPushSha));
   const lastDeployedSha = sha(readTrimmed(paths.lastDeploySha));
   if (pushSha === null) {
-    return { ci: null, deployment: null, last_deployed_sha: lastDeployedSha, push_sha: null };
+    return { ci: null, deployment: null, lastDeployedSha, pushSha: null };
   }
   const recordedCi = readTrimmed(ciStatusFile(paths, pushSha));
   return {
     ci: recordedCi !== undefined && CI_STATES.has(recordedCi) ? recordedCi : null,
     deployment: deploymentState(paths, pushSha, lastDeployedSha),
-    last_deployed_sha: lastDeployedSha,
-    push_sha: pushSha,
+    lastDeployedSha,
+    pushSha,
   };
 }

@@ -95,11 +95,11 @@ that app's checkout with a `cron` schedule that shares no minute with another ap
 except gate and Git metadata.
 
 Each app runner sends each delivery event to its app's default role. Add other recipients, such
-as the workspace coordinator, with `--notify` on `start`
+as the workspace coordinator, with `--notify` on `runner start`
 ([Message recipients](../reference/commands.md#message-recipients)):
 
 ```sh
-node node_modules/@andornaut/delivery-kit/dist/cli.js start --notify games-workspace
+node node_modules/@andornaut/delivery-kit/dist/cli.js runner start --notify games-workspace
 ```
 
 ## Validate the configuration
@@ -114,12 +114,12 @@ minutes of the week that apps share ([Commands](../reference/commands.md)).
 ## Start
 
 ```sh
-node node_modules/@andornaut/delivery-kit/dist/cli.js start
+node node_modules/@andornaut/delivery-kit/dist/cli.js runner start
 ```
 
 The runner enables each new app the first time it claims it and delivers at the minutes its cron
 expression names. To keep a new app from delivering, [pause it](operations.md#pause-and-resume)
-before `start`. One root runner runs every delivery app; restart it to add an app
+before `runner start`. One root runner runs every delivery app; restart it to add an app
 ([Replace the runner](operations.md#replace-the-runner)).
 
 ## Next step

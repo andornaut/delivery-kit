@@ -3,9 +3,10 @@
 import { realpathSync } from "node:fs";
 
 import { deliveryApps, kitStateDir } from "../lib/app.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler, type Io } from "../lib/cli.ts";
+import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import type { RoleListing } from "../lib/coordination.ts";
 import { sortedJson } from "../lib/json.ts";
+import { problemText } from "../lib/problems.ts";
 import { errorMessage } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
 import { appReport, rootRunnerReport } from "../status/root.ts";
@@ -17,8 +18,9 @@ import {
   stopRunner,
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
-import { notifyAddresses, option, parseAndOpen, runningToolRoot } from "./app.ts";
+import { notifyAddresses, option, parseAndOpen, refuse, runningToolRoot } from "./app.ts";
 import { checkRoot } from "./check.ts";
+import { durationSeconds } from "./spec.ts";
 
 /** The root runner status poll over the delivery apps listed when the command started. */
 function rootStatus(io: Io, listing: RoleListing): () => RunnerStatus {
@@ -29,7 +31,7 @@ function rootStatus(io: Io, listing: RoleListing): () => RunnerStatus {
     rootRunnerReport(
       paths,
       toolRoot,
-      apps.map((location) => appReport({ config: undefined, location, problems: [] })),
+      apps.map((location) => appReport({ location, problems: [], settings: undefined })),
     );
 }
 
@@ -39,7 +41,8 @@ export const stop: Handler = async (io, root, args) => {
     return opened;
   }
   // The parser checks a given --timeout.
-  const timeout = Number(option(opened.values, "timeout") ?? STOP_TIMEOUT_SECONDS);
+  const given = option(opened.values, "timeout");
+  const timeout = given === undefined ? STOP_TIMEOUT_SECONDS : (durationSeconds(given) ?? 0);
   const paths = busPaths(kitStateDir(opened.listing));
   const result = await stopRunner(
     systemLifecycle(rootStatus(io, opened.listing)),
@@ -88,9 +91,12 @@ export const start: Handler = async (io, root, args) => {
     return EXIT_OK;
   } catch (error) {
     if (error instanceof StartRefused) {
-      const problems = error.problems.map((problem) => `delivery-kit: ${problem}\n`).join("");
-      io.err(`${problems}delivery-kit: runner start: ${error.message}\n`);
-      return error.running ? EXIT_REFUSED : EXIT_INVALID;
+      if (error.running) {
+        return refuse(io, "runner-active", error.message);
+      }
+      const problems = error.problems.map((problem) => `delivery-kit: ${problemText(problem)}\n`);
+      io.err(`${problems.join("")}delivery-kit: runner start: ${error.message}\n`);
+      return EXIT_INVALID;
     }
     throw error;
   }

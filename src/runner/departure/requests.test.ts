@@ -80,6 +80,10 @@ describe("one-off requests", () => {
     // Only a started request finishes.
     await finishRequest(requests, "a1", 3);
     expect(JSON.parse(readFileSync(requests.file("a1"), "utf8")).delivery_exit).toBe(0);
+    expect(JSON.parse(await captureRequest(requests, "a1"))).toMatchObject({
+      deliveryExit: 0,
+      state: "finished",
+    });
     expect(await claimRequest(requests)).toBe("b1");
     await recoverRequests(requests);
     expect(JSON.parse(readFileSync(requests.file("b1"), "utf8")).state).toBe("interrupted");

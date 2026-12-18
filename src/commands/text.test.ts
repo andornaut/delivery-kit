@@ -8,13 +8,13 @@ describe("renderText", () => {
       apps: [
         {
           appId: "a",
-          control: { desired_state: "paused" },
-          delivery: { ci: "success", deployment: null, push_sha: "0123456789abcdef" },
+          control: { desired: { state: "paused" } },
+          delivery: { ci: "success", deployment: null, pushSha: "0123456789abcdef" },
           idle: false,
-          idle_blockers: ["ci_watch:0123"],
-          load_limit: null,
-          load_limit_source: null,
-          problems: ["first\nsecond"],
+          idleBlockers: ["ci_watch:0123"],
+          loadLimit: null,
+          loadLimitSource: null,
+          problems: [{ code: "config-invalid", message: "first\nsecond", path: "/c.json" }],
           status: "running",
         },
       ],
@@ -27,7 +27,7 @@ describe("renderText", () => {
         "a: running, delivery paused, busy, load limit unknown",
         "  last push 0123456789ab: CI success, deployment none",
         "  blocker: ci_watch:0123",
-        "  problem: first",
+        "  problem: /c.json: first",
         "    second",
         "",
       ].join("\n"),
@@ -38,10 +38,18 @@ describe("renderText", () => {
     const result = {
       apps: [
         { appId: "a", loadLimit: 8, loadLimitSource: "default", problems: [] },
-        { appId: "b", loadLimit: null, loadLimitSource: null, problems: ["x", "y"] },
+        {
+          appId: "b",
+          loadLimit: null,
+          loadLimitSource: null,
+          problems: [
+            { code: "x", message: "x" },
+            { code: "y", message: "y" },
+          ],
+        },
       ],
       ok: false,
-      problems: ["shared"],
+      problems: [{ code: "schedule-shared", message: "shared" }],
       schema: 1,
     };
     expect(renderText("check", JSON.stringify(result))).toBe(
@@ -56,17 +64,17 @@ describe("renderText", () => {
     );
   });
 
-  it("states the stop outcome and its receipt blockers", () => {
+  it("states the stop outcome and its problems", () => {
     const result = {
-      deployment_receipt_blockers: ["a: deploy_pending_invalid"],
       locksFree: true,
       method: "signal",
       pid: 42,
+      problems: [{ code: "deploy-receipt-invalid", message: "invalid", path: "/p", subject: "a" }],
       schema: 1,
       stopped: false,
     };
     expect(renderText("runner stop", JSON.stringify(result))).toBe(
-      "not stopped, method signal, pid 42, locks free\nblocker: a: deploy_pending_invalid",
+      "not stopped, method signal, pid 42, locks free\nproblem: a: /p: invalid",
     );
   });
 

@@ -2,6 +2,8 @@
 // GitHub repository the remote's URL names. The checkout is their one source.
 import { spawnSync } from "node:child_process";
 
+import type { Problem } from "./problems.ts";
+
 const GIT_TIMEOUT_MS = 10_000;
 /** A remote or branch name Delivery Kit passes to Git as an argument. */
 export const BRANCH_PATTERN = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/u;
@@ -23,7 +25,7 @@ export interface GitSettings {
 /** The checkout's Git settings, or the problems that keep them from being derived. */
 export type DerivedGit =
   | { readonly git: GitSettings; readonly problems: readonly [] }
-  | { readonly git: undefined; readonly problems: readonly string[] };
+  | { readonly git: undefined; readonly problems: readonly Problem[] };
 
 /** The GitHub `owner/name` of an SSH, ssh:// or https GitHub URL, else undefined. */
 export function githubRepository(url: string): string | undefined {
@@ -52,51 +54,63 @@ export function gitSync(
   };
 }
 
+/** A problem with the checkout's Git settings. */
+function gitProblem(repo: string, code: string, message: string): { problem: Problem } {
+  return { problem: { code, message, path: repo } };
+}
+
 /** The checkout's only remote, or the problem. */
-function onlyRemote(repo: string): { remote?: string; problem?: string } {
+function onlyRemote(repo: string): { remote?: string; problem?: Problem } {
   const listed = gitSync(repo, ["remote"]);
   if (!listed.ok) {
-    return { problem: `${repo}: Git remotes are unreadable: ${listed.err}` };
+    return gitProblem(repo, "git-remote-unreadable", `Git remotes are unreadable: ${listed.err}`);
   }
   const remotes = listed.out.split("\n").filter((line) => line !== "");
   if (remotes.length !== 1) {
     const found = remotes.length === 0 ? "no Git remote" : `Git remotes ${remotes.join(", ")}`;
-    return { problem: `${repo}: has ${found}; delivery needs exactly one remote` };
+    return gitProblem(repo, "git-remote-count", `has ${found}; delivery needs exactly one remote`);
   }
   const remote = remotes[0] as string;
   return BRANCH_PATTERN.test(remote)
     ? { remote }
-    : { problem: `${repo}: remote ${remote} has an unsupported name` };
+    : gitProblem(repo, "git-remote-name", `remote ${remote} has an unsupported name`);
 }
 
-function remoteHead(repo: string, remote: string): { main?: string; problem?: string } {
+function remoteHead(repo: string, remote: string): { main?: string; problem?: Problem } {
   const head = gitSync(repo, ["symbolic-ref", "--quiet", "--short", `refs/remotes/${remote}/HEAD`]);
   const prefix = `${remote}/`;
   const name = head.out.trim();
   if (!head.ok || !name.startsWith(prefix)) {
-    return {
-      problem: `${repo}: remote ${remote} has no HEAD; run git remote set-head ${remote} --auto`,
-    };
+    return gitProblem(
+      repo,
+      "git-remote-head-missing",
+      `remote ${remote} has no HEAD; run git remote set-head ${remote} --auto`,
+    );
   }
   const main = name.slice(prefix.length);
   return BRANCH_PATTERN.test(main)
     ? { main }
-    : { problem: `${repo}: remote ${remote} HEAD names the unsupported branch ${main}` };
+    : gitProblem(
+        repo,
+        "git-remote-head-branch",
+        `remote ${remote} HEAD names the unsupported branch ${main}`,
+      );
 }
 
 /**
  * The repository the remote's configured URL names. The configured URL is read before any
  * `insteadOf` rewrite, and never printed: it can hold credentials.
  */
-function remoteGithub(repo: string, remote: string): { github?: string; problem?: string } {
+function remoteGithub(repo: string, remote: string): { github?: string; problem?: Problem } {
   const url = gitSync(repo, ["config", "--get", `remote.${remote}.url`]);
   const github = url.ok ? githubRepository(url.out.trim()) : undefined;
   return github === undefined
-    ? {
-        problem:
-          `${repo}: remote ${remote} URL is not a GitHub repository; use ` +
-          "git@github.com:OWNER/NAME, ssh://git@github.com/OWNER/NAME or https://github.com/OWNER/NAME",
-      }
+    ? gitProblem(
+        repo,
+        "git-remote-url",
+        `remote ${remote} URL is not a GitHub repository; use git@github.com:OWNER/NAME, ` +
+          "ssh://git@github.com/OWNER/NAME or https://github.com/OWNER/NAME",
+      )
     : { github };
 }
 
@@ -104,7 +118,7 @@ function remoteGithub(repo: string, remote: string): { github?: string; problem?
 export function checkoutGit(repo: string): DerivedGit {
   const { problem, remote } = onlyRemote(repo);
   if (remote === undefined) {
-    return { git: undefined, problems: [problem ?? `${repo}: has no Git remote`] };
+    return { git: undefined, problems: problem === undefined ? [] : [problem] };
   }
   const head = remoteHead(repo, remote);
   const url = remoteGithub(repo, remote);

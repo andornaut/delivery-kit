@@ -5,6 +5,7 @@ import { dirname } from "node:path";
 
 import { sleepMs } from "../lib/clock.ts";
 import { ensureDir } from "../lib/files.ts";
+import { type Problem, problemText } from "../lib/problems.ts";
 import type { BusPaths } from "../state/paths.ts";
 
 /** Default `runner stop --timeout`, in seconds. */
@@ -17,12 +18,12 @@ const POLL_MS = 1000;
 
 /** The summary each status poll needs: the root runner's locks and identity, and every app's idleness. */
 export interface RunnerStatus {
-  readonly runner_lock_held: boolean;
-  readonly loop_lock_held: boolean;
-  readonly identity_status: string;
+  readonly runnerLockHeld: boolean;
+  readonly loopLockHeld: boolean;
+  readonly identityStatus: string;
   readonly identity: Record<string, unknown> | null;
   readonly idle: boolean;
-  readonly deployment_receipt_blockers: readonly string[];
+  readonly deploymentReceiptBlockers: readonly Problem[];
 }
 
 export interface Lifecycle {
@@ -55,7 +56,7 @@ export interface Target {
 }
 
 function running(report: RunnerStatus): boolean {
-  return report.runner_lock_held || report.loop_lock_held;
+  return report.runnerLockHeld || report.loopLockHeld;
 }
 
 /** The PID runner.json records, or null when it is absent or unreadable. */
@@ -72,10 +73,10 @@ function recordedPid(paths: BusPaths): number | null {
 
 /**
  * Whether `pid` still holds the runner identity: runner.lock is held with the token
- * runner.json records (identity_status `current`), and that identity names `pid`.
+ * runner.json records (identityStatus `current`), and that identity names `pid`.
  */
 function holdsIdentity(report: RunnerStatus, pid: number): boolean {
-  return report.identity_status === "current" && report.identity?.pid === pid;
+  return report.identityStatus === "current" && report.identity?.pid === pid;
 }
 
 interface StopResult {
@@ -84,7 +85,9 @@ interface StopResult {
   readonly method: "signal" | "none";
   readonly stopped: boolean;
   readonly locksFree: boolean;
-  readonly deployment_receipt_blockers?: readonly string[];
+  /** The unreadable or invalid deployment receipts that refused the stop. */
+  readonly problems: readonly Problem[];
+  readonly warnings: readonly Problem[];
 }
 
 /** Poll until both locks are free or the deadline passes; whether they are free. */
@@ -113,17 +116,21 @@ export async function stopRunner(
   timeoutSeconds: number = STOP_TIMEOUT_SECONDS,
 ): Promise<StopResult> {
   const { paths } = target;
-  const result = (fields: Omit<StopResult, "schema">): StopResult => ({ schema: 1, ...fields });
+  const result = (
+    fields: Omit<StopResult, "problems" | "schema" | "warnings"> & {
+      readonly problems?: readonly Problem[];
+    },
+  ): StopResult => ({ problems: [], schema: 1, warnings: [], ...fields });
   const deadline = lifecycle.now() + timeoutSeconds * 1000;
   let report = lifecycle.status();
   for (;;) {
-    const blockers = report.deployment_receipt_blockers;
+    const blockers = report.deploymentReceiptBlockers;
     if (blockers.length > 0) {
       return result({
-        deployment_receipt_blockers: blockers,
         locksFree: !running(report),
         method: "none",
         pid: running(report) ? recordedPid(paths) : null,
+        problems: blockers,
         stopped: false,
       });
     }
@@ -168,8 +175,8 @@ export class StartRefused extends Error {
   /** True when the root runner is already running. */
   readonly running: boolean;
   /** The root check problems that refused startup, if any. */
-  readonly problems: readonly string[];
-  constructor(message: string, running = false, problems: readonly string[] = []) {
+  readonly problems: readonly Problem[];
+  constructor(message: string, running = false, problems: readonly Problem[] = []) {
     super(message);
     this.running = running;
     this.problems = problems;
@@ -185,7 +192,7 @@ export async function startRunner(
   lifecycle: Lifecycle,
   target: Target & {
     /** The root check: the problems `check` reports for every app and the root. */
-    readonly check: () => readonly string[];
+    readonly check: () => readonly Problem[];
     readonly spawn: Omit<SpawnSpec, "output">;
   },
 ): Promise<StartResult> {
@@ -194,9 +201,11 @@ export async function startRunner(
   if (running(report)) {
     throw new StartRefused("the root runner is already running; nothing started", true);
   }
-  const blockers = report.deployment_receipt_blockers;
+  const blockers = report.deploymentReceiptBlockers;
   if (blockers.length > 0) {
-    throw new StartRefused(`cannot verify deployment receipts; ${blockers.join("; ")}`);
+    throw new StartRefused(
+      `cannot verify deployment receipts; ${blockers.map(problemText).join("; ")}`,
+    );
   }
   const problems = target.check();
   if (problems.length > 0) {
@@ -211,8 +220,8 @@ export async function startRunner(
     const report = lifecycle.status();
     const pid = recordedPid(paths);
     const up =
-      report.runner_lock_held &&
-      report.loop_lock_held &&
+      report.runnerLockHeld &&
+      report.loopLockHeld &&
       pid !== null &&
       holdsIdentity(report, pid) &&
       child.pid === pid;

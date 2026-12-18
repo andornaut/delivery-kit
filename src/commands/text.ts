@@ -30,6 +30,15 @@ function item(indent: string, label: string, text: unknown): string {
   return `${indent}${label}: ${word(text).replaceAll("\n", `\n${indent}  `)}`;
 }
 
+/** A problem object as its subject, path and message. */
+function problem(value: unknown): string {
+  const { message, path, subject } = fields(value);
+  return [subject, path, message]
+    .filter((part) => typeof part === "string")
+    .map((part) => word(part))
+    .join(": ");
+}
+
 function loadLimit(limit: unknown, source: unknown): string {
   return typeof limit === "number" ? `load limit ${limit} (${word(source)})` : "load limit unknown";
 }
@@ -38,21 +47,21 @@ function statusText(report: Fields): string[] {
   const runner = fields(report.runner);
   const lines = [`runner: ${word(runner.status)}, ${runner.idle === true ? "idle" : "busy"}`];
   for (const app of list(report.apps).map(fields)) {
-    const control = fields(app.control);
+    const desired = fields(fields(app.control).desired);
     lines.push(
-      `${word(app.appId)}: ${word(app.status)}, delivery ${word(control.desired_state)}, ` +
-        `${app.idle === true ? "idle" : "busy"}, ${loadLimit(app.load_limit, app.load_limit_source)}`,
+      `${word(app.appId)}: ${word(app.status)}, delivery ${word(desired.state)}, ` +
+        `${app.idle === true ? "idle" : "busy"}, ${loadLimit(app.loadLimit, app.loadLimitSource)}`,
     );
     const delivery = fields(app.delivery);
-    if (typeof delivery.push_sha === "string") {
+    if (typeof delivery.pushSha === "string") {
       lines.push(
-        `  last push ${delivery.push_sha.slice(0, 12)}: CI ${word(delivery.ci)}, ` +
+        `  last push ${delivery.pushSha.slice(0, 12)}: CI ${word(delivery.ci)}, ` +
           `deployment ${word(delivery.deployment, "none")}`,
       );
     }
     lines.push(
-      ...list(app.idle_blockers).map((blocker) => item("  ", "blocker", blocker)),
-      ...list(app.problems).map((problem) => item("  ", "problem", problem)),
+      ...list(app.idleBlockers).map((blocker) => item("  ", "blocker", blocker)),
+      ...list(app.problems).map((found) => item("  ", "problem", problem(found))),
     );
   }
   return lines;
@@ -63,13 +72,13 @@ function checkText(result: Fields): string[] {
   const total =
     list(result.problems).length + apps.reduce((sum, app) => sum + list(app.problems).length, 0);
   const lines = [`check: ${result.ok === true ? "ok" : count(total, "problem")}`];
-  lines.push(...list(result.problems).map((problem) => item("", "problem", problem)));
+  lines.push(...list(result.problems).map((found) => item("", "problem", problem(found))));
   for (const app of apps) {
     const problems = list(app.problems);
     const outcome = problems.length === 0 ? "ok" : count(problems.length, "problem");
     lines.push(
       `${word(app.appId)}: ${outcome}, ${loadLimit(app.loadLimit, app.loadLimitSource)}`,
-      ...problems.map((problem) => item("  ", "problem", problem)),
+      ...problems.map((found) => item("  ", "problem", problem(found))),
     );
   }
   return lines;
@@ -79,7 +88,7 @@ function stopText(result: Fields): string[] {
   return [
     `${result.stopped === true ? "stopped" : "not stopped"}, method ${word(result.method)}, ` +
       `pid ${word(result.pid, "none")}, locks ${result.locksFree === true ? "free" : "held"}`,
-    ...list(result.deployment_receipt_blockers).map((blocker) => item("", "blocker", blocker)),
+    ...list(result.problems).map((found) => item("", "problem", problem(found))),
   ];
 }
 

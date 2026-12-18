@@ -81,7 +81,10 @@ suite("runner lifecycle", () => {
 
         const again = await cli(ws, ["runner", "start"]);
         expect([again.code, again.stdout]).toEqual([EXIT_REFUSED, ""]);
-        expect(again.stderr).toContain("already running; nothing started");
+        expect(JSON.parse(again.stderr)).toEqual({
+          error: "runner-active",
+          reason: "the root runner is already running; nothing started",
+        });
         expect(rootRecord(ws, "runner.json").pid).toBe(pid);
 
         // Let the runner.started messages drain before stopping.
@@ -90,14 +93,16 @@ suite("runner lifecycle", () => {
         while ((!sent() || ws.list("outbox").length > 0) && Date.now() < drained) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        const stopped = await cli(ws, ["runner", "stop", "--timeout", "120"]);
+        const stopped = await cli(ws, ["runner", "stop", "--timeout", "120s"]);
         expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
         expect(JSON.parse(stopped.stdout)).toEqual({
           locksFree: true,
           method: "signal",
           pid,
+          problems: [],
           schema: 1,
           stopped: true,
+          warnings: [],
         });
         stoppedCleanly = true;
         // The app runner ran in the root runner's process with its own identity in its bus.
@@ -111,14 +116,14 @@ suite("runner lifecycle", () => {
           runner: Record<string, unknown>;
         };
         const status = report.apps[0]!;
-        expect([status.runner_lock_held, status.loop_lock_held]).toEqual([false, false]);
+        expect([status.runnerLockHeld, status.loopLockHeld]).toEqual([false, false]);
         expect(report.runner).toMatchObject({
-          loop_lock_held: false,
-          runner_lock_held: false,
+          loopLockHeld: false,
+          runnerLockHeld: false,
           status: "not running",
         });
         // Neither command touches desired delivery control; the runner enables a missing record.
-        expect((status.control as Record<string, unknown>).desired_state).toBe(desiredState);
+        expect(status.control).toMatchObject({ desired: { state: desiredState } });
 
         const idle = await cli(ws, ["runner", "stop"]);
         expect(idle.code).toBe(0);

@@ -40,8 +40,8 @@ describe("recent delivery", () => {
     expect(deliverySummary(bus)).toEqual({
       ci: "timeout",
       deployment: "skipped",
-      last_deployed_sha: previous,
-      push_sha: current,
+      lastDeployedSha: previous,
+      pushSha: current,
     });
   });
 
@@ -63,8 +63,8 @@ describe("recent delivery", () => {
     expect(deliverySummary(bus)).toEqual({
       ci: null,
       deployment: "failure",
-      last_deployed_sha: previous,
-      push_sha: current,
+      lastDeployedSha: previous,
+      pushSha: current,
     });
   });
 });
@@ -104,16 +104,16 @@ describe("status report", () => {
     beginDeliveryActivity(test.store, test.token, { id: "batch", sha, state: "checking" });
     const report = statusReport(test.bus);
     expect(report).toMatchObject({
-      control: { observed: { sha, state: "checking" }, observed_status: "current" },
+      control: { observed: { sha, state: "checking" }, observedStatus: "current" },
       identity: { pid: 42 },
     });
     expect(JSON.stringify(report)).not.toContain(test.token);
     test.loop.release();
     expect(statusReport(test.bus)).toMatchObject({
-      control: { mismatch: null, observed_status: "unattested" },
-      identity_status: "current",
-      loop_lock_held: false,
-      runner_lock_held: true,
+      control: { mismatch: null, observedStatus: "unattested" },
+      identityStatus: "current",
+      loopLockHeld: false,
+      runnerLockHeld: true,
     });
     const loop = holdLock(test.bus.loopLock);
     try {
@@ -125,7 +125,7 @@ describe("status report", () => {
         toolRoot: "/t",
         version: "2.1.0",
       });
-      expect(statusReport(test.bus)).toMatchObject({ control: { observed_status: "stale" } });
+      expect(statusReport(test.bus)).toMatchObject({ control: { observedStatus: "stale" } });
     } finally {
       loop.release();
       test.lock.release();
@@ -137,12 +137,12 @@ describe("status report", () => {
     setObservedDelivery(test.store, test.token, { sha: null, state: "stopped" });
     test.lock.release();
     expect(statusReport(test.bus)).toMatchObject({
-      control: { mismatch: true, observed_status: "current" },
-      identity_status: "stale",
+      control: { mismatch: true, observedStatus: "current" },
+      identityStatus: "stale",
       idle: true,
     });
     writeFileSync(test.bus.runnerLock, "different-token\n");
-    expect(statusReport(test.bus)).toMatchObject({ control: { observed_status: "unattested" } });
+    expect(statusReport(test.bus)).toMatchObject({ control: { observedStatus: "unattested" } });
   });
 
   it("attests the current runner by its lock token and goes stale when it stops", () => {
@@ -159,14 +159,14 @@ describe("status report", () => {
     // The holder is another open file description of the same process, so the probe sees it.
     const running = statusReport(bus);
     expect(running).toMatchObject({
-      config_status: "unknown",
-      identity_status: "current",
-      runner_lock_held: true,
+      configStatus: "unknown",
+      identityStatus: "current",
+      runnerLockHeld: true,
       status: "running",
     });
     expect(running.identity).toEqual({ pid: 42 });
     lock.release();
-    expect(statusReport(bus).identity_status).toBe("stale");
+    expect(statusReport(bus).identityStatus).toBe("stale");
   });
 
   it("reports a current root runner's --notify addresses", () => {
@@ -182,11 +182,11 @@ describe("status report", () => {
       version: "16.0.0",
     });
     expect(runnerReport(bus, undefined)).toMatchObject({
-      identity_status: "current",
+      identityStatus: "current",
       notify: ["games-workspace", "ada/tech"],
     });
     lock.release();
-    expect(runnerReport(bus, undefined)).toMatchObject({ identity_status: "stale", notify: null });
+    expect(runnerReport(bus, undefined)).toMatchObject({ identityStatus: "stale", notify: null });
   });
 
   it("reports whether the configuration on disk is the one the runner loaded", () => {
@@ -202,11 +202,11 @@ describe("status report", () => {
       toolRoot: "/t",
       version: "2.0.3",
     });
-    expect(statusReport(bus).config_status).toBe("loaded");
+    expect(statusReport(bus).configStatus).toBe("loaded");
     writeFileSync(config, '{"gate":{"image":"archie-check"}}\n');
-    expect(statusReport(bus).config_status).toBe("changed");
+    expect(statusReport(bus).configStatus).toBe("changed");
     lock.release();
-    expect(statusReport(bus).config_status).toBeNull();
+    expect(statusReport(bus).configStatus).toBeNull();
   });
 
   it("lists idle blockers", () => {
@@ -229,7 +229,7 @@ describe("status report", () => {
     writeFileSync(join(bus.gateFailedDir, "c".repeat(40)), "failed\n");
     expect(statusReport(bus)).toMatchObject({
       idle: false,
-      idle_blockers: [
+      idleBlockers: [
         "active_delivery",
         "deploy_retry_pending",
         `ci_watch:${"b".repeat(40)}`,
@@ -237,22 +237,22 @@ describe("status report", () => {
         "request_pending:r1",
         "request_unreadable:r2",
       ],
-      gate_failed: ["c".repeat(40)],
+      gateFailed: ["c".repeat(40)],
     });
     // The report has exactly these fields: no events, reporter or Coordination Kit fields.
     expect(Object.keys(statusReport(bus)).sort()).toEqual([
-      "config_status",
+      "configStatus",
       "control",
-      "deployment_receipt_blockers",
-      "gate_failed",
+      "deploymentReceiptBlockers",
+      "gateFailed",
       "identity",
-      "identity_status",
+      "identityStatus",
       "idle",
-      "idle_blockers",
-      "loop_lock_held",
-      "outbox_parked",
-      "outbox_pending",
-      "runner_lock_held",
+      "idleBlockers",
+      "loopLockHeld",
+      "outboxParked",
+      "outboxPending",
+      "runnerLockHeld",
       "status",
     ]);
   });
@@ -260,8 +260,8 @@ describe("status report", () => {
   it("reports pending and parked messages without letting them block drain", () => {
     const bus = paths();
     expect(statusReport(bus)).toMatchObject({
-      outbox_parked: 0,
-      outbox_pending: 0,
+      outboxParked: 0,
+      outboxPending: 0,
     });
     const id = eventId("fixture", "push", "a".repeat(40));
     enqueueMessage(bus, messageKey(id, "fixture"), "{}\n");
@@ -276,15 +276,15 @@ describe("status report", () => {
     writeFileSync(join(bus.outboxDir, "unrelated.txt"), "");
     expect(statusReport(bus)).toMatchObject({
       idle: true,
-      outbox_parked: 1,
-      outbox_pending: 2,
+      outboxParked: 1,
+      outboxPending: 2,
     });
     if (process.getuid?.() !== 0) {
       chmodSync(bus.outboxParkedDir, 0o000);
       try {
         expect(statusReport(bus)).toMatchObject({
-          outbox_parked: null,
-          outbox_pending: 2,
+          outboxParked: null,
+          outboxPending: 2,
         });
       } finally {
         chmodSync(bus.outboxParkedDir, 0o755);
@@ -292,8 +292,8 @@ describe("status report", () => {
       chmodSync(bus.outboxDir, 0o000);
       try {
         expect(statusReport(bus)).toMatchObject({
-          outbox_parked: null,
-          outbox_pending: null,
+          outboxParked: null,
+          outboxPending: null,
         });
       } finally {
         chmodSync(bus.outboxDir, 0o755);
@@ -308,9 +308,9 @@ describe("status report", () => {
     writeFileSync(bus.runnerJson, "{not json");
     expect(statusReport(bus)).toMatchObject({
       identity: null,
-      identity_status: "unreadable",
+      identityStatus: "unreadable",
       idle: false,
-      idle_blockers: ["identity_unreadable", "ci_dir_unreadable"],
+      idleBlockers: ["identity_unreadable", "ci_dir_unreadable"],
     });
   });
 
@@ -328,7 +328,7 @@ describe("status report", () => {
       holder.stdout.once("data", resolve);
     });
     try {
-      expect(statusReport(bus)).toMatchObject({ runner_lock_held: true, status: "running" });
+      expect(statusReport(bus)).toMatchObject({ runnerLockHeld: true, status: "running" });
     } finally {
       holder.kill("SIGKILL");
     }
@@ -384,44 +384,43 @@ describe("controlReport", () => {
 
   it("reports invalid control as requiring repair and missing control as created on claim", () => {
     expect(controlReport(live, "missing")).toMatchObject({
-      desired_status: "missing",
-      migration_required: false,
-      mismatch_reason: "control_missing",
-      observed_status: "unattested",
+      desired: null,
+      mismatchReason: "control_missing",
+      observedStatus: "unattested",
     });
-    expect(controlReport(stopped, "missing").observed_status).toBe("missing");
+    expect(controlReport(stopped, "missing").observedStatus).toBe("missing");
     expect(controlReport(live, "invalid")).toMatchObject({
-      desired_status: "invalid",
-      mismatch_reason: "control_invalid",
-      observed_status: "invalid",
+      desired: null,
+      mismatchReason: "control_invalid",
+      observedStatus: "invalid",
     });
   });
 
   it("attests an observation by the running runner's token", () => {
     expect(controlReport(live, control({ runnerToken: "t-1", state: "idle" }))).toMatchObject({
-      desired_state: "enabled",
+      desired: { state: "enabled" },
       mismatch: false,
-      mismatch_reason: null,
-      observed_status: "current",
+      mismatchReason: null,
+      observedStatus: "current",
     });
-    expect(
-      controlReport(live, control({ runnerToken: "t-0", state: "idle" })).observed_status,
-    ).toBe("stale");
+    expect(controlReport(live, control({ runnerToken: "t-0", state: "idle" })).observedStatus).toBe(
+      "stale",
+    );
     expect(controlReport(live, control(null))).toMatchObject({
-      mismatch_reason: "observation_unattested",
-      observed_status: "unattested",
+      mismatchReason: "observation_unattested",
+      observedStatus: "unattested",
     });
-    expect(controlReport(stopped, control(null)).observed_status).toBe("missing");
+    expect(controlReport(stopped, control(null)).observedStatus).toBe("missing");
   });
 
   it("proves a stopped observation after shutdown only with the lock's retained token", () => {
     const record = control({ runnerToken: "t-1", state: "stopped" });
     expect(controlReport(stopped, record)).toMatchObject({
       mismatch: true,
-      mismatch_reason: "desired_enabled_observed_stopped",
-      observed_status: "current",
+      mismatchReason: "desired_enabled_observed_stopped",
+      observedStatus: "current",
     });
-    expect(controlReport({ ...stopped, lockToken: "t-9" }, record).observed_status).toBe(
+    expect(controlReport({ ...stopped, lockToken: "t-9" }, record).observedStatus).toBe(
       "unattested",
     );
   });

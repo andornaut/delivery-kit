@@ -88,11 +88,13 @@ suite("apps", () => {
           loadLimit: 24,
           loadLimitSource: "configured",
           problems: [],
+          warnings: [],
         },
       ],
       ok: true,
       problems: [],
       schema: 1,
+      warnings: [],
     });
     const missing = await cli(ws, ["pause"]);
     expect(missing).toMatchObject({ code: 2, stdout: "" });
@@ -140,7 +142,7 @@ suite("apps", () => {
         ) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        const stop = await cli(ws, ["runner", "stop", "--timeout", "120"]);
+        const stop = await cli(ws, ["runner", "stop", "--timeout", "2m"]);
         expect(stop.code, stop.stdout + stop.stderr).toBe(0);
         stopped = true;
       } finally {
@@ -187,7 +189,7 @@ suite("apps", () => {
           { appId: "second", problems: [] },
         ],
         ok: false,
-        problems: [shared],
+        problems: [{ code: "schedule-shared", message: shared }],
       });
 
       writeJson(join(second, "delivery-kit.json"), { schema: 1 });
@@ -204,10 +206,19 @@ suite("apps", () => {
           apps: Record<string, unknown>[];
           runner: Record<string, unknown>;
         };
-        expect(root).toMatchObject({ runner_lock_held: true, state: ws.rootState });
+        expect(root).toMatchObject({ runnerLockHeld: true, state: ws.rootState });
         expect(apps).toMatchObject([
-          { appId: ws.app, problems: [], runner_lock_held: true },
-          { appId: "second", problems: [expect.stringContaining("delivery-kit.json is invalid")] },
+          { appId: ws.app, problems: [], runnerLockHeld: true },
+          {
+            appId: "second",
+            problems: expect.arrayContaining([
+              {
+                code: "config-invalid",
+                message: "/cron: is required",
+                path: join(second, "delivery-kit.json"),
+              },
+            ]),
+          },
         ]);
       } finally {
         await runner.stop();

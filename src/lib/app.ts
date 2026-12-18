@@ -7,7 +7,15 @@ import { join } from "node:path";
 
 import { checkoutGit } from "./checkout.ts";
 import { CoordinationRefusal, type ListedApp, type RoleListing } from "./coordination.ts";
-import { APP_ID, loadProjectConfig, type ProjectConfig } from "./project-config.ts";
+import { type Problem, problemText } from "./problems.ts";
+import {
+  APP_ID,
+  loadProjectConfig,
+  type ProjectConfig,
+  type ProjectSettings,
+} from "./project-config.ts";
+import { ValidationError } from "./validate.ts";
+import { errorMessage } from "./values.ts";
 
 export const CONFIG_FILE = "delivery-kit.json";
 
@@ -73,16 +81,18 @@ export function deliveryApps(listing: RoleListing): AppLocation[] {
 }
 
 /**
- * The named app. An unlisted app (`unknown-app`) and one without a path (`app-path-missing`)
+ * The named app. An unlisted app (`app-unknown`) and one without a path (`app-path-missing`)
  * throw a CoordinationRefusal; a checkout without delivery-kit.json throws an Error.
  */
 export function namedApp(listing: RoleListing, app: string): AppLocation {
   const entry = listing.apps.find((listed) => listed.app === app);
   if (entry === undefined) {
-    throw new CoordinationRefusal("unknown-app", `unknown app: ${app}`);
+    const reason = "Coordination Kit does not list the app";
+    throw new CoordinationRefusal("app-unknown", `unknown app: ${app}`, reason);
   }
   if (entry.path === null) {
-    throw new CoordinationRefusal("app-path-missing", `app ${app} has no path`);
+    const reason = "Coordination Kit lists the app without a path";
+    throw new CoordinationRefusal("app-path-missing", `app ${app} has no path`, reason);
   }
   const found = location(listing, entry, entry.path);
   if (!exists(found.config)) {
@@ -91,22 +101,53 @@ export function namedApp(listing: RoleListing, app: string): AppLocation {
   return found;
 }
 
-/** The problem when other listed apps share the app's path, else undefined. */
-export function sharedPathProblem(location: AppLocation): string | undefined {
-  if (location.sharedWith.length === 0) {
-    return undefined;
+/** The problems with an app's delivery-kit.json, one per validation issue. */
+function configProblems(path: string, error: unknown): Problem[] {
+  return error instanceof ValidationError
+    ? error.issues.map((message) => ({ code: "config-invalid", message, path }))
+    : [{ code: "config-unreadable", message: errorMessage(error), path }];
+}
+
+/**
+ * An app's delivery-kit.json settings, undefined when the file does not load, and its
+ * configuration as loaded, undefined with any problem, with every problem: the file, other listed
+ * apps sharing its path and the checkout's Git settings.
+ */
+export function appProblems(
+  cpuCount: number,
+  location: AppLocation,
+): {
+  readonly config: ProjectConfig | undefined;
+  readonly problems: Problem[];
+  readonly settings: ProjectSettings | undefined;
+} {
+  let settings: ProjectSettings | undefined;
+  const problems: Problem[] = [];
+  try {
+    settings = loadProjectConfig(cpuCount, location.config);
+  } catch (error) {
+    problems.push(...configProblems(location.config, error));
   }
-  const ids = [location.id, ...location.sharedWith].sort().join(", ");
-  return (
-    `${location.repo} is the path of Coordination Kit apps ${ids}; each app path holds at most ` +
-    "one app"
-  );
+  if (location.sharedWith.length > 0) {
+    const ids = [location.id, ...location.sharedWith].sort().join(", ");
+    problems.push({
+      code: "app-path-shared",
+      message: `is the path of Coordination Kit apps ${ids}; each app path holds at most one app`,
+      path: location.repo,
+    });
+  }
+  const derived = checkoutGit(location.repo);
+  problems.push(...derived.problems);
+  const config =
+    settings === undefined || derived.git === undefined || problems.length > 0
+      ? undefined
+      : { ...settings, git: derived.git };
+  return { config, problems, settings };
 }
 
 /**
  * Load the app's delivery-kit.json, with an omitted loadLimit derived from `cpuCount`, and derive
- * its checkout's Git settings; throws when the file is invalid, when other listed apps share its
- * path, or when the Git settings cannot be derived.
+ * its checkout's Git settings; throws with every problem when any is found.
  */
 export function loadApp(
   cpuCount: number,
@@ -115,14 +156,9 @@ export function loadApp(
   readonly app: DeliveryApp;
   readonly config: ProjectConfig;
 } {
-  const settings = loadProjectConfig(cpuCount, location.config);
-  const shared = sharedPathProblem(location);
-  if (shared !== undefined) {
-    throw new Error(shared);
-  }
-  const derived = checkoutGit(location.repo);
-  if (derived.git === undefined) {
-    throw new Error(derived.problems.join("; "));
+  const { config, problems } = appProblems(cpuCount, location);
+  if (config === undefined) {
+    throw new Error(problems.map(problemText).join("; "));
   }
   return {
     app: {
@@ -132,6 +168,6 @@ export function loadApp(
       name: location.name,
       repo: location.repo,
     },
-    config: { ...settings, git: derived.git },
+    config,
   };
 }

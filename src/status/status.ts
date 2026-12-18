@@ -4,6 +4,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { errnoCode, fileSha256, readText, readTrimmed } from "../lib/files.ts";
+import type { Problem } from "../lib/problems.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
 import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/control.ts";
 import { deploymentReceipts } from "../state/deployment-receipts.ts";
@@ -42,9 +43,9 @@ function configStatus(identity: Record<string, unknown>): "changed" | "loaded" |
 }
 
 interface StatusReport {
-  readonly deployment_receipt_blockers: readonly string[];
+  readonly deploymentReceiptBlockers: readonly Problem[];
   readonly idle: boolean;
-  readonly idle_blockers: string[];
+  readonly idleBlockers: string[];
   readonly [key: string]: unknown;
 }
 
@@ -58,14 +59,11 @@ type MismatchReason =
 
 interface ControlReport {
   readonly desired: ControlRecord["desired"] | null;
-  readonly desired_state: "enabled" | "paused" | "unknown";
-  readonly desired_status: "valid" | "missing" | "invalid";
   readonly draining: boolean;
-  readonly migration_required: boolean;
   readonly mismatch: boolean | null;
-  readonly mismatch_reason: MismatchReason | null;
+  readonly mismatchReason: MismatchReason | null;
   readonly observed: Omit<NonNullable<ControlRecord["observed"]>, "runnerToken"> | null;
-  readonly observed_status: "current" | "stale" | "unattested" | "missing" | "invalid";
+  readonly observedStatus: "current" | "stale" | "unattested" | "missing" | "invalid";
 }
 
 type IdentityStatus = "absent" | "current" | "stale" | "unattested" | "unreadable";
@@ -129,14 +127,11 @@ export function controlReport(
     const missing = control === "missing";
     return {
       desired: null,
-      desired_state: "unknown",
-      desired_status: missing ? "missing" : "invalid",
       draining: false,
-      migration_required: !missing,
       mismatch: null,
-      mismatch_reason: missing ? "control_missing" : "control_invalid",
+      mismatchReason: missing ? "control_missing" : "control_invalid",
       observed: null,
-      observed_status: missing ? (running ? "unattested" : "missing") : "invalid",
+      observedStatus: missing ? (running ? "unattested" : "missing") : "invalid",
     };
   }
   const { desired, observed } = control;
@@ -147,9 +142,6 @@ export function controlReport(
       state: desired.state,
       updatedAt: desired.updatedAt,
     },
-    desired_state: desired.state,
-    desired_status: "valid",
-    migration_required: false,
     observed:
       observed === null
         ? null
@@ -160,8 +152,8 @@ export function controlReport(
       ...common,
       draining: false,
       mismatch: null,
-      mismatch_reason: running ? "observation_unattested" : "observation_missing",
-      observed_status: running ? "unattested" : "missing",
+      mismatchReason: running ? "observation_unattested" : "observation_missing",
+      observedStatus: running ? "unattested" : "missing",
     };
   }
   const token = identity?.token;
@@ -176,8 +168,8 @@ export function controlReport(
       ...common,
       draining: false,
       mismatch: null,
-      mismatch_reason: "observation_unattested",
-      observed_status:
+      mismatchReason: "observation_unattested",
+      observedStatus:
         running && loopHeld && status === "current" && !matches ? "stale" : "unattested",
     };
   }
@@ -190,8 +182,8 @@ export function controlReport(
     ...common,
     draining: desired.state === "paused" && active,
     mismatch,
-    mismatch_reason: mismatch ? "desired_enabled_observed_stopped" : null,
-    observed_status: "current",
+    mismatchReason: mismatch ? "desired_enabled_observed_stopped" : null,
+    observedStatus: "current",
   };
 }
 
@@ -204,11 +196,11 @@ export function runnerReport(
   toolRoot: string | undefined,
 ): {
   readonly identity: { readonly pid: number | null } | null;
-  readonly identity_status: IdentityStatus;
-  readonly loop_lock_held: boolean;
+  readonly identityStatus: IdentityStatus;
+  readonly loopLockHeld: boolean;
   readonly notify: readonly string[] | null;
   readonly provenance: ProvenanceReport;
-  readonly runner_lock_held: boolean;
+  readonly runnerLockHeld: boolean;
   readonly status: "not running" | "running";
 } {
   const running = lockHeld(paths.runnerLock);
@@ -219,11 +211,11 @@ export function runnerReport(
   return {
     identity:
       identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null },
-    identity_status: status,
-    loop_lock_held: loopHeld,
+    identityStatus: status,
+    loopLockHeld: loopHeld,
     notify: status === "current" && identity !== null ? recordedNotify(identity) : null,
     provenance: provenanceReport(toolRoot, { identity, identityStatus: status, loopHeld }),
-    runner_lock_held: running,
+    runnerLockHeld: running,
     status: running ? "running" : "not running",
   };
 }
@@ -288,22 +280,22 @@ export function statusReport(paths: BusPaths): StatusReport {
   const config = status === "current" && identity !== null ? configStatus(identity) : null;
   const loopHeld = lockHeld(paths.loopLock);
   return {
-    config_status: config,
+    configStatus: config,
     control: controlReport(
       { identity, identityStatus: status, lockToken, loopHeld, running },
       readControl(paths),
     ),
-    deployment_receipt_blockers: deployment.blockers,
-    gate_failed: gateFailed ?? [],
+    deploymentReceiptBlockers: deployment.problems,
+    gateFailed: gateFailed ?? [],
     identity:
       identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null },
-    identity_status: status,
+    identityStatus: status,
     idle: blockers.length === 0,
-    idle_blockers: blockers,
-    loop_lock_held: loopHeld,
-    outbox_parked: parkedCount(paths),
-    outbox_pending: pendingCount(paths),
-    runner_lock_held: running,
+    idleBlockers: blockers,
+    loopLockHeld: loopHeld,
+    outboxParked: parkedCount(paths),
+    outboxPending: pendingCount(paths),
+    runnerLockHeld: running,
     status: running ? "running" : "not running",
   };
 }

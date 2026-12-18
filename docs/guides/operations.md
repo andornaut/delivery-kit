@@ -10,14 +10,15 @@ write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`
 `delivery-kit status [APP...]` prints the root runner and each app's report without changing
 anything. Check these fields before an operation:
 
-| Field                                                          | Shows                                                                                                         |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `runner.identity_status`, `runner_lock_held`, `loop_lock_held` | Whether exactly one current root runner holds the root locks                                                  |
-| `apps[].control`                                               | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))  |
-| `apps[].delivery`                                              | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status)) |
-| `apps[].idle`, `idle_blockers`                                 | Whether `stop` can proceed, and what holds it ([App status](../reference/commands.md#app-status))             |
-| `apps[].config_status`                                         | Whether the loaded `delivery-kit.json` still matches the file                                                 |
-| `apps[].outbox_pending`, `outbox_parked`                       | Delivery messages waiting to be sent, and messages Coordination Kit refused                                   |
+| Field                                                     | Shows                                                                                                         |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `runner.identityStatus`, `runnerLockHeld`, `loopLockHeld` | Whether exactly one current root runner holds the root locks                                                  |
+| `apps[].control`                                          | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))  |
+| `apps[].delivery`                                         | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status)) |
+| `apps[].idle`, `idleBlockers`                             | Whether `runner stop` can proceed, and what holds it ([App status](../reference/commands.md#app-status))      |
+| `apps[].problems`                                         | Configuration [problems](../reference/commands.md#problems)                                                   |
+| `apps[].configStatus`                                     | Whether the loaded `delivery-kit.json` still matches the file                                                 |
+| `apps[].outboxPending`, `outboxParked`                    | Delivery messages waiting to be sent, and messages Coordination Kit refused                                   |
 
 ## Pause and resume
 
@@ -48,17 +49,17 @@ Replace the root runner in a quiet window to apply a changed `delivery-kit.json`
 remove an app, or to change the installed release. The runner reads `role list` and each app's
 configuration once, at startup. Each app's bus and control state stay in place.
 
-1. `delivery-kit stop` waits until every app is idle (900 seconds by default), then stops the
-   root runner.
+1. `delivery-kit runner stop` waits until every app is idle (`--timeout 15m` by default), then
+   stops the root runner.
 2. To change the release, change the root's pin and lockfile and run `npm ci`, or repeat the
    [install without npm](getting-started.md#install-without-npm) with the new version. Change
    Coordination Kit in the same step when the release requires another
    [supported range](getting-started.md#prerequisites), and apply any configuration changes its
    release notes list.
-3. `delivery-kit check`, then `delivery-kit start` with the same `--notify` addresses.
-4. Verify with `status` that one root runner holds both root locks (`runner.runner_lock_held`,
-   `runner.loop_lock_held`, `runner.identity_status` `current`), that each app's locks are held
-   and that each app reports `config_status` `loaded`. Then observe the next scheduled delivery.
+3. `delivery-kit check`, then `delivery-kit runner start` with the same `--notify` addresses.
+4. Verify with `status` that one root runner holds both root locks (`runner.runnerLockHeld`,
+   `runner.loopLockHeld`, `runner.identityStatus` `current`), that each app's locks are held
+   and that each app reports `configStatus` `loaded`. Then observe the next scheduled delivery.
 
 ## Respond to a blocked delivery
 

@@ -55,7 +55,8 @@ suite("cli", () => {
     expect(unknown).toEqual({
       code: EXIT_REFUSED,
       signal: null,
-      stderr: '{"app":"unknown","error":"unknown-app"}\n',
+      stderr:
+        '{"app":"unknown","error":"app-unknown","reason":"Coordination Kit does not list the app"}\n',
       stdout: "",
     });
     // check reads the checkout's Git settings and the Coordination Kit app list, nothing remote.

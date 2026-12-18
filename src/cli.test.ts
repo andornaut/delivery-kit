@@ -29,6 +29,7 @@ describe("check", () => {
       loadLimit: 24,
       loadLimitSource: "configured",
       problems: [],
+      warnings: [],
     });
     const result = await run(root, "check");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
@@ -38,6 +39,7 @@ describe("check", () => {
       ok: true,
       problems: [],
       schema: 1,
+      warnings: [],
     });
     expect(JSON.parse((await run(root, "check", APP)).out).apps).toEqual([entry(APP)]);
     expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
@@ -48,10 +50,19 @@ describe("check", () => {
     for (const repo of Object.values(repos)) {
       rmSync(join(repo, "delivery-kit.json"));
     }
-    const problem = `${root} lists no delivery apps: no listed app checkout holds delivery-kit.json`;
+    const message = "lists no delivery apps: no listed app checkout holds delivery-kit.json";
     const result = await run(root, "check");
-    expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${problem}\n` });
-    expect(JSON.parse(result.out)).toEqual({ apps: [], ok: false, problems: [problem], schema: 1 });
+    expect(result).toMatchObject({
+      code: EXIT_INVALID,
+      err: `delivery-kit: ${root}: ${message}\n`,
+    });
+    expect(JSON.parse(result.out)).toEqual({
+      apps: [],
+      ok: false,
+      problems: [{ code: "apps-none", message, path: root }],
+      schema: 1,
+      warnings: [],
+    });
   });
 
   it("reports a scheduled minute of the week two apps share as a root problem", async () => {
@@ -60,9 +71,10 @@ describe("check", () => {
       ...projectConfig(CHIBI),
       cron: "0,30 9 * * 1-5",
     });
-    const problem = `schedule minute Mon 09:00 of the week is used by ${APP}, ${CHIBI} (5 shared minutes of the week)`;
+    const message = `schedule minute Mon 09:00 of the week is used by ${APP}, ${CHIBI} (5 shared minutes of the week)`;
+    const problem = { code: "schedule-shared", message };
     const result = await run(root, "check");
-    expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${problem}\n` });
+    expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${message}\n` });
     expect(JSON.parse(result.out)).toMatchObject({ ok: false, problems: [problem] });
     expect(JSON.parse((await run(root, "check", CHIBI)).out).problems).toEqual([problem]);
   });
@@ -95,7 +107,13 @@ describe("check", () => {
     configure("v12.2.0");
     const refused = await check();
     expect(refused.code).toBe(EXIT_INVALID);
-    expect(refused.err).toContain(`v12.2.0 must match installed source ${source}`);
+    expect(JSON.parse(refused.out).apps[0].problems).toEqual([
+      {
+        code: "workflow-pin-mismatch",
+        message: `Delivery Kit reference v12.2.0 must match installed source ${source}`,
+        path: workflow,
+      },
+    ]);
     configure(source);
     expect((await check()).code).toBe(EXIT_OK);
     expect((await run(root, "check", CHIBI)).err).toContain(
@@ -124,20 +142,28 @@ describe("check", () => {
     const { repos, root } = makeFixture();
     const repo = repos[APP];
     execFileSync("git", ["-C", repo, "remote", "add", "upstream", "https://github.com/o/n.git"]);
-    const several = `${repo}: has Git remotes origin, upstream; delivery needs exactly one remote`;
+    const message = "has Git remotes origin, upstream; delivery needs exactly one remote";
+    const several = { code: "git-remote-count", message, path: repo };
     const result = await run(root, "check", APP);
-    expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${several}\n` });
+    expect(result).toMatchObject({
+      code: EXIT_INVALID,
+      err: `delivery-kit: ${repo}: ${message}\n`,
+    });
     expect(JSON.parse(result.out)).toMatchObject({ apps: [{ appId: APP, problems: [several] }] });
     expect(await run(root, "deliver", APP, "--key", "k")).toEqual({
       code: EXIT_INVALID,
-      err: `delivery-kit: ${several}\n`,
+      err: `delivery-kit: ${repo}: ${message}\n`,
       out: "",
     });
     // pause does not load the configuration, so it still holds deliveries.
     expect((await run(root, "pause", APP, "--reason", "x")).code).toBe(EXIT_OK);
     writeFixtureJson(join(repo, "delivery-kit.json"), { ...projectConfig(APP), schema: 2 });
     expect(JSON.parse((await run(root, "check", APP)).out).apps[0].problems).toEqual([
-      expect.stringContaining("/schema: must be 1"),
+      {
+        code: "config-invalid",
+        message: "/schema: must be 1",
+        path: join(repo, "delivery-kit.json"),
+      },
       several,
     ]);
   });
@@ -199,7 +225,7 @@ describe("app resolution", () => {
       ["pause", APP],
       ["pause", APP, "--reason", " "],
       ["resume", APP, "--reason="],
-      ["runner", "stop", "--timeout", "0"],
+      ["runner", "stop", "--timeout", "15"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       const result = await run(outside, ...argv);
@@ -218,12 +244,12 @@ describe("app resolution", () => {
     installFakeCoordinationKit(root, { [APP]: repos[APP], pathless: null });
     expect(await run(root, "status", "unknown")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"app":"unknown","error":"unknown-app"}\n',
+      err: '{"app":"unknown","error":"app-unknown","reason":"Coordination Kit does not list the app"}\n',
       out: "",
     });
     expect(await run(root, "check", "pathless")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"app":"pathless","error":"app-path-missing"}\n',
+      err: '{"app":"pathless","error":"app-path-missing","reason":"Coordination Kit lists the app without a path"}\n',
       out: "",
     });
     rmSync(join(root, "coordination-kit.json"));
@@ -342,11 +368,11 @@ describe("dispatcher", () => {
       code: EXIT_OK,
       err: "",
       out: [
-        "usage: delivery-kit runner stop [--timeout SECONDS]",
+        "usage: delivery-kit runner stop [--timeout DURATION]",
         "",
         "wait until every app is idle, then stop the root runner",
         "",
-        "The default timeout is 900 seconds.",
+        "The default timeout is 15m.",
         "",
       ].join("\n"),
     });
@@ -365,7 +391,7 @@ describe("dispatcher", () => {
     expect(runner).toMatchObject({ code: EXIT_OK, err: "" });
     expect(runner.out.split("\n").filter((line) => line.startsWith("  runner "))).toEqual([
       "  runner start [--notify ADDRESS]...",
-      "  runner stop [--timeout SECONDS]",
+      "  runner stop [--timeout DURATION]",
       "  runner run [--notify ADDRESS]...",
     ]);
     expect(await invoke("runner", "-h")).toEqual(runner);
@@ -456,7 +482,7 @@ describe("dispatcher", () => {
       "pause APP --reason TEXT",
       "resume APP [--reason TEXT]",
       "runner start [--notify ADDRESS]...",
-      "runner stop [--timeout SECONDS]",
+      "runner stop [--timeout DURATION]",
       "runner run [--notify ADDRESS]...",
     ]) {
       expect(help.out).toContain(`  ${form}\n`);
@@ -525,8 +551,8 @@ describe("status", () => {
     expect(report.runner).toMatchObject({
       idle: true,
       identity: null,
-      loop_lock_held: false,
-      runner_lock_held: false,
+      loopLockHeld: false,
+      runnerLockHeld: false,
       state: join(root, ".delivery-kit"),
       status: "not running",
     });
@@ -554,7 +580,11 @@ describe("status", () => {
     const result = await run(root, "status");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     const [archie, chibi] = JSON.parse(result.out).apps;
-    expect(archie.problems).toEqual([expect.stringContaining("delivery-kit.json is invalid")]);
+    expect(archie.problems).toContainEqual({
+      code: "config-invalid",
+      message: "/cron: is required",
+      path: join(repos[APP], "delivery-kit.json"),
+    });
     expect(chibi.problems).toEqual([]);
   });
 
@@ -594,13 +624,13 @@ describe("several apps", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(root, command, APP, "unknown", "pathless"), command).toEqual({
         code: EXIT_REFUSED,
-        err: '{"app":"unknown","error":"unknown-app"}\n',
+        err: '{"app":"unknown","error":"app-unknown","reason":"Coordination Kit does not list the app"}\n',
         out: "",
       });
       // eslint-disable-next-line no-await-in-loop
       expect(await run(root, command, "pathless", APP), command).toEqual({
         code: EXIT_REFUSED,
-        err: '{"app":"pathless","error":"app-path-missing"}\n',
+        err: '{"app":"pathless","error":"app-path-missing","reason":"Coordination Kit lists the app without a path"}\n',
         out: "",
       });
     }
@@ -624,7 +654,7 @@ describe("several apps", () => {
       cron: "0,30 9 * * 1-5",
     });
     const problems = async (...apps: string[]) =>
-      JSON.parse((await run(root, "check", ...apps)).out).problems as string[];
+      JSON.parse((await run(root, "check", ...apps)).out).problems as unknown[];
     expect(await problems(APP, CHIBI)).toHaveLength(1);
     expect(await problems(CHIBI)).toHaveLength(1);
   });
