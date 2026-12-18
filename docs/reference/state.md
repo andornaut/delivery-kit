@@ -132,6 +132,11 @@ crash leaves it `started`, and the next runner start marks it `interrupted`; it 
 
 A receipt whose name is not its key's SHA-256 is invalid.
 
+<!-- CLEANUP (added 2026-12-17): remove once every Delivery Kit root has started an 18.x runner. -->
+
+On start, the root runner rewrites older records (a control record that names a requester, a
+receipt named by its request ID) into these formats and logs any it cannot rewrite.
+
 ## Repository writes
 
 Apart from gate runs, Delivery Kit writes nothing into an app checkout except Git metadata:
