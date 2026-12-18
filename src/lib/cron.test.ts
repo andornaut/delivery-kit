@@ -76,6 +76,15 @@ describe("cronDay", () => {
     expect(day("30 9 1 * *")).toBe(false);
     expect(day("30 9 */2 * *")).toBe(true);
   });
+
+  it("treats a day field that starts with * as unrestricted, as Vixie cron does", () => {
+    // Every day of month and Sunday: only Sundays, not every day.
+    expect(day("30 9 */1 * 0")).toBe(false);
+    expect(day("30 9 1 * */1")).toBe(false);
+    // Odd days of month and Monday: Monday the 15th matches both.
+    expect(day("30 9 */2 * 1")).toBe(true);
+    expect(parseCron("0 0 */1 * 1").eitherDay).toBe(false);
+  });
 });
 
 describe("sharedWeekMinutes", () => {

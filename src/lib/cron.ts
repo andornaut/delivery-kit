@@ -1,7 +1,8 @@
 // Standard 5-field cron expressions: minute, hour, day of month, month and day of week. Each field
 // takes numbers, `*`, ranges `a-b`, lists `a,b` and `/` steps on `*` or a range; there are no
 // names, `@` nicknames or seconds. Day of week 0 and 7 are Sunday. When both day fields are
-// restricted (neither is `*`), a day matches if either matches.
+// restricted, a day matches if either matches. As in Vixie cron and cronie, a day field that
+// starts with `*` (such as `*/2`) counts as unrestricted for this rule.
 
 /** A parsed cron expression: the values each field accepts. */
 export interface Cron {
@@ -12,7 +13,7 @@ export interface Cron {
   readonly months: ReadonlySet<number>;
   /** Days of week, 0 (Sunday) to 6. */
   readonly weekdays: ReadonlySet<number>;
-  /** Both day fields are restricted, so a day matches if either matches. */
+  /** Neither day field starts with `*`, so a day matches if either matches. */
   readonly eitherDay: boolean;
 }
 
@@ -100,7 +101,8 @@ export function parseCron(text: string): Cron {
   if (weekdays.delete(7)) {
     weekdays.add(0);
   }
-  const eitherDay = fields[2] !== "*" && fields[4] !== "*";
+  const [, , dayText, , weekdayText] = fields as [string, string, string, string, string];
+  const eitherDay = !dayText.startsWith("*") && !weekdayText.startsWith("*");
   if (!eitherDay && !hasDate(days, months)) {
     throw new CronError("matches no calendar date");
   }

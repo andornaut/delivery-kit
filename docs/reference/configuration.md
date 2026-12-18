@@ -23,7 +23,9 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   are Sunday). Each field takes numbers, `*`, ranges `a-b`, lists `a,b` and `/` steps on `*`
   or a range, such as `*/15` or `9-17/2`; names such as `JAN` or `MON`, `@` nicknames and a
   seconds field are rejected, as is an expression that matches no date. When both day fields are
-  restricted (neither is `*`), a day matches if either matches. A local time that a daylight
+  restricted, a day matches if either matches. As in Vixie cron and cronie, a day field that starts
+  with `*` (such as `*/2`) is unrestricted for this rule, so `0 0 */2 * 1` runs on odd days of the
+  month that are Mondays. A local time that a daylight
   saving change skips does not run, and a matching minute of a repeated hour runs once. Apps of
   one root must not share a minute of the week on any date; `check` reports the first shared
   minute.
