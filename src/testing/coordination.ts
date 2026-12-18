@@ -1,5 +1,5 @@
 // A fake Coordination Kit installation for unit tests: `--version --json` and `role list` answer
-// from fake-coordination-kit.json at the root, as Coordination Kit 21 prints them.
+// from fake-coordination-kit.json at the root, as Coordination Kit 22 prints them.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -55,7 +55,7 @@ export function installFakeCoordinationKit(
         const name = options.names?.[app] === undefined ? app : options.names[app];
         return name === null ? { app, path } : { app, name, path };
       }),
-      version: options.version ?? "21.0.0",
+      version: options.version ?? "22.0.0",
     }),
   );
 }

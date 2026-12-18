@@ -97,3 +97,4 @@ Reference: [install](../guides/getting-started.md#install-and-pin),
 | dk-0134 | Simplify the kept delivery areas                                      | [dk-0134.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0134.md) |
 | dk-0135 | Remove legacy state, layout and migration handling                    | [dk-0135.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0135.md) |
 | dk-0136 | Default every Boolean setting to false                                | [dk-0136.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0136.md) |
+| dk-0137 | Require Coordination Kit 22                                           | [dk-0137.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0137.md) |
