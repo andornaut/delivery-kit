@@ -145,7 +145,10 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
       io.out(`${dumpsJson({ version: VERSION })}\n`);
       return EXIT_OK;
     }
-    io.err(`${USAGE}Hint: Use --version or --version --json.\n`);
+    const unexpected = (format === "--json" ? extra : format) ?? "";
+    io.err(
+      `delivery-kit: unexpected argument: ${unexpected}\n${USAGE}Hint: Use --version or --version --json.\n`,
+    );
     return EXIT_USAGE;
   }
   const found = commandOf(args);

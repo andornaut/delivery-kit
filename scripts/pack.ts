@@ -58,6 +58,10 @@ function main(args: string[]): number {
     encoding: "utf8",
   });
   if (revision.status !== 0 || revision.stdout.trim() !== sha) {
+    const cause = revision.stderr.trim().split("\n")[0] ?? "";
+    console.error(
+      `delivery-kit: ${sha} is not a commit of ${root}${cause === "" ? "" : `: ${cause}`}`,
+    );
     return 2;
   }
   const volume = process.env.DELIVERY_KIT_NPM_VOLUME ?? DEFAULT_VOLUME;

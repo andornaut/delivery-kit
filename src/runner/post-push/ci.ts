@@ -4,6 +4,7 @@
 import { appendFileSync, readdirSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 
+import { firstLine } from "../../lib/coordination.ts";
 import { writeDurable } from "../../lib/durable.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import { holdLock, LockBusy } from "../../lib/lock.ts";
@@ -63,8 +64,11 @@ const githubChecks: CheckSource = async (context, sha) => {
     }
     if (result.status !== 0) {
       const http = /HTTP (\d{3})/u.exec(result.stderr)?.[1];
+      const status = `exit ${String(result.status)}${http === undefined ? "" : `, HTTP ${http}`}`;
+      // Without an HTTP status, the first stderr line is the only cause.
+      const cause = http === undefined ? firstLine(result.stderr) : "";
       throw new Error(
-        `GitHub CLI metadata query failed (exit ${String(result.status)}${http === undefined ? "" : `, HTTP ${http}`})`,
+        `GitHub CLI metadata query failed (${status})${cause === "" ? "" : `: ${cause}`}`,
       );
     }
     return JSON.parse(result.stdout) as CheckRun[];

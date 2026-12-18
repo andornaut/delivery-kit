@@ -458,7 +458,14 @@ describe("dispatcher", () => {
       err: "",
       out: `{"version": "${text.out.trim()}"}\n`,
     });
-    expect(await invoke("--version", "--yaml")).toMatchObject({ code: EXIT_USAGE, out: "" });
+    expect(await invoke("--version", "--yaml")).toEqual({
+      code: EXIT_USAGE,
+      err: `delivery-kit: unexpected argument: --yaml\n${USAGE}Hint: Use --version or --version --json.\n`,
+      out: "",
+    });
+    expect((await invoke("--version", "--json", "extra")).err).toMatch(
+      /^delivery-kit: unexpected argument: extra\n/u,
+    );
   });
 });
 

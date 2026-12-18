@@ -75,8 +75,10 @@ export async function runRoot(
         toolRoot: toolRootOf(cliPath),
         version: VERSION,
       });
-    } catch {
-      log("bus: root runner record unavailable; status reports it unattested");
+    } catch (error) {
+      log(
+        `bus: root runner record unavailable: ${errorMessage(error)}; status reports it unattested`,
+      );
     }
     log(
       `bus: root runner ${VERSION} started; delivery apps: ${apps.map((app) => app.id).join(", ") || "none"}`,

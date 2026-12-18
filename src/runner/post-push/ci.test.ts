@@ -1,10 +1,11 @@
-import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { holdLock } from "../../lib/lock.ts";
-import { makeApp, manualClock, recordingEvents, testContext } from "../../testing/app.ts";
+import { fakeExec, makeApp, manualClock, recordingEvents, testContext } from "../../testing/app.ts";
 import {
   type CheckRun,
   ciOutcomeDetail,
@@ -122,6 +123,30 @@ describe("watchCi", () => {
     const checks = () => (polls.shift() ?? (() => Promise.resolve([])))();
     expect(await watchCi(recovered.context, SHA, { checks })).toBe("timeout");
     expect(recovered.events.list.at(-1)?.[2]).not.toContain("last query error");
+  });
+
+  it("names the GitHub CLI's stderr when a failed query has no HTTP status", async () => {
+    const exec = fakeExec(() => ({
+      status: 1,
+      stderr: "error connecting to api.github.com\ncheck your internet connection\n",
+      stdout: "",
+    }));
+    const events = recordingEvents();
+    const context = testContext(makeApp(), { events, exec });
+    const bin = mkdtempSync(join(tmpdir(), "ci-gh-"));
+    try {
+      // The fake exec answers for gh; the file only puts gh on PATH.
+      writeFileSync(join(bin, "gh"), "", { mode: 0o700 });
+      vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+      expect(await watchCi(context, SHA)).toBe("timeout");
+      expect(events.list.at(-1)?.[2]).toContain(
+        "last query error: Error GitHub CLI metadata query failed (exit 1): " +
+          "error connecting to api.github.com);",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(bin, { force: true, recursive: true });
+    }
   });
 
   it("reports lost GitHub authentication as its own cause, not as a timeout", async () => {

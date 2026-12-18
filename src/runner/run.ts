@@ -7,6 +7,7 @@ import { realpathSync } from "node:fs";
 import { VERSION } from "../compatibility.ts";
 import { ensureDir, readText } from "../lib/files.ts";
 import { holdLock, LockBusy, type LockHandle } from "../lib/lock.ts";
+import { errorMessage } from "../lib/values.ts";
 import { readIdentity, recordIdentity } from "../state/identity.ts";
 import { type BusPaths, legacyOutboxIssue } from "../state/paths.ts";
 import { loadedIdentity, type PinIdentity, toolRootOf } from "../state/pin.ts";
@@ -102,8 +103,10 @@ export async function runRunner(
         version: VERSION,
       });
       runnerToken = typeof identity.token === "string" ? identity.token : undefined;
-    } catch {
-      context.log("bus: runner record unavailable; status reports it unattested");
+    } catch (error) {
+      context.log(
+        `bus: runner record unavailable: ${errorMessage(error)}; status reports it unattested`,
+      );
     }
     bindDeliveryRunner(context, runnerToken);
     if (options.onStarted !== undefined) {
