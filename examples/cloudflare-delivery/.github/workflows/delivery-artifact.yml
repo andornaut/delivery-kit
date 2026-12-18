@@ -1,6 +1,7 @@
 name: Delivery artifact
 on:
   push:
+    # The repository's default branch, which Delivery Kit delivers.
     branches: [main]
 
 permissions: {}

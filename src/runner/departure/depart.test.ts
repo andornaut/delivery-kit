@@ -80,23 +80,17 @@ function ciStatus(test: TestApp, sha: string, value: string): void {
 }
 
 describe("trunk-based departures", () => {
-  it("blocks a Cloudflare deployment on another branch before creating its gate", async () => {
+  it("gates a Cloudflare deployment on a delivered branch other than main", async () => {
     const { context, events, gates, test } = setup("cloudflare");
-    const previous = originMain(test);
     const head = mergeFastForward(test, "feature");
     gitSync(test.app.repo, "branch", "release", head);
 
-    expect(
-      await depart({
-        ...context,
-        config: { ...context.config, git: { ...context.config.git, main: "release" } },
-      }),
-    ).toBe(1);
-    expect(gates()).toBe(0);
-    expect(originMain(test)).toBe(previous);
-    expect(events.list.find(([kind]) => kind === "blocked-gate")?.[2]).toContain(
-      "hosted Cloudflare delivery requires refs/heads/main",
-    );
+    await depart({
+      ...context,
+      config: { ...context.config, git: { ...context.config.git, main: "release" } },
+    });
+    expect(gates()).toBe(1);
+    expect(events.list.map(([kind]) => kind)).not.toContain("blocked-gate");
   });
 
   it("gates and pushes a fast-forward main HEAD, then watches its CI", async () => {

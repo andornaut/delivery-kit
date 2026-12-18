@@ -18,6 +18,7 @@ const callablePath = ".github/workflows/cloudflare-delivery.yml";
 const callerBuildName = "Protected delivery / Build delivery artifact";
 const manifestName = "delivery-kit-manifest.json";
 const shaPattern = /^[0-9a-f]{40}$/u;
+const branchPattern = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/u;
 const directoryLimit = 100_000;
 const bytesLimit = 2 * 1024 ** 3;
 
@@ -41,19 +42,19 @@ function number(value) {
   return result;
 }
 
-function workflowPath(actual, expected) {
-  return [expected, expected + "@main", expected + "@refs/heads/main"].includes(actual);
+function workflowPath(actual, expected, branch) {
+  return [expected, expected + "@" + branch, expected + "@refs/heads/" + branch].includes(actual);
 }
 
 function exactRun(run, identity, path, workflowId) {
   return (
     run.event === "push" &&
-    run.head_branch === "main" &&
+    run.head_branch === identity.branch &&
     run.head_sha === identity.sha &&
     run.repository?.id === identity.repositoryId &&
     run.head_repository?.id === identity.repositoryId &&
     run.workflow_id === workflowId &&
-    workflowPath(run.path, path)
+    workflowPath(run.path, path, identity.branch)
   );
 }
 
@@ -66,17 +67,28 @@ function rows(result, field) {
   return data;
 }
 
+/** The repository's current default branch, which Delivery Kit delivers. */
+export async function defaultBranch(get) {
+  const { default_branch: branch } = await get("");
+  invariant(
+    typeof branch === "string" && branchPattern.test(branch),
+    "GitHub returned no usable default branch",
+  );
+  return branch;
+}
+
 export async function verifyAdmission(get, identity) {
-  const { actorId, callableCommit, callableRepository, ref, repo, runId, sha } = identity;
+  const { actorId, branch, callableCommit, callableRepository, ref, repo, runId, sha } = identity;
   invariant(
     identity.event === "push" &&
-      ref === "refs/heads/main" &&
-      identity.callerRef === repo + "/" + callerPath + "@refs/heads/main" &&
+      branchPattern.test(branch ?? "") &&
+      ref === "refs/heads/" + branch &&
+      identity.callerRef === repo + "/" + callerPath + "@refs/heads/" + branch &&
       identity.callablePath === callablePath &&
       Number(identity.actor) === actorId &&
       shaPattern.test(sha) &&
       shaPattern.test(callableCommit),
-    "Expected an exact main push by the authorized delivery actor through the canonical caller",
+    "Expected an exact default-branch push by the authorized delivery actor through the canonical caller",
   );
   const [run, workflow] = await Promise.all([
     get("actions/runs/" + runId),
@@ -98,13 +110,13 @@ export async function verifyAdmission(get, identity) {
     "GitHub run identity does not match the authorized workflow and actor",
   );
   try {
-    const [main, tag] = await Promise.all([
-      get("git/ref/heads/main"),
+    const [head, tag] = await Promise.all([
+      get("git/ref/heads/" + branch),
       get("git/ref/tags/delivery-kit-admitted/" + sha),
     ]);
     invariant(
-      main.ref === "refs/heads/main" && main.object?.type === "commit" && main.object?.sha === sha,
-      "The admitted commit is no longer current main",
+      head.ref === ref && head.object?.type === "commit" && head.object?.sha === sha,
+      "The admitted commit is no longer the head of " + branch,
     );
     invariant(
       tag.ref === "refs/tags/delivery-kit-admitted/" + sha &&
@@ -114,7 +126,7 @@ export async function verifyAdmission(get, identity) {
     );
   } catch (error) {
     if (error.status === 404) {
-      throw new Error("The exact main ref and admission tag must be visible", { cause: error });
+      throw new Error("The exact branch ref and admission tag must be visible", { cause: error });
     }
     throw error;
   }
@@ -152,7 +164,7 @@ export async function verifyArtifact(get, identity, { attempt, digest, id }) {
       run?.id === identity.runId &&
       run.repository_id === identity.repositoryId &&
       run.head_repository_id === identity.repositoryId &&
-      run.head_branch === "main" &&
+      run.head_branch === identity.branch &&
       run.head_sha === identity.sha,
     "The immutable artifact does not match this repository, run, attempt and commit",
   );
@@ -193,7 +205,7 @@ export async function requiredNames(get, sha) {
  */
 export async function requiredChecks(get, identity, names) {
   const query = new URLSearchParams({
-    branch: "main",
+    branch: identity.branch,
     event: "push",
     head_sha: identity.sha,
     per_page: "100",
@@ -256,7 +268,7 @@ export async function requiredChecks(get, identity, names) {
 
 async function newestRun(get, identity, workflow) {
   const query = new URLSearchParams({
-    branch: "main",
+    branch: identity.branch,
     event: "push",
     head_sha: identity.sha,
     per_page: "100",
@@ -908,7 +920,7 @@ export function runCf(env, cwd, { dryRun, output = "inherit" }) {
 function githubGet(env) {
   return async (path) => {
     const response = await fetch(
-      env.GITHUB_API_URL + "/repos/" + env.GITHUB_REPOSITORY + "/" + path,
+      env.GITHUB_API_URL + "/repos/" + env.GITHUB_REPOSITORY + (path === "" ? "" : "/" + path),
       {
         headers: {
           Accept: "application/vnd.github+json",
@@ -949,6 +961,9 @@ async function main(command, env) {
   const artifact = join(env.RUNNER_TEMP, "delivery-artifact");
   const inputs = { output: env.BUILD_OUTPUT, worker: env.WORKER_NAME };
   const cwd = join(env.RUNNER_TEMP, "delivery-cwd");
+  if (["admit", "preflight", "checks", "artifact"].includes(command)) {
+    identity.branch = await defaultBranch(get);
+  }
   switch (command) {
     case "admit":
       await verifyAdmission(get, { ...identity, actorId: number(env.ADMISSION_ACTOR_ID) });

@@ -2,7 +2,7 @@ import { appendFileSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
-const mainRef = "refs/heads/main";
+const branchPattern = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/u;
 const shaPattern = /^(?!0{40}$)[a-f0-9]{40}$/u;
 const idPattern = /^[1-9][0-9]*$/u;
 const repositoryPattern = /^[a-z0-9-]+\/(?!\.{1,2}$)[a-z0-9_.-]+$/iu;
@@ -35,7 +35,16 @@ export async function admissionState(
   if (!env.GITHUB_EVENT_NAME || !env.GITHUB_REF) {
     return indeterminate("GITHUB_EVENT_NAME or GITHUB_REF is unset");
   }
-  if (env.GITHUB_EVENT_NAME !== "push" || env.GITHUB_REF !== mainRef) {
+  if (env.GITHUB_EVENT_NAME !== "push") {
+    return "absent";
+  }
+  // The repository's default branch, which Delivery Kit delivers.
+  const branch = env.DEFAULT_BRANCH;
+  if (!branchPattern.test(branch ?? "")) {
+    return indeterminate("missing or malformed DEFAULT_BRANCH");
+  }
+  const branchRef = "refs/heads/" + branch;
+  if (env.GITHUB_REF !== branchRef) {
     return "absent";
   }
 
@@ -94,14 +103,14 @@ export async function admissionState(
         await wait(visibilityDelayMs);
       }
     }
-    // A successful main read distinguishes a missing tag from a token that sees no refs.
-    const main = await get("heads/main");
-    if (!main.ok) {
-      return indeterminate("the main ref read returned HTTP " + main.status);
+    // A successful branch read distinguishes a missing tag from a token that sees no refs.
+    const head = await get("heads/" + branch);
+    if (!head.ok) {
+      return indeterminate("the default branch ref read returned HTTP " + head.status);
     }
-    return commitRef(await main.json(), mainRef)
+    return commitRef(await head.json(), branchRef)
       ? "absent"
-      : indeterminate("the main ref read returned no main commit");
+      : indeterminate("the default branch ref read returned no commit");
   } catch (error) {
     const kind = error instanceof Error ? error.name : typeof error;
     return indeterminate("the admission API read failed (" + kind + ")");

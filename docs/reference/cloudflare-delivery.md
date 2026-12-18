@@ -3,7 +3,8 @@
 An app includes the [caller fixture](https://github.com/andornaut/delivery-kit/blob/main/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
 at .github/workflows/delivery-artifact.yml and replaces its placeholder pin
 with an approved full Delivery Kit commit. It calls .github/workflows/cloudflare-delivery.yml
-on main pushes. The callable accepts no other caller path, and the runner refuses a gated
+on pushes to the repository's default branch, which Delivery Kit delivers: list that branch in
+the caller's `push` filter. The callable accepts no other caller path, and the runner refuses a gated
 commit without that file. Keep the caller job name Protected delivery: the runner observes the
 qualified names of the callable's jobs, Protected delivery / Check delivery admission, Build
 delivery artifact and Deploy to Cloudflare.
@@ -12,7 +13,7 @@ delivery artifact and Deploy to Cloudflare.
 
 | Input              | Meaning                                                                                                                                                                           |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes main and the admission marker.                                                                                      |
+| admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes the branch and the admission marker.                                                                                |
 | build_command      | Locked install and release build, run in the exact app checkout without production credentials.                                                                                   |
 | build_output       | App-relative Build Output version directory that build_command writes, default .cloudflare/output/v1. Set it when the build writes elsewhere, such as under a non-root Vite root. |
 | worker_name        | Required Worker name. The Build Output must declare exactly this name.                                                                                                            |
@@ -41,7 +42,11 @@ cf starts. [GitHub reusable workflow secret bindings](https://docs.github.com/en
 
 ## Admission and retry
 
-The read-only eligibility job checks the exact main push, actor and lightweight
+The callable reads the repository's current default branch from GitHub for each check and
+verifies the push, its workflow runs and the branch head against it. The admission action takes
+it from the push event. Neither needs app configuration.
+
+The read-only eligibility job checks the exact default-branch push, actor and lightweight
 `refs/tags/delivery-kit-admitted/<sha>` tag. A confirmed missing tag skips both
 jobs. For the runner's actor, eligibility retries 404s for 30 seconds to
 allow for ref visibility after the atomic push. An unreadable ref or one
@@ -50,11 +55,11 @@ bounded wait, the runner must treat the skipped deploy as a failed
 admitted delivery. A subsequent full rerun can pick up the visible tag.
 
 The admitted jobs check the original push actor, workflow identity, exact SHA,
-current main and marker. The operator
-restricts main and protects creation, updates and deletion in the marker
+current default-branch head and marker. The operator
+restricts the default branch and protects creation, updates and deletion in the marker
 namespace, with the authorized runner allowed to create markers. Configure
-production for the main branch only and protect review of workflow changes
-on main. Marker retention stays with the operator and runner.
+production for the default branch only and protect review of workflow changes
+on it. Marker retention stays with the operator and runner.
 
 The build uploads the validated Build Output directory and a root manifest
 as one immutable artifact identified by the run and producing attempt.
@@ -76,7 +81,7 @@ nonempty diff on the exact non-forced push whose every path is under `docs/`. Th
 to qualify the skip. The runner should admit only commits for which
 deployment is needed.
 
-The final main and marker reads happen immediately before the credential-bearing
+The final branch and marker reads happen immediately before the credential-bearing
 step. GitHub and Cloudflare cannot make those reads and the upload one atomic
 transaction. The production queue covers this workflow's jobs in one repository.
 Each caller owns its Cloudflare Worker target.
@@ -96,7 +101,7 @@ Each caller owns its Cloudflare Worker target.
 A required test workflow can use the read-only `.github/actions/delivery-admission`
 composite action pinned to the same Delivery Kit release commit. Give the step an ID,
 grant contents read access, and pass the repository's `DELIVERY_ADMISSION_ACTOR_ID`
-as `admission_actor_id`. Call it on main pushes before the existing build step.
+as `admission_actor_id`. Call it on default-branch pushes before the existing build step.
 Keep its required job and tests for every existing trigger.
 
 Run the previous build check when the action's `state` output is anything

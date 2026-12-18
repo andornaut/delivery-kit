@@ -88,7 +88,7 @@ jobs:
           node-version: 24.24.0
           package-manager-cache: false
       - &admission
-        name: Confirm exact actor, workflow, main and admission tag
+        name: Confirm exact actor, workflow, default branch and admission tag
         env:
           GH_TOKEN: ${{ github.token }}
           ADMISSION_ACTOR_ID: ${{ inputs.admission_actor_id }}

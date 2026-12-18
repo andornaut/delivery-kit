@@ -21,6 +21,7 @@ import {
   buildOutput,
   cfDeploy,
   checksPassed,
+  defaultBranch,
   pack,
   preflightRequiredChecks,
   prepare,
@@ -44,6 +45,7 @@ const identity = {
   actorId: 9,
   attempt: 2,
   before,
+  branch: "main",
   callableCommit,
   callablePath,
   callableRepository: "org/kit",
@@ -92,7 +94,7 @@ function ref(path, value = sha, type = "commit") {
   return { object: { sha: value, type }, ref: "refs/" + path };
 }
 
-test("checks actor, reusable workflow commit, current main and the lightweight marker", async () => {
+test("checks actor, reusable workflow commit, the branch head and the lightweight marker", async () => {
   const marker = "tags/delivery-kit-admitted/" + sha;
   const path = "git/ref/" + marker;
   const facts = new Map([
@@ -111,7 +113,39 @@ test("checks actor, reusable workflow commit, current main and the lightweight m
   await assert.rejects(verifyAdmission(api(facts), identity), /lightweight/u);
   facts.set(path, ref(marker));
   facts.set("git/ref/heads/main", ref("heads/main", before));
-  await assert.rejects(verifyAdmission(api(facts), identity), /no longer current main/u);
+  await assert.rejects(verifyAdmission(api(facts), identity), /no longer the head of main/u);
+});
+
+test("admission follows the repository's default branch", async () => {
+  assert.equal(await defaultBranch(api(new Map([["", { default_branch: "trunk" }]]))), "trunk");
+  for (const branch of [undefined, "", "../main", "-x"]) {
+    await assert.rejects(
+      defaultBranch(api(new Map([["", { default_branch: branch }]]))),
+      /default branch/u,
+    );
+  }
+  const marker = "tags/delivery-kit-admitted/" + sha;
+  const trunk = {
+    ...identity,
+    branch: "trunk",
+    callerRef: repo + "/" + callerPath + "@refs/heads/trunk",
+    ref: "refs/heads/trunk",
+  };
+  const caller = { id: 70, path: callerPath, run_attempt: 2, workflow_id: 6 };
+  const facts = new Map([
+    ["actions/runs/70", run({ ...caller, head_branch: "trunk" })],
+    ["actions/workflows/delivery-artifact.yml", { id: 6, path: callerPath }],
+    ["git/ref/heads/trunk", ref("heads/trunk")],
+    ["git/ref/" + marker, ref(marker)],
+  ]);
+  await verifyAdmission(api(facts), trunk);
+  // A push to another branch, or a run of it, is not the delivered branch.
+  await assert.rejects(
+    verifyAdmission(api(facts), { ...trunk, ref: "refs/heads/main" }),
+    /default-branch push/u,
+  );
+  facts.set("actions/runs/70", run(caller));
+  await assert.rejects(verifyAdmission(api(facts), trunk), /workflow and actor/u);
 });
 
 test("the hosted build preflights after admission and before build setup", () => {

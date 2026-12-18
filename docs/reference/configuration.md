@@ -47,9 +47,9 @@ or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/
   With a path-filtered workflow, include its classification job (for example `changes`), since a
   skipped required run counts as passing.
 - `deploy`: `mode` is `cloudflare` or `none`. Cloudflare uses the
-  [protected GitHub delivery workflow](cloudflare-delivery.md) on `main`. The optional
-  `skipPattern` is a regular expression over the paths changed in the pushed range (the previous
-  remote `main` to the pushed SHA, both sides of a rename). A push whose every changed path
+  [protected GitHub delivery workflow](cloudflare-delivery.md) on the delivered branch. The
+  optional `skipPattern` is a regular expression over the paths changed in the pushed range (the
+  previous remote head of the delivered branch to the pushed SHA, both sides of a rename). A push whose every changed path
   matches it skips deployment; an unknown range always deploys. Independently of `skipPattern`, a
   range that changes only `docs/` paths skips the gate and deployment when no deployment is
   pending ([Deliveries](runner.md#deliveries)).
@@ -69,8 +69,8 @@ checkout:
 
 - The remote is the checkout's only remote (`git remote`).
 - The delivered branch is the branch the remote's HEAD names
-  (`refs/remotes/<remote>/HEAD`). Cloudflare delivery requires it to be `main`; `check` and
-  deliveries that need a deployment reject other branches before a gate starts.
+  (`refs/remotes/<remote>/HEAD`). Hosted Cloudflare delivery verifies pushes against the GitHub
+  repository's default branch, so the two must name the same branch.
 - The GitHub `owner/name` comes from the remote's configured URL (`remote.<remote>.url`, before
   any `insteadOf` rewrite): `git@github.com:OWNER/NAME`, `ssh://git@github.com/OWNER/NAME` or
   `https://github.com/OWNER/NAME`, each with an optional `.git` suffix.
@@ -82,4 +82,3 @@ checkout:
 - `<checkout>: remote <remote> has no HEAD; run git remote set-head <remote> --auto`.
 - `<checkout>: remote <remote> URL is not a GitHub repository; use ...`. The message never
   includes the URL, which can hold credentials.
-- `<checkout>: remote HEAD <branch>: hosted Cloudflare delivery requires refs/heads/main`.

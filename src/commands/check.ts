@@ -9,7 +9,6 @@ import { cronOf, type SharedMinute, sharedWeekMinutes } from "../lib/cron.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { loadProjectConfig, type ProjectSettings } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
-import { hostedBranchProblem } from "../runner/post-push/hosted-config.ts";
 import { packageIdentity } from "../state/pin.ts";
 import { parseAndOpen, resolutionFailure, runningToolRoot, selectedApps } from "./app.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
@@ -34,11 +33,6 @@ function checkApp(source: string | null, location: AppLocation): Checked {
     problems.push(mismatch);
   }
   problems.push(...derived.problems);
-  const { git } = derived;
-  const branchProblem = git === undefined ? undefined : hostedBranchProblem({ ...config, git });
-  if (git !== undefined && branchProblem !== undefined) {
-    problems.push(`${location.repo}: remote HEAD ${git.main}: ${branchProblem}`);
-  }
   try {
     problems.push(...hostedPinProblems(source, location.repo));
   } catch (error) {

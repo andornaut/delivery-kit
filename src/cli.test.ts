@@ -118,10 +118,8 @@ describe("check", () => {
     );
   });
 
-  it("rejects a non-main Cloudflare branch and supports it when deployment is disabled", async () => {
+  it("accepts a Cloudflare app whose remote HEAD names a branch other than main", async () => {
     const { repos, root } = makeFixture();
-    const path = join(repos[CHIBI], "delivery-kit.json");
-    const config = projectConfig(CHIBI);
     execFileSync("git", [
       "-C",
       repos[CHIBI],
@@ -130,16 +128,11 @@ describe("check", () => {
       "refs/remotes/origin/release",
     ]);
     const result = await run(root, "check", CHIBI);
-    const problem = `${repos[CHIBI]}: remote HEAD release: hosted Cloudflare delivery requires refs/heads/main`;
-    expect(result.code).toBe(EXIT_INVALID);
-    expect(result.err).toBe(`delivery-kit: ${problem}\n`);
+    expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({
-      apps: [{ appId: CHIBI, problems: [problem] }],
-      ok: false,
+      apps: [{ appId: CHIBI, problems: [] }],
+      ok: true,
     });
-
-    writeFixtureJson(path, { ...config, deploy: { mode: "none" } });
-    expect(await run(root, "check", CHIBI)).toMatchObject({ code: EXIT_OK, err: "" });
   });
 
   it("points the removed name and git keys to their sources", async () => {

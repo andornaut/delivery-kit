@@ -20,7 +20,6 @@ import {
   skipDeploy,
   stageDeploy,
 } from "../post-push/deploy.ts";
-import { hostedBranchProblem } from "../post-push/hosted-config.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
 import {
   beginDeliveryWork,
@@ -532,10 +531,6 @@ async function gateAndPush(
 ): Promise<number> {
   const { app, config, paths } = context;
   const needed = deployNeeded(config.deploy.skipPattern, changed);
-  const branchProblem = hostedBranchProblem(config);
-  if (needed && branchProblem !== undefined) {
-    return blocked(context, attempt, "gate", `${branchProblem}; nothing pushed`, REMEDY.operator);
-  }
   const work = join(paths.dir, `gate-${head}`);
   // A worktree left by an interrupted departure is replaced.
   await removeWorktree(context, work);

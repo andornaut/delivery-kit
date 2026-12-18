@@ -17,6 +17,7 @@ const main = "heads/main";
 const apiRoot = "https://api.example.invalid/repos/test-owner/test-repo/git/ref/";
 const env = {
   ADMISSION_ACTOR_ID: "17",
+  DEFAULT_BRANCH: "main",
   GH_TOKEN: "fixture-token",
   GITHUB_ACTOR_ID: "17",
   GITHUB_API_URL: "https://api.example.invalid",
@@ -67,6 +68,10 @@ test("composite metadata exposes the caller interface and CLI writes the output"
   assert.equal(action.outputs.state.value, "${{ steps.admission.outputs.state }}");
   assert.equal(action.runs.using, "composite");
   assert.equal(action.runs.steps[0].env.GH_TOKEN, "${{ github.token }}");
+  assert.equal(
+    action.runs.steps[0].env.DEFAULT_BRANCH,
+    "${{ github.event.repository.default_branch }}",
+  );
 
   const directory = mkdtempSync(join(tmpdir(), "delivery-admission-"));
   t.after(() => rmSync(directory, { force: true, recursive: true }));
@@ -105,9 +110,22 @@ test("treats other events and refs as absent without accessing the API", async (
     { GITHUB_EVENT_NAME: "workflow_dispatch" },
     { GITHUB_REF: "refs/heads/other" },
     { GITHUB_REF: "refs/tags/delivery-kit-admitted/" + sha },
+    { DEFAULT_BRANCH: "trunk" },
   ]) {
     assert.deepEqual(await classify(input, []), { delays: [], reads: [], state: "absent" });
   }
+});
+
+test("follows the repository's default branch", async () => {
+  const trunk = { DEFAULT_BRANCH: "release/trunk", GITHUB_REF: "refs/heads/release/trunk" };
+  assert.equal((await classify(trunk, [ref(marker, sha)])).state, "admitted");
+  const missing = { ok: false, status: 404 };
+  const absent = await classify({ ...trunk, GITHUB_ACTOR_ID: "19" }, [
+    missing,
+    ref("heads/release/trunk", sha),
+  ]);
+  assert.equal(absent.state, "absent");
+  assert.equal(absent.reads[1][0], apiRoot + "heads/release/trunk");
 });
 
 test("retries visibility only for the authorized actor and requires positive evidence of absence", async () => {
@@ -178,9 +196,9 @@ test("API and visibility errors produce indeterminate without leaking error text
     assert.equal(state, "indeterminate");
   }
   assert.deepEqual(takeCauses(), [
-    prefix + "the main ref read returned HTTP 404.",
-    prefix + "the main ref read returned no main commit.",
-    prefix + "the main ref read returned no main commit.",
+    prefix + "the default branch ref read returned HTTP 404.",
+    prefix + "the default branch ref read returned no commit.",
+    prefix + "the default branch ref read returned no commit.",
   ]);
 });
 
@@ -188,6 +206,8 @@ test("missing or malformed identity and API configuration fail before any reques
   takeCauses();
   for (const input of [
     { ADMISSION_ACTOR_ID: "" },
+    { DEFAULT_BRANCH: "" },
+    { DEFAULT_BRANCH: "../main" },
     { GH_TOKEN: "" },
     { GITHUB_ACTOR_ID: "" },
     { GITHUB_API_URL: "http://api.example.invalid" },
@@ -199,7 +219,8 @@ test("missing or malformed identity and API configuration fail before any reques
     assert.deepEqual(await classify(input, []), { delays: [], reads: [], state: "indeterminate" });
   }
   const logged = takeCauses();
-  assert.equal(logged.length, 8);
+  assert.equal(logged.length, 10);
   assert.ok(logged.every((line) => !line.includes("fixture-token") && !line.includes("password")));
-  assert.equal(logged[1], "Delivery admission indeterminate: missing or malformed GH_TOKEN.");
+  assert.equal(logged[1], "Delivery admission indeterminate: missing or malformed DEFAULT_BRANCH.");
+  assert.equal(logged[3], "Delivery admission indeterminate: missing or malformed GH_TOKEN.");
 });
