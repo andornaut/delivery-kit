@@ -88,3 +88,4 @@ Reference: [libraries](../reference/libraries.md), [install](../guides/getting-s
 | dk-0129 | Make deploy optional and take the app from Coordination Kit           | [dk-0129.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0129.md) |
 | dk-0130 | Adopt the shared CLI conventions without breaking callers             | [dk-0130.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0130.md) |
 | dk-0131 | Move runner commands under a noun and align the output contract       | [dk-0131.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0131.md) |
+| dk-0132 | Allow Coordination Kit 21                                             | [dk-0132.md](https://github.com/andornaut/delivery-kit/blob/main/docs/work/dk-0132.md) |
