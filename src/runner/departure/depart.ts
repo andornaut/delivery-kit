@@ -21,12 +21,7 @@ import {
   stageDeploy,
 } from "../post-push/deploy.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
-import {
-  beginDeliveryWork,
-  endDeliveryWork,
-  updateDeliveryWork,
-  withDeliveryRunner,
-} from "../session.ts";
+import { beginDeliveryWork, endDeliveryWork, updateDeliveryWork } from "../session.ts";
 import {
   changedPaths,
   DOCS_PREFIX,
@@ -129,10 +124,6 @@ export function reportDepartureError(context: BusContext, key: string, error: un
  * shuts down throws Interrupted instead, so its receipt stays started.
  */
 export async function depart(context: BusContext, options: DepartOptions = {}): Promise<number> {
-  return withDeliveryRunner(context, () => departAdmitted(context, options));
-}
-
-async function departAdmitted(context: BusContext, options: DepartOptions): Promise<number> {
   const { requestKey, signal } = options;
   const lock = await holdLockAsync(context.paths.departureLock);
   let activity = options.admission;

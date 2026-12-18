@@ -9,9 +9,7 @@ import { holdLock } from "../../lib/lock.ts";
 import { readDeliveryControl } from "../../state/control.ts";
 import { readPending } from "../../state/deployment-receipts.ts";
 import { ciStatusFile } from "../../state/paths.ts";
-import { lockHeld } from "../../status/locks.ts";
 import { gitSync, makeApp, ok, recordingEvents, testContext } from "../../testing/app.ts";
-import { withDeliveryRunner } from "../session.ts";
 import {
   deployAfterCi,
   deployNeeded,
@@ -75,7 +73,7 @@ describe("pending deployment lifecycle", () => {
       writePending(context, pending);
 
       const ci = () => deployAfterCi(context, pending.sha);
-      const scheduled = () => withDeliveryRunner(context, () => retryDeploy(context));
+      const scheduled = () => retryDeploy(context);
       const first = retryFirst ? scheduled() : ci();
       await entered.promise;
       const second = retryFirst ? ci() : scheduled();
@@ -104,7 +102,7 @@ describe("pending deployment lifecycle", () => {
     // A retry finds a superseded watch's deployment still pending after a restart and retires it.
     writePending(context, pending);
     writeLines(ciStatusFile(context.paths, pending.sha), "superseded");
-    await expect(withDeliveryRunner(context, () => retryDeploy(context))).resolves.toBe(true);
+    await expect(retryDeploy(context)).resolves.toBe(true);
     expect(readPending(context.paths)).toBeUndefined();
     expect(observations).toEqual([]);
     expect(events.list).toEqual([]);
@@ -121,32 +119,6 @@ describe("pending deployment lifecycle", () => {
     } finally {
       departure.release();
     }
-  });
-
-  it("holds a direct caller's singleton while an overlapping observation remains active", async () => {
-    const entered = Promise.withResolvers<void>();
-    const observed = Promise.withResolvers<ExecResult>();
-    const { context, pending } = setup(() => {
-      entered.resolve();
-      return observed.promise;
-    });
-    writePending(context, pending);
-    const directExit = Promise.withResolvers<void>();
-    const direct = withDeliveryRunner(context, () => directExit.promise);
-
-    const ci = deployAfterCi(context, pending.sha);
-    await entered.promise;
-    directExit.resolve();
-    await direct;
-    try {
-      expect(lockHeld(context.paths.runnerLock)).toBe(true);
-      expect(lockHeld(context.paths.loopLock)).toBe(true);
-    } finally {
-      observed.resolve(NO_RUN);
-      await ci;
-    }
-    expect(lockHeld(context.paths.runnerLock)).toBe(false);
-    expect(lockHeld(context.paths.loopLock)).toBe(false);
   });
 
   it("logs a remote lookup failure and observes the retained deployment later", async () => {

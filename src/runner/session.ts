@@ -1,9 +1,7 @@
 // The runner's delivery-control session: the runner incarnation's token bound to
 // delivery-control.json, admission of delivery work under it and the observed state it reports.
-// A direct caller without a resident runner takes the same singleton locks for the duration.
 import { randomUUID } from "node:crypto";
 
-import { holdLock } from "../lib/lock.ts";
 import {
   beginDeliveryActivity,
   claimDeliveryRunner,
@@ -20,60 +18,19 @@ interface DeliverySession {
   readonly pending: PendingLifecycle;
   readonly token: string;
   claimed: boolean;
-  release?: () => void;
-  users: number;
 }
 
-const sessions = new WeakMap<BusContext, DeliverySession>();
+/** Sessions by bus directory: one runner binds each bus. */
+const sessions = new Map<string, DeliverySession>();
 
 /** Bind only after acquiring the runner singleton locks. */
 export function bindDeliveryRunner(context: BusContext, token: string = randomUUID()): void {
-  sessions.set(context, { claimed: false, pending: { tail: Promise.resolve() }, token, users: 0 });
+  sessions.set(context.paths.dir, { claimed: false, pending: { tail: Promise.resolve() }, token });
   deliveryRunnerReady(context);
 }
 
 export function unbindDeliveryRunner(context: BusContext): void {
-  sessions.delete(context);
-}
-
-/** Internal direct calls use the same singleton exclusion as the resident runner. */
-export async function withDeliveryRunner<T>(
-  context: BusContext,
-  run: () => Promise<T>,
-): Promise<T> {
-  const session = sessions.get(context) ?? holdDeliveryRunner(context);
-  session.users += 1;
-  try {
-    return await run();
-  } finally {
-    session.users -= 1;
-    if (session.users === 0) {
-      session.release?.();
-    }
-  }
-}
-
-function holdDeliveryRunner(context: BusContext): DeliverySession {
-  const runner = holdLock(context.paths.runnerLock, { nonBlocking: true });
-  let loop;
-  try {
-    const heldLoop = holdLock(context.paths.loopLock, { nonBlocking: true });
-    loop = heldLoop;
-    bindDeliveryRunner(context);
-    const session = sessions.get(context)!;
-    // Keep a direct caller's singleton through overlapping or nested uses of this session.
-    session.release = () => {
-      unbindDeliveryRunner(context);
-      heldLoop.release();
-      runner.release();
-    };
-    return session;
-  } catch (error) {
-    unbindDeliveryRunner(context);
-    loop?.release();
-    runner.release();
-    throw error;
-  }
+  sessions.delete(context.paths.dir);
 }
 
 function controlStore(context: BusContext) {
@@ -85,7 +42,7 @@ function controlStore(context: BusContext) {
  * admission while the existing runner continues observing.
  */
 export function deliveryRunnerReady(context: BusContext): boolean {
-  const session = sessions.get(context);
+  const session = sessions.get(context.paths.dir);
   if (session === undefined) {
     return false;
   }
@@ -109,7 +66,7 @@ export function beginDeliveryWork(
   if (!deliveryRunnerReady(context)) {
     return undefined;
   }
-  const session = sessions.get(context)!;
+  const session = sessions.get(context.paths.dir)!;
   const id = randomUUID();
   try {
     const begin = resume ? resumeDeliveryActivity : beginDeliveryActivity;
@@ -126,7 +83,7 @@ export function updateDeliveryWork(
   state: "checking" | "deploying" | "failed",
   sha: string | null,
 ): void {
-  const session = sessions.get(context);
+  const session = sessions.get(context.paths.dir);
   if (session !== undefined) {
     try {
       updateDeliveryActivity(controlStore(context), session.token, { id, sha, state });
@@ -137,7 +94,7 @@ export function updateDeliveryWork(
 }
 
 export function endDeliveryWork(context: BusContext, id: string): void {
-  const session = sessions.get(context);
+  const session = sessions.get(context.paths.dir);
   if (session !== undefined) {
     try {
       endDeliveryActivity(controlStore(context), session.token, id);
@@ -151,7 +108,7 @@ export function settleDeliveryRunner(
   context: BusContext,
   state: "idle" | "stopped" | "failed",
 ): void {
-  const session = sessions.get(context);
+  const session = sessions.get(context.paths.dir);
   if (session?.claimed === true) {
     try {
       const sha =
@@ -177,19 +134,21 @@ export interface PendingLifecycle {
   lastAttempt?: DeploymentAttempt;
 }
 
-/** The runner singleton excludes other processes. Queue only pending deployment operations. */
+/** The bound runner singleton excludes other processes. Queue only pending deployment operations. */
 export function withPendingLifecycle<T>(
   context: BusContext,
   run: (lifecycle: PendingLifecycle, prior: DeploymentAttempt | undefined) => Promise<T>,
 ): Promise<T> {
-  return withDeliveryRunner(context, () => {
-    const lifecycle = sessions.get(context)!.pending;
-    const prior = lifecycle.lastAttempt;
-    const result = lifecycle.tail.then(() => run(lifecycle, prior));
-    lifecycle.tail = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
-  });
+  const session = sessions.get(context.paths.dir);
+  if (session === undefined) {
+    return Promise.reject(new Error("no delivery runner is bound"));
+  }
+  const lifecycle = session.pending;
+  const prior = lifecycle.lastAttempt;
+  const result = lifecycle.tail.then(() => run(lifecycle, prior));
+  lifecycle.tail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
 }

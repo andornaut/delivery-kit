@@ -14,6 +14,7 @@ import {
   DELIVERY_WORKFLOW_PATH,
   DEPLOY_STEP,
 } from "../runner/post-push/remote-deploy.ts";
+import { bindDeliveryRunner } from "../runner/session.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import type { RunnerStarted } from "../state/events.ts";
 import {
@@ -263,6 +264,8 @@ export function testContext(
     test.app,
     test.config,
   );
+  // A direct caller stands in for the runner, which binds its session after taking its locks.
+  bindDeliveryRunner(context);
   return Object.assign(context, { lines });
 }
 
