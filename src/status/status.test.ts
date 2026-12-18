@@ -255,6 +255,22 @@ describe("status report", () => {
       ],
       gate_failed: ["c".repeat(40)],
     });
+    // The report has exactly these fields: no events, reporter or Coordination Kit fields.
+    expect(Object.keys(statusReport(bus)).sort()).toEqual([
+      "config_status",
+      "control",
+      "deployment_receipt_blockers",
+      "gate_failed",
+      "identity",
+      "identity_status",
+      "idle",
+      "idle_blockers",
+      "loop_lock_held",
+      "outbox_parked",
+      "outbox_pending",
+      "runner_lock_held",
+      "status",
+    ]);
   });
 
   it("reports pending and parked messages without letting them block drain", () => {
