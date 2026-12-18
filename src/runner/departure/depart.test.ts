@@ -535,8 +535,7 @@ describe("departures at high load", () => {
     expect(gates()).toBe(0);
     expect(kinds()).toEqual(["attempt"]);
     expect(context.lines).toContain(
-      "2027-01-15 03:00 EST bus: delivery stopped by shutdown " +
-        "(the load wait was interrupted)",
+      "2027-01-15 03:00 EST bus: delivery stopped by shutdown (the load wait was interrupted)",
     );
   });
 });
