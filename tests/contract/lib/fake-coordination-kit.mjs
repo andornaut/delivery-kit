@@ -8,7 +8,7 @@
 // coordination-kit.json. Each invocation appends its argv, body, PID and any agent
 // session variables to coordination-kit-calls.jsonl. Sends store each key once in
 // coordination-kit-store.json and report a repeated key as a duplicate.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const args = process.argv.slice(2);
@@ -88,6 +88,8 @@ const store = readJson(storeFile, {});
 const duplicate = Object.hasOwn(store, key);
 if (!duplicate) {
   store[key] = { from: option("--from"), to: option("--to") };
-  writeFileSync(storeFile, JSON.stringify(store));
+  // Readers poll this file, so replace it whole rather than truncating it in place.
+  writeFileSync(`${storeFile}.${process.pid}`, JSON.stringify(store));
+  renameSync(`${storeFile}.${process.pid}`, storeFile);
 }
 process.stdout.write(`${JSON.stringify({ schema: 1, duplicate })}\n`);
