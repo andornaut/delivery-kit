@@ -432,6 +432,40 @@ test("each required name maps to the one workflow whose newest exact-commit run 
   await assert.rejects(requiredChecks(api(foreign), identity, names), /ambiguous/u);
 });
 
+test("an attempt with more than 100 jobs is read page by page and must add up", async () => {
+  const query = "actions/runs/80/attempts/1/jobs?per_page=100";
+  const many = Array.from({ length: 249 }, (_, index) => job("Matrix " + index, 80));
+  many.push(job("AI attributions", 80));
+  const paged = (pages, total = many.length) => {
+    const facts = discoveryFacts([run(), attributions], { 72: names });
+    pages.forEach((jobs, index) => {
+      facts.set(index === 0 ? query : query + "&page=" + (index + 1), { jobs, total_count: total });
+    });
+    return facts;
+  };
+  const required = ["AI attributions", ...names];
+  const pages = [many.slice(0, 100), many.slice(100, 200), many.slice(200)];
+  assert.deepEqual(await requiredChecks(api(paged(pages)), identity, required), {
+    checks: [
+      { workflow: "ai-attributions.yml", jobs: ["AI attributions"] },
+      { workflow: "test.yml", jobs: names },
+    ],
+    missing: [],
+  });
+  for (const facts of [
+    paged([pages[0], pages[1].slice(1), pages[2]]),
+    paged([pages[0], pages[1], []]),
+    paged(pages, 251),
+    paged(pages).set(query + "&page=2", { jobs: pages[1], total_count: 251 }),
+    paged([pages[0]], 1001),
+  ]) {
+    await assert.rejects(
+      requiredChecks(api(facts), identity, required),
+      /Incomplete GitHub response for jobs/u,
+    );
+  }
+});
+
 function preflightFacts(options) {
   const facts = checkFacts(options);
   facts.set(configQuery, requiredNamesFile(names));

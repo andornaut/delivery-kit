@@ -21,6 +21,7 @@ const shaPattern = /^[0-9a-f]{40}$/u;
 const branchPattern = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/u;
 const directoryLimit = 100_000;
 const bytesLimit = 2 * 1024 ** 3;
+const jobPagesLimit = 10;
 
 function invariant(ok, message) {
   if (!ok) {
@@ -298,11 +299,33 @@ async function requiredWorkflow(get, filename) {
   return workflow;
 }
 
+/**
+ * Every job of one run attempt, read 100 per page. Each page must agree on total_count, every
+ * page but the last must be full, and the pages must add up to total_count. Attempts with more
+ * than jobPagesLimit pages are refused.
+ */
 async function attemptJobs(get, run, attempt) {
-  return rows(
-    await get("actions/runs/" + run.id + "/attempts/" + attempt + "/jobs?per_page=100"),
-    "jobs",
-  );
+  const base = "actions/runs/" + run.id + "/attempts/" + attempt + "/jobs?per_page=100";
+  const jobs = [];
+  let total;
+  for (let page = 1; total === undefined || jobs.length < total; page++) {
+    const result = await get(page === 1 ? base : base + "&page=" + page);
+    const data = result.jobs;
+    total ??= result.total_count;
+    invariant(
+      Number.isSafeInteger(total) &&
+        total >= 0 &&
+        total <= jobPagesLimit * 100 &&
+        result.total_count === total &&
+        Array.isArray(data) &&
+        data.length <= 100 &&
+        (data.length === 100 || jobs.length + data.length === total),
+      "Incomplete GitHub response for jobs",
+    );
+    jobs.push(...data);
+  }
+  invariant(jobs.length === total, "Incomplete GitHub response for jobs");
+  return jobs;
 }
 
 async function preflightJobNames(get, identity, check) {
