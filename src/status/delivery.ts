@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 import { readTrimmed } from "../lib/files.ts";
 import { SHA_PATTERN } from "../lib/values.ts";
 import { inspectDeploymentReceipt, preparedFile } from "../state/deployment-receipts.ts";
@@ -8,6 +11,7 @@ const CI_STATES: ReadonlySet<string> = new Set([
   "pending",
   "running",
   "success",
+  "superseded",
   "timeout",
   "unauthenticated",
 ]);
@@ -31,6 +35,9 @@ function deploymentState(paths: BusPaths, pushed: string, lastDeployed: string |
   }
   if (prepared.state === "valid" && prepared.receipt.sha === pushed) {
     return "pending";
+  }
+  if (existsSync(join(paths.deployDir, `${pushed}.superseded`))) {
+    return "superseded";
   }
   return readTrimmed(paths.lastDeployDisabledSha) === pushed ? "disabled" : null;
 }

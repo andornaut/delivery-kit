@@ -69,6 +69,7 @@ describe("the event type table", () => {
     expect(EVENT_TYPES.gate_passed).toEqual({ kind: "gate", status: "ok" });
     expect(EVENT_TYPES.gate_skipped).toEqual({ kind: "gate", status: "skipped" });
     expect(EVENT_TYPES.ci_timeout).toEqual({ kind: "ci", status: "timeout" });
+    expect(EVENT_TYPES.ci_superseded).toEqual({ kind: "ci", status: "skipped" });
     expect(EVENT_TYPES.deploy_disabled).toEqual({ kind: "deploy", status: "skipped" });
     expect(EVENT_TYPES).not.toHaveProperty("scheduled-delivery-status");
   });

@@ -125,6 +125,7 @@ in `src/state/events.ts`.
 | `blocked-push`                                                       | `push`    | `blocked` |
 | `ci_pending`                                                         | `ci`      | null      |
 | `ci_success`                                                         | `ci`      | `ok`      |
+| `ci_superseded`                                                      | `ci`      | `skipped` |
 | `ci_failure`                                                         | `ci`      | `failed`  |
 | `ci_auth_failed`                                                     | `ci`      | `blocked` |
 | `ci_timeout`                                                         | `ci`      | `timeout` |
@@ -137,7 +138,8 @@ in `src/state/events.ts`.
 `blocked-gate` is a gate that could not run; a forbidden tracked path refusal also records the
 SHA as failed. `blocked-departure` is an unexpected error that
 ended one delivery; the next delivery tries again. `deploy_disabled` reports a push under
-`deploy.mode` `none`. A null status is progress or a notice, not an outcome. A scheduled minute
+`deploy.mode` `none`. `ci_superseded` reports a commit whose push runs a later push cancelled;
+the later commit's delivery decides. A null status is progress or a notice, not an outcome. A scheduled minute
 sends no event of its own; read the delivery state with `status`.
 
 ## Supervision
@@ -172,12 +174,12 @@ no app pin: it runs only the package installed in the root.
 
 Each `apps[]` entry of the `status` response includes `delivery` for that app.
 
-| Field               | Recorded value                                                                                  |
-| ------------------- | ----------------------------------------------------------------------------------------------- |
-| `push_sha`          | The last pushed commit.                                                                         |
-| `ci`                | The watch state for `push_sha`: pending, running, success, failure, timeout or unauthenticated. |
-| `deployment`        | The outcome for `push_sha`: pending, success, failure, skipped or disabled.                     |
-| `last_deployed_sha` | The latest successful deployment stamp, which may precede `push_sha`.                           |
+| Field               | Recorded value                                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `push_sha`          | The last pushed commit.                                                                                     |
+| `ci`                | The watch state for `push_sha`: pending, running, success, failure, superseded, timeout or unauthenticated. |
+| `deployment`        | The outcome for `push_sha`: pending, success, failure, superseded, skipped or disabled.                     |
+| `last_deployed_sha` | The latest successful deployment stamp, which may precede `push_sha`.                                       |
 
 Each value is null when its evidence is unavailable. CI and deployment for the
 last push are independent. An older successful deployment can remain current
@@ -295,13 +297,30 @@ metadata when adding or removing a gate worktree and can update the remote-track
   reaches `timeoutSeconds` reports the status as unknown (`ci_timeout`), and a refused GitHub
   authentication stops the watch with `ci_auth_failed`. The next delivery restarts either watch,
   so a pending deployment still runs once CI passes.
+- **Superseded CI:** a run that did not pass only through cancellation (it concluded
+  `cancelled`, or every job that did not pass was cancelled) is superseded when its workflow
+  (same workflow ID and path) has a newer push run on the delivered branch for another commit
+  that descends from the watched one, as when a later push cancels runs in a
+  `cancel-in-progress` concurrency group. The watch reads the first page of that workflow's push
+  runs on the branch and checks ancestry with `git merge-base --is-ancestor` in the app
+  checkout, or with the GitHub comparison when the checkout lacks a commit. When every run that
+  did not pass is superseded, the watch ends with `ci/<sha>.status` `superseded` and
+  `ci_superseded`, and the pending deployment of that commit moves to `deploy/<sha>.superseded`
+  without a deploy event. A cancelled run without such a newer run, one whose newer run is on an
+  unrelated commit, another branch or another workflow, a failed lookup, or any other failed run
+  beside it, fails the watch with `ci_failure`; the detail names why the cancellation is not
+  superseded. Delivery Kit never reruns a run.
 - **Deployment:** a deployable Cloudflare delivery records the deployment intent before pushing and atomically
   advances main and the lightweight `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies
   both refs before promoting an interrupted push. GitHub Actions builds and uploads the admitted
   artifact. The minute observer reports confirmed admission, build or deployment failures for
   the exact repository, main SHA, run, attempt and job. It keeps watching the pending receipt.
   A successful GitHub retry can complete the receipt on the next observation once local CI
-  records success. Missing or ambiguous observations stay pending. The runner never uploads
+  records success. Success needs the protected job's `Deploy the validated Build Output` step to
+  have succeeded. A hosted run that ended without deploying because a later push superseded the
+  commit (the protected job skipped that step, or the build succeeded and the protected job was
+  skipped) moves the receipt to `deploy/<sha>.superseded` without a deploy event. Missing or
+  ambiguous observations stay pending. The runner never uploads
   locally.
 - **`deliver`:** a user-authorized one-off delivery of the delivered branch's current local HEAD
   with the same rules and receipts, including the 15-minute load wait, which starts when the

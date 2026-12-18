@@ -24,6 +24,22 @@ workflow, completes with every job passed or skipped. The build fails early when
 runs has already failed, and the protected deploy waits for the rest. A commit with no other
 push run passes 2 minutes after the caller's run was created.
 
+A later push can supersede the delivery. A run that did not pass only through cancellation (it
+concluded `cancelled`, or every job that did not pass was cancelled) is superseded when its
+workflow has a newer push run on the delivered branch for another commit that descends from the
+admitted one, which the GitHub comparison `compare/<admitted>...<later>` confirms with status
+`ahead`. This is the case when a later push cancels runs in a `cancel-in-progress` concurrency
+group. When every such run is superseded, the deciding step logs a `Delivery superseded`
+notice, sets `DELIVERY_SUPERSEDED` and its `superseded` output to the later commit, and ends the
+delivery without failing and without deploying. The rest of that job is skipped. A build
+superseded at admission or preflight skips the Deploy to Cloudflare job; a deploy superseded at
+admission or during the wait skips its deploy step, which runs only when the wait reports
+`passed`. An admission check that finds the branch moved past the admitted commit consults the
+same rule: superseded ends the delivery, still incomplete runs keep the wait polling, and
+anything else fails as before. A cancelled run without such a newer run, a newer run on an
+unrelated commit or another branch, or a failed lookup fails the delivery. Delivery Kit never
+reruns a run; the later commit's delivery decides.
+
 The caller grants contents, actions and checks read access. Supply
 DELIVERY_ADMISSION_ACTOR_ID as a repository variable. Store
 CLOUDFLARE_API_TOKEN only in the caller repository's production environment

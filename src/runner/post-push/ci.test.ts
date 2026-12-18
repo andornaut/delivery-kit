@@ -4,6 +4,7 @@ import { delimiter, join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
+import type { ExecResult } from "../../lib/exec.ts";
 import { holdLock } from "../../lib/lock.ts";
 import { fakeExec, makeApp, manualClock, recordingEvents, testContext } from "../../testing/app.ts";
 import { FIXTURE_GITHUB } from "../../testing/fixtures.ts";
@@ -11,6 +12,7 @@ import {
   ciDecision,
   ciOutcomeDetail,
   type CiSource,
+  commitDescends,
   GitHubAuthError,
   listAll,
   NO_RUNS_SETTLE_SECONDS,
@@ -24,6 +26,8 @@ import {
 } from "./ci.ts";
 
 const SHA = "c".repeat(40);
+/** A later commit on the delivered branch. */
+const LATER = "e".repeat(40);
 
 type Row = Record<string, unknown>;
 
@@ -58,14 +62,26 @@ function job(name: string, conclusion: string | null, status = "completed"): Run
   return { conclusion, name, status };
 }
 
-/** Each poll's run rows in turn (the last repeats), and the jobs of each `id/attempt`. */
+/** No newer runs on the delivered branch, and no commit descends from another. */
+const NO_SUPERSESSION = {
+  branchRuns: () => Promise.resolve([]),
+  descends: () => Promise.resolve(false),
+} satisfies Pick<CiSource, "branchRuns" | "descends">;
+
+/**
+ * Each poll's run rows in turn (the last repeats), the jobs of each `id/attempt`, and the newer
+ * runs and ancestry that supersession reads.
+ */
 function source(
   polls: Row[][],
   jobs: Record<string, RunJob[]> = {},
+  later: Partial<Pick<CiSource, "branchRuns" | "descends">> = {},
 ): CiSource & { jobReads: string[]; runReads: () => number } {
   const jobReads: string[] = [];
   let runReads = 0;
   return {
+    ...NO_SUPERSESSION,
+    ...later,
     jobReads,
     jobs: (_context, run) => {
       const key = `${run.id}/${run.attempt}`;
@@ -179,6 +195,7 @@ describe("watchCi", () => {
   it("names the last query error in the timeout detail, and only while it is the last", async () => {
     const failing = setup();
     const notFound: CiSource = {
+      ...NO_SUPERSESSION,
       jobs: () => Promise.resolve([]),
       runs: () => Promise.reject(new Error("GitHub API returned 404")),
     };
@@ -189,6 +206,7 @@ describe("watchCi", () => {
     const recovered = setup();
     let polls = 0;
     const flaky: CiSource = {
+      ...NO_SUPERSESSION,
       jobs: () => Promise.resolve([]),
       runs: () => {
         polls += 1;
@@ -251,6 +269,7 @@ describe("watchCi", () => {
     let polls = 0;
     const result = await watchCi(context, SHA, {
       source: {
+        ...NO_SUPERSESSION,
         jobs: () => Promise.resolve([]),
         runs: () => {
           polls += 1;
@@ -411,6 +430,7 @@ describe("ciOutcomeDetail", () => {
     workflowId: 1,
   };
   const state = {
+    cancelled: [],
     failed: ["Test / unit (failure)"],
     incomplete: ["Build (in_progress)"],
     runs: [build],
@@ -430,5 +450,161 @@ describe("ciOutcomeDetail", () => {
       "the watch timed out after 600 seconds (push runs still incomplete: Build (in_progress));",
     );
     expect(ciOutcomeDetail(600, SHA_A, "timeout", runsState([]))).toContain("(no push runs found)");
+  });
+});
+
+describe("a cancelled push run", () => {
+  /** A newer push run of the Test workflow on the delivered branch for LATER. */
+  const newer = (fields: Row = {}) =>
+    runRow(9, "Test", "in_progress", null, { head_sha: LATER, ...fields });
+  const descends = (ancestor: string, descendant: string) =>
+    Promise.resolve(ancestor === SHA && descendant === LATER);
+
+  it("is superseded by a newer push run of its workflow for a descendant commit", async () => {
+    const { context, events, status } = setup();
+    const checked: [string, string][] = [];
+    const ci = source(
+      [[runRow(1, "Lint", "in_progress", null), runRow(2, "Test", "completed", "cancelled")]],
+      {},
+      {
+        branchRuns: (_context, workflowId) => Promise.resolve(workflowId === 2 ? [newer()] : []),
+        descends: (_context, ancestor, descendant) => {
+          checked.push([ancestor, descendant]);
+          return descends(ancestor, descendant);
+        },
+      },
+    );
+    expect(await watchCi(context, SHA, { source: ci })).toBe("superseded");
+    expect(status()).toBe("superseded\n");
+    expect(checked).toEqual([[SHA, LATER]]);
+    expect(events.list.map(([kind]) => kind)).toEqual(["ci_pending", "ci_superseded"]);
+    expect(events.list.at(-1)?.[2]).toContain(
+      `CI superseded for pushed ${SHA}: push runs cancelled: Test (cancelled); each cancelled ` +
+        `workflow has a newer push run for ${LATER}, which descends from ${SHA}.`,
+    );
+  });
+
+  it("is superseded when its cancelled jobs alone failed it", async () => {
+    const { context } = setup();
+    const ci = source(
+      [[runRow(2, "Test", "completed", "failure")]],
+      {
+        "2/1": [job("unit", "success"), job("e2e", "cancelled")],
+      },
+      { branchRuns: () => Promise.resolve([newer()]), descends: (_c, a, d) => descends(a, d) },
+    );
+    expect(await watchCi(context, SHA, { source: ci })).toBe("superseded");
+  });
+
+  it.each([
+    ["without a newer run", [], "Test has no newer push run on main"],
+    [
+      "with a newer run on an unrelated commit",
+      [newer({ head_sha: "d".repeat(40) })],
+      `the newer Test push run is for ${"d".repeat(40)}, which does not descend from ${SHA}`,
+    ],
+    [
+      "with a newer run on another branch",
+      [newer({ head_branch: "feature" })],
+      "Test has no newer push run on main",
+    ],
+    [
+      "with a newer run of another workflow",
+      [newer({ workflow_id: 6 })],
+      "Test has no newer push run on main",
+    ],
+    ["with only an older run", [newer({ id: 1 })], "Test has no newer push run on main"],
+  ])("fails %s", async (_title, rows, reason) => {
+    const { context, events, status } = setup();
+    const ci = source(
+      [[runRow(2, "Test", "completed", "cancelled")]],
+      {},
+      {
+        branchRuns: () => Promise.resolve(rows),
+        descends: (_c, a, d) => descends(a, d),
+      },
+    );
+    expect(await watchCi(context, SHA, { source: ci })).toBe("failure");
+    expect(status()).toBe("failure\n");
+    expect(events.list.at(-1)?.[0]).toBe("ci_failure");
+    expect(events.list.at(-1)?.[2]).toContain(
+      `push runs failed: Test (cancelled); not superseded: ${reason}; watch stopped on red`,
+    );
+  });
+
+  it("fails closed when the ancestry check fails", async () => {
+    const { context, events } = setup();
+    const ci = source(
+      [[runRow(2, "Test", "completed", "cancelled")]],
+      {},
+      {
+        branchRuns: () => Promise.resolve([newer()]),
+        descends: () => Promise.reject(new Error("GitHub API returned 502")),
+      },
+    );
+    expect(await watchCi(context, SHA, { source: ci })).toBe("failure");
+    expect(events.list.at(-1)?.[2]).toContain(
+      "not superseded: the supersession check for Test failed: Error GitHub API returned 502;",
+    );
+  });
+
+  it("fails without a supersession check beside a run that failed otherwise", async () => {
+    const { context } = setup();
+    let listings = 0;
+    const ci = source(
+      [[runRow(1, "Lint", "completed", "failure"), runRow(2, "Test", "completed", "cancelled")]],
+      { "2/1": [job("unit", "cancelled")] },
+      {
+        branchRuns: () => {
+          listings += 1;
+          return Promise.resolve([newer()]);
+        },
+        descends: (_c, a, d) => descends(a, d),
+      },
+    );
+    expect(await watchCi(context, SHA, { source: ci })).toBe("failure");
+    expect(listings).toBe(0);
+  });
+});
+
+describe("commitDescends", () => {
+  function check(local: number, comparison: unknown = {}) {
+    const requested: string[] = [];
+    const exec = (): Promise<ExecResult> =>
+      Promise.resolve({ status: local, stderr: "", stdout: "" });
+    const context = testContext(makeApp(), { exec });
+    const get = (path: string) => {
+      requested.push(path);
+      return Promise.resolve(comparison);
+    };
+    return { descends: () => commitDescends(context, get, SHA, LATER), requested };
+  }
+
+  it("answers from Git in the app checkout when it has both commits", async () => {
+    for (const [status, expected] of [
+      [0, true],
+      [1, false],
+    ] as const) {
+      const { descends, requested } = check(status);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await descends()).toBe(expected);
+      expect(requested).toEqual([]);
+    }
+  });
+
+  it("asks GitHub for a commit the checkout does not have", async () => {
+    const ahead = { behind_by: 0, merge_base_commit: { sha: SHA }, status: "ahead" };
+    const local = check(128, ahead);
+    expect(await local.descends()).toBe(true);
+    expect(local.requested).toEqual([
+      `repos/${FIXTURE_GITHUB}/compare/${SHA}...${LATER}?per_page=1`,
+    ]);
+    expect(await check(128, { ...ahead, status: "diverged" }).descends()).toBe(false);
+    expect(await check(128, { ...ahead, merge_base_commit: { sha: LATER } }).descends()).toBe(
+      false,
+    );
+    await expect(check(128, { status: 3 }).descends()).rejects.toThrow(
+      "malformed GitHub comparison",
+    );
   });
 });

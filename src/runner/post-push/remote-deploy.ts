@@ -7,6 +7,8 @@ import type { BusContext } from "../context.ts";
 export const DELIVERY_WORKFLOW = "delivery-artifact.yml";
 export const DELIVERY_WORKFLOW_PATH = `.github/workflows/${DELIVERY_WORKFLOW}`;
 export const DELIVERY_JOB = "Protected delivery / Deploy to Cloudflare";
+/** The credential-bearing step of the protected job, skipped when a later push superseded it. */
+export const DEPLOY_STEP = "Deploy the validated Build Output";
 const ADMISSION_JOB = "Protected delivery / Check delivery admission";
 const BUILD_JOB = "Protected delivery / Build delivery artifact";
 
@@ -35,9 +37,18 @@ interface Run {
   readonly conclusion: unknown;
 }
 
-interface RemoteObservation extends RemoteDeploymentReceipt {
-  readonly failure?: string;
-}
+/**
+ * A completed or waiting delivery run, or one that ended without deploying because a later push
+ * to the delivered branch superseded its commit.
+ */
+type RemoteObservation =
+  | (RemoteDeploymentReceipt & { readonly failure?: string })
+  | {
+      readonly attempt: number;
+      readonly jobId: number;
+      readonly runId: number;
+      readonly state: "superseded";
+    };
 
 interface ObserverState {
   retryAt: number;
@@ -198,6 +209,7 @@ function newestExactRun(
 interface Job {
   readonly id: number;
   readonly conclusion: unknown;
+  readonly steps: unknown;
 }
 
 function exactJob(
@@ -222,7 +234,18 @@ function exactJob(
   ) {
     throw new Error(`incomplete or ambiguous GitHub deployment job: ${name}`);
   }
-  return { conclusion: job.conclusion, id: job.id };
+  return { conclusion: job.conclusion, id: job.id, steps: job.steps };
+}
+
+/** The conclusion of the protected job's deploy step; throws when GitHub does not list it once. */
+function deployStep(job: Job): unknown {
+  const steps = Array.isArray(job.steps) ? job.steps.filter(isRecord) : [];
+  const matching = steps.filter((step) => step.name === DEPLOY_STEP);
+  const step = matching[0];
+  if (matching.length !== 1 || step?.status !== "completed") {
+    throw new Error(`incomplete or ambiguous GitHub deployment step: ${DEPLOY_STEP}`);
+  }
+  return step.conclusion;
 }
 
 function completedDeployment(
@@ -242,7 +265,25 @@ function completedDeployment(
     (admission === undefined || admission.conclusion === "success") &&
     (build === undefined || build.conclusion === "success")
   ) {
-    return { ...binding, jobId: deploy.id, state: "success" };
+    // The protected job skips its deploy step, and succeeds, once a later push supersedes it.
+    const step = deployStep(deploy);
+    if (step === "success") {
+      return { ...binding, jobId: deploy.id, state: "success" };
+    }
+    if (step === "skipped") {
+      return { ...binding, jobId: deploy.id, state: "superseded" };
+    }
+    throw new Error(`unexpected GitHub deployment step conclusion: ${String(step)}`);
+  }
+  // The build ends without building, and the protected job is skipped, once a later push
+  // supersedes the commit before its build.
+  if (
+    run.conclusion === "success" &&
+    admission?.conclusion === "success" &&
+    build?.conclusion === "success" &&
+    deploy?.conclusion === "skipped"
+  ) {
+    return { ...binding, jobId: build.id, state: "superseded" };
   }
   if (FAILED.has(run.conclusion)) {
     const phases = [

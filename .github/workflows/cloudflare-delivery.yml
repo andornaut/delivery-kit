@@ -65,7 +65,11 @@ jobs:
     permissions:
       contents: read
       actions: read
+    # A later push that cancels the commit's push runs supersedes this delivery. The deciding
+    # step sets DELIVERY_SUPERSEDED, the remaining steps are skipped and the deploy job does not
+    # run; the later commit's delivery decides.
     outputs:
+      superseded: ${{ steps.admission.outputs.superseded || steps.preflight.outputs.superseded }}
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
       artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
       build_attempt: ${{ github.run_attempt }}
@@ -89,6 +93,7 @@ jobs:
           package-manager-cache: false
       - &admission
         name: Confirm exact actor, workflow, default branch and admission tag
+        id: admission
         env:
           GH_TOKEN: ${{ github.token }}
           ADMISSION_ACTOR_ID: ${{ inputs.admission_actor_id }}
@@ -97,22 +102,28 @@ jobs:
           CALLABLE_PATH: ${{ job.workflow_file_path }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs admit
       - name: Fail early on a failed push run of the admitted commit
+        id: preflight
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs preflight
       - uses: ./kit/.github/actions/setup-delivery-docker
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
       - name: Check out the admitted app commit
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: app
           persist-credentials: false
       - name: Set up the app's Node version
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: app/.nvmrc
           package-manager-cache: false
       - name: Build the admitted commit
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         working-directory: app
         env:
           BUILD_COMMAND: ${{ inputs.build_command }}
@@ -121,12 +132,14 @@ jobs:
           bash --noprofile --norc -e -u -o pipefail -c "$BUILD_COMMAND"
       - name: Validate and pack the Build Output
         id: pack
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         env:
           BUILD_OUTPUT: ${{ inputs.build_output }}
           WORKER_NAME: ${{ inputs.worker_name }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs pack
       - name: Retain the immutable build
         id: upload
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: delivery-kit-${{ github.run_id }}-${{ github.run_attempt }}
@@ -139,6 +152,7 @@ jobs:
   deploy:
     name: Deploy to Cloudflare
     needs: build
+    if: ${{ needs.build.outputs.superseded == '' }}
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -155,6 +169,7 @@ jobs:
       - *setup_tools
       - *admission
       - name: Verify the producing attempt and immutable artifact
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD_ATTEMPT: ${{ needs.build.outputs.build_attempt }}
@@ -162,6 +177,7 @@ jobs:
           ARTIFACT_DIGEST: ${{ needs.build.outputs.artifact_digest }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs artifact
       - name: Download that artifact from this run
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.build.outputs.artifact_id }}
@@ -170,17 +186,22 @@ jobs:
           path: ${{ runner.temp }}/delivery-artifact
           digest-mismatch: error
       - name: Install the callable workflow's frozen deployment tools
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         working-directory: kit/.github/cloudflare-delivery
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Validate and stage the Build Output
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         env:
           BUILD_ATTEMPT: ${{ needs.build.outputs.build_attempt }}
           BUILD_OUTPUT: ${{ inputs.build_output }}
           WORKER_NAME: ${{ inputs.worker_name }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs prepare
       - name: Check the staged Build Output without credentials
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs dry-run
       - name: Wait for every other push run to pass and recheck admission
+        id: checks
+        if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           ADMISSION_ACTOR_ID: ${{ inputs.admission_actor_id }}
@@ -188,7 +209,9 @@ jobs:
           CALLABLE_REPOSITORY: ${{ job.workflow_repository }}
           CALLABLE_PATH: ${{ job.workflow_file_path }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs checks
+      # The deploy step runs only after the checks passed, never after a supersession.
       - name: Deploy the validated Build Output
+        if: ${{ steps.checks.outputs.state == 'passed' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |

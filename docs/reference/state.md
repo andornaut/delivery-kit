@@ -24,6 +24,8 @@ The app bus holds:
 - `active-departure`: the running delivery's start epoch, empty when none.
 - `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`.
 - `ci/` (`<sha>.status` and `<sha>.json` per watched commit), `deploy/` and `deploy-pending`.
+  A status is `pending` or `running` while the watch runs, then `success`, `failure`,
+  `superseded`, `timeout` or `unauthenticated`.
 - `last-push`, `last-push.sha`, `last-deploy`, `last-deploy.sha`, `last-deploy-skipped.sha` and
   `last-deploy-disabled.sha` (the last push whose deployment `deploy.mode` `none` disabled).
 - `last-complete.sha`: the last commit the runner saw complete.
@@ -41,8 +43,10 @@ The app bus holds:
 
 For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and attempt.
 The runner records the observed hosted deployment by workflow run, attempt and job. Terminal
-`deploy/<sha>.completed`, `deploy/<sha>.superseded` and `deploy/<sha>.abandoned` (a prepared
-record replaced before its push) records keep the binding and outcome.
+`deploy/<sha>.completed`, `deploy/<sha>.superseded` (a later push replaced the deployment,
+cancelled the commit's push runs, or ended its hosted run without deploying) and
+`deploy/<sha>.abandoned` (a prepared record replaced before its push) records keep the binding
+and outcome.
 
 Each new gate log attempt is a directory `gate-logs/gate-<short-sha>/attempt.<id>/` holding
 `commit.sha` and one `<n>.log` per gate command, with a sibling `attempt.<id>.json` receipt.

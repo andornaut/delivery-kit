@@ -68,6 +68,13 @@ export function serveDeployment(
     id: JOB_ID,
     name: DEPLOY,
     status: run.status,
+    steps: [
+      {
+        conclusion: run.conclusion,
+        name: "Deploy the validated Build Output",
+        status: run.status,
+      },
+    ],
   };
   const actions = `repos/${slug}/actions`;
   const jobsPath = `${actions}/runs/${RUN_ID}/attempts/${attempt}/jobs`;

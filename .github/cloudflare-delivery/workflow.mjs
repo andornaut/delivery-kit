@@ -118,6 +118,13 @@ export async function verifyAdmission(get, identity) {
       get("git/ref/heads/" + branch),
       get("git/ref/tags/delivery-kit-admitted/" + sha),
     ]);
+    const moved = head.object?.sha !== sha && shaPattern.test(head.object?.sha ?? "");
+    if (head.ref === ref && head.object?.type === "commit" && moved) {
+      // A later push moved the branch; supersession decides whether that ends this delivery.
+      throw Object.assign(new Error("The admitted commit is no longer the head of " + branch), {
+        headMoved: true,
+      });
+    }
     invariant(
       head.ref === ref && head.object?.type === "commit" && head.object?.sha === sha,
       "The admitted commit is no longer the head of " + branch,
@@ -246,11 +253,109 @@ async function latestJobs(get, identity, { run, workflow }) {
   return latest;
 }
 
+/** Why a completed run did not pass, or undefined when it passed. */
+function runFailure({ jobs, run, workflow }) {
+  if (!passing.has(run.conclusion)) {
+    return "Push workflow " + workflow + " concluded " + String(run.conclusion);
+  }
+  const job = jobs.find((item) => item.status !== "completed" || !passing.has(item.conclusion));
+  return job === undefined
+    ? undefined
+    : "Push workflow job " + workflow + " / " + job.name + " did not pass: " + job.conclusion;
+}
+
+/**
+ * Whether cancellation alone stopped a completed run that did not pass: every job that did not
+ * pass was cancelled, and the run concluded cancelled, or failed through those cancelled jobs.
+ */
+function cancelledOnly({ jobs, run }) {
+  const failing = jobs.filter((job) => job.status !== "completed" || !passing.has(job.conclusion));
+  return (
+    failing.every((job) => job.conclusion === "cancelled") &&
+    (run.conclusion === "cancelled" ||
+      (failing.length > 0 && (run.conclusion === "failure" || passing.has(run.conclusion))))
+  );
+}
+
+/**
+ * The newest push run of `run`'s workflow on the delivered branch that is newer than `run` and
+ * for another commit, from GitHub's first page of that workflow's push runs.
+ */
+async function newerRun(get, identity, { run, workflow }) {
+  const query = new URLSearchParams({ branch: identity.branch, event: "push", per_page: "100" });
+  const result = await get("actions/workflows/" + run.workflow_id + "/runs?" + query);
+  invariant(
+    Array.isArray(result.workflow_runs) && result.workflow_runs.length <= 100,
+    "Incomplete GitHub response for workflow_runs",
+  );
+  let newest;
+  for (const other of result.workflow_runs) {
+    if (
+      object(other) &&
+      other.event === "push" &&
+      other.head_branch === identity.branch &&
+      other.repository?.id === identity.repositoryId &&
+      other.head_repository?.id === identity.repositoryId &&
+      other.workflow_id === run.workflow_id &&
+      workflowPath(other.path, ".github/workflows/" + workflow, identity.branch) &&
+      positive(other.run_number) &&
+      other.run_number > run.run_number &&
+      shaPattern.test(other.head_sha ?? "") &&
+      other.head_sha !== identity.sha &&
+      (newest === undefined || other.run_number > newest.run_number)
+    ) {
+      newest = other;
+    }
+  }
+  return newest;
+}
+
+/** Whether `descendant` is a later commit that contains `ancestor`. */
+async function descends(get, ancestor, descendant) {
+  const comparison = await get("compare/" + ancestor + "..." + descendant + "?per_page=1");
+  return (
+    comparison.status === "ahead" &&
+    comparison.behind_by === 0 &&
+    comparison.merge_base_commit?.sha === ancestor
+  );
+}
+
+/**
+ * The later commit that supersedes every cancelled run: each run's workflow has a newer push run
+ * on the delivered branch for a commit that descends from the admitted one. Otherwise throws the
+ * first run's failure with the reason, also when a lookup fails.
+ */
+async function supersedingCommit(get, identity, cancelled) {
+  let by;
+  for (const entry of cancelled) {
+    try {
+      const newer = await newerRun(get, identity, entry);
+      invariant(
+        newer !== undefined,
+        "no newer push run of " + entry.workflow + " on " + identity.branch,
+      );
+      invariant(
+        await descends(get, identity.sha, newer.head_sha),
+        "the newer " +
+          entry.workflow +
+          " push run is for " +
+          newer.head_sha +
+          ", which does not descend from " +
+          identity.sha,
+      );
+      by ??= newer.head_sha;
+    } catch (error) {
+      throw new Error(runFailure(entry) + "; not superseded: " + error.message, { cause: error });
+    }
+  }
+  return by;
+}
+
 /**
  * Whether every other push run on the admitted commit has passed. Each newest run must complete
- * with every job passed or skipped; a queued or running one is waited for, and any other result
- * throws. With no other run listed, the commit passes settleMs after this delivery's run was
- * created.
+ * with every job passed or skipped; a queued or running one is waited for. A run that a later
+ * push cancelled supersedes the delivery (see supersedingCommit), and any other result throws.
+ * With no other run listed, the commit passes settleMs after this delivery's run was created.
  */
 export async function pushRunsState(get, identity, now = Date.now()) {
   const { caller, runs } = await pushRuns(get, identity);
@@ -264,23 +369,28 @@ export async function pushRunsState(get, identity, now = Date.now()) {
     };
   }
   const waiting = [];
+  const cancelled = [];
   for (const entry of runs) {
     const { run, workflow } = entry;
     if (run.status !== "completed") {
       waiting.push(workflow);
       continue;
     }
+    // Only a cancelled run, or one that its cancelled jobs failed, can be superseded.
     invariant(
-      passing.has(run.conclusion),
+      passing.has(run.conclusion) || ["cancelled", "failure"].includes(run.conclusion),
       "Push workflow " + workflow + " concluded " + String(run.conclusion),
     );
     entry.jobs = await latestJobs(get, identity, entry);
-    for (const job of entry.jobs) {
-      invariant(
-        job.status === "completed" && passing.has(job.conclusion),
-        "Push workflow job " + workflow + " / " + job.name + " did not pass: " + job.conclusion,
-      );
+    const failure = runFailure(entry);
+    if (failure !== undefined) {
+      invariant(cancelledOnly(entry), failure);
+      cancelled.push(entry);
     }
+  }
+  if (cancelled.length > 0) {
+    const superseded = await supersedingCommit(get, identity, cancelled);
+    return { passed: false, runs, superseded, waiting: [] };
   }
   return { passed: waiting.length === 0, runs, waiting };
 }
@@ -819,6 +929,49 @@ function githubGet(env) {
   };
 }
 
+/**
+ * `{admitted: true}` once admission holds. After a later push moved the branch: `{superseded}`
+ * with the later commit once it cancelled the admitted commit's push runs, or `{error, waiting}`
+ * while some of those runs are still incomplete. Any other admission failure throws.
+ */
+export async function admissionOrSupersession(get, admitted) {
+  try {
+    await verifyAdmission(get, admitted);
+    return { admitted: true };
+  } catch (error) {
+    if (error.headMoved !== true) {
+      throw error;
+    }
+    let state;
+    try {
+      state = await pushRunsState(get, admitted);
+    } catch {
+      throw error;
+    }
+    if (state.superseded !== undefined) {
+      return { superseded: state.superseded };
+    }
+    if (state.passed || state.waiting.length === 0) {
+      throw error;
+    }
+    return { error, waiting: state.waiting };
+  }
+}
+
+/** End this job without deploying: the later commit's delivery decides. */
+function supersede(env, sha, later) {
+  invariant(shaPattern.test(later), "Invalid superseding commit");
+  console.log(
+    "::notice title=Delivery superseded::A later push to " +
+      later +
+      " cancelled the push runs of " +
+      sha +
+      ". This delivery ends without deploying; the later commit's delivery decides.",
+  );
+  appendFileSync(env.GITHUB_OUTPUT, "superseded=" + later + "\n");
+  appendFileSync(env.GITHUB_ENV, "DELIVERY_SUPERSEDED=" + later + "\n");
+}
+
 async function main(command, env) {
   const identity = {
     actor: env.GITHUB_ACTOR_ID,
@@ -842,11 +995,24 @@ async function main(command, env) {
     identity.branch = await defaultBranch(get);
   }
   switch (command) {
-    case "admit":
-      await verifyAdmission(get, { ...identity, actorId: number(env.ADMISSION_ACTOR_ID) });
+    case "admit": {
+      const admission = await admissionOrSupersession(get, {
+        ...identity,
+        actorId: number(env.ADMISSION_ACTOR_ID),
+      });
+      if (admission.superseded !== undefined) {
+        supersede(env, identity.sha, admission.superseded);
+      } else if (admission.error !== undefined) {
+        throw admission.error;
+      }
       break;
+    }
     case "preflight": {
-      const { passed, waiting } = await pushRunsState(get, identity);
+      const { passed, superseded, waiting } = await pushRunsState(get, identity);
+      if (superseded !== undefined) {
+        supersede(env, identity.sha, superseded);
+        break;
+      }
       console.log(
         passed
           ? "Every other push workflow run on the admitted commit passed."
@@ -859,10 +1025,16 @@ async function main(command, env) {
       const deadline = Date.now() + 30 * 60_000;
       let waiting;
       do {
-        await verifyAdmission(get, admitted);
-        const result = await pushRunsPassed(get, identity);
+        // While a later push's cancellations are still landing, the moved branch waits.
+        const admission = await admissionOrSupersession(get, admitted);
+        const result = admission.admitted ? await pushRunsPassed(get, identity) : admission;
+        if (result.superseded !== undefined) {
+          supersede(env, identity.sha, result.superseded);
+          return;
+        }
         if (result.passed) {
           await verifyAdmission(get, admitted);
+          appendFileSync(env.GITHUB_OUTPUT, "state=passed\n");
           return;
         }
         waiting = result.waiting;

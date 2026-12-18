@@ -2,7 +2,7 @@ import { readPending } from "../../state/deployment-receipts.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endDeliveryWork, updateDeliveryWork } from "../session.ts";
 import { unfinishedCi, watchCi } from "./ci.ts";
-import { deployAfterCi, observeHostedDeployment } from "./deploy.ts";
+import { deployAfterCi, observeHostedDeployment, supersedeAfterCi } from "./deploy.ts";
 
 /** In-runner CI watches, at most one per SHA. Aborted watches resume in the next runner. */
 export class CiTasks {
@@ -34,6 +34,8 @@ export class CiTasks {
         const activity = this.#activities.get(sha);
         if (result === "success") {
           await deployAfterCi(context, sha);
+        } else if (result === "superseded") {
+          await supersedeAfterCi(context, sha);
         } else if (result !== "busy" && activity !== undefined) {
           updateDeliveryWork(context, activity, "failed", sha);
         }

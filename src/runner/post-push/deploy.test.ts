@@ -12,7 +12,14 @@ import { ciStatusFile } from "../../state/paths.ts";
 import { lockHeld } from "../../status/locks.ts";
 import { gitSync, makeApp, ok, recordingEvents, testContext } from "../../testing/app.ts";
 import { withDeliveryRunner } from "../session.ts";
-import { deployAfterCi, deployNeeded, retryDeploy, sharesAttempt, stageDeploy } from "./deploy.ts";
+import {
+  deployAfterCi,
+  deployNeeded,
+  retryDeploy,
+  sharesAttempt,
+  stageDeploy,
+  supersedeAfterCi,
+} from "./deploy.ts";
 
 const failed: ExecResult = { status: 1, stderr: "temporarily unavailable", stdout: "" };
 /** GitHub has not reported a delivery run for the SHA yet. */
@@ -82,6 +89,26 @@ describe("pending deployment lifecycle", () => {
       expect(observations).toHaveLength(2);
     },
   );
+
+  it("retires the pending deployment of a commit whose CI a later push superseded", async () => {
+    const { context, events, observations, pending } = setup();
+    const other = { ...pending, sha: "e".repeat(40) };
+    writePending(context, other);
+    await supersedeAfterCi(context, pending.sha);
+    // Only the pending deployment of the superseded commit is retired.
+    expect(readPending(context.paths)).toEqual(other);
+    writePending(context, pending);
+    await supersedeAfterCi(context, pending.sha);
+    expect(readPending(context.paths)).toBeUndefined();
+    expect(existsSync(join(context.paths.deployDir, `${pending.sha}.superseded`))).toBe(true);
+    // A retry finds a superseded watch's deployment still pending after a restart and retires it.
+    writePending(context, pending);
+    writeLines(ciStatusFile(context.paths, pending.sha), "superseded");
+    await expect(withDeliveryRunner(context, () => retryDeploy(context))).resolves.toBe(true);
+    expect(readPending(context.paths)).toBeUndefined();
+    expect(observations).toEqual([]);
+    expect(events.list).toEqual([]);
+  });
 
   it("observes after CI while a departure holds its lock", async () => {
     const { context, observations, pending } = setup();

@@ -9,7 +9,11 @@ import type { Clock } from "../lib/clock.ts";
 import { type Exec, type ExecResult, type ExecSpec, spawnExec } from "../lib/exec.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
 import { type BusContext, busContext, type Events } from "../runner/context.ts";
-import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "../runner/post-push/remote-deploy.ts";
+import {
+  DELIVERY_JOB,
+  DELIVERY_WORKFLOW_PATH,
+  DEPLOY_STEP,
+} from "../runner/post-push/remote-deploy.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import type { RunnerStarted } from "../state/events.ts";
 import {
@@ -124,6 +128,7 @@ export function githubDeployment(
             name: DELIVERY_JOB,
             run_id: 789,
             status: "completed",
+            steps: [{ conclusion, name: DEPLOY_STEP, status: "completed" }],
           },
         ],
         total_count: 1,

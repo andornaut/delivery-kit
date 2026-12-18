@@ -93,6 +93,14 @@ async function observeHosted(context: BusContext, pending: CiDeploy): Promise<bo
   if (result === undefined || result.state === "waiting") {
     return undefined;
   }
+  if (result.state === "superseded") {
+    movePending(context, pending, "superseded");
+    context.log(
+      `deployment pending ${sha} superseded: GitHub delivery run ${result.runId} attempt ` +
+        `${result.attempt} ended without deploying after a later push cancelled its push runs`,
+    );
+    return false;
+  }
   const { failure, ...remote } = result;
   const observed = { ...pending, remote };
   const detail = `GitHub delivery for ${sha}, run ${remote.runId} attempt ${remote.attempt} job ${remote.jobId}`;
@@ -180,6 +188,21 @@ export async function deployAfterCi(context: BusContext, sha: string): Promise<b
   });
 }
 
+/**
+ * After the CI watch of `sha` found it superseded by a later push: retire its pending deployment,
+ * which the later commit's delivery replaces.
+ */
+export async function supersedeAfterCi(context: BusContext, sha: string): Promise<void> {
+  await withPendingLifecycle(context, () => {
+    const pending = readPending(context.paths);
+    if (pending?.sha === sha) {
+      movePending(context, pending, "superseded");
+      context.log(`deployment pending ${sha} superseded: a later push cancelled its push runs`);
+    }
+    return Promise.resolve();
+  });
+}
+
 /** Observe only the current hosted intent, with the same exclusion as CI and departure. */
 export async function observeHostedDeployment(context: BusContext, sha: string): Promise<void> {
   await withPendingLifecycle(context, async (lifecycle, prior) => {
@@ -192,7 +215,8 @@ export async function observeHostedDeployment(context: BusContext, sha: string):
 
 /**
  * At a departure: retry a pending deployment whose CI has passed. True when nothing is pending,
- * CI has not passed yet, or the retry deployed. A red CI waits for a fix merged on main.
+ * CI has not passed yet, CI was superseded, or the retry deployed. A red CI waits for a fix
+ * merged on main.
  */
 export async function retryDeploy(context: BusContext): Promise<boolean> {
   return withPendingLifecycle(context, async (lifecycle, prior) => {
@@ -201,6 +225,13 @@ export async function retryDeploy(context: BusContext): Promise<boolean> {
       return true;
     }
     const ci = readTrimmed(ciStatusFile(context.paths, pending.sha));
+    if (ci === "superseded") {
+      movePending(context, pending, "superseded");
+      context.log(
+        `deployment pending ${pending.sha} superseded: a later push cancelled its push runs`,
+      );
+      return true;
+    }
     if (ci !== "success") {
       if (ci === "failure") {
         context.log(

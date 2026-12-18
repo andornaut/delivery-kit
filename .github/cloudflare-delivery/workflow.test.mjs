@@ -18,6 +18,7 @@ import { test } from "node:test";
 import { parse } from "yaml";
 
 import {
+  admissionOrSupersession,
   buildOutput,
   cfDeploy,
   defaultBranch,
@@ -168,7 +169,31 @@ test("the hosted build preflights after admission and before build setup", () =>
   assert.deepEqual(build.steps[preflight].env, { GH_TOKEN: "${{ github.token }}" });
   assert.deepEqual(build.permissions, { contents: "read", actions: "read" });
   assert.ok(deploy.steps.some(({ run }) => run?.endsWith("workflow.mjs checks")));
-  assert.equal(deploy.if, undefined);
+  assert.equal(deploy.if, "${{ needs.build.outputs.superseded == '' }}");
+});
+
+test("a superseded delivery skips the rest of its job, the deploy job and the deploy step", () => {
+  const { build, deploy } = parse(
+    readFileSync(new URL("../workflows/cloudflare-delivery.yml", import.meta.url), "utf8"),
+  ).jobs;
+  const gate = "${{ env.DELIVERY_SUPERSEDED == '' }}";
+  assert.equal(
+    build.outputs.superseded,
+    "${{ steps.admission.outputs.superseded || steps.preflight.outputs.superseded }}",
+  );
+  for (const steps of [build.steps, deploy.steps]) {
+    const admission = steps.findIndex(({ id }) => id === "admission");
+    assert.ok(admission > 0 && steps[admission].run.endsWith("workflow.mjs admit"));
+    assert.ok(steps.slice(0, admission + 1).every((step) => step.if === undefined));
+    const gated = steps.slice(admission + 1, -1);
+    assert.ok(gated.length > 0 && gated.every((step) => step.if === gate));
+  }
+  assert.equal(build.steps.at(-1).if, gate);
+  const checks = deploy.steps.find(({ id }) => id === "checks");
+  assert.ok(checks.run.endsWith("workflow.mjs checks"));
+  // Only an explicit pass of the checks runs the credential-bearing step.
+  assert.equal(deploy.steps.at(-1).name, "Deploy the validated Build Output");
+  assert.equal(deploy.steps.at(-1).if, "${{ steps.checks.outputs.state == 'passed' }}");
 });
 
 test("package CI and reusable build resolve one pinned Docker composite from their checkouts", () => {
@@ -397,6 +422,115 @@ test("queued and running push runs are waited for, newest run first", async () =
   const newer = run({ conclusion: null, id: 73, run_number: 4, status: "queued" });
   const superseded = pushFacts([run(), newer], {});
   assert.deepEqual((await pushRunsState(api(superseded), identity, later)).waiting, ["test.yml"]);
+});
+
+const laterSha = "e".repeat(40);
+const testRuns = "actions/workflows/8/runs?branch=main&event=push&per_page=100";
+const comparison = "compare/" + sha + "..." + laterSha + "?per_page=1";
+
+/** The admitted commit's test.yml run cancelled, a newer test.yml run, and their comparison. */
+function cancelledFacts({
+  compare = "ahead",
+  conclusion = "cancelled",
+  jobs = [job("Test", { conclusion: "cancelled" })],
+  newer = {},
+} = {}) {
+  const facts = pushFacts([run({ conclusion }), caller], { 72: jobs });
+  const next = run({
+    conclusion: null,
+    head_sha: laterSha,
+    id: 90,
+    run_number: 4,
+    status: "queued",
+    ...newer,
+  });
+  facts.set(testRuns, { total_count: 2, workflow_runs: [next, run({ conclusion })] });
+  if (compare !== null) {
+    facts.set(comparison, { behind_by: 0, merge_base_commit: { sha }, status: compare });
+  }
+  return facts;
+}
+
+test("a push run that a later push cancelled supersedes the delivery", async () => {
+  for (const check of [pushRunsState, pushRunsPassed]) {
+    const state = await check(api(cancelledFacts()), identity, later);
+    assert.deepEqual([state.passed, state.superseded], [false, laterSha]);
+  }
+  // A run that its cancelled jobs failed is superseded too.
+  const failedByCancel = cancelledFacts({
+    conclusion: "failure",
+    jobs: [job("Lint"), job("Test", { conclusion: "cancelled" })],
+  });
+  assert.equal((await pushRunsState(api(failedByCancel), identity, later)).superseded, laterSha);
+});
+
+test("a cancelled push run without a newer run on a descendant commit fails", async () => {
+  const cases = [
+    [
+      "no newer run",
+      () => {
+        const facts = cancelledFacts();
+        facts.set(testRuns, { total_count: 1, workflow_runs: [run({ conclusion: "cancelled" })] });
+        return facts;
+      },
+      /test.yml concluded cancelled; not superseded: no newer push run of test.yml on main/u,
+    ],
+    [
+      "an unrelated commit",
+      () => cancelledFacts({ compare: "diverged" }),
+      /which does not descend from/u,
+    ],
+    [
+      "another branch",
+      () => cancelledFacts({ newer: { head_branch: "feature" } }),
+      /no newer push run/u,
+    ],
+    ["another workflow", () => cancelledFacts({ newer: { workflow_id: 9 } }), /no newer push run/u],
+    ["an older run", () => cancelledFacts({ newer: { run_number: 2 } }), /no newer push run/u],
+    // A failed comparison fails closed.
+    [
+      "an ancestry lookup failure",
+      () => cancelledFacts({ compare: null }),
+      /not superseded: Unexpected GitHub lookup compare/u,
+    ],
+  ];
+  for (const [title, facts, pattern] of cases) {
+    await assert.rejects(pushRunsState(api(facts()), identity, later), pattern, title);
+  }
+  // A run that failed otherwise fails without a supersession lookup.
+  const failed = cancelledFacts({ jobs: [job("Test", { conclusion: "failure" })] });
+  failed.delete(testRuns);
+  await assert.rejects(
+    pushRunsState(api(failed), identity, later),
+    /^Error: Push workflow test.yml concluded cancelled$/u,
+  );
+});
+
+test("a moved branch supersedes admission only once the commit's runs were cancelled", async () => {
+  const marker = "tags/delivery-kit-admitted/" + sha;
+  const admission = (facts) => {
+    facts.set("actions/runs/70", run({ id: 70, path: callerPath, run_attempt: 2, workflow_id: 6 }));
+    facts.set("actions/workflows/delivery-artifact.yml", { id: 6, path: callerPath });
+    facts.set("git/ref/heads/main", ref("heads/main", laterSha));
+    facts.set("git/ref/" + marker, ref(marker));
+    return facts;
+  };
+  const moved = admission(cancelledFacts());
+  assert.deepEqual(await admissionOrSupersession(api(moved), identity), { superseded: laterSha });
+  // While the commit's runs are still incomplete, the moved branch waits.
+  const running = admission(pushFacts([run({ conclusion: null, status: "in_progress" }), caller]));
+  const waiting = await admissionOrSupersession(api(running), identity);
+  assert.deepEqual(waiting.waiting, ["test.yml"]);
+  assert.match(waiting.error.message, /no longer the head of main/u);
+  // Passed runs, or a cancellation without supersession, leave the moved branch a failure.
+  const passed = admission(pushFacts([run(), caller], { 72: [job("Test")] }));
+  await assert.rejects(admissionOrSupersession(api(passed), identity), /no longer the head/u);
+  const unrelated = admission(cancelledFacts({ compare: "diverged" }));
+  await assert.rejects(admissionOrSupersession(api(unrelated), identity), /no longer the head/u);
+  // Any other admission failure is not a supersession.
+  moved.set("git/ref/heads/main", ref("heads/main"));
+  assert.deepEqual(await admissionOrSupersession(api(moved), identity), { admitted: true });
+  await assert.rejects(admissionOrSupersession(api(moved), { ...identity, actor: "7" }), /actor/u);
 });
 
 test("a commit with no other push runs passes once the settle time has elapsed", async () => {

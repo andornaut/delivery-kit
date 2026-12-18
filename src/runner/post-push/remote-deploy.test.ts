@@ -8,14 +8,14 @@ import { readPending } from "../../state/deployment-receipts.ts";
 import { ciStatusFile } from "../../state/paths.ts";
 import { makeApp, manualClock, ok, recordingEvents, testContext } from "../../testing/app.ts";
 import { CiTasks } from "./ci-tasks.ts";
-import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH } from "./remote-deploy.ts";
+import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH, DEPLOY_STEP } from "./remote-deploy.ts";
 
 const SHA = "f".repeat(40);
 const RUN_ID = 63;
 const ADMISSION = "Protected delivery / Check delivery admission";
 const BUILD = "Protected delivery / Build delivery artifact";
 
-function job(name: string, conclusion: string, id: number, attempt = 1) {
+function job(name: string, conclusion: string, id: number, attempt = 1, step = conclusion) {
   return {
     conclusion,
     head_sha: SHA,
@@ -24,6 +24,7 @@ function job(name: string, conclusion: string, id: number, attempt = 1) {
     run_attempt: attempt,
     run_id: RUN_ID,
     status: "completed",
+    steps: [{ conclusion: step, name: DEPLOY_STEP, status: "completed" }],
   };
 }
 
@@ -240,5 +241,39 @@ describe("hosted deployment observer", () => {
     expect(events.list).toEqual([
       ["deploy_failure", expect.any(String), expect.stringContaining("admission skipped"), SHA],
     ]);
+  });
+  it("retires a pending deployment that the hosted run ended as superseded", async () => {
+    const { context, events, github, pass } = setup();
+    github.conclusion = "success";
+    // The protected job skipped its deploy step after a later push superseded the commit.
+    github.jobs = [job(BUILD, "success", 12), job(DELIVERY_JOB, "success", 13, 1, "skipped")];
+    await pass();
+    expect(readPending(context.paths)).toBeUndefined();
+    expect(existsSync(join(context.paths.deployDir, `${SHA}.superseded`))).toBe(true);
+    expect(existsSync(context.paths.lastDeploySha)).toBe(false);
+    expect(events.list).toEqual([]);
+  });
+
+  it("retires a pending deployment whose build ended as superseded before the protected job", async () => {
+    const { context, events, github, pass } = setup();
+    github.conclusion = "success";
+    github.jobs = [
+      job(ADMISSION, "success", 11),
+      job(BUILD, "success", 12),
+      job(DELIVERY_JOB, "skipped", 13),
+    ];
+    await pass();
+    expect(existsSync(join(context.paths.deployDir, `${SHA}.superseded`))).toBe(true);
+    expect(events.list).toEqual([]);
+  });
+
+  it("does not report success while the deploy step is missing", async () => {
+    const { context, events, github, pass } = setup();
+    github.conclusion = "success";
+    github.jobs = [{ ...job(DELIVERY_JOB, "success", 13), steps: [] }];
+    await pass();
+    expect(readPending(context.paths)).not.toHaveProperty("remote");
+    expect(existsSync(context.paths.lastDeploySha)).toBe(false);
+    expect(events.list).toEqual([]);
   });
 });
