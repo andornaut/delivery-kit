@@ -13,8 +13,8 @@ use Node.js 24.24.0 or later and install the release asset.
 npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v17.0.0/delivery-kit-17.0.0.tgz
 ```
 
-Install Coordination Kit 20 at the same root. Delivery Kit 15 requires it to list the apps and
-send delivery messages ([Upgrading to 15.0](#upgrading-to-150)).
+Install Coordination Kit 20.3 or later at the same root. Delivery Kit requires it to list the
+apps and send delivery messages ([Upgrading to 15.0](#upgrading-to-150)).
 
 For a package upgrade, change the root's pin and lockfile, run `npm ci`, then replace the root
 runner while every app is idle. Keep each app's bus and control state in place.

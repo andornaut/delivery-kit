@@ -1,4 +1,4 @@
-// One trunk-based departure under departure.lock. See "Departures" in docs/reference/runner.md.
+// One trunk-based departure under departure.lock. See "Deliveries" in docs/reference/runner.md.
 import { join } from "node:path";
 
 import { runGate, treeFingerprint } from "../../gate/gate.ts";

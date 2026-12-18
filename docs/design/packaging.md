@@ -25,7 +25,7 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 
 ## Workspace retirement
 
-Delivery Kit 15 has no workspace configuration. Coordination Kit's `role list` supplies the root
+Delivery Kit 15 and later have no workspace configuration. Coordination Kit's `role list` supplies the root
 and each app's ID and checkout, each app keeps its own `delivery-kit.json`, and all state lives
 in `<root>/.delivery-kit/`. The runner uses the root's installation and reads no app pin; an app
 that imports `build/source-identity` keeps a library-only pin. See

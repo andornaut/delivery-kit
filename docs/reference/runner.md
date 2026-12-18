@@ -253,7 +253,7 @@ runner replacement or scheduling action.
 
 ## Deliveries
 
-Delivery is trunk-based. Tech merges each reviewed feature branch into the app's local `main`, as
+Delivery is trunk-based. The app maintainer merges each reviewed feature branch into the app's local `main`, as
 a real merge or a fast-forward, and never pushes. There is no queue, batch merge,
 cherry-pick, rewrite or revert. Each scheduled or requested delivery, under `departure.lock`:
 
@@ -273,7 +273,7 @@ cherry-pick, rewrite or revert. Each scheduled or requested delivery, under `dep
    the scheduled minute (for a request, 15 minutes after it starts) skips that delivery with
    `blocked-load` and `main` retained. A runner shutdown ends the wait without a report.
 5. Stops with `blocked-push` when the remote `main` is known locally and is not an ancestor of
-   HEAD. Nothing is gated or pushed; Tech merges the remote `main` into local `main`.
+   HEAD. Nothing is gated or pushed; the app maintainer merges the remote `main` into local `main`.
 6. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
    records `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
 7. Pushes the checked SHA to main by fast-forward, after durably recording it in

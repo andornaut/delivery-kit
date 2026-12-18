@@ -33,7 +33,7 @@ Remove it when upstream resolves the patched version without an override.
 | `npm run check`         | Root and contract types.                                                                     |
 | `npm run lint`          | Prettier, ESLint and Markdown lint.                                                          |
 | `npm run build`         | Build the CLI and public build API bundles and declarations.                                 |
-| `npm test`              | Unit tests, using at most four workers by default; build first.                              |
+| `npm test`              | Unit tests, using at most four workers by default; requires a prior build.                   |
 | `npm run contract`      | Build, contract types and the complete native contract suite.                                |
 | `npm run package:check` | Inspect the extracted CLI, source identity API and strict NodeNext declarations.             |
 

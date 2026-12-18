@@ -9,7 +9,7 @@ of a Coordination Kit root. It gates an exact commit with the app's own commands
 fast-forward and records hosted CI and deployment outcomes. The supplied
 GitHub Actions workflow deploys admitted Cloudflare releases.
 
-DK15 addresses each app by its Coordination Kit app ID and reads the app's
+Delivery Kit addresses each app by its Coordination Kit app ID and reads the app's
 `delivery-kit.json`. It requires Coordination Kit 20.3, which supplies the app's
 checkout and display name. One root runner per root runs every app that has a
 `delivery-kit.json`, keeps state in `<root>/.delivery-kit/`, keeps each app's

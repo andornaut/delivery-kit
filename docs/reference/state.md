@@ -65,7 +65,7 @@ messages use the same procedure, and their removal syncs the directory. Locks us
 
 ## Earlier event files
 
-Delivery Kit 15 neither writes nor reads `events.jsonl`, `events.cursor`,
+Delivery Kit 15 and later neither write nor read `events.jsonl`, `events.cursor`,
 `events.quarantine.jsonl`, rotated `events.<epoch>.jsonl` files or `events.imported-<epoch>/`
 archives; an upgraded bus keeps them untouched. An unmigrated `bus/events` outbox directory keeps
 its app runner from starting and remains in place. Use the
@@ -84,7 +84,7 @@ its app runner from starting and remains in place. Use the
 | `activities`         | Activity IDs mapped to `state` (`checking`, `deploying` or `failed`), `sha` and `updatedAt`.  |
 | `lastFailure`        | Optional failed observation for the current runner token, or null.                            |
 
-Delivery Kit 15 writes `requester` as null. A record that Delivery Kit 14 wrote with a
+Delivery Kit 15 and later write `requester` as null. A record that Delivery Kit 14 wrote with a
 requester role still reads, and its requester shows in `status` until the next `pause` or
 `resume` replaces the desired record. Delivery Kit 14 rejects a record with a null requester.
 

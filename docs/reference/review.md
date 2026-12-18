@@ -2,8 +2,7 @@
 
 ## Scheduled reviews
 
-Delivery Kit does not schedule reviews. It runs app delivery schedules and periodic local
-resource sampling. Coordination Kit owns messaging and wakes and runs independently of Delivery
+Delivery Kit does not schedule reviews. It runs app delivery schedules. Coordination Kit owns messaging and wakes and runs independently of Delivery
 Kit.
 
 ## Messages
