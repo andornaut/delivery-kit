@@ -60,7 +60,7 @@ usage go to stderr with the exit codes below, and stdout stays empty unless note
 | `--version --json`            | JSON: `{schema, version, distSha256}`.                                               |
 | `--version`, `help`, `--help` | Text, for people.                                                                    |
 
-`--version --json` prints `{"schema": 1, "version": VERSION, "distSha256": HEX}`, where `HEX` is
+`--version --json` prints `{"schema":1,"distSha256":HEX,"version":VERSION}`, where `HEX` is
 the sha256 of the bytes of the running `dist/cli.js`, the same digest `status` reports as the
 runner's `cli_sha256`. Run from source, `version` is `0.0.0-source` and `distSha256` is 64 zeros.
 

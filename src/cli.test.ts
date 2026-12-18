@@ -32,7 +32,7 @@ describe("check", () => {
     });
     const result = await run(root, "check");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(result.out.startsWith('{"schema": 1, ')).toBe(true);
+    expect(result.out.startsWith('{"schema":1,')).toBe(true);
     expect(JSON.parse(result.out)).toEqual({
       apps: [entry(APP), entry(CHIBI)],
       ok: true,
@@ -218,23 +218,23 @@ describe("app resolution", () => {
     installFakeCoordinationKit(root, { [APP]: repos[APP], pathless: null });
     expect(await run(root, "status", "unknown")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"app": "unknown", "error": "unknown-app"}\n',
+      err: '{"app":"unknown","error":"unknown-app"}\n',
       out: "",
     });
     expect(await run(root, "check", "pathless")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"app": "pathless", "error": "app-path-missing"}\n',
+      err: '{"app":"pathless","error":"app-path-missing"}\n',
       out: "",
     });
     rmSync(join(root, "coordination-kit.json"));
     expect(await run(root, "status", APP)).toEqual({
       code: EXIT_REFUSED,
-      err: `{"app": "${APP}", "error": "config-missing"}\n`,
+      err: `{"app":"${APP}","error":"config-missing"}\n`,
       out: "",
     });
     expect(await run(root, "status")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error": "config-missing"}\n',
+      err: '{"error":"config-missing"}\n',
       out: "",
     });
   });
@@ -454,7 +454,7 @@ describe("dispatcher", () => {
   it("prints the version as text or, with --json, as one JSON line", async () => {
     expect(await invoke("--version")).toEqual({ code: EXIT_OK, err: "", out: `${VERSION}\n` });
     const identity = (digest: string) =>
-      `{"schema": 1, "version": "${VERSION}", "distSha256": "${digest}"}\n`;
+      `{"schema":1,"distSha256":"${digest}","version":"${VERSION}"}\n`;
     // Without an entry no bundle runs, so the digest is 64 zeros.
     expect(await invoke("--version", "--json")).toEqual({
       code: EXIT_OK,
@@ -490,7 +490,7 @@ describe("status", () => {
     const result = await run(root, "status");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(result.out.trimEnd().split("\n")).toHaveLength(1);
-    expect(result.out.startsWith('{"schema": 1, ')).toBe(true);
+    expect(result.out.startsWith('{"schema":1,')).toBe(true);
     const report = JSON.parse(result.out);
     expect(report.runner).not.toHaveProperty("drained");
     expect(report.runner).toMatchObject({
@@ -565,13 +565,13 @@ describe("several apps", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(root, command, APP, "unknown", "pathless"), command).toEqual({
         code: EXIT_REFUSED,
-        err: '{"app": "unknown", "error": "unknown-app"}\n',
+        err: '{"app":"unknown","error":"unknown-app"}\n',
         out: "",
       });
       // eslint-disable-next-line no-await-in-loop
       expect(await run(root, command, "pathless", APP), command).toEqual({
         code: EXIT_REFUSED,
-        err: '{"app": "pathless", "error": "app-path-missing"}\n',
+        err: '{"app":"pathless","error":"app-path-missing"}\n',
         out: "",
       });
     }
@@ -583,7 +583,7 @@ describe("several apps", () => {
     // A root refusal names the app only when one is given.
     expect(await run(root, "status", APP, CHIBI)).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error": "config-missing"}\n',
+      err: '{"error":"config-missing"}\n',
       out: "",
     });
   });

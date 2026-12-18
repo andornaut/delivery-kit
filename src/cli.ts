@@ -14,7 +14,7 @@ import { renderText } from "./commands/text.ts";
 import { distSha256, VERSION } from "./compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
 import { coordinationRoot } from "./lib/coordination.ts";
-import { dumpsJson } from "./lib/json.ts";
+import { sortedJson } from "./lib/json.ts";
 import { errorMessage } from "./lib/values.ts";
 const APP_COMMANDS = ["status", "check", "deliver", "pause", "resume"] as const;
 const RUNNER_COMMANDS = ["start", "stop"] as const;
@@ -201,8 +201,7 @@ function printVersion(io: Io, args: readonly string[]): number {
     io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
   }
-  // The identity leads with its schema, then the version and the bundle digest.
-  io.out(`{"schema": 1, "version": ${dumpsJson(VERSION)}, "distSha256": ${dumpsJson(digest)}}\n`);
+  io.out(`${sortedJson({ distSha256: digest, schema: 1, version: VERSION })}\n`);
   return EXIT_OK;
 }
 

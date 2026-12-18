@@ -277,7 +277,7 @@ describe("trunk-based departures", () => {
     const { context, kinds, test } = setup();
     const head = mergeFastForward(test, "feature");
     const receipt = await captureRequest(requestStore(context), "r1");
-    expect(receipt).toBe(`{"head": "${head}", "key": "r1", "state": "pending"}\n`);
+    expect(receipt).toBe(`{"head":"${head}","key":"r1","state":"pending"}\n`);
     expect(await depart(context, { requestKey: "r1" })).toBe(0);
     expect(originMain(test)).toBe(head);
     const completed = ["attempt", "attempt-captured", "gate_passed", "push", "deploy_skipped"];

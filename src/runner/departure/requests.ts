@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import { fsyncDirectory, writeDurable } from "../../lib/durable.ts";
 import type { Exec } from "../../lib/exec.ts";
 import { ensureDir, errnoCode } from "../../lib/files.ts";
-import { dumpsJson } from "../../lib/json.ts";
+import { sortedJson } from "../../lib/json.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
 import type { BusPaths } from "../../state/paths.ts";
 import {
@@ -54,7 +54,7 @@ function recordPath(store: RequestStore, key: string): string {
 }
 
 function writeRecord(path: string, record: RequestRecord): string {
-  const text = `${dumpsJson(record)}\n`;
+  const text = `${sortedJson(record)}\n`;
   writeDurable(path, text, { mode: 0o644 });
   return text;
 }
@@ -90,7 +90,7 @@ export function captureRequest(store: RequestStore, key: string): Promise<string
   return withRequests(store, async () => {
     const path = recordPath(store, key);
     try {
-      return `${dumpsJson(readReceipt(path))}\n`;
+      return `${sortedJson(readReceipt(path))}\n`;
     } catch (error) {
       if (errnoCode(error) !== "ENOENT") {
         throw error;

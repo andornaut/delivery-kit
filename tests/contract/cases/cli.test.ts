@@ -33,9 +33,7 @@ suite("cli", () => {
     const digest = createHash("sha256")
       .update(readFileSync(join(KIT_ROOT, "dist", "cli.js")))
       .digest("hex");
-    expect(result.stdout).toBe(
-      `{"schema": 1, "version": "${version}", "distSha256": "${digest}"}\n`,
-    );
+    expect(result.stdout).toBe(`{"schema":1,"distSha256":"${digest}","version":"${version}"}\n`);
     expect((await execute(bareCommand(ws, ["--version"]))).stdout).toBe(`${version}\n`);
   });
 
@@ -57,7 +55,7 @@ suite("cli", () => {
     expect(unknown).toEqual({
       code: EXIT_REFUSED,
       signal: null,
-      stderr: '{"app": "unknown", "error": "unknown-app"}\n',
+      stderr: '{"app":"unknown","error":"unknown-app"}\n',
       stdout: "",
     });
     // check reads the checkout's Git settings and the Coordination Kit app list, nothing remote.

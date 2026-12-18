@@ -33,7 +33,7 @@ describe("one-off requests", () => {
   it("captures the current main HEAD once per key and refuses one with nothing new", async () => {
     const requests = store();
     const head = mergeFastForward(requests.test, "feature");
-    const expected = `{"head": "${head}", "key": "r1", "state": "pending"}\n`;
+    const expected = `{"head":"${head}","key":"r1","state":"pending"}\n`;
     expect(await captureRequest(requests, "r1")).toBe(expected);
     expect(readFileSync(requests.file("r1"), "utf8")).toBe(expected);
     expect(await captureRequest(requests, "r1")).toBe(expected);

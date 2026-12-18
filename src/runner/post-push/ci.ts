@@ -8,7 +8,7 @@ import { firstLine } from "../../lib/coordination.ts";
 import { writeDurable } from "../../lib/durable.ts";
 import { assertNotInterrupted, rethrowInterrupted } from "../../lib/exec.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
-import { dumpsJson } from "../../lib/json.ts";
+import { sortedJson } from "../../lib/json.ts";
 import { holdLock, LockBusy } from "../../lib/lock.ts";
 import { isoSeconds, isRecord, positiveInteger, SHA_PATTERN } from "../../lib/values.ts";
 import { unfinishedCiWatches } from "../../state/ci.ts";
@@ -552,7 +552,7 @@ async function poll(
       // Sequential polling is the mechanism.
       // eslint-disable-next-line no-await-in-loop
       const runs = await watchedRuns(context, source, sha, jobsByAttempt);
-      const encoded = dumpsJson(runs);
+      const encoded = sortedJson(runs);
       if (encoded !== last) {
         say(encoded);
         writeDurable(join(context.paths.ciDir, `${sha}.json`), `${encoded}\n`, { mode: 0o644 });

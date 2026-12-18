@@ -4,7 +4,7 @@
 import { mkdirSync } from "node:fs";
 
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../lib/cli.ts";
-import { dumpsJson } from "../lib/json.ts";
+import { sortedJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import { locateApp, option } from "./app.ts";
@@ -24,7 +24,7 @@ function setState(state: "enabled" | "paused"): Handler {
     try {
       mkdirSync(resolved.location.state, { recursive: true });
       const record = setDesiredDelivery({ dir: resolved.location.state }, { reason, state });
-      io.out(`${dumpsJson(record.desired)}\n`);
+      io.out(`${sortedJson(record.desired)}\n`);
       return EXIT_OK;
     } catch (error) {
       io.err(`delivery-kit: ${errorMessage(error)}\n`);

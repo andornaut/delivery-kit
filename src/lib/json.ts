@@ -1,89 +1,25 @@
-// Preserve the sorted JSON representation used in existing CLI replies.
-const SHORT_ESCAPES: Readonly<Record<string, string>> = {
-  "\b": "\\b",
-  "\t": "\\t",
-  "\n": "\\n",
-  "\f": "\\f",
-  "\r": "\\r",
-  '"': '\\"',
-  "\\": "\\\\",
-};
+// Delivery Kit's JSON writer: compact JSON with object keys in sorted order at every depth, except
+// that `schema` leads, so output lines and receipts are deterministic.
+import { isRecord } from "./values.ts";
 
-function encodeString(value: string): string {
-  let text = '"';
-  for (let index = 0; index < value.length; index += 1) {
-    const char = value.charAt(index);
-    const code = value.charCodeAt(index);
-    const short = SHORT_ESCAPES[char];
-    if (short !== undefined) {
-      text += short;
-    } else if (code < 0x20 || code > 0x7e) {
-      // UTF-16 code units, as Python's ensure_ascii writes surrogate pairs.
-      text += `\\u${code.toString(16).padStart(4, "0")}`;
-    } else {
-      text += char;
-    }
+function keyOrder(left: string, right: string): number {
+  if (left === right) {
+    return 0;
   }
-  return `${text}"`;
+  if (left === "schema" || right === "schema") {
+    return left === "schema" ? -1 : 1;
+  }
+  return left < right ? -1 : 1;
 }
 
-/**
- * float.__repr__: the shortest round-trip digits, positional for a decimal exponent from -4 to
- * 15 and otherwise scientific with a signed exponent of at least two digits.
- */
-function pyFloat(value: number): string {
-  const [mantissa = "", power = "0"] = value.toExponential().split("e");
-  const exponent = Number(power);
-  if (exponent < -4 || exponent >= 16) {
-    const sign = exponent < 0 ? "-" : "+";
-    return `${mantissa}e${sign}${String(Math.abs(exponent)).padStart(2, "0")}`;
-  }
-  return String(value);
-}
-
-function compareCodePoints(left: string, right: string): number {
-  const a = [...left];
-  const b = [...right];
-  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
-    const difference = (a[index]?.codePointAt(0) ?? 0) - (b[index]?.codePointAt(0) ?? 0);
-    if (difference !== 0) {
-      return difference;
-    }
-  }
-  return a.length - b.length;
-}
-
-export function dumpsJson(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "null";
-  }
-  if (typeof value === "boolean") {
-    return value ? "true" : "false";
-  }
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
-  if (typeof value === "number") {
-    if (Number.isInteger(value)) {
-      return String(value);
-    }
-    if (Number.isFinite(value)) {
-      return pyFloat(value);
-    }
-    throw new Error("only integer numbers are supported");
-  }
-  if (typeof value === "string") {
-    return encodeString(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(dumpsJson).join(", ")}]`;
-  }
-  if (typeof value === "object") {
-    const object = value as Record<string, unknown>;
-    const keys = Object.keys(object)
-      .filter((key) => object[key] !== undefined)
-      .sort(compareCodePoints);
-    return `{${keys.map((key) => `${encodeString(key)}: ${dumpsJson(object[key])}`).join(", ")}}`;
-  }
-  throw new Error(`unsupported JSON value: ${typeof value}`);
+export function sortedJson(value: unknown): string {
+  return JSON.stringify(value, (_key, nested: unknown) =>
+    isRecord(nested)
+      ? Object.fromEntries(
+          Object.keys(nested)
+            .sort(keyOrder)
+            .map((key) => [key, nested[key]]),
+        )
+      : nested,
+  );
 }

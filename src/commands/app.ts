@@ -12,7 +12,7 @@ import {
   roleList,
   type RoleListing,
 } from "../lib/coordination.ts";
-import { dumpsJson } from "../lib/json.ts";
+import { sortedJson } from "../lib/json.ts";
 import { cpuCount } from "../lib/overrides.ts";
 import { APP_ID, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage, MESSAGE_ADDRESS } from "../lib/values.ts";
@@ -131,7 +131,7 @@ export function resolutionFailure(io: Io, given: string | undefined, failure: un
   const error = named ? failure.failure : failure;
   if (error instanceof CoordinationRefusal) {
     io.err(
-      `${dumpsJson(app === undefined ? { error: error.code } : { app, error: error.code })}\n`,
+      `${sortedJson(app === undefined ? { error: error.code } : { app, error: error.code })}\n`,
     );
     return EXIT_REFUSED;
   }

@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 import { deliveryApps, kitStateDir } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler, type Io } from "../lib/cli.ts";
 import type { RoleListing } from "../lib/coordination.ts";
-import { dumpsJson } from "../lib/json.ts";
+import { sortedJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
 import { appReport, rootRunnerReport } from "../status/root.ts";
@@ -45,7 +45,7 @@ export const stop: Handler = async (io, root, args) => {
     { paths },
     timeout,
   );
-  io.out(`${dumpsJson(result)}\n`);
+  io.out(`${sortedJson(result)}\n`);
   return result.stopped && result.locksFree ? EXIT_OK : EXIT_INVALID;
 };
 
@@ -83,7 +83,7 @@ export const start: Handler = async (io, root, args) => {
         node: process.execPath,
       },
     });
-    io.out(`${dumpsJson(result)}\n`);
+    io.out(`${sortedJson(result)}\n`);
     return EXIT_OK;
   } catch (error) {
     if (error instanceof StartRefused) {

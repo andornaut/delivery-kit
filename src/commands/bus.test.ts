@@ -27,7 +27,7 @@ describe("deliver", () => {
     expect(readdirSync(requests).filter((name) => name.endsWith(".json"))).toHaveLength(1);
     expect(await run(test.root, "status", "unknown")).toEqual({
       code: 3,
-      err: '{"app": "unknown", "error": "unknown-app"}\n',
+      err: '{"app":"unknown","error":"unknown-app"}\n',
       out: "",
     });
   });

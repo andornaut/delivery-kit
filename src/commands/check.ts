@@ -6,7 +6,7 @@ import { checkoutGit } from "../lib/checkout.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import type { RoleListing } from "../lib/coordination.ts";
 import { cronOf, type SharedMinute, sharedWeekMinutes } from "../lib/cron.ts";
-import { dumpsJson } from "../lib/json.ts";
+import { sortedJson } from "../lib/json.ts";
 import { cpuCount } from "../lib/overrides.ts";
 import {
   type LoadLimitSource,
@@ -132,7 +132,6 @@ export const check: Handler = (io, root, args) => {
     io.err(every.map((problem) => `delivery-kit: ${problem}\n`).join(""));
   }
   const ok = every.length === 0;
-  // The envelope leads with its schema, as the published contract lists it.
-  io.out(`{"schema": 1, ${dumpsJson({ apps, ok, problems }).slice(1)}\n`);
+  io.out(`${sortedJson({ apps, ok, problems, schema: 1 })}\n`);
   return ok ? EXIT_OK : EXIT_INVALID;
 };
