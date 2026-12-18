@@ -23,11 +23,11 @@ root.
 
 The root runner uses the Delivery Kit installed at the Coordination Kit root; apps do not pin
 it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For
-[Delivery Kit 18.1.0](https://github.com/andornaut/delivery-kit/releases/tag/v18.1.0), use
+[Delivery Kit 18.2.0](https://github.com/andornaut/delivery-kit/releases/tag/v18.2.0), use
 Node.js 24.24.0 or later and install the release asset.
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v18.1.0/delivery-kit-18.1.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v18.2.0/delivery-kit-18.2.0.tgz
 ```
 
 Delivery Kit requires Coordination Kit `>=20.3.0 <21.0.0` at the same root, installed in
@@ -38,14 +38,14 @@ Commands that read the apps exit 1 with any other version.
 
 From the Coordination Kit root, use Node.js 24.24.0 or later and keep `node_modules/` ignored.
 This example installs the
-[Delivery Kit 18.1.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v18.1.0) and
+[Delivery Kit 18.2.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v18.2.0) and
 replaces any existing package directory; stop the root runner first when one is running
 ([Upgrade](#upgrade)). Retain the version, SHA-256 and source commit as the install pin.
 
 ```bash
 (
   set -eu
-  dk_version=18.1.0
+  dk_version=18.2.0
   dk_tmp=$(mktemp -d)
   trap 'rm -r -- "$dk_tmp"' EXIT
   dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
