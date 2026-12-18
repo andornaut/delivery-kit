@@ -1,4 +1,4 @@
-# Developing
+# Development
 
 The `@andornaut/delivery-kit` package provides the operator CLI,
 bundled into `dist/cli.js`. The bundle imports only

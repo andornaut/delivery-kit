@@ -1,14 +1,14 @@
 # Design
 
-Each area summarizes the design and indexes its work items. The [documentation index](../README.md)
-links to the detailed reference. Work-item links open the source repository. Start at the
-[work index](https://github.com/andornaut/delivery-kit/tree/main/docs/work) for the convention and file list.
+Start with [Architecture](architecture.md) for the delivery model and its concepts. Each area below
+states its current design and indexes its work items. Work-item links open the source
+repository; the [work index](https://github.com/andornaut/delivery-kit/blob/main/docs/work/README.md)
+describes the convention.
 
-| Area                              | Covers                                                                           | Topic docs                                                                                                                        |
-| --------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| [runner](runner.md)               | The resident runner, deliveries, the gate, the observer and supervision          | [runner](../reference/runner.md), [configuration](../reference/configuration.md), [state](../reference/state.md)                  |
-| [messages](messages.md)           | Moved to coordination-kit: common messages, delivery guards and the Claude spool | [runner](../reference/runner.md#delivery-messages)                                                                                |
-| [review](review.md)               | The runner's delivery messages to Coordination Kit; reviews moved                | [runner](../reference/runner.md#delivery-messages), [commands](../reference/commands.md)                                          |
-| [registry](registry.md)           | Moved to coordination-kit: the role registry, harness selection and readiness    | [commands](../reference/commands.md)                                                                                              |
-| [work-protocol](work-protocol.md) | Moved to coordination-kit: the work protocol, enrollment and request accounting  | None                                                                                                                              |
-| [packaging](packaging.md)         | The CLI bundle, checks, CI, package contents and releases                        | [libraries](../reference/libraries.md), [install](../guides/single-app.md#install-and-pin), [developing](../guides/developing.md) |
+| Area                              | Covers                                                                   | Reference                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| [Runner](runner.md)               | The resident runner, deliveries, the gate, the observer and supervision  | [runner](../reference/runner.md), [configuration](../reference/configuration.md), [state](../reference/state.md) |
+| [Packaging](packaging.md)         | The CLI bundle, module layers, checks, CI, package contents and releases | [libraries](../reference/libraries.md), [development](../guides/development.md)                                  |
+| [Messages](messages.md)           | Delivery events as Coordination Kit messages                             | [delivery messages](../reference/runner.md#delivery-messages)                                                    |
+| [Review](review.md)               | Reviewing delivery outcomes from delivery events                         | [delivery messages](../reference/runner.md#delivery-messages)                                                    |
+| [Work protocol](work-protocol.md) | Work records that deploy events report                                   | [message body](../reference/runner.md#message-body)                                                              |

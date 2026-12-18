@@ -1,8 +1,9 @@
 # Work protocol
 
-Coordination Kit owns the work protocol, enrollment and request accounting. The work items below
-shipped in Delivery Kit before they moved there
-([ck-0001](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0001.md)).
+Coordination Kit owns the work protocol, enrollment and request accounting
+([Coordination Kit work protocol](https://github.com/andornaut/coordination-kit/blob/main/docs/design/work-protocol.md)).
+Delivery Kit reads the `status` of each app's `docs/work/<id>.md` to fill the `work` field of
+deploy events ([Message body](../reference/runner.md#message-body)).
 
 ## Work items
 

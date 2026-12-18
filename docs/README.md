@@ -1,21 +1,14 @@
-# Documentation
+# Delivery Kit documentation
 
-Delivery Kit owns delivery schedules, one-off requests, runner and gate
-operation, CI observation and deployment receipts.
+Start with [Getting started](guides/getting-started.md) to install Delivery Kit and configure an
+app. [Architecture](design/architecture.md) describes the delivery model and the parts of it that
+Coordination Kit provides.
 
-- [Get started](guides/single-app.md) to install Delivery Kit and configure an app.
-- [Guides](guides/README.md) covers installation, upgrades, development and releases.
-- [Reference](reference/README.md) documents commands, configuration, runtime state and APIs.
+| Section                                                                         | Contents                                                                                    |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Guides](guides/README.md)                                                      | Getting started, operations, development and releases                                       |
+| [Reference](reference/README.md)                                                | Commands, configuration, the runner, state, protected Cloudflare delivery and the build API |
+| [Design](design/README.md)                                                      | The current model, design areas and their work items                                        |
+| [Work](https://github.com/andornaut/delivery-kit/blob/main/docs/work/README.md) | The work-file convention and request records, in the source repository                      |
 
-## Related kits
-
-- Coordination Kit owns [role bindings](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md),
-  [work records](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/work-files.md)
-  and [messages and wakes](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/messages.md).
-  Delivery Kit resolves each app through Coordination Kit and sends delivery events as messages through its CLI.
-- Workspace Kit owns registered agent session planning and startup. See [Workspace Kit](https://github.com/andornaut/workspace-kit).
-
-## Design and work
-
-- [Design](design/README.md) summarizes each design area and links to its reference pages and work items.
-- [Work items](https://github.com/andornaut/delivery-kit/tree/main/docs/work) documents the work-file convention and lists the source repository's work files. The npm package excludes this directory.
+The npm package excludes the work records.

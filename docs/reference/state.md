@@ -110,20 +110,6 @@ the comparison is unknown (`mismatch: null`). Status never fabricates a phase fr
 or treats missing data as clearance. A stopped observation is attested only when both runner
 locks are free and its runner token matches the identity and lock token.
 
-## Adopt persistent control
-
-The runner enables an app without a control record when it first claims it. To start such an
-app paused, record the pause before the runner first starts with it:
-
-```bash
-delivery-kit pause APP_ID --reason 'Approved initial pause'
-```
-
-Preserve an existing control record and its desired state on later upgrades. Check `status`
-before and after the authorized operator's idle replacement, including singleton identity,
-desired/observed control, drain state and blockers. Observe the next scheduled delivery; adoption
-starts no manual delivery.
-
 ## Delivery request receipts
 
 `deliver APP --key KEY` writes `requests/<sha256 of KEY>.json`, named by the lowercase hex
@@ -138,10 +124,9 @@ A receipt whose name is not its key's SHA-256 is invalid.
 
 <!-- CLEANUP (added 2026-12-17): remove once every Delivery Kit root has started an 18.x runner. -->
 
-On start, the root runner rewrites older records (a control record that names a requester, a
-receipt named by its request ID) into these formats and logs any it cannot rewrite. `pause`,
-`resume` and `deliver` first rewrite their app's records the same way and print any they cannot
-rewrite as a warning on stderr.
+At start, the root runner rewrites a control record that names a requester, and a receipt named
+by its request ID, into these formats and logs any it cannot rewrite. `pause`, `resume` and
+`deliver` rewrite their app's records first and warn on stderr about any they cannot rewrite.
 
 ## Repository writes
 

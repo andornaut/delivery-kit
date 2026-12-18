@@ -1,0 +1,129 @@
+# Getting started
+
+Delivery Kit runs at a Coordination Kit root and delivers each app that has a
+`delivery-kit.json` in its checkout. The examples run the installed CLI from the Coordination Kit
+root.
+
+## Prerequisites
+
+- A Coordination Kit root with Coordination Kit `>=20.3.0 <21.0.0` installed in
+  `node_modules/@andornaut/coordination-kit/`. See
+  [Coordination Kit getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
+  Commands that read the apps exit 1 with any other version.
+- Node.js 24.24.0 or later, Git and `flock`.
+- An app checkout with exactly one remote, whose URL is a GitHub repository, and a remote HEAD
+  (`git remote set-head origin --auto`). See
+  [Git settings](../reference/configuration.md#git-settings).
+- Git push authentication for that remote in the account that starts the runner. CI observation
+  uses an existing `gh` login, or the public GitHub API when `gh` is not installed.
+
+## Install and pin
+
+The root runner uses the Delivery Kit installed at the Coordination Kit root; apps do not pin
+it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For
+[Delivery Kit 18.2.0](https://github.com/andornaut/delivery-kit/releases/tag/v18.2.0), install
+the release asset:
+
+```bash
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v18.2.0/delivery-kit-18.2.0.tgz
+```
+
+### Install without npm
+
+From the Coordination Kit root, keep `node_modules/` ignored. This example installs the
+[Delivery Kit 18.2.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v18.2.0) and
+replaces any existing package directory; stop the root runner first when one is running
+([Replace the runner](operations.md#replace-the-runner)). Retain the version, SHA-256 and source
+commit as the install pin.
+
+```bash
+(
+  set -eu
+  dk_version=18.2.0
+  dk_tmp=$(mktemp -d)
+  trap 'rm -r -- "$dk_tmp"' EXIT
+  dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
+  dk_package=node_modules/@andornaut/delivery-kit
+
+  dk_base="https://github.com/andornaut/delivery-kit/releases/download/v$dk_version"
+  for dk_asset in "delivery-kit-$dk_version.tgz" SOURCE_COMMIT SHA256SUMS; do
+    curl --fail --silent --show-error --location \
+      --output "$dk_tmp/$dk_asset" "$dk_base/$dk_asset"
+  done
+  (cd "$dk_tmp" && sha256sum --check SHA256SUMS)
+  test "$(tar -xOf "$dk_archive" package/SOURCE_COMMIT)" = "$(cat "$dk_tmp/SOURCE_COMMIT")"
+  tar -xzf "$dk_archive" -C "$dk_tmp"
+  mkdir -p "$(dirname "$dk_package")"
+  rm -rf -- "$dk_package"
+  mv "$dk_tmp/package" "$dk_package"
+  node "$dk_package/dist/cli.js" --version
+)
+```
+
+## Configure an app
+
+Commit a [`delivery-kit.json`](../reference/configuration.md) in the app's checkout. Set the app
+ID, gate commands, deployment mode and `cron` schedule for the actual project. Add
+`.delivery-kit/` (or `/.*-kit/` for every kit's state) to the root's `.gitignore`; the root
+runner and each app's bus live there ([State](../reference/state.md)).
+
+### A lone repository
+
+Install Delivery Kit and the supported Coordination Kit in the same checkout and run
+`coordination-kit init` there. The checkout becomes a one-app root, so its configuration is
+`<root>/delivery-kit.json`, with the same app ID:
+
+```json
+{
+  "schema": 1,
+  "app": "example",
+  "cron": "0 * * * *",
+  "gate": ["make lint", "make test"],
+  "deploy": { "mode": "none" }
+}
+```
+
+Use the app's own commands in `gate`. After a push, delivery waits for every push workflow run on
+the commit to pass. `loadLimit`, `ci.pollSeconds` and `ci.timeoutSeconds` default when omitted
+(see the
+[solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)).
+
+### An existing Coordination Kit workspace
+
+Each app that `role list` reports with a path can have delivery. Commit `delivery-kit.json` in
+that app's checkout with `app` set to its Coordination Kit app ID and a `cron` schedule that
+shares no minute with another app of the root. Delivery Kit writes nothing into the app checkout
+except gate and Git metadata.
+
+Each app runner sends each delivery event to its app's default role. Add other recipients, such
+as the workspace coordinator, with `--notify` on `start`
+([Message recipients](../reference/commands.md#message-recipients)):
+
+```sh
+node node_modules/@andornaut/delivery-kit/dist/cli.js start --notify games-workspace
+```
+
+## Validate the configuration
+
+```sh
+node node_modules/@andornaut/delivery-kit/dist/cli.js check example
+```
+
+Without the app ID, `check` validates every delivery app of the root and reports scheduled
+minutes of the week that apps share ([Commands](../reference/commands.md)).
+
+## Start
+
+```sh
+node node_modules/@andornaut/delivery-kit/dist/cli.js start
+```
+
+The runner enables each new app the first time it claims it and delivers at the minutes its cron
+expression names. To keep a new app from delivering, [pause it](operations.md#pause-and-resume)
+before `start`. One root runner runs every delivery app; restart it to add an app
+([Replace the runner](operations.md#replace-the-runner)).
+
+## Next step
+
+To run agent sessions for the roles of these apps, continue with
+[Workspace Kit getting started](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/getting-started.md).

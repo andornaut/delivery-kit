@@ -60,11 +60,12 @@ describe("actual release package", () => {
     const readme = readFileSync(join(pkg, "README.md"), "utf8");
     expect(readme).toMatch(/\]\((?:\.\/)?docs\/README\.md\)/u);
     expect(readme).toMatch(/\]\((?:\.\/)?docs\/reference\/runner\.md(?:#[^)]*)?\)/u);
-    expect(readme).toContain("[Get started](docs/guides/single-app.md)");
-    const setup = readFileSync(join(pkg, "docs/guides/single-app.md"), "utf8");
+    expect(readme).toContain("[Getting started](docs/guides/getting-started.md)");
+    const setup = readFileSync(join(pkg, "docs/guides/getting-started.md"), "utf8");
     expect(setup).toContain("\n## Install and pin\n");
     expect(setup).toContain("\n### Install without npm\n");
-    expect(setup).toContain("\n### Upgrade\n");
+    const operations = readFileSync(join(pkg, "docs/guides/operations.md"), "utf8");
+    expect(operations).toContain("\n## Replace the runner\n");
     for (const doc of packagedDocs(root)) {
       expect(readFileSync(join(pkg, doc))).toEqual(readFileSync(join(root, doc)));
     }

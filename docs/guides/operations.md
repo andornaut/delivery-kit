@@ -1,0 +1,92 @@
+# Operations
+
+Run these commands from the Coordination Kit root, with the account that has access to the
+repositories, the bus and the existing Git and GitHub authentication.
+[Commands](../reference/commands.md) defines their syntax, output and exit codes. The examples
+write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`.
+
+## Read the state
+
+`delivery-kit status [APP]` prints the root runner and each app's report without changing
+anything. Check these fields before an operation:
+
+| Field                                                          | Shows                                                                                                         |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `runner.identity_status`, `runner_lock_held`, `loop_lock_held` | Whether exactly one current root runner holds the root locks                                                  |
+| `apps[].control`                                               | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))  |
+| `apps[].delivery`                                              | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status)) |
+| `apps[].idle`, `idle_blockers`                                 | Whether `stop` can proceed, and what holds it ([App status](../reference/commands.md#app-status))             |
+| `apps[].config_status`                                         | Whether the loaded `delivery-kit.json` still matches the file                                                 |
+| `apps[].outbox_pending`, `outbox_parked`                       | Delivery messages waiting to be sent, and messages Coordination Kit refused                                   |
+
+## Pause and resume
+
+```sh
+delivery-kit pause APP --reason 'Hold for the release review'
+delivery-kit resume APP
+```
+
+`pause` stops admission of new scheduled and requested deliveries; an admitted gate, CI watch or
+deployment finishes. `resume` admits deliveries again. The runner enables an app that has no
+control record when it first claims it, so to start a new app paused, run `pause` before the
+runner first starts with it.
+
+## Request a one-off delivery
+
+```sh
+delivery-kit deliver APP --key release-2026-12-18
+```
+
+The runner delivers the delivered branch's current local HEAD with the same gate, push and CI
+rules as a scheduled delivery. A HEAD that is already pushed or failed its gate is refused.
+Reusing a key returns the existing receipt
+([Delivery request receipts](../reference/state.md#delivery-request-receipts)).
+
+## Replace the runner
+
+Replace the root runner in a quiet window to apply a changed `delivery-kit.json`, to add or
+remove an app, or to change the installed release. The runner reads `role list` and each app's
+configuration once, at startup. Each app's bus and control state stay in place.
+
+1. `delivery-kit stop` waits until every app is idle (900 seconds by default), then stops the
+   root runner.
+2. To change the release, change the root's pin and lockfile and run `npm ci`, or repeat the
+   [install without npm](getting-started.md#install-without-npm) with the new version. Change
+   Coordination Kit in the same step when the release requires another
+   [supported range](getting-started.md#prerequisites), and apply any configuration changes its
+   release notes list.
+3. `delivery-kit check`, then `delivery-kit start` with the same `--notify` addresses.
+4. Verify with `status` that one root runner holds both root locks (`runner.runner_lock_held`,
+   `runner.loop_lock_held`, `runner.identity_status` `current`), that each app's locks are held
+   and that each app reports `config_status` `loaded`. Then observe the next scheduled delivery.
+
+## Respond to a blocked delivery
+
+Delivery fixes forward: a commit whose gate or CI fails is not delivered again, so the next
+commit carries the fix.
+[Delivery messages](../reference/runner.md#delivery-messages) lists every event.
+
+| Event                           | Meaning                                                            | Action                                                                |
+| ------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `blocked-full-gate`             | A gate command failed; the SHA is never gated again                | Commit a fix to the delivered branch                                  |
+| `blocked-gate`                  | The gate could not run, or source admission refused a tracked path | Fix the named cause; a refused path needs a new commit                |
+| `blocked-push`                  | The remote branch's head is not an ancestor of the local HEAD      | Merge the remote branch into the local delivered branch               |
+| `blocked-main`, `blocked-fetch` | The local branch or the remote branch could not be read            | Repair the checkout or remote access; the next delivery retries       |
+| `blocked-load`                  | The load stayed at or above `loadLimit` for 15 minutes             | None; the next delivery tries again                                   |
+| `ci_failure`                    | A push run or job failed                                           | Commit a fix                                                          |
+| `ci_timeout`, `ci_auth_failed`  | The CI result is unknown, or GitHub refused authentication         | Repair authentication if needed; the next delivery restarts the watch |
+| `deploy_failure`                | The hosted deployment failed                                       | Rerun it in GitHub Actions, or deliver a new commit                   |
+
+See [Deliveries](../reference/runner.md#deliveries) for the full rules.
+
+## Retry a parked message
+
+The runner parks a message that Coordination Kit refuses permanently, such as one to an
+unregistered recipient, and never retries it
+([Delivery messages](../reference/runner.md#delivery-messages)).
+After fixing the cause, in the app's bus (`<root>/.delivery-kit/apps/APP/bus/`):
+
+1. Move `outbox/parked/KEY.json` back to `outbox/KEY.json`.
+2. Remove `outbox/parked/KEY.cause`.
+
+The runner sends it at its next start or when the send loop next wakes.

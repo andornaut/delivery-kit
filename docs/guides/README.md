@@ -1,7 +1,9 @@
 # Guides
 
-Procedures for installing, upgrading, developing and releasing Delivery Kit. See the
-[documentation index](../README.md) for the other sections.
+| Guide                                 | Covers                                                                              |
+| ------------------------------------- | ----------------------------------------------------------------------------------- |
+| [Getting started](getting-started.md) | Prerequisites, installing and pinning Delivery Kit, configuring and starting an app |
+| [Operations](operations.md)           | Pausing, one-off deliveries, runner and release replacement and recovery            |
+| [Development](development.md)         | Source checks, CI, packaging and releases                                           |
 
-- [Get started](single-app.md) to install, pin and upgrade Delivery Kit and configure an app.
-- [Developing](developing.md) covers source checks, CI, packaging and releases.
+Use the [reference](../reference/README.md) for exact command and configuration details.

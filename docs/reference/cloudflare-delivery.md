@@ -36,7 +36,7 @@ superseded at admission or preflight skips the Deploy to Cloudflare job; a deplo
 admission or during the wait skips its deploy step, which runs only when the wait reports
 `passed`. An admission check that finds the branch moved past the admitted commit consults the
 same rule: superseded ends the delivery, still incomplete runs keep the wait polling, and
-anything else fails as before. A cancelled run without such a newer run, a newer run on an
+anything else fails the delivery. A cancelled run without such a newer run, a newer run on an
 unrelated commit or another branch, or a failed lookup fails the delivery. Delivery Kit never
 reruns a run; the later commit's delivery decides.
 
@@ -117,7 +117,7 @@ grant contents read access, and pass the repository's `DELIVERY_ADMISSION_ACTOR_
 as `admission_actor_id`. Call it on default-branch pushes before the existing build step.
 Keep its required job and tests for every existing trigger.
 
-Run the previous build check when the action's `state` output is anything
+Run the existing build check when the action's `state` output is anything
 other than `admitted`. This includes a skipped action on a pull request,
 `absent` and `indeterminate`. Use a step-level `continue-on-error: true`
 for this read-only probe so that an unexpected probe failure also leaves the

@@ -1,12 +1,15 @@
 # Reference
 
-The operator and API contracts for Delivery Kit, with links to the corresponding Coordination Kit references. See the [documentation index](../README.md) for the other sections.
+| Page                                          | Covers                                                                             |
+| --------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [Commands](commands.md)                       | CLI syntax, output, exit codes, message recipients and status fields               |
+| [Configuration](configuration.md)             | Each app's `delivery-kit.json` and the Git settings read from its checkout         |
+| [Runner](runner.md)                           | Delivery messages, supervision, the runner record, deliveries, the gate and status |
+| [State](state.md)                             | State layout, durable writes, delivery control and request receipts                |
+| [Cloudflare delivery](cloudflare-delivery.md) | The protected GitHub build and deploy workflow and its caller interface            |
+| [Libraries](libraries.md)                     | The public source identity build API                                               |
 
-| Doc                                           | Covers                                                                      |
-| --------------------------------------------- | --------------------------------------------------------------------------- |
-| [commands.md](commands.md)                    | CLI options, command semantics, authorization and Coordination Kit commands |
-| [configuration.md](configuration.md)          | App configuration, including schedules, gates and deployment                |
-| [state.md](state.md)                          | State layout, durable writes and delivery control                           |
-| [Cloudflare delivery](cloudflare-delivery.md) | Reusable GitHub build, protected deploy and producer setup                  |
-| [runner.md](runner.md)                        | Runner operation, delivery messages, deliveries and the gate                |
-| [libraries.md](libraries.md)                  | Public source identity API                                                  |
+Coordination Kit defines the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md),
+[messages](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/messages.md) and
+[work files](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/work-files.md)
+that Delivery Kit uses.

@@ -45,11 +45,11 @@ attributes each message to the `delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
   CLI file exists and that `--root <root> --version --json` reports a `version` in the
-  [supported range](../guides/single-app.md#install-and-pin), and reads the apps with
+  [supported range](../guides/getting-started.md#prerequisites), and reads the apps with
   `role list`; otherwise it exits without starting ([Commands](commands.md)). Each app runner logs
   `bus: Coordination Kit VERSION messaging on; recipients ...`.
 - **Recipients:** the app and each `--notify` address, once each, so a `--notify` address equal
-  to the app ID adds no second send. There is no worker-parent routing.
+  to the app ID adds no second send.
 - **Keys:** one message per (event, recipient). The key is the event ID, a colon and the address
   with any `/` replaced by `.`, for example `ID:games-workspace`. Coordination
   Kit derives the message ID from the sender and key, so each recipient needs its own key. Keys
@@ -72,9 +72,8 @@ attributes each message to the `delivery-kit` sender alone.
   refusal code or null), `stderr` (the first stderr line, at most 200 printable characters, when
   there is no code, otherwise null) and `parkedAt`, then renames the unchanged body to
   `bus/outbox/parked/<key>.json`. A later event with a parked key is not queued again. `status`
-  reports the parked count as `outbox_parked`, which never holds back `idle`. To
-  retry after fixing the cause, move `parked/<key>.json` back to `outbox/<key>.json` and remove
-  `parked/<key>.cause`; the runner sends it at its next start or when the send loop next wakes.
+  reports the parked count as `outbox_parked`, which never holds back `idle`. See
+  [Retry a parked message](../guides/operations.md#retry-a-parked-message).
 - **Log:** each event is also one `runner.log` line, `bus: event JSON`. Send outcomes are logged as
   `bus: message KEY to ADDRESS sent`, `already stored`, `not sent (CAUSE); retrying in N s` or
   `parked: CODE`, where `CODE` is the refusal code or `exit N` without one. A refusal the runner
@@ -147,9 +146,7 @@ sends no event of its own; read the delivery state with `status`.
 [`start` and `stop`](commands.md#command-semantics) supervise the root runner in
 `<root>/.delivery-kit/`. The root runner inherits the environment of the `start` caller, so Git
 push and `gh` authentication must work there. The root locks admit only one root runner when
-starts race. Replace it in a quiet window with `stop`, then `start`;
-[Upgrade](../guides/single-app.md#upgrade) adds the package install and the checks after
-`start`.
+starts race. See [Replace the runner](../guides/operations.md#replace-the-runner).
 
 ## Runner record
 

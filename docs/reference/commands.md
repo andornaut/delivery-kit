@@ -5,7 +5,7 @@ requests. Each command is one verb, then an `APP` positional where the command t
 Coordination Kit app ID.
 
 Delivery Kit requires a
-[supported Coordination Kit release](../guides/single-app.md#install-and-pin). Each command
+[supported Coordination Kit release](../guides/getting-started.md#prerequisites). Each command
 resolves the Coordination Kit root from `--root DIR` or `--root=DIR`, then a nonempty
 `COORDINATION_KIT_ROOT`, then the working directory, the same order the Coordination Kit CLI
 uses. Supply `--root` at most once, before the `--` option terminator. The command then runs

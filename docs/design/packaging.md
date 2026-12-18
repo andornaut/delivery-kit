@@ -1,11 +1,10 @@
 # Packaging
 
 The package is `@andornaut/delivery-kit`. Its CLI and `build/source-identity` API import
-only Node built-ins. Delivery Kit never imports Coordination Kit; it runs the root's installed
-Coordination Kit CLI as a child process to resolve apps (`role list`) and send delivery messages
-(`msg send`). Contract cases use a fake CLI at that path.
-See [Developing](../guides/developing.md) for package contents, checks and release procedure.
-Public interfaces follow semver.
+only Node built-ins. Delivery Kit calls Coordination Kit only through its CLI
+([Coordination Kit boundary](architecture.md#coordination-kit-boundary)); contract cases use a
+fake CLI at that path. Public interfaces follow semver.
+See [Development](../guides/development.md) for package contents, checks and release procedure.
 
 The source is layered, and each module imports only its own group and lower layers: `src/lib/`
 (child processes, the Coordination Kit CLI, files, clock, zoned time, the test clock and load
@@ -21,8 +20,8 @@ including from nested directories and type-only declarations. It rejects runtime
 in `src/`, `scripts/` and `tests/` with `import-x/no-cycle`. Imports
 of only types are written `import type`, so the cycle rule sees every runtime import.
 
-Reference: [libraries](../reference/libraries.md), [install](../guides/single-app.md#install-and-pin),
-[Developing](../guides/developing.md), [Compatibility and releases](../guides/developing.md#compatibility-and-releases).
+Reference: [libraries](../reference/libraries.md), [install](../guides/getting-started.md#install-and-pin),
+[Development](../guides/development.md), [Compatibility and releases](../guides/development.md#compatibility-and-releases).
 
 ## Work items
 
