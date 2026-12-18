@@ -20,7 +20,7 @@ import { errorMessage } from "./values.ts";
 export const CONFIG_FILE = "delivery-kit.json";
 
 export interface DeliveryApp {
-  /** The app ID: the Coordination Kit app and delivery-kit.json `app`. */
+  /** The Coordination Kit app ID. */
   readonly id: string;
   /** The display name Coordination Kit reports, or the app ID. */
   readonly name: string;

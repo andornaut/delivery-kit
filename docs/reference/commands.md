@@ -168,7 +168,7 @@ event's app adds no second send. Messaging cannot be turned off. See
 
 Trusted local access to the app checkout and the Coordination Kit root authorizes operations.
 Use the account with access to the repository, its bus and existing Git and GitHub
-authentication. `pause` and `resume` record no requester; attribute a change in the reason or
+authentication. `pause` and `resume` record only a reason; attribute a change in the reason or
 in the caller's own records.
 
 ## Command semantics

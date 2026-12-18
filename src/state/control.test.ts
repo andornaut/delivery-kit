@@ -240,6 +240,35 @@ describe("persistent delivery control", () => {
     }
   });
 
+  it("rejects an unknown key in the record and in each nested record", () => {
+    const context = store();
+    enabled(context);
+    const valid = readDeliveryControl(context);
+    const file = join(context.dir, "delivery-control.json");
+    const observed = { runnerToken: TOKEN, sha: SHA, state: "checking", updatedAt: TIME };
+    const activity = { sha: SHA, state: "checking", updatedAt: TIME };
+    const failure = { runnerToken: TOKEN, sha: SHA, state: "failed", updatedAt: TIME };
+    const extra = { note: null };
+    for (const [record, unknown] of [
+      [valid, { ...valid, ...extra }],
+      [valid, { ...valid, desired: { ...valid.desired, ...extra } }],
+      [valid, { ...valid, observed: { ...valid.observed, ...extra } }],
+      [
+        { ...valid, activities: { ci: activity }, observed },
+        { ...valid, activities: { ci: { ...activity, ...extra } }, observed },
+      ],
+      [
+        { ...valid, lastFailure: failure },
+        { ...valid, lastFailure: { ...failure, ...extra } },
+      ],
+    ]) {
+      writeFileSync(file, JSON.stringify(record));
+      expect(() => readDeliveryControl(context)).not.toThrow();
+      writeFileSync(file, JSON.stringify(unknown));
+      expect(() => readDeliveryControl(context)).toThrow(ControlInvalid);
+    }
+  });
+
   it("preserves all desired and observed writes from independent concurrent processes", async () => {
     const context = store();
     enabled(context);

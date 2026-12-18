@@ -69,6 +69,8 @@ messages use the same procedure, and their removal syncs the directory. Locks us
 | `activities`         | Activity IDs mapped to `state` (`checking`, `deploying` or `failed`), `sha` and `updatedAt`.  |
 | `lastFailure`        | Optional failed observation for the current runner token, or null.                            |
 
+A record with any other key, at the top level or in a nested record, is invalid.
+
 The runner claims observations only after acquiring its singleton locks. Observation writes
 must match its token; an earlier runner cannot overwrite the current runner's observations.
 Observed states are `idle`, `checking`, `deploying`, `stopped` and `failed`. Concurrent CI and

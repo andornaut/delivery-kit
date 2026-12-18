@@ -192,7 +192,7 @@ describe("status report", () => {
   it("reports whether the configuration on disk is the one the runner loaded", () => {
     const bus = paths();
     const config = join(bus.dir, "delivery-kit.json");
-    writeFileSync(config, '{"gate":{"image":"node:24"}}\n');
+    writeFileSync(config, '{"schema":1}\n');
     const lock = holdLock(bus.runnerLock);
     recordIdentity(bus, {
       cliPath: "/t/dist/cli.js",
@@ -203,7 +203,7 @@ describe("status report", () => {
       version: "2.0.3",
     });
     expect(statusReport(bus).configStatus).toBe("loaded");
-    writeFileSync(config, '{"gate":{"image":"archie-check"}}\n');
+    writeFileSync(config, '{"schema":1,"cron":"0 * * * *"}\n');
     expect(statusReport(bus).configStatus).toBe("changed");
     lock.release();
     expect(statusReport(bus).configStatus).toBeNull();

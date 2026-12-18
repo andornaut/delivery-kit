@@ -89,7 +89,7 @@ function checkGate(issues: Issues, value: unknown): void {
 
 function checkLoadLimit(issues: Issues, value: unknown): void {
   if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value <= 0)) {
-    issues.add("/loadLimit", "must be a number above 0; use pause to hold deliveries");
+    issues.add("/loadLimit", "must be a number above 0");
   }
 }
 

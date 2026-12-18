@@ -53,7 +53,10 @@ describe("delivery admission", () => {
     const head = mergeFastForward(test, "feature");
     const context = testContext(test, { exec: vi.fn(() => Promise.resolve(ok())) });
     desired(test.app.busDir, "paused");
-    writeFileSync(context.paths.deployPending, `${head}\n/retained\n`);
+    writeFileSync(
+      context.paths.deployPending,
+      `${JSON.stringify({ attempt: "first", schema: 2, sha: head })}\n`,
+    );
     expect(await depart(context)).toBe(1);
     expect(context.exec).not.toHaveBeenCalled();
     expect(readDeliveryControl({ dir: test.app.busDir }).desired.state).toBe("paused");

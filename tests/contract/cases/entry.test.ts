@@ -21,17 +21,13 @@ suite("entry", () => {
   contract("an invalid configuration rejects runner startup before any gate", async () => {
     const ws = workspace();
     minimal(ws);
-    ws.config.gate = {
-      image: "node:24",
-      install: "npm ci",
-      steps: [{ name: "test", run: "true" }],
-    };
-    ws.config.resources = { cpus: 4, loadLimit: 24, memoryMiB: 4096 };
+    ws.config.gate = "true";
+    ws.config.extra = true;
     const before = ws.list();
     const result = await execute(runCommand(ws));
     expect(result.code, result.stderr).toBe(EXIT_INVALID);
     expect(result.stderr).toContain("/gate: must be an array");
-    expect(result.stderr).toContain("/resources: unknown key");
+    expect(result.stderr).toContain("/extra: unknown key");
     expect(ws.list()).toEqual(before);
     expect(ws.effects()).toEqual([]);
   });

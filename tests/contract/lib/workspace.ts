@@ -51,7 +51,7 @@ export interface AppConfig {
   /** The one-minute load limit; omitted, it defaults to twice the CPU count (hostCpus). */
   loadLimit?: unknown;
   /** An unknown key, which the configuration rejects. */
-  resources?: unknown;
+  extra?: unknown;
   ci?: { pollSeconds?: unknown; timeoutSeconds?: unknown };
   /** The deployment route; omitted, the app is not deployed. */
   deploy?: { mode?: unknown; skipPattern?: unknown };

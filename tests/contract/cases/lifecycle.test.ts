@@ -107,10 +107,9 @@ suite("runner lifecycle", () => {
         stoppedCleanly = true;
         // The app runner ran in the root runner's process with its own identity in its bus.
         expect(ws.readJson("runner.json").pid).toBe(pid);
-        // The runner logs and sends its events and writes no event log.
+        // The runner logs and sends its events.
         expect(ws.events().map((event) => event.type)).toContain("runner.started");
         expect(Object.keys(ws.coordinationKitStore())).toHaveLength(1);
-        expect(ws.exists("events.jsonl")).toBe(false);
         const report = JSON.parse((await cli(ws, ["status"])).stdout) as {
           apps: Record<string, unknown>[];
           runner: Record<string, unknown>;

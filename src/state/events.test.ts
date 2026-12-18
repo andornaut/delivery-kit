@@ -63,7 +63,6 @@ describe("the event type table", () => {
     expect(emitted).toContain("blocked-full-gate");
     expect(emitted).toContain("ci_success");
     expect(emitted).toContain("gate_passed");
-    expect(emitted).not.toContain("resident-identity-changed");
     expect(Object.keys(EVENT_TYPES).sort()).toEqual(emitted);
   });
 
@@ -74,8 +73,6 @@ describe("the event type table", () => {
     expect(EVENT_TYPES.gate_skipped).toEqual({ kind: "gate", status: "skipped" });
     expect(EVENT_TYPES.ci_timeout).toEqual({ kind: "ci", status: "timeout" });
     expect(EVENT_TYPES.ci_superseded).toEqual({ kind: "ci", status: "skipped" });
-    expect(EVENT_TYPES).not.toHaveProperty("deploy_disabled");
-    expect(EVENT_TYPES).not.toHaveProperty("scheduled-delivery-status");
   });
 });
 

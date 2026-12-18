@@ -43,8 +43,7 @@ app and is ignored.
   reports `blocked-load` ([Deliveries](runner.md#deliveries), step 4). Without it, the limit is
   twice the machine's CPU count (`os.availableParallelism()`), read when the runner loads the
   configuration. `check` and `status` report the effective limit and whether it is `configured`
-  or the `default`. A `loadLimit` of 0 or below is rejected; use `pause` to hold an app's
-  deliveries.
+  or the `default`.
 - `ci` (optional): `pollSeconds` (1 to 3600, default 60) and `timeoutSeconds` (1 to 86400,
   default 1800) of the CI watch, which waits for every push workflow run on the pushed commit
   ([Deliveries](runner.md#deliveries)). No check names are configured.

@@ -17,7 +17,6 @@ it("labels runner events with the Coordination Kit app name and app identity", (
   expect(line.startsWith("bus: event {")).toBe(true);
   const event = JSON.parse(line.slice("bus: event ".length)) as Record<string, unknown>;
   expect(event).toMatchObject({ appId: test.app.id, detail: "Archie bus: attempt detail" });
-  expect(event).not.toHaveProperty("game");
   // A context without a shutdown signal queues the message and starts no send loop.
   expect(readdirSync(context.paths.outboxDir)).toHaveLength(1);
 });

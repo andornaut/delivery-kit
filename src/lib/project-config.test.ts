@@ -114,11 +114,6 @@ describe("validateProjectConfig", () => {
       ["a deploy without a mode", (c: Json) => delete section(c, "deploy").mode, "/deploy/mode"],
       ["invalid deploy modes", (c: Json) => (section(c, "deploy").mode = "rsync"), "/deploy/mode"],
       [
-        "the retired wrangler deploy mode",
-        (c: Json) => (section(c, "deploy").mode = "wrangler"),
-        "/deploy/mode",
-      ],
-      [
         "invalid skip patterns",
         (c: Json) => (section(c, "deploy").skipPattern = "("),
         "/deploy/skipPattern",
@@ -135,12 +130,12 @@ describe("validateProjectConfig", () => {
 
   it("reports problems in present sections when a required section is missing", () => {
     const issues = issuesFor((c: Json) => {
-      c.schedule = { minutes: ["00"] };
+      c.extra = true;
       delete c.cron;
-      c.gate = { steps: [] };
+      c.gate = "make test";
     });
     expect(issues).toEqual([
-      "/schedule: unknown key",
+      "/extra: unknown key",
       "/cron: is required",
       "/gate: must be an array",
     ]);
@@ -164,11 +159,5 @@ describe("validateProjectConfig", () => {
       mode: "cloudflare",
       skipPattern: "\\.md$",
     });
-  });
-
-  it("points a zero loadLimit to pause", () => {
-    expect(issuesFor((c: Json) => (c.loadLimit = 0))).toEqual([
-      "/loadLimit: must be a number above 0; use pause to hold deliveries",
-    ]);
   });
 });

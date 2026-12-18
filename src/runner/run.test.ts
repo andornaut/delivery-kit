@@ -115,7 +115,6 @@ describe("runRunner", () => {
       expect.any(String),
       expect.stringContaining(": delivery-kit.json has no deploy;"),
     ]);
-    expect(context.lines.join("\n")).not.toMatch(/coordinator CLI|scheduled review|event ingest/u);
   });
 });
 

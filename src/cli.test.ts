@@ -201,14 +201,6 @@ describe("app resolution", () => {
       err: `delivery-kit: APP Chibi: must be an app ID\n${CHECK_HINT}`,
       out: "",
     });
-    for (const selector of ["--app", "--game", "--repo", "--state", "--config"]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, "pause", APP, selector, "x", "--reason", "test")).toMatchObject({
-        code: EXIT_USAGE,
-        err: expect.stringContaining(`Unknown option '${selector}'`),
-        out: "",
-      });
-    }
     expect(await run(root, "status", "Archie")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("APP Archie: must be an app ID"),
@@ -352,9 +344,9 @@ describe("dispatcher", () => {
         out: "",
       });
     }
-    expect(await invoke("status", APP, "--resources")).toMatchObject({
+    expect(await invoke("status", APP, "--bogus")).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("Unknown option '--resources'"),
+      err: expect.stringContaining("Unknown option '--bogus'"),
     });
   });
 
@@ -395,16 +387,11 @@ describe("dispatcher", () => {
       "  runner run [--notify ADDRESS]...",
     ]);
     expect(await invoke("runner", "-h")).toEqual(runner);
-    for (const removed of ["start", "stop", "run", "apps", "control", "request", "check-config"]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect(await invoke("help", removed), removed).toEqual({
-        code: EXIT_USAGE,
-        err: `delivery-kit: unknown help topic: ${removed}\n${COMMANDS_HINT}`,
-        out: "",
-      });
-      // eslint-disable-next-line no-await-in-loop
-      expect(await invoke(removed, "--help"), removed).toMatchObject({ code: EXIT_USAGE, out: "" });
-    }
+    expect(await invoke("help", "bogus")).toEqual({
+      code: EXIT_USAGE,
+      err: `delivery-kit: unknown help topic: bogus\n${COMMANDS_HINT}`,
+      out: "",
+    });
     // After the terminator, --help is the APP positional, not a help request.
     expect(await invoke("status", "--", "--help")).toMatchObject({
       code: EXIT_USAGE,
@@ -487,15 +474,10 @@ describe("dispatcher", () => {
     ]) {
       expect(help.out).toContain(`  ${form}\n`);
     }
-    for (const removed of ["--app", "--game", "--repo", "--state", "DELIVERY_KIT_ROOT"]) {
-      expect(help.out, removed).not.toContain(removed);
-    }
-    expect(help.out).not.toMatch(/departure|\bslot|\blane|workspace/u);
-    expect(await invoke("scheduled-once")).toMatchObject({ code: EXIT_USAGE });
     expect((await invoke("check", APP, "--unknown")).code).toBe(EXIT_USAGE);
   });
 
-  it.each(["channel", "constructor", "apps"])(
+  it.each(["bogus", "constructor"])(
     "prints standard usage for an invalid command %s",
     async (command) => {
       expect(await invoke(command)).toEqual({
@@ -547,7 +529,6 @@ describe("status", () => {
     expect(result.out.trimEnd().split("\n")).toHaveLength(1);
     expect(result.out.startsWith('{"schema":1,')).toBe(true);
     const report = JSON.parse(result.out);
-    expect(report.runner).not.toHaveProperty("drained");
     expect(report.runner).toMatchObject({
       idle: true,
       identity: null,

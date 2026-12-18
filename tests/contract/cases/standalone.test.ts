@@ -1,6 +1,6 @@
 // Apps of a Coordination Kit root: one root runner delivers each app at its configured minute with
 // its bus in <root>/.delivery-kit/apps/<id>/bus, writes nothing into the app checkout, and rejects
-// APP on the runner commands, an invalid delivery key and the removed path options.
+// APP on the runner commands, an invalid delivery key and an unknown option.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -118,7 +118,6 @@ suite("apps", () => {
     } finally {
       await runner.stop();
     }
-    expect(ws.events().map((event) => event.type)).not.toContain("scheduled-delivery-status");
     expectDelivery(ws, head, true);
     // Event details carry the display name Coordination Kit reports.
     const push = ws.events().find((event) => event.type === "push");
@@ -229,7 +228,7 @@ suite("apps", () => {
   );
 
   contract(
-    "APP on the runner commands, an invalid key and removed options are usage errors",
+    "APP on the runner commands, an invalid key and an unknown option are usage errors",
     async () => {
       const ws = workspace();
       configure(ws, "0 * * * *");
@@ -239,21 +238,15 @@ suite("apps", () => {
         ["deliver", ws.app, "--key", "a b"],
         ["runner", "start", ws.app],
         ["runner", "stop", ws.app],
-        ["start"],
-        ["stop"],
-        ["run"],
-        ["status", ws.app, "--repo", "."],
+        ["status", ws.app, "--bogus", "."],
       ]) {
         const result = await execute(bareCommand(ws, words));
         expect(result, words.join(" ")).toMatchObject({ code: 2, stdout: "" });
       }
-      for (const words of [
-        ["status", "--state", "."],
-        ["check", "--config", "."],
-        ["runner", "run", "--coordination-root", "."],
-      ]) {
-        expect(await cli(ws, words), words.join(" ")).toMatchObject({ code: 2, stdout: "" });
-      }
+      expect(await cli(ws, ["runner", "run", "--bogus", "."])).toMatchObject({
+        code: 2,
+        stdout: "",
+      });
       expect(ws.list()).toEqual(before);
       expect(ws.calls()).toEqual([]);
     },

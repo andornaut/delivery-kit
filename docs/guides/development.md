@@ -72,8 +72,8 @@ the archive. No host command builds a release.
 
 ## Compatibility and releases
 
-`VERSION` and `package.json` carry the version, and the release build refuses a mismatch. The CLI, the source
-identity module API, and Delivery Kit's configuration and bus contracts follow semver. An incompatible
+`VERSION` and `package.json` carry the version, and the release build refuses a mismatch. The CLI and
+Delivery Kit's configuration and bus contracts follow semver. An incompatible
 change needs a major version. Delivery Kit owns `delivery-kit.json`.
 
 A release is three files from the package job:

@@ -86,9 +86,27 @@ function revision(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0;
 }
 
+/** Whether `value` has exactly the `required` keys, plus any of the `optional` ones. */
+function keys(
+  value: Record<string, unknown>,
+  required: readonly string[],
+  optional: readonly string[] = [],
+): boolean {
+  const names = Object.keys(value);
+  return (
+    required.every((name) => Object.hasOwn(value, name)) &&
+    names.every((name) => required.includes(name) || optional.includes(name))
+  );
+}
+
+const ACTIVITY_KEYS = ["sha", "state", "updatedAt"];
+const OBSERVATION_KEYS = [...ACTIVITY_KEYS, "runnerToken"];
+
+/** An activity, or with `observed` an observation, which adds `runnerToken`. */
 function activity(value: unknown, observed = false): boolean {
   return (
     isRecord(value) &&
+    keys(value, observed ? OBSERVATION_KEYS : ACTIVITY_KEYS) &&
     (value.sha === null || (typeof value.sha === "string" && /^[0-9a-f]{40}$/.test(value.sha))) &&
     timestamp(value.updatedAt) &&
     (value.state === "checking" ||
@@ -119,9 +137,11 @@ function validateDeliveryControl(store: ControlStore, value: unknown): DeliveryC
   };
   if (
     !isRecord(value) ||
+    !keys(value, ["activities", "desired", "observed", "revision", "schema"], ["lastFailure"]) ||
     value.schema !== 1 ||
     !revision(value.revision) ||
     !isRecord(value.desired) ||
+    !keys(value.desired, ["reason", "revision", "state", "updatedAt"]) ||
     !revision(value.desired.revision) ||
     value.desired.revision > value.revision ||
     !timestamp(value.desired.updatedAt) ||
