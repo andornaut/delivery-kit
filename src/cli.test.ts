@@ -163,9 +163,9 @@ describe("app resolution", () => {
       expect(missing, command).toMatchObject({ code: EXIT_USAGE, out: "" });
       expect(missing.err, command).toContain(`${command} requires APP`);
     }
-    for (const command of ["start", "stop", "run"]) {
+    for (const verb of ["start", "stop", "run"]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, command, APP), command).toMatchObject({
+      expect(await run(root, "runner", verb, APP), verb).toMatchObject({
         code: EXIT_USAGE,
         err: expect.stringContaining(`unexpected argument: ${APP}`),
       });
@@ -199,7 +199,7 @@ describe("app resolution", () => {
       ["pause", APP],
       ["pause", APP, "--reason", " "],
       ["resume", APP, "--reason="],
-      ["stop", "--timeout", "0"],
+      ["runner", "stop", "--timeout", "0"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       const result = await run(outside, ...argv);
@@ -279,7 +279,7 @@ describe("app resolution", () => {
     const { root } = makeFixture();
     for (const address of ["Games", "a/b/c", "a.b"]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, "run", "--notify", address)).toMatchObject({
+      expect(await run(root, "runner", "run", "--notify", address)).toMatchObject({
         code: EXIT_USAGE,
         err: expect.stringContaining(`--notify ${address}: must be APP or APP/ROLE`),
       });
@@ -294,21 +294,38 @@ describe("app resolution", () => {
 describe("dispatcher", () => {
   it("shows syntax help for invalid runner arguments and exits 1 with only the cause for a runtime error", async () => {
     const { root } = makeFixture();
-    const syntax = await run(root, "run", "--unknown");
+    const syntax = await run(root, "runner", "run", "--unknown");
     expect(syntax.code).toBe(EXIT_USAGE);
-    expect(syntax.err).toMatch(/^delivery-kit: [^\n]*\nHint: run delivery-kit run --help\n$/u);
+    expect(syntax.err).toMatch(
+      /^delivery-kit: [^\n]*\nHint: run delivery-kit runner run --help\n$/u,
+    );
 
     mkdirSync(join(root, ".delivery-kit", "runner.lock"), { recursive: true });
-    const failure = await run(root, "run");
+    const failure = await run(root, "runner", "run");
     expect(failure).toMatchObject({ code: EXIT_INVALID, out: "" });
     expect(failure.err).toContain("runner.lock");
     expect(failure.err).not.toContain("--help");
     expect(failure.err).not.toContain("usage:");
-    expect(await run(root, "runner", "run")).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("delivery-kit: unknown command: runner\n"),
-      out: "",
-    });
+    for (const verb of ["start", "stop", "run"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run(root, verb), verb).toEqual({
+        code: EXIT_USAGE,
+        err: `delivery-kit: unknown command: ${verb}\n${COMMANDS_HINT}`,
+        out: "",
+      });
+    }
+    for (const [argv, problem] of [
+      [["runner"], "runner requires a verb: start, stop or run"],
+      [["runner", "--notify", "a"], "runner requires a verb: start, stop or run"],
+      [["runner", "status"], "unknown command: runner status"],
+    ] as const) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run(root, ...argv), argv.join(" ")).toEqual({
+        code: EXIT_USAGE,
+        err: `delivery-kit: ${problem}\nHint: run delivery-kit runner --help\n`,
+        out: "",
+      });
+    }
     expect(await invoke("status", APP, "--resources")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("Unknown option '--resources'"),
@@ -321,11 +338,11 @@ describe("dispatcher", () => {
       err: "",
       out: expect.stringContaining("validate delivery-kit.json and hosted workflow pins"),
     });
-    expect(await invoke("stop", "--help")).toEqual({
+    expect(await invoke("runner", "stop", "--help")).toEqual({
       code: EXIT_OK,
       err: "",
       out: [
-        "usage: delivery-kit stop [--timeout SECONDS]",
+        "usage: delivery-kit runner stop [--timeout SECONDS]",
         "",
         "wait until every app is idle, then stop the root runner",
         "",
@@ -333,14 +350,26 @@ describe("dispatcher", () => {
         "",
       ].join("\n"),
     });
-    expect(await invoke("help", "stop")).toEqual(await invoke("stop", "--help"));
+    expect(await invoke("help", "runner", "stop")).toEqual(
+      await invoke("runner", "stop", "--help"),
+    );
     expect(await invoke("help")).toEqual(await invoke("--help"));
-    expect(await invoke("help", "stop", "extra")).toMatchObject({
+    expect(await invoke("help", "runner", "stop", "extra")).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("delivery-kit: help takes one COMMAND, not: stop extra\n"),
+      err: expect.stringContaining(
+        "delivery-kit: help takes one COMMAND, not: runner stop extra\n",
+      ),
       out: "",
     });
-    for (const removed of ["runner", "apps", "control", "request", "check-config"]) {
+    const runner = await invoke("help", "runner");
+    expect(runner).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(runner.out.split("\n").filter((line) => line.startsWith("  runner "))).toEqual([
+      "  runner start [--notify ADDRESS]...",
+      "  runner stop [--timeout SECONDS]",
+      "  runner run [--notify ADDRESS]...",
+    ]);
+    expect(await invoke("runner", "-h")).toEqual(runner);
+    for (const removed of ["start", "stop", "run", "apps", "control", "request", "check-config"]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await invoke("help", removed), removed).toEqual({
         code: EXIT_USAGE,
@@ -364,16 +393,16 @@ describe("dispatcher", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await invoke(...argv), argv.join(" ")).toEqual(general);
     }
-    const stop = await invoke("help", "stop");
+    const stop = await invoke("help", "runner", "stop");
     expect(stop).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(stop.out.startsWith(`${commandUsage("stop")}\n`)).toBe(true);
+    expect(stop.out.startsWith(`${commandUsage("runner stop")}\n`)).toBe(true);
     for (const argv of [
-      ["stop", "-h"],
-      ["-h", "stop"],
-      ["stop", "--timeout", "0", "--help"],
-      ["--root", "/nonexistent", "stop", "--bogus", "-h"],
-      ["--format", "yaml", "stop", "-h"],
-      ["help", "stop", "--help"],
+      ["runner", "stop", "-h"],
+      ["-h", "runner", "stop"],
+      ["runner", "stop", "--timeout", "0", "--help"],
+      ["--root", "/nonexistent", "runner", "stop", "--bogus", "-h"],
+      ["--format", "yaml", "runner", "stop", "-h"],
+      ["help", "runner", "stop", "--help"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await invoke(...argv), argv.join(" ")).toEqual(stop);
@@ -395,7 +424,7 @@ describe("dispatcher", () => {
       [["check", "--format", "yaml"], CHECK_HINT],
       [["check", APP, "--unknown"], CHECK_HINT],
       [["deliver", APP], "Hint: run delivery-kit deliver --help\n"],
-      [["stop", "--timeout", "0"], "Hint: run delivery-kit stop --help\n"],
+      [["runner", "stop", "--timeout", "0"], "Hint: run delivery-kit runner stop --help\n"],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
       const result = await run(root, ...argv);
@@ -426,9 +455,9 @@ describe("dispatcher", () => {
       "deliver APP --key KEY",
       "pause APP --reason TEXT",
       "resume APP [--reason TEXT]",
-      "start [--notify ADDRESS]...",
-      "stop [--timeout SECONDS]",
-      "run [--notify ADDRESS]...",
+      "runner start [--notify ADDRESS]...",
+      "runner stop [--timeout SECONDS]",
+      "runner run [--notify ADDRESS]...",
     ]) {
       expect(help.out).toContain(`  ${form}\n`);
     }
@@ -602,7 +631,7 @@ describe("several apps", () => {
 });
 
 describe("text format", () => {
-  it("renders status, check and stop briefly and other output as key: value lines", async () => {
+  it("renders status, check and runner stop briefly and other output as key: value lines", async () => {
     const { repos, root } = makeFixture();
     const text = (...argv: string[]) => run(root, "--format", "text", ...argv);
     expect(await text("status", CHIBI)).toEqual({
@@ -624,7 +653,7 @@ describe("text format", () => {
         "",
       ].join("\n"),
     });
-    expect(await text("stop")).toEqual({
+    expect(await text("runner", "stop")).toEqual({
       code: EXIT_OK,
       err: "",
       out: "stopped, method none, pid none, locks free\n",

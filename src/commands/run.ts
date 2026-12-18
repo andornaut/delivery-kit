@@ -1,4 +1,4 @@
-// run: the root runner for every delivery app of the Coordination Kit root, in the foreground.
+// runner run: the root runner for every delivery app of the Coordination Kit root, in the foreground.
 import { deliveryApps, kitStateDir } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler } from "../lib/cli.ts";
 import { cpuCount, testOptions } from "../lib/overrides.ts";
@@ -9,7 +9,7 @@ import { busPaths } from "../state/paths.ts";
 import { notifyAddresses, parseAndOpen } from "./app.ts";
 
 export const run: Handler = async (io, root, args) => {
-  const opened = parseAndOpen(io, root, "run", args);
+  const opened = parseAndOpen(io, root, "runner run", args);
   if (typeof opened === "number") {
     return opened;
   }

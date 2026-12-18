@@ -57,7 +57,8 @@ const APP_COMMANDS = new Set(["check", "deliver", "pause", "resume", "status"]);
 export function appCommand(ws: Workspace, words: string[]): Command {
   writeJson(ws.configFile, deliveryConfig(ws));
   const [verb = "", ...rest] = words;
-  const runner = verb === "run" || verb === "start" ? ws.runnerOptions : [];
+  const runner =
+    verb === "runner" && ["run", "start"].includes(rest[0] ?? "") ? ws.runnerOptions : [];
   const app = APP_COMMANDS.has(verb) ? [ws.app] : [];
   return {
     argv: [process.execPath, CLI, verb, ...app, ...rest, ...runner],
@@ -77,7 +78,7 @@ export function bareCommand(ws: Workspace, words: string[]): Command {
 
 /** The foreground root runner, whose output is its runner.log. */
 export function runCommand(ws: Workspace): Command {
-  return { ...appCommand(ws, ["run"]), logFile: join(ws.state, "runner.log") };
+  return { ...appCommand(ws, ["runner", "run"]), logFile: join(ws.state, "runner.log") };
 }
 
 /**

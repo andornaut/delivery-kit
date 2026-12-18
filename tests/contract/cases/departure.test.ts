@@ -267,7 +267,7 @@ suite("departure", () => {
     async () => {
       const ws = workspace();
       bus(ws);
-      expect((await execute(appCommand(ws, ["run", "--now"]))).code).toBe(2);
+      expect((await execute(appCommand(ws, ["runner", "run", "--now"]))).code).toBe(2);
       ws.setClock(at(30), 1);
       ws.write("loop.lock", "");
       const loop = await hold(ws.path("loop.lock"));

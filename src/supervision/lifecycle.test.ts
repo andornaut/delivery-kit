@@ -190,7 +190,7 @@ function startTarget(t = target(), problems: readonly string[] = []) {
     ...t,
     check: () => problems,
     spawn: {
-      args: ["run", "--root", "/workspace"],
+      args: ["runner", "run", "--root", "/workspace"],
       cliPath: "/game/node_modules/@andornaut/delivery-kit/dist/cli.js",
       cwd: "/workspace",
       env: {},
@@ -335,7 +335,7 @@ describe("runner start", () => {
       status: { idle: true, running: true },
     });
     expect(lifecycle.calls).toEqual([
-      `spawn /usr/bin/node ${t.spawn.cliPath} run --root /workspace /workspace`,
+      `spawn /usr/bin/node ${t.spawn.cliPath} runner run --root /workspace /workspace`,
     ]);
   });
 

@@ -1,4 +1,5 @@
-// start and stop: start the root's one detached runner, or stop it once every app is idle.
+// runner start and runner stop: start the root's one detached runner, or stop it once every app
+// is idle.
 import { realpathSync } from "node:fs";
 
 import { deliveryApps, kitStateDir } from "../lib/app.ts";
@@ -33,7 +34,7 @@ function rootStatus(io: Io, listing: RoleListing): () => RunnerStatus {
 }
 
 export const stop: Handler = async (io, root, args) => {
-  const opened = parseAndOpen(io, root, "stop", args);
+  const opened = parseAndOpen(io, root, "runner stop", args);
   if (typeof opened === "number") {
     return opened;
   }
@@ -49,13 +50,13 @@ export const stop: Handler = async (io, root, args) => {
   return result.stopped && result.locksFree ? EXIT_OK : EXIT_INVALID;
 };
 
-/** The detached runner's arguments: `run` with the absolute root and the --notify values. */
+/** The detached runner's arguments: `runner run` with the absolute root and the --notify values. */
 export function runArguments(root: string, notify: readonly string[]): string[] {
-  return ["run", "--root", root, ...notify.flatMap((address) => ["--notify", address])];
+  return ["runner", "run", "--root", root, ...notify.flatMap((address) => ["--notify", address])];
 }
 
 export const start: Handler = async (io, root, args) => {
-  const opened = parseAndOpen(io, root, "start", args);
+  const opened = parseAndOpen(io, root, "runner start", args);
   if (typeof opened === "number") {
     return opened;
   }
@@ -67,7 +68,7 @@ export const start: Handler = async (io, root, args) => {
     }
     cliPath = realpathSync(io.entry);
   } catch (error) {
-    io.err(`delivery-kit: start: ${errorMessage(error)}\n`);
+    io.err(`delivery-kit: runner start: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
   }
   const paths = busPaths(kitStateDir(listing));
@@ -88,7 +89,7 @@ export const start: Handler = async (io, root, args) => {
   } catch (error) {
     if (error instanceof StartRefused) {
       const problems = error.problems.map((problem) => `delivery-kit: ${problem}\n`).join("");
-      io.err(`${problems}delivery-kit: start: ${error.message}\n`);
+      io.err(`${problems}delivery-kit: runner start: ${error.message}\n`);
       return error.running ? EXIT_REFUSED : EXIT_INVALID;
     }
     throw error;

@@ -1,5 +1,5 @@
 // The --format text rendering of a command's JSON stdout, for people: a short summary for status,
-// check and stop, and `key: value` lines for the other commands' objects. Lines that are not a JSON
+// check and runner stop, and `key: value` lines for the other commands' objects. Lines that are not a JSON
 // object pass through unchanged.
 import type { Command } from "./spec.ts";
 
@@ -108,8 +108,8 @@ export function keyValueText(object: Fields): string[] {
 
 const RENDERERS: Partial<Record<Command, (object: Fields) => string[]>> = {
   check: checkText,
+  "runner stop": stopText,
   status: statusText,
-  stop: stopText,
 };
 
 function parsedObject(line: string): Fields | undefined {

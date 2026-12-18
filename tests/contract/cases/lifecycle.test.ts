@@ -54,7 +54,7 @@ suite("runner lifecycle", () => {
       }
       let stoppedCleanly = false;
       try {
-        const started = await cli(ws, ["start"]);
+        const started = await cli(ws, ["runner", "start"]);
         expect(started.code, started.stderr).toBe(0);
         const start = JSON.parse(started.stdout) as Record<string, unknown>;
         const pid = rootRecord(ws, "runner.json").pid;
@@ -69,6 +69,7 @@ suite("runner lifecycle", () => {
           const argv = readFileSync(`/proc/${String(pid)}/cmdline`, "utf8").split("\0");
           expect(argv.slice(1)).toEqual([
             realpathSync(join(KIT_ROOT, "dist", "cli.js")),
+            "runner",
             "run",
             "--root",
             ws.coordinationRoot,
@@ -78,7 +79,7 @@ suite("runner lifecycle", () => {
         expect(rootRecord(ws, "runner.json").pid).toBe(pid);
         expect(existsSync(join(ws.rootState, "runner.out"))).toBe(true);
 
-        const again = await cli(ws, ["start"]);
+        const again = await cli(ws, ["runner", "start"]);
         expect([again.code, again.stdout]).toEqual([EXIT_REFUSED, ""]);
         expect(again.stderr).toContain("already running; nothing started");
         expect(rootRecord(ws, "runner.json").pid).toBe(pid);
@@ -89,7 +90,7 @@ suite("runner lifecycle", () => {
         while ((!sent() || ws.list("outbox").length > 0) && Date.now() < drained) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        const stopped = await cli(ws, ["stop", "--timeout", "120"]);
+        const stopped = await cli(ws, ["runner", "stop", "--timeout", "120"]);
         expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
         expect(JSON.parse(stopped.stdout)).toEqual({
           locksFree: true,
@@ -119,7 +120,7 @@ suite("runner lifecycle", () => {
         // Neither command touches desired delivery control; the runner enables a missing record.
         expect((status.control as Record<string, unknown>).desired_state).toBe(desiredState);
 
-        const idle = await cli(ws, ["stop"]);
+        const idle = await cli(ws, ["runner", "stop"]);
         expect(idle.code).toBe(0);
         expect(JSON.parse(idle.stdout)).toMatchObject({ method: "none", pid: null, stopped: true });
       } finally {

@@ -65,7 +65,7 @@ describe("renderText", () => {
       schema: 1,
       stopped: false,
     };
-    expect(renderText("stop", JSON.stringify(result))).toBe(
+    expect(renderText("runner stop", JSON.stringify(result))).toBe(
       "not stopped, method signal, pid 42, locks free\nblocker: a: deploy_pending_invalid",
     );
   });

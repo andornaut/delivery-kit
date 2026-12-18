@@ -7,9 +7,9 @@ import { sleepMs } from "../lib/clock.ts";
 import { ensureDir } from "../lib/files.ts";
 import type { BusPaths } from "../state/paths.ts";
 
-/** Default `stop --timeout`, in seconds. */
+/** Default `runner stop --timeout`, in seconds. */
 export const STOP_TIMEOUT_SECONDS = 900;
-/** How long `start` waits for the runner to hold its locks and record runner.json. */
+/** How long `runner start` waits for the runner to hold its locks and record runner.json. */
 export const START_WAIT_SECONDS = 30;
 /** How long a stop waits for both runner locks to be released. */
 export const EXIT_WAIT_SECONDS = 150;
@@ -41,7 +41,7 @@ export interface Lifecycle {
 interface SpawnSpec {
   readonly node: string;
   readonly cliPath: string;
-  /** The CLI arguments: `run` and its options. */
+  /** The CLI arguments: `runner run` and its options. */
   readonly args: readonly string[];
   readonly cwd: string;
   /** runner.out in the root state: the runner's stdout and stderr are appended here. */

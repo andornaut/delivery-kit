@@ -210,7 +210,7 @@ suite("messages", () => {
       ws.notify(["games-workspace"]);
       const pids = (): number[] => ws.coordinationKitCalls().map((call) => call.pid);
       try {
-        const started = await cli(ws, ["start"]);
+        const started = await cli(ws, ["runner", "start"]);
         expect(started.code, started.stderr).toBe(0);
         const deadline = Date.now() + 60_000;
         while (sends(ws).length === 0 && Date.now() < deadline) {
@@ -218,7 +218,7 @@ suite("messages", () => {
         }
         expect(sends(ws)).toHaveLength(1);
         const before = Date.now();
-        const stopped = await cli(ws, ["stop", "--timeout", "120"]);
+        const stopped = await cli(ws, ["runner", "stop", "--timeout", "120"]);
         expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
         expect(JSON.parse(stopped.stdout)).toMatchObject({ locksFree: true, stopped: true });
         expect(Date.now() - before).toBeLessThan(60_000);
@@ -233,7 +233,7 @@ suite("messages", () => {
         }
 
         ws.coordinationKit({});
-        const again = await cli(ws, ["start"]);
+        const again = await cli(ws, ["runner", "start"]);
         expect(again.code, again.stderr).toBe(0);
         const resumed = Date.now() + 60_000;
         while (
@@ -242,7 +242,7 @@ suite("messages", () => {
         ) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        const final = await cli(ws, ["stop", "--timeout", "120"]);
+        const final = await cli(ws, ["runner", "stop", "--timeout", "120"]);
         expect(final.code, final.stdout + final.stderr).toBe(0);
       } finally {
         for (const pid of pids()) {

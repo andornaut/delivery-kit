@@ -30,9 +30,10 @@ const REASON_CHECK: OptionCheck = (value) =>
   isControlReason(value) ? undefined : "must have 1 to 4096 characters, not blank";
 
 /**
- * Every command is a top-level verb. APP is a Coordination Kit app ID; the runner commands act on
- * the one root runner and take no APP. The parser rejects a missing required option or a value
- * that fails its check as a usage error, before the Coordination Kit root is resolved.
+ * The app commands are top-level verbs; the runner commands are verbs of the `runner` noun. APP is
+ * a Coordination Kit app ID; the runner commands act on the one root runner and take no APP. The
+ * parser rejects a missing required option or a value that fails its check as a usage error,
+ * before the Coordination Kit root is resolved.
  */
 export const SPECS = {
   check: {
@@ -77,14 +78,14 @@ export const SPECS = {
     options: { reason: { type: "string" } },
     summary: "resume deliveries for the app",
   },
-  run: {
+  "runner run": {
     app: "none",
     arguments: "[--notify ADDRESS]...",
     details: NOTIFY_DETAILS,
     options: NOTIFY,
     summary: "run the root runner for every delivery app in the foreground",
   },
-  start: {
+  "runner start": {
     app: "none",
     arguments: "[--notify ADDRESS]...",
     details:
@@ -94,14 +95,7 @@ export const SPECS = {
     options: NOTIFY,
     summary: "start the detached root runner",
   },
-  status: {
-    app: "many",
-    arguments: "[APP...]",
-    details: "With no APP, report every delivery app of the root.",
-    options: {},
-    summary: "print the read-only runner and delivery status",
-  },
-  stop: {
+  "runner stop": {
     app: "none",
     arguments: "[--timeout SECONDS]",
     checks: {
@@ -111,6 +105,13 @@ export const SPECS = {
     details: `The default timeout is ${STOP_TIMEOUT_SECONDS} seconds.`,
     options: { timeout: { type: "string" } },
     summary: "wait until every app is idle, then stop the root runner",
+  },
+  status: {
+    app: "many",
+    arguments: "[APP...]",
+    details: "With no APP, report every delivery app of the root.",
+    options: {},
+    summary: "print the read-only runner and delivery status",
   },
 } as const satisfies Readonly<
   Record<

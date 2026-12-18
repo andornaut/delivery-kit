@@ -131,7 +131,7 @@ suite("apps", () => {
       ws.setClock(at(1), 1);
       let stopped = false;
       try {
-        const started = await cli(ws, ["start"]);
+        const started = await cli(ws, ["runner", "start"]);
         expect(started.code, started.stderr).toBe(0);
         const deadline = Date.now() + 60_000;
         while (
@@ -140,7 +140,7 @@ suite("apps", () => {
         ) {
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        const stop = await cli(ws, ["stop", "--timeout", "120"]);
+        const stop = await cli(ws, ["runner", "stop", "--timeout", "120"]);
         expect(stop.code, stop.stdout + stop.stderr).toBe(0);
         stopped = true;
       } finally {
@@ -226,8 +226,11 @@ suite("apps", () => {
       for (const words of [
         ["deliver"],
         ["deliver", ws.app, "--key", "a b"],
-        ["start", ws.app],
-        ["stop", ws.app],
+        ["runner", "start", ws.app],
+        ["runner", "stop", ws.app],
+        ["start"],
+        ["stop"],
+        ["run"],
         ["status", ws.app, "--repo", "."],
       ]) {
         const result = await execute(bareCommand(ws, words));
@@ -236,7 +239,7 @@ suite("apps", () => {
       for (const words of [
         ["status", "--state", "."],
         ["check", "--config", "."],
-        ["run", "--coordination-root", "."],
+        ["runner", "run", "--coordination-root", "."],
       ]) {
         expect(await cli(ws, words), words.join(" ")).toMatchObject({ code: 2, stdout: "" });
       }
