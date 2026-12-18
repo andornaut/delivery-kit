@@ -12,20 +12,11 @@ export async function observer(
   context: BusContext,
   signal: AbortSignal,
   beforePass: () => void,
-  allowPass: () => boolean = () => true,
-  markPass: (active: boolean) => void = () => {},
 ): Promise<void> {
   while (!signal.aborted) {
     const now = context.clock.now();
-    if (allowPass()) {
-      markPass(true);
-      try {
-        deliveryRunnerReady(context);
-        beforePass();
-      } finally {
-        markPass(false);
-      }
-    }
+    deliveryRunnerReady(context);
+    beforePass();
     // eslint-disable-next-line no-await-in-loop
     await context.clock.sleep(untilMinuteAfter(now, context.clock.now()), signal);
   }

@@ -75,11 +75,7 @@ async function serveRequest(
  * Serialized scheduled and requested departures until `signal` aborts. An unexpected error in one
  * departure is reported for it and the schedule continues; requests then wait for the next slot.
  */
-export async function departureLoop(
-  context: BusContext,
-  signal: AbortSignal,
-  allowDeparture: () => boolean = () => true,
-): Promise<void> {
+export async function departureLoop(context: BusContext, signal: AbortSignal): Promise<void> {
   const { config, paths } = context;
   const cron = cronOf(config.cron);
   const { timezone } = context;
@@ -106,7 +102,6 @@ export async function departureLoop(
             served =
               hasPendingRequest(paths) &&
               !signal.aborted &&
-              allowDeparture() &&
               // eslint-disable-next-line no-await-in-loop
               (await serveRequest(context, store, now, signal));
           } catch (error) {
@@ -130,7 +125,7 @@ export async function departureLoop(
         next = now + untilNext(timezone, cron, now);
         continue;
       }
-      if (!signal.aborted && allowDeparture()) {
+      if (!signal.aborted) {
         writeLines(paths.activeDeparture, String(now));
         try {
           // eslint-disable-next-line no-await-in-loop

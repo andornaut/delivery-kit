@@ -5,12 +5,12 @@
 import { realpathSync } from "node:fs";
 
 import { VERSION } from "../compatibility.ts";
-import { ensureDir, readText } from "../lib/files.ts";
+import { ensureDir } from "../lib/files.ts";
 import { holdLock, LockBusy, type LockHandle } from "../lib/lock.ts";
 import { errorMessage } from "../lib/values.ts";
-import { readIdentity, recordIdentity } from "../state/identity.ts";
+import { recordIdentity } from "../state/identity.ts";
 import type { BusPaths } from "../state/paths.ts";
-import { loadedIdentity, type PinIdentity, toolRootOf } from "../state/pin.ts";
+import { loadedIdentity, toolRootOf } from "../state/pin.ts";
 import type { BusContext } from "./context.ts";
 import { departureLoop } from "./departure/loop.ts";
 import { observer } from "./observation/observer.ts";
@@ -20,25 +20,9 @@ import { bindDeliveryRunner, settleDeliveryRunner, unbindDeliveryRunner } from "
 export class RunnerRefused extends Error {}
 
 interface RunnerOptions {
-  /** Synchronous incarnation fence, checked immediately before admission. */
-  readonly allowDeparture?: () => boolean;
   /** The loaded bundle, recorded in runner.json; defaults to the running script. */
   readonly cliPath?: string;
-  /** Stop new observation passes after the host seals an idle drain. */
-  readonly allowObservation?: () => boolean;
-  /** Bind an in-process host to the exact resident after writing its runner record. */
-  readonly onStarted?: (resident: ResidentIdentity) => void;
   readonly signal: AbortSignal;
-}
-
-export interface ResidentIdentity {
-  readonly pid: number;
-  readonly token: string;
-  readonly stateDir: string;
-  readonly installation: PinIdentity;
-  readonly settled: () => boolean;
-  /** Refuse entry or receipt if this incarnation no longer owns the resident. */
-  readonly assertCurrent: () => void;
 }
 
 /** Hold runner.lock and loop.lock; a held lock throws RunnerRefused with `active`. */
@@ -82,8 +66,6 @@ export async function runRunner(
   ensureDir(context.paths.dir);
   const locks = holdSingleton(context.paths, "a runner is already active");
   let failed = false;
-  let residentActive = true;
-  let observing = false;
   try {
     // Before any event: check Coordination Kit once and resume pending messages.
     context.events.open();
@@ -105,36 +87,6 @@ export async function runRunner(
       );
     }
     bindDeliveryRunner(context, runnerToken);
-    if (options.onStarted !== undefined) {
-      if (runnerToken === undefined || signal.aborted) {
-        throw new RunnerRefused("cannot bind the resident without a current runner identity");
-      }
-      const token = runnerToken;
-      const assertCurrent = (): void => {
-        const identity = readIdentity(context.paths);
-        if (
-          !residentActive ||
-          identity === null ||
-          identity === "unreadable" ||
-          identity.pid !== process.pid ||
-          identity.state_dir !== context.paths.dir ||
-          identity.token !== token ||
-          identity.cli_sha256 !== loaded.cliSha256 ||
-          readText(context.paths.runnerLock)?.trim() !== token
-        ) {
-          throw new RunnerRefused("resident identity no longer matches this incarnation");
-        }
-      };
-      assertCurrent();
-      options.onStarted({
-        assertCurrent,
-        installation: loaded,
-        pid: process.pid,
-        settled: () => !observing && tasks.idle,
-        stateDir: context.paths.dir,
-        token,
-      });
-    }
     tasks.resume(context);
     context.events.started(runnerToken ?? `${process.pid}:${context.clock.now()}`, {
       cliSha256: loaded.cliSha256,
@@ -142,22 +94,14 @@ export async function runRunner(
       token: runnerToken ?? null,
     });
     const background = [
-      observer(
-        context,
-        signal,
-        () => {
-          tasks.refresh(context);
-          tasks.observeDeployment(context);
-        },
-        options.allowObservation,
-        (active) => {
-          observing = active;
-        },
-      ),
+      observer(context, signal, () => {
+        tasks.refresh(context);
+        tasks.observeDeployment(context);
+      }),
     ];
     let backgroundFailure: PromiseRejectedResult | undefined;
     try {
-      await departureLoop(context, signal, options.allowDeparture);
+      await departureLoop(context, signal);
     } finally {
       stop.abort();
       const drained = await Promise.allSettled([...background, tasks.drain()]);
@@ -170,7 +114,6 @@ export async function runRunner(
     failed = true;
     throw error;
   } finally {
-    residentActive = false;
     stop.abort();
     settleDeliveryRunner(context, failed ? "failed" : "stopped");
     unbindDeliveryRunner(context);
