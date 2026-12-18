@@ -91,8 +91,8 @@ The main help groups app operations, runner supervision and foreground execution
 
 Each app runner sends every delivery event to its app, as a bare app address with
 `--default-role`, so it reaches that app's default role. `run` and `start` accept repeatable
-`--notify ADDR` for other recipients of every app's events, such as `--notify games-workspace`;
-`start` without `--notify` reuses the addresses of the last runner. A
+`--notify ADDR` for other recipients of every app's events, such as `--notify games-workspace`.
+Each `start` takes the complete set; without `--notify` there are no other recipients. A
 bare app address also carries `--default-role`. The `APP/ROLE` form names one role and goes as
 written. Each name is a lowercase letter or digit followed by up to 63 lowercase letters, digits
 or hyphens; another form exits 2. Repeated addresses send once, and an address equal to the

@@ -82,7 +82,7 @@ export const SPECS = {
     app: "none",
     arguments: "[--notify ADDR]...",
     details:
-      `${NOTIFY_DETAILS}\nWithout --notify, the addresses the last runner recorded are reused.\n` +
+      `${NOTIFY_DETAILS}\nWithout --notify, the runner has no other recipients.\n` +
       "The detached runner gets the absolute --root and those --notify values.\n" +
       "Nothing starts while check reports a problem.",
     options: NOTIFY,

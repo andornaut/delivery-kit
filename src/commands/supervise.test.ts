@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -10,7 +9,7 @@ import { holdLock } from "../lib/lock.ts";
 import { busPaths } from "../state/paths.ts";
 import { APP, makeApp } from "../testing/app.ts";
 import { parseCommandArgs } from "./app.ts";
-import { runArguments, startNotify } from "./supervise.ts";
+import { runArguments } from "./supervise.ts";
 
 async function cli(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
   let out = "";
@@ -106,21 +105,6 @@ describe("start checks", () => {
         "delivery-kit.json\ndelivery-kit: start: the root check reported problems; nothing started\n",
     });
     expect(existsSync(busPaths(join(test.root, ".delivery-kit")).runnerOut)).toBe(false);
-  });
-});
-
-describe("startNotify", () => {
-  it("reuses the last runner.json addresses unless --notify replaces them", () => {
-    const paths = busPaths(mkdtempSync(join(tmpdir(), "start-notify-")));
-    expect(startNotify(paths, {})).toEqual([]);
-    writeFileSync(
-      paths.runnerJson,
-      JSON.stringify({ notify: ["games-workspace", "ada/tech", "Not An Address"], token: "t" }),
-    );
-    expect(startNotify(paths, {})).toEqual(["games-workspace", "ada/tech"]);
-    expect(startNotify(paths, { notify: ["kits"] })).toEqual(["kits"]);
-    writeFileSync(paths.runnerJson, "{");
-    expect(startNotify(paths, {})).toEqual([]);
   });
 });
 
