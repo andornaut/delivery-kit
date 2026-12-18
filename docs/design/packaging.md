@@ -3,10 +3,12 @@
 The package is `@andornaut/delivery-kit`. It exports only its CLI and `package.json`, and the CLI
 bundle imports only Node built-ins. Delivery Kit calls Coordination Kit only through its CLI
 ([Coordination Kit boundary](architecture.md#coordination-kit-boundary)); contract cases use a
-fake CLI at that path. Public interfaces follow semver. Every Boolean with a default, in
-configuration, CLI options, environment settings or code (parameters, option objects, optional
-fields), defaults to false, so omitting it means false; one that should be on by default is named
-for the opposite, such as `skipX`.
+fake CLI at that path. Public interfaces follow semver. Every Boolean that can be omitted (optional
+parameters, option-object keys, optional fields, configuration, CLI options and environment)
+defaults to false, so omitting it means false. Where true is the wanted default, name the other
+state with a positive word (`bare` instead of `config: true`) or use an enum; avoid `no`, `disable`,
+`skip` and `without` prefixes and double negatives. Required Booleans, computed values and external
+schemas are out of scope; stored records keep their names or ship with a migration.
 See [Development](../guides/development.md) for package contents, checks and release procedure.
 
 The source is layered, and each module imports only its own group and lower layers: `src/lib/`
