@@ -2,14 +2,7 @@
 import { realpathSync } from "node:fs";
 
 import { deliveryApps, kitStateDir } from "../lib/app.ts";
-import {
-  EXIT_INVALID,
-  EXIT_OK,
-  EXIT_REFUSED,
-  EXIT_USAGE,
-  type Handler,
-  type Io,
-} from "../lib/cli.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, type Handler, type Io } from "../lib/cli.ts";
 import type { RoleListing } from "../lib/coordination.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
@@ -24,16 +17,6 @@ import {
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
 import { notifyAddresses, option, parseAndOpen, runningToolRoot } from "./app.ts";
-import { commandUsage } from "./spec.ts";
-
-/** `--timeout` in seconds: 1 to 9999999, or the default when it is omitted; undefined otherwise. */
-export function stopTimeout(value: string | boolean | undefined): number | undefined {
-  if (value === undefined) {
-    return STOP_TIMEOUT_SECONDS;
-  }
-  const text = String(value);
-  return /^[1-9]\d{0,6}$/u.test(text) ? Number(text) : undefined;
-}
 
 /** The root runner status poll over the delivery apps listed when the command started. */
 function rootStatus(io: Io, listing: RoleListing): () => RunnerStatus {
@@ -53,13 +36,8 @@ export const stop: Handler = async (io, root, args) => {
   if (typeof opened === "number") {
     return opened;
   }
-  const timeout = stopTimeout(option(opened.values, "timeout"));
-  if (timeout === undefined) {
-    io.err(
-      `delivery-kit: --timeout must be a positive whole number of seconds\n${commandUsage("stop")}\n`,
-    );
-    return EXIT_USAGE;
-  }
+  // The parser checks a given --timeout.
+  const timeout = Number(option(opened.values, "timeout") ?? STOP_TIMEOUT_SECONDS);
   const paths = busPaths(kitStateDir(opened.listing));
   const result = await stopRunner(
     systemLifecycle(rootStatus(io, opened.listing)),

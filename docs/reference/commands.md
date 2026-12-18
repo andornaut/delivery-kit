@@ -65,8 +65,9 @@ delivery requests go to stderr prefixed `delivery-kit:`. Only a usage error prin
 syntax hint.
 
 - **Usage:** an unknown command, `help` topic or option, a missing or extra positional, an `APP`
-  that is not an app ID, a missing `--key`, and an invalid `--root`, `--notify`, `--reason` or
-  `--timeout` exit 2 with usage on stderr. An unknown command or `help` topic is named.
+  that is not an app ID, a missing `deliver --key` or `pause --reason`, and an invalid `--root`,
+  `--notify`, `--reason` or `--timeout` exit 2 with usage on stderr, before the Coordination Kit
+  root is resolved. An unknown command or `help` topic is named.
 - **App resolution:** a missing Coordination Kit CLI, a version outside `>=20.3.0 <21.0.0` or
   an unreadable `role list` exits 1. An `APP` that `role list` does not report, or reports with
   a null `path`, exits 3 with one stderr JSON line `{"app": APP, "error": CODE}`, where `CODE` is

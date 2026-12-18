@@ -7,9 +7,9 @@ import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_REFUSED, EXIT_USAGE } from "../lib/cli.ts";
 import { holdLock } from "../lib/lock.ts";
 import { busPaths } from "../state/paths.ts";
-import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 import { APP, makeApp } from "../testing/app.ts";
-import { runArguments, stopTimeout } from "./supervise.ts";
+import { parseCommandArgs } from "./app.ts";
+import { runArguments } from "./supervise.ts";
 
 async function cli(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
   let out = "";
@@ -82,13 +82,15 @@ describe("run refusal", () => {
   });
 });
 
-describe("stopTimeout", () => {
-  it("takes 1 to 9999999 whole seconds and defaults when omitted", () => {
-    expect(stopTimeout(undefined)).toBe(STOP_TIMEOUT_SECONDS);
-    expect(stopTimeout("1")).toBe(1);
-    expect(stopTimeout("9999999")).toBe(9_999_999);
-    for (const value of ["0", "10000000", "01", "1.5", "-1", "", "ten", true]) {
-      expect(stopTimeout(value), String(value)).toBeUndefined();
+describe("stop --timeout", () => {
+  it("takes 1 to 9999999 whole seconds", () => {
+    for (const value of ["1", "9999999"]) {
+      expect(parseCommandArgs("stop", [`--timeout=${value}`]).values.timeout).toBe(value);
+    }
+    for (const value of ["0", "10000000", "01", "1.5", "-1", "", "ten"]) {
+      expect(() => parseCommandArgs("stop", [`--timeout=${value}`]), value).toThrow(
+        "--timeout must be a positive whole number of seconds",
+      );
     }
   });
 });

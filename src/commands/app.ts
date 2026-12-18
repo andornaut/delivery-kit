@@ -16,7 +16,7 @@ import { dumpsJson } from "../lib/json.ts";
 import { APP_ID, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage, MESSAGE_ADDRESS } from "../lib/values.ts";
 import { toolRootOf } from "../state/pin.ts";
-import { type Command, commandUsage, SPECS } from "./spec.ts";
+import { type Command, commandUsage, type OptionCheck, SPECS } from "./spec.ts";
 
 export type Values = Readonly<Record<string, string | readonly string[] | boolean | undefined>>;
 
@@ -38,7 +38,19 @@ export function option(values: Values, name: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** Parse a command's options and its APP positional, if it takes one. Throws on a usage error. */
+/** A required string option's value, which parseCommandArgs has ensured is present. */
+export function requiredOption(values: Values, name: string): string {
+  const value = option(values, name);
+  if (value === undefined) {
+    throw new Error(`--${name} is missing`);
+  }
+  return value;
+}
+
+/**
+ * Parse a command's options and its APP positional, if it takes one, and apply the command's
+ * required options and value checks. Throws on a usage error.
+ */
 export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
   const spec = SPECS[command];
   const { positionals, values } = parseArgs({
@@ -58,6 +70,18 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
     throw new Error(`APP ${app}: must be an app ID`);
   }
   const parsed = values as Values;
+  for (const name of "required" in spec ? spec.required : []) {
+    if (parsed[name] === undefined) {
+      throw new Error(`${command} requires --${name}`);
+    }
+  }
+  for (const [name, check] of Object.entries("checks" in spec ? spec.checks : {})) {
+    const value = option(parsed, name);
+    const problem = value === undefined ? undefined : (check as OptionCheck)(value);
+    if (problem !== undefined) {
+      throw new Error(`--${name} ${problem}`);
+    }
+  }
   for (const address of notifyAddresses(parsed)) {
     if (!MESSAGE_ADDRESS.test(address)) {
       throw new Error(`--notify ${address}: must be APP or APP/ROLE`);

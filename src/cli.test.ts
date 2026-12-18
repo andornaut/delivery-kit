@@ -247,6 +247,29 @@ describe("app resolution", () => {
     expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
   });
 
+  it("rejects a missing or invalid option as a usage error before resolving the root", async () => {
+    const outside = makeFixture().base;
+    for (const argv of [
+      ["deliver", APP],
+      ["pause", APP],
+      ["pause", APP, "--reason", " "],
+      ["resume", APP, "--reason="],
+      ["stop", "--timeout", "0"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await run(outside, ...argv);
+      expect(result, argv.join(" ")).toMatchObject({ code: EXIT_USAGE, out: "" });
+      expect(result.err, argv.join(" ")).not.toContain("Coordination Kit");
+    }
+    expect((await run(outside, "deliver", APP)).err).toContain("deliver requires --key");
+    expect((await run(outside, "pause", APP)).err).toContain("pause requires --reason");
+    // An invalid key is not a usage error: the root is resolved first.
+    expect(await run(outside, "deliver", APP, "--key", "not a key")).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("Coordination Kit is not installed"),
+    });
+  });
+
   it("refuses an unknown app or one without a path as a JSON line", async () => {
     const { repos, root } = makeFixture();
     installFakeCoordinationKit(root, { [APP]: repos[APP], pathless: null });

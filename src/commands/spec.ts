@@ -10,9 +10,24 @@ const NOTIFY_DETAILS =
 /** Whether a command takes the APP positional: always, optionally (one app or every app), or never. */
 export type AppArity = "none" | "optional" | "required";
 
+/** An option value check: the problem with a given value, or undefined when it is valid. */
+export type OptionCheck = (value: string) => string | undefined;
+
+/** A valid control reason: 1 to 4096 characters and not blank. */
+export function isControlReason(value: string): boolean {
+  return value.trim() !== "" && value.length <= 4096;
+}
+
+/** A `--timeout` value: 1 to 9999999 whole seconds in decimal without leading zeros. */
+export const TIMEOUT_SECONDS = /^[1-9]\d{0,6}$/u;
+
+const REASON_CHECK: OptionCheck = (value) =>
+  isControlReason(value) ? undefined : "must have 1 to 4096 characters, not blank";
+
 /**
  * Every command is a top-level verb. APP is a Coordination Kit app ID; the runner commands act on
- * the one root runner and take no APP.
+ * the one root runner and take no APP. The parser rejects a missing required option or a value
+ * that fails its check as a usage error, before the Coordination Kit root is resolved.
  */
 export const SPECS = {
   check: {
@@ -29,18 +44,22 @@ export const SPECS = {
       "KEY is 1 to 256 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'.\n" +
       "Reuse the same KEY to retrieve the existing receipt.",
     options: { key: { type: "string" } },
+    required: ["key"],
     summary: "record a user-authorized one-off delivery of the current local main HEAD",
   },
   pause: {
     app: "required",
     arguments: "APP --reason TEXT",
+    checks: { reason: REASON_CHECK },
     details: "Admitted work finishes; the runner starts no new delivery for the app until resume.",
     options: { reason: { type: "string" } },
+    required: ["reason"],
     summary: "pause new deliveries for the app without stopping the runner",
   },
   resume: {
     app: "required",
     arguments: "APP [--reason TEXT]",
+    checks: { reason: REASON_CHECK },
     details: "The runner admits scheduled and requested deliveries for the app again.",
     options: { reason: { type: "string" } },
     summary: "resume deliveries for the app",
@@ -69,6 +88,10 @@ export const SPECS = {
   stop: {
     app: "none",
     arguments: "[--timeout SECONDS]",
+    checks: {
+      timeout: (value) =>
+        TIMEOUT_SECONDS.test(value) ? undefined : "must be a positive whole number of seconds",
+    },
     details: `The default timeout is ${STOP_TIMEOUT_SECONDS} seconds.`,
     options: { timeout: { type: "string" } },
     summary: "wait until every app is idle, then stop the root runner",
@@ -79,8 +102,12 @@ export const SPECS = {
     {
       readonly app: AppArity;
       readonly arguments: string;
+      /** Value checks the parser applies to given options. */
+      readonly checks?: Readonly<Record<string, OptionCheck>>;
       readonly details?: string;
       readonly options: NonNullable<ParseArgsConfig["options"]>;
+      /** Options the parser requires. */
+      readonly required?: readonly string[];
       readonly summary: string;
     }
   >

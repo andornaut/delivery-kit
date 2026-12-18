@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { main } from "../cli.ts";
 import { readDeliveryControl } from "../state/control.ts";
 import { fixtureApp, makeFixture } from "../testing/fixtures.ts";
-import { controlReason, DEFAULT_RESUME_REASON } from "./control.ts";
+import { DEFAULT_RESUME_REASON } from "./control.ts";
+import { isControlReason } from "./spec.ts";
 
 const APP = "archies-dog-walks";
 
@@ -122,12 +123,12 @@ describe("pause and resume", () => {
   });
 });
 
-describe("controlReason", () => {
+describe("isControlReason", () => {
   it("accepts 1 to 4096 characters that are not blank", () => {
-    expect(controlReason("release window")).toBe("release window");
-    expect(controlReason("r".repeat(4096))).toBeDefined();
-    for (const value of [" ", "", "r".repeat(4097), true, undefined]) {
-      expect(controlReason(value), String(value)).toBeUndefined();
+    expect(isControlReason("release window")).toBe(true);
+    expect(isControlReason("r".repeat(4096))).toBe(true);
+    for (const value of [" ", "", "r".repeat(4097)]) {
+      expect(isControlReason(value), value).toBe(false);
     }
   });
 });
