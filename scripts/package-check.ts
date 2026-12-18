@@ -5,25 +5,16 @@ import {
   existsSync,
   mkdtempSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isMain, node, run } from "./check.ts";
-
-// The package ships the public documentation. Work history stays in the repository.
-export function packagedDocs(root: string): string[] {
-  return readdirSync(join(root, "docs"), { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => relative(root, join(entry.parentPath, entry.name)).replaceAll(sep, "/"))
-    .filter((path) => !path.startsWith("docs/work/"))
-    .sort();
-}
+import { packagedDocs } from "./docs-check.ts";
+import { isMain, node, run } from "./run.ts";
 
 /** The bundles the package ships; each must import only node: builtins. */
 export const BUNDLES = ["dist/cli.js", "dist/source-identity.js"];

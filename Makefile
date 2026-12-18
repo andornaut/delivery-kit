@@ -19,7 +19,7 @@ NODE_RUN = $(DOCKER_RUN) --workdir /work $(NODE_IMAGE) sh -ec '\
 	npm --prefix tests/contract ci --ignore-scripts --no-audit --no-fund; \
 	$(1)'
 
-LINT := npm run check && npm run lint:node && npm run lint:markdown
+LINT := npm run check && npm run lint
 TEST := npm run contract && npm test && npm run test:cloudflare-workflow
 BUILD := npm run build && npm run package:check
 

@@ -46,14 +46,15 @@
     "check": "node node_modules/typescript-7/bin/tsc && npm --prefix tests/contract run check",
     "contract": "node scripts/contract.ts",
     "format": "prettier --write . && eslint --fix .",
-    "lint": "npm run lint:node && npm run lint:markdown",
+    "lint": "npm run lint:node && npm run lint:markdown && npm run lint:docs",
+    "lint:docs": "node scripts/docs-check.ts",
     "lint:markdown": "markdownlint-cli2",
     "lint:node": "prettier --check . && eslint --max-warnings 0 .",
     "pack": "node scripts/pack.ts",
     "prepare": "husky",
     "test": "vitest run --maxWorkers=4",
     "test:cloudflare-workflow": "npm --prefix .github/cloudflare-delivery ci --ignore-scripts --no-audit --no-fund && node --test --test-concurrency=4 .github/actions/delivery-admission/action.test.mjs .github/cloudflare-delivery/workflow.test.mjs",
-    "verify": "node scripts/check.ts",
+    "verify": "make check",
     "package:check": "node scripts/package-check.ts"
   },
   "devDependencies": {

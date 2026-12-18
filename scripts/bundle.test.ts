@@ -7,10 +7,11 @@ import { fileURLToPath } from "node:url";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { BUNDLES, nodeImports, packagedDocs } from "./package-check.ts";
+import { packagedDocs } from "./docs-check.ts";
+import { BUNDLES, nodeImports } from "./package-check.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const METADATA = ["LICENSE", "README.md", "SOURCE_COMMIT", "package.json", ...packagedDocs(root)];
+const METADATA = ["LICENSE", "SOURCE_COMMIT", "package.json", ...packagedDocs(root)];
 
 beforeAll(() => {
   for (const bundle of BUNDLES) {

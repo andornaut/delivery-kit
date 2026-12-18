@@ -7,7 +7,7 @@ bundled into `dist/cli.js`. The bundle imports only
 | Target               | Does                                                                                                          |
 | -------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `make`, `make check` | Complete verification: root and contract types, lint, one build, contracts, unit tests and package inspection |
-| `make lint`          | Root and contract types, Prettier, ESLint and Markdown lint                                                   |
+| `make lint`          | Root and contract types, Prettier, ESLint, Markdown lint and packaged docs                                    |
 | `make test`          | Build once, then run the complete native contract suite, unit tests and workflow fixtures                     |
 | `make build`         | Build, then package inspection                                                                                |
 
@@ -27,34 +27,38 @@ WORKAROUND: the root override keeps `markdownlint-cli2` on patched KaTeX for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
 Remove it when upstream resolves the patched version without an override.
 
-| Command                 | Checks                                                                                       |
-| ----------------------- | -------------------------------------------------------------------------------------------- |
-| `npm run verify`        | Root and contract types, lint, one build, unit tests, full contracts and package inspection. |
-| `npm run check`         | Root and contract types.                                                                     |
-| `npm run lint`          | Prettier, ESLint and Markdown lint.                                                          |
-| `npm run build`         | Build the CLI and public build API bundles and declarations.                                 |
-| `npm test`              | Unit tests, using at most four workers by default; requires a prior build.                   |
-| `npm run contract`      | Build, contract types and the complete native contract suite.                                |
-| `npm run package:check` | Inspect the extracted CLI, source identity API and strict NodeNext declarations.             |
+| Command                 | Checks                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `npm run verify`        | Runs `make check`; no script runs the complete suite on the host.                |
+| `npm run check`         | Root and contract types.                                                         |
+| `npm run lint`          | Prettier, ESLint, Markdown lint and packaged docs.                               |
+| `npm run build`         | Build the CLI and public build API bundles and declarations.                     |
+| `npm test`              | Unit tests, using at most four workers by default; requires a prior build.       |
+| `npm run contract`      | Build, contract types and the complete native contract suite.                    |
+| `npm run package:check` | Inspect the extracted CLI, source identity API and strict NodeNext declarations. |
 
-`make check`, `make test` and unscoped `npm run verify` also run the protected workflow
-fixtures. To run them on their own, use `npm run test:cloudflare-workflow` in the same isolated
-Node environment. The command installs the workflow's frozen tool dependencies with lifecycle
-scripts disabled and exercises the admission, provenance and Build Output contract with fixtures.
+`make check` and `make test` also run the protected workflow fixtures. To run them on their own, use
+`npm run test:cloudflare-workflow` in the same isolated Node environment. The command installs the
+workflow's frozen tool dependencies with lifecycle scripts disabled and exercises the admission,
+provenance and Build Output contract with fixtures.
 
-Explicit source or contract paths passed to `npm run verify --` select the corresponding
-suite; unscoped filters apply to both. Standalone `npm run contract -- --lock` regenerates
-the contract lockfile with native npm. Ordinary Git commits run serial local lint-staged,
-with Prettier fixes for supported staged files and ESLint fixes for staged JavaScript modules.
+Standalone `npm run contract -- --lock` regenerates the contract lockfile with native npm. Ordinary
+Git commits run serial local lint-staged, with Prettier fixes for supported staged files and ESLint
+fixes for staged JavaScript modules.
 
-CI runs the same native npm commands directly on the runner with the pinned Node version.
-Its `changes` and `lint` jobs run on pushes to `main` and `release-*` branches and on pull
-requests. `lint` checks types, Prettier, ESLint and Markdown. The separate attribution workflow
-runs on branch pushes and pull requests. The `build`, `test`, `contract` and `package` jobs
-skip when the classifier finds a non-empty diff entirely under `docs/`. A change to the
-[root README](../../README.md), an empty diff, a forced push, a new branch or a base that cannot
-be verified as an ancestor runs the build, test, contract and package jobs. The hosted
-delivery self-test runs only on qualifying pushes to `main`.
+CI runs the same native npm commands directly on the runner with the pinned Node version. Its
+`changes` and `lint` jobs run on pushes to `main` and `release-*` branches and on pull requests.
+`lint` checks types, Prettier, ESLint, Markdown and packaged docs, so a docs-only change still
+checks the packaged docs. The separate attribution workflow runs on branch pushes and pull requests.
+The `build`, `test`, `contract` and `package` jobs skip when the classifier finds a non-empty diff
+entirely under `docs/`. A change to the [root README](../../README.md), an empty diff, a forced
+push, a new branch or a base that cannot be verified as an ancestor runs the build, test, contract
+and package jobs. The hosted delivery self-test runs only on qualifying pushes to `main`.
+
+The packaged-docs check (`npm run lint:docs`) verifies the `package.json` `files` list. Each
+Markdown file at the docs root and in `docs/guides/`, `docs/reference/` and `docs/design/` must be
+listed or excluded with a `!` entry. Packaged docs use relative links for files in the package and
+repository URLs for files it omits, such as work history under `docs/work/`.
 
 Package inspection always reports `immutableCommitClaim: false` and invents no commit or
 source hash. Inspection writes its archive and `CHECK_CONTEXT.json` to a fresh temporary
