@@ -1,8 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import type { ExecResult } from "../../lib/exec.ts";
 import { holdLock } from "../../lib/lock.ts";
@@ -240,27 +239,18 @@ describe("watchCi", () => {
     }));
     const events = recordingEvents();
     const failing = testContext(makeApp(), { events, exec: offline });
-    const bin = mkdtempSync(join(tmpdir(), "ci-gh-"));
-    try {
-      // The fake exec answers for gh; the file only puts gh on PATH.
-      writeFileSync(join(bin, "gh"), "", { mode: 0o700 });
-      vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
-      // The delivery workflow's own run is left out, so it does not hold the watch.
-      expect(await watchCi(context, SHA)).toBe("success");
-      const api = (path: string) => ["api", "--method", "GET", `repos/${FIXTURE_GITHUB}/${path}`];
-      expect(exec.calls.map((call) => call.args)).toEqual([
-        api(`actions/runs?event=push&head_sha=${SHA}&per_page=100&page=1`),
-        api("actions/runs/7/attempts/1/jobs?per_page=100&page=1"),
-      ]);
-      expect(await watchCi(failing, SHA)).toBe("timeout");
-      expect(events.list.at(-1)?.[2]).toContain(
-        "last query error: Error GitHub CLI metadata query failed (exit 1): " +
-          "error connecting to api.github.com);",
-      );
-    } finally {
-      vi.unstubAllEnvs();
-      rmSync(bin, { force: true, recursive: true });
-    }
+    // The delivery workflow's own run is left out, so it does not hold the watch.
+    expect(await watchCi(context, SHA)).toBe("success");
+    const api = (path: string) => ["api", "--method", "GET", `repos/${FIXTURE_GITHUB}/${path}`];
+    expect(exec.calls.map((call) => call.args)).toEqual([
+      api(`actions/runs?event=push&head_sha=${SHA}&per_page=100&page=1`),
+      api("actions/runs/7/attempts/1/jobs?per_page=100&page=1"),
+    ]);
+    expect(await watchCi(failing, SHA)).toBe("timeout");
+    expect(events.list.at(-1)?.[2]).toContain(
+      "last query error: Error GitHub CLI metadata query failed (exit 1): " +
+        "error connecting to api.github.com);",
+    );
   });
 
   it("reports lost GitHub authentication as its own cause, not as a timeout", async () => {

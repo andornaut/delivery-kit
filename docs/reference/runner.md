@@ -278,7 +278,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   - a gate command cannot start;
   - the worktree fingerprint changes during a passing gate.
 - **CI:** polls the GitHub Actions workflow runs of the exact pushed commit through the existing
-  `gh` login, or the public GitHub API (User-Agent `delivery-kit`) when `gh` is not installed. It
+  `gh` login. It
   waits for every `push` run of that commit on the delivered branch in the app's repository,
   except the hosted delivery workflow `.github/workflows/delivery-artifact.yml`, taking the
   newest run of each workflow and that run's latest attempt. The watch fails once a run, or any

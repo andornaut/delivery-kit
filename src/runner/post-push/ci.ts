@@ -2,7 +2,7 @@
 // runner resumes every watch whose ci/<sha>.status is still running, keeping the original
 // deadline. A watch that timed out or lost GitHub authentication is restarted by the next delivery.
 import { appendFileSync, readdirSync, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 
 import { firstLine } from "../../lib/coordination.ts";
 import { writeDurable } from "../../lib/durable.ts";
@@ -82,49 +82,26 @@ export interface CiSource {
   ) => Promise<boolean>;
 }
 
-function onPath(command: string): boolean {
-  return (process.env.PATH ?? "").split(delimiter).some((directory) => {
-    try {
-      return directory !== "" && statSync(join(directory, command)).isFile();
-    } catch {
-      return false;
-    }
-  });
-}
-
-/** One GitHub REST response from the existing gh login, or the public API without gh. */
+/** One GitHub REST response from the existing gh login. */
 async function githubGet(context: BusContext, path: string): Promise<unknown> {
-  if (onPath("gh")) {
-    const result = await context.exec({
-      args: ["api", "--method", "GET", path],
-      command: "gh",
-      timeoutMs: 25_000,
-    });
-    if (result.status === GH_AUTH_REQUIRED || /HTTP 401/.test(result.stderr)) {
-      throw new GitHubAuthError("the GitHub CLI is not authenticated; check gh auth status");
-    }
-    if (result.status !== 0) {
-      const http = /HTTP (\d{3})/u.exec(result.stderr)?.[1];
-      const status = `exit ${String(result.status)}${http === undefined ? "" : `, HTTP ${http}`}`;
-      // Without an HTTP status, the first stderr line is the only cause.
-      const cause = http === undefined ? firstLine(result.stderr) : "";
-      throw new Error(
-        `GitHub CLI metadata query failed (${status})${cause === "" ? "" : `: ${cause}`}`,
-      );
-    }
-    return JSON.parse(result.stdout) as unknown;
-  }
-  const response = await fetch(`https://api.github.com/${path}`, {
-    headers: { Accept: "application/vnd.github+json", "User-Agent": "delivery-kit" },
-    signal: AbortSignal.timeout(20_000),
+  const result = await context.exec({
+    args: ["api", "--method", "GET", path],
+    command: "gh",
+    timeoutMs: 25_000,
   });
-  if (response.status === 401) {
-    throw new GitHubAuthError("the GitHub API refused the request as unauthenticated (401)");
+  if (result.status === GH_AUTH_REQUIRED || /HTTP 401/.test(result.stderr)) {
+    throw new GitHubAuthError("the GitHub CLI is not authenticated; check gh auth status");
   }
-  if (!response.ok) {
-    throw new Error(`GitHub API returned ${response.status}`);
+  if (result.status !== 0) {
+    const http = /HTTP (\d{3})/u.exec(result.stderr)?.[1];
+    const status = `exit ${String(result.status)}${http === undefined ? "" : `, HTTP ${http}`}`;
+    // Without an HTTP status, the first stderr line is the only cause.
+    const cause = http === undefined ? firstLine(result.stderr) : "";
+    throw new Error(
+      `GitHub CLI metadata query failed (${status})${cause === "" ? "" : `: ${cause}`}`,
+    );
   }
-  return (await response.json()) as unknown;
+  return JSON.parse(result.stdout) as unknown;
 }
 
 /**

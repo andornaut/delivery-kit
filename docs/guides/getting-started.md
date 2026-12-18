@@ -14,8 +14,8 @@ root.
 - An app checkout with exactly one remote, whose URL is a GitHub repository, and a remote HEAD
   (`git remote set-head origin --auto`). See
   [Git settings](../reference/configuration.md#git-settings).
-- Git push authentication for that remote in the account that starts the runner. CI observation
-  uses an existing `gh` login, or the public GitHub API when `gh` is not installed.
+- Git push authentication for that remote in the account that starts the runner, and the GitHub
+  CLI (`gh`) logged in to read CI and deployment runs.
 
 ## Install and pin
 
