@@ -3,7 +3,6 @@
   "app": "reports",
   "cron": "0 * * * *",
   "gate": ["make lint", "make test"],
-  "loadLimit": 20,
   "ci": { "requiredNames": ["Test"] },
   "deploy": { "mode": "none" }
 }

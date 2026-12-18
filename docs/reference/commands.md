@@ -4,10 +4,11 @@ The `delivery-kit` CLI manages the root runner, configuration checks, status and
 requests. Each command is one verb, then an `APP` positional where the command takes one: a
 Coordination Kit app ID.
 
-Delivery Kit requires Coordination Kit 20.3 or a later 20.x release. Each command resolves the Coordination Kit root from
-`--root DIR` or `--root=DIR`, then a nonempty `COORDINATION_KIT_ROOT`, then the working
-directory, the same order the Coordination Kit CLI uses. Supply `--root` at most once, before the
-`--` option terminator. The command then runs
+Delivery Kit requires a
+[supported Coordination Kit release](../guides/upgrading.md#install-and-pin). Each command
+resolves the Coordination Kit root from `--root DIR` or `--root=DIR`, then a nonempty
+`COORDINATION_KIT_ROOT`, then the working directory, the same order the Coordination Kit CLI
+uses. Supply `--root` at most once, before the `--` option terminator. The command then runs
 `<root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root>`, first with
 `--version --json` and then with `role list`. A delivery app is a listed app with a valid app ID
 whose checkout, the `path` of its `apps[]` entry, holds `delivery-kit.json`. Listed apps without that file, or with a
@@ -15,18 +16,18 @@ null `path`, are ignored unless named as `APP`. One root runner runs every deliv
 root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](state.md) for
 `<root>/.delivery-kit/`.
 
-| Command                          | Purpose                                                                                             |
-| -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `status [APP]`                   | Read-only root runner and app report as one JSON line.                                              |
-| `check [APP]`                    | Validate each app's `delivery-kit.json` and hosted workflow pins, with no network use or gate.      |
-| `deliver APP --key KEY`          | Record a user-authorized one-off delivery of the current local `main` HEAD. The runner performs it. |
-| `pause APP --reason TEXT`        | Persist paused delivery control with its reason.                                                    |
-| `resume APP [--reason TEXT]`     | Persist enabled delivery control with its reason.                                                   |
-| `start [--notify ADDR]...`       | Start the detached root runner.                                                                     |
-| `stop [--timeout SECONDS]`       | Wait until every app is idle, then stop the root runner by signal.                                  |
-| `run [--notify ADDR]...`         | The root runner, in the foreground.                                                                 |
-| `help`, `--help`, `--version`    | Usage and version.                                                                                  |
-| `COMMAND --help`, `help COMMAND` | Show the syntax and purpose of one command.                                                         |
+| Command                          | Purpose                                                                                           |
+| -------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `status [APP]`                   | Read-only root runner and app report as one JSON line.                                            |
+| `check [APP]`                    | Validate each app's `delivery-kit.json` and hosted workflow pins, with no network use or gate.    |
+| `deliver APP --key KEY`          | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it. |
+| `pause APP --reason TEXT`        | Persist paused delivery control with its reason.                                                  |
+| `resume APP [--reason TEXT]`     | Persist enabled delivery control with its reason.                                                 |
+| `start [--notify ADDR]...`       | Start the detached root runner.                                                                   |
+| `stop [--timeout SECONDS]`       | Wait until every app is idle, then stop the root runner by signal.                                |
+| `run [--notify ADDR]...`         | The root runner, in the foreground.                                                               |
+| `help`, `--help`, `--version`    | Usage and version.                                                                                |
+| `COMMAND --help`, `help COMMAND` | Show the syntax and purpose of one command.                                                       |
 
 ## Output
 
@@ -68,7 +69,7 @@ syntax hint.
   that is not an app ID, a missing `deliver --key` or `pause --reason`, and an invalid `--root`,
   `--notify`, `--reason` or `--timeout` exit 2 with usage on stderr, before the Coordination Kit
   root is resolved. An unknown command or `help` topic is named.
-- **App resolution:** a missing Coordination Kit CLI, a version outside `>=20.3.0 <21.0.0` or
+- **App resolution:** a missing Coordination Kit CLI, a version outside the supported range or
   an unreadable `role list` exits 1. An `APP` that `role list` does not report, or reports with
   a null `path`, exits 3 with one stderr JSON line `{"app": APP, "error": CODE}`, where `CODE` is
   `unknown-app` or `app-path-missing`. A Coordination Kit refusal (exit 3, such as
@@ -119,8 +120,8 @@ in the caller's own records.
 - `deliver` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
   `-`. Reusing a key returns its existing receipt, `{head, key, state}` plus the outcome fields
   once the runner finishes it ([Delivery request receipts](state.md#delivery-request-receipts)).
-  An invalid key exits 1, and so does a new key when the `main` HEAD is already pushed or its
-  gate already failed. Omitting `--key` exits 2.
+  An invalid key exits 1, and so does a new key when the delivered branch's local HEAD is
+  already pushed or its gate already failed. Omitting `--key` exits 2.
 - `pause` and `resume` persist the desired state approved for the app. Each changes admission
   for subsequent deliveries without starting a runner or terminating an active batch. Each finds
   `APP` in `role list` without loading its `delivery-kit.json` or Git settings, so a

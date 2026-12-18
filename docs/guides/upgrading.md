@@ -13,17 +13,30 @@ use Node.js 24.24.0 or later and install the release asset.
 npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v17.0.0/delivery-kit-17.0.0.tgz
 ```
 
-Install Coordination Kit 20.3 or later at the same root. Delivery Kit requires it to list the
-apps and send delivery messages ([Upgrading to 15.0](#upgrading-to-150)).
+Delivery Kit 17 requires Coordination Kit `>=20.3.0 <21.0.0` at the same root, installed in
+`node_modules/@andornaut/coordination-kit/`, to list the apps and send delivery messages.
+Commands that read the apps exit 1 with any other version.
 
-For a package upgrade, change the root's pin and lockfile, run `npm ci`, then replace the root
-runner while every app is idle. Keep each app's bus and control state in place.
+### Upgrade order
+
+Upgrade a root in a quiet window. Keep each app's bus and control state in place.
+
+1. Stop the root runner with the installed release: `stop` waits until every app is idle.
+2. Change the root's pin and lockfile and run `npm ci`, or repeat the
+   [install without npm](#install-delivery-kit-without-npm) with the new version. Upgrade
+   Coordination Kit in the same step when the new release requires it.
+3. Apply the steps of each release section below that the upgrade passes, oldest first.
+4. Run `check`, then `start` with the same `--notify` addresses.
+5. Verify exactly one holder of each root lock with `status` (`runner.runner_lock_held`,
+   `runner.loop_lock_held`, `runner.identity_status` `current`) and each app's locks in `apps`,
+   then observe the next scheduled delivery.
 
 ### Install Delivery Kit without npm
 
 From the Coordination Kit root, use Node.js 24.24.0 or later and keep `node_modules/` ignored. This example installs the [Delivery Kit 17.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v17.0.0)
-into a fresh package directory. Retain the version, SHA-256 and source commit
-as the install pin.
+and replaces any existing package directory; stop the root runner first when one is running
+([Upgrade order](#upgrade-order)). Retain the version, SHA-256 and source commit as the install
+pin.
 
 ```bash
 (
@@ -41,9 +54,10 @@ as the install pin.
   done
   (cd "$dk_tmp" && sha256sum --check SHA256SUMS)
   test "$(tar -xOf "$dk_archive" package/SOURCE_COMMIT)" = "$(cat "$dk_tmp/SOURCE_COMMIT")"
+  tar -xzf "$dk_archive" -C "$dk_tmp"
   mkdir -p "$(dirname "$dk_package")"
-  mkdir "$dk_package"
-  tar -xzf "$dk_archive" --strip-components=1 -C "$dk_package"
+  rm -rf -- "$dk_package"
+  mv "$dk_tmp/package" "$dk_package"
   node "$dk_package/dist/cli.js" --version
 )
 ```
@@ -55,9 +69,9 @@ run the configuration check before starting the root runner.
 
 Delivery Kit 17 takes the app's display name and Git settings from their sources, schedules
 deliveries with a cron expression, runs the gate as the app's own commands on the host, replaces
-the CI profile with built-in defaults and sends no scheduled ticks. It requires Coordination Kit
-20.3 (`>=20.3.0 <21.0.0`), the first release whose `role list` reports each app's display name.
-It writes no migration.
+the CI profile with built-in defaults and sends no scheduled ticks. It raises the Coordination Kit
+minimum to 20.3, the first release whose `role list` reports each app's display name
+([Install and pin](#install-and-pin)). It writes no migration.
 
 - **Display name:** event details use the name Coordination Kit reports for the app
   (`apps.<id>.name` in `coordination-kit.json`, the app ID by default). `delivery-kit.json`
@@ -89,14 +103,12 @@ It writes no migration.
 - **Scheduled ticks:** the `scheduled-delivery-status` event is gone, and `delivery-kit.json`
   `reports` fails `check` with a pointer to `status`, which reports the delivery state.
 
-Steps:
+Follow the [upgrade order](#upgrade-order): stop with the installed Delivery Kit 16, and install
+the supported Coordination Kit with Delivery Kit 17. Before `check`:
 
-1. Stop the root runner with the installed Delivery Kit 16: `stop`.
-2. Install Coordination Kit 20.3 and Delivery Kit 17 together at the Coordination Kit root and
-   run `npm ci`.
-3. Set `apps.<id>.name` in `coordination-kit.json` for each app whose display name differs from
+1. Set `apps.<id>.name` in `coordination-kit.json` for each app whose display name differs from
    its app ID.
-4. In each app's `delivery-kit.json`, delete `name`, `git`, `reports` and `profile`, and list
+2. In each app's `delivery-kit.json`, delete `name`, `git`, `reports` and `profile`, and list
    `ci.requiredNames` explicitly (the `standard-ci` profile supplied `AI attributions`,
    `Changes`, `Lint` and `Test`). Replace `schedule` with top-level `cron`: `"schedule": { "minutes": ["00"] }` becomes `"cron": "0 * * * *"`,
    `["10"]` becomes `"10 * * * *"` and `["20"]` becomes `"20 * * * *"`. List several minutes in
@@ -116,14 +128,14 @@ Steps:
    }
    ```
 
-5. Make sure each app checkout has exactly one remote, with a GitHub URL, and a remote HEAD:
+3. Make sure each app checkout has exactly one remote, with a GitHub URL, and a remote HEAD:
    `git remote set-head origin --auto` sets it from the remote. The delivered branch is the one
    it names; Cloudflare delivery requires `main`.
-6. Run `check`, then `start` with the same `--notify` addresses.
-7. Optionally delete what the gate container left: each app's npm cache volume, named
-   `delivery-kit-npm-<app-id>` (for example `docker volume rm delivery-kit-npm-catalog`), the
-   former `gate.image` images that nothing else uses, and any leftover container labelled
-   `delivery-kit-gate=<app-id>`.
+
+After `start`, optionally delete what the Delivery Kit 16 gate container left: each app's npm
+cache volume, named `delivery-kit-npm-<app-id>` (for example
+`docker volume rm delivery-kit-npm-catalog`), the former `gate.image` images that nothing else
+uses, and any leftover container labelled `delivery-kit-gate=<app-id>`.
 
 ## Upgrading to 16.0
 
@@ -300,4 +312,4 @@ The runner still detects two kinds of state that those releases left behind:
 - **Local upload record:** a pending deployment that a release before 10.0 staged for local
   upload, in `deploy-pending` or `deploy/prepared.json`, is never deployed. The runner emits
   `deploy_failure` and keeps the record and its inputs until the operator clears it. Clear it
-  before upgrading, or clear it and fix forward with a new merge on main.
+  before upgrading, or clear it and fix forward with a new merge on the delivered branch.

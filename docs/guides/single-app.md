@@ -1,8 +1,9 @@
 # Single-app setup
 
 Delivery Kit addresses an app by its Coordination Kit app ID and takes the app's checkout from
-Coordination Kit `role list`. Every setup therefore needs a Coordination Kit 20.3 root, where
-Delivery Kit is installed and keeps its state in `.delivery-kit/`.
+Coordination Kit `role list`. Every setup therefore needs a Coordination Kit root of a
+[supported release](upgrading.md#install-and-pin), where Delivery Kit is installed and keeps its
+state in `.delivery-kit/`.
 
 - [A lone repository](#a-lone-repository) becomes a one-app Coordination Kit root.
 - [An existing Coordination Kit workspace](#an-existing-coordination-kit-workspace) adds delivery
@@ -22,9 +23,9 @@ root.
 
 [Install and pin Delivery Kit](upgrading.md#install-and-pin), or use the
 [verified archive without npm](upgrading.md#install-delivery-kit-without-npm), and install
-Coordination Kit 20.3 in the same checkout. Run `coordination-kit init` there: the checkout becomes
-a one-app root, and its root is the checkout. Commit `<root>/delivery-kit.json` with the same app
-ID:
+the supported Coordination Kit in the same checkout. Run `coordination-kit init` there: the
+checkout becomes a one-app root, and its root is the checkout. Commit `<root>/delivery-kit.json`
+with the same app ID:
 
 ```json
 {
@@ -47,10 +48,10 @@ the app's bus live there.
 
 Each app that `role list` reports with a path can have delivery. Commit `delivery-kit.json` in
 that app's checkout with `app` set to its Coordination Kit app ID and a `cron` schedule that
-shares no minute with another app of the root. Install Delivery Kit and Coordination Kit 20.3 at the Coordination Kit root
-and ignore `.delivery-kit/` there; Delivery Kit writes nothing into the app checkout except gate
-and Git metadata. One root runner runs every delivery app; restart it to add the new app. Each app
-runner sends each delivery event to its app's default role. Add other recipients, such as the
+shares no minute with another app of the root. Install Delivery Kit and the supported
+Coordination Kit at the Coordination Kit root and ignore `.delivery-kit/` there; Delivery Kit
+writes nothing into the app checkout except gate and Git metadata. One root runner runs every
+delivery app; restart it to add the new app. Each app runner sends each delivery event to its app's default role. Add other recipients, such as the
 workspace coordinator, with `--notify` on `start`:
 
 ```sh

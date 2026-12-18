@@ -5,7 +5,7 @@ Run one root runner per Coordination Kit root with `delivery-kit run` in the for
 app ([Commands](commands.md)) in its process. Each app runner loads its app's `delivery-kit.json`
 and uses its delivery schedule (`cron`, in the system time zone), with its own bus, locks,
 receipts, control, outbox and messages. Use `deliver APP --key KEY` for an authorized one-off
-against exact local main. The app runner executes deliveries.
+against the exact local HEAD of the delivered branch. The app runner executes deliveries.
 
 - **App set:** the root runner reads `role list` once, at startup. Apps added to or removed from
   it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
@@ -44,9 +44,9 @@ the agent session variables `CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID`, so t
 attributes each message to the `delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
-  CLI file exists and that `--root <root> --version --json` reports a `version` in
-  `>=20.3.0 <21.0.0`, and reads the apps with `role list`; otherwise it exits without starting
-  ([Commands](commands.md)). Each app runner logs
+  CLI file exists and that `--root <root> --version --json` reports a `version` in the
+  [supported range](../guides/upgrading.md#install-and-pin), and reads the apps with
+  `role list`; otherwise it exits without starting ([Commands](commands.md)). Each app runner logs
   `bus: Coordination Kit VERSION messaging on; recipients ...`.
 - **Recipients:** the app and each `--notify` address, once each, so a `--notify` address equal
   to the app ID adds no second send. There is no worker-parent routing.
@@ -172,14 +172,9 @@ verify a present pending or prepared deployment receipt of any app. Use the repo
 reason to repair the receipt before attempting replacement. When starts race, the root locks
 admit only one root runner.
 
-Upgrade or replace a supervised root runner in a quiet window:
-
-1. Install the new Delivery Kit in the root and run `npm ci`.
-2. Run `stop`, which waits until every app is idle.
-3. Run `start`.
-4. Verify exactly one holder of each root lock with `status` (`runner.runner_lock_held`,
-   `runner.loop_lock_held`, `runner.identity_status` `current`), and each app's locks in `apps`.
-5. Observe the next scheduled delivery.
+Replace a supervised root runner in a quiet window with `stop`, then `start`. The
+[upgrade order](../guides/upgrading.md#upgrade-order) adds the package install and the checks
+that follow `start`.
 
 ## Observer adoption
 
@@ -253,30 +248,31 @@ runner replacement or scheduling action.
 
 ## Deliveries
 
-Delivery is trunk-based. The app maintainer merges each reviewed feature branch into the app's local `main`, as
-a real merge or a fast-forward, and never pushes. There is no queue, batch merge,
-cherry-pick, rewrite or revert. Each scheduled or requested delivery, under `departure.lock`:
+Delivery is trunk-based. The app maintainer merges each reviewed feature branch into the app's
+local delivered branch ([Git settings](configuration.md#git-settings)), as a real merge or a
+fast-forward, and never pushes. There is no queue, batch merge, cherry-pick, rewrite or revert. Each scheduled or requested delivery, under `departure.lock`:
 
 1. Restarts timed-out or unauthenticated CI watches for the pending deployment and the last
    push, then retries any pending deployment whose CI has passed. A requested delivery first
-   reads the local delivered branch ([Git settings](configuration.md#git-settings)), verifies
-   its captured SHA and keeps that SHA.
+   reads the local delivered branch, verifies its captured SHA and keeps that SHA.
 2. For a scheduled delivery, reads the local delivered branch in the canonical
-   checkout. Reads the remote counterpart with `git ls-remote` in both cases, with a 25-second
+   checkout. Reads the remote branch with `git ls-remote` in both cases, with a 25-second
    deadline that covers Git and its transport. An unreadable local branch reports
    `blocked-main`; a failed or timed-out remote read reports `blocked-fetch`.
-3. Skips when HEAD is the remote `main` or the last pushed SHA, or has a `gate-failed/<sha>`
-   record. Nothing new means nothing is delivered.
+3. Skips when HEAD is the remote branch's head or the last pushed SHA, or has a
+   `gate-failed/<sha>` record. Nothing new means nothing is delivered.
 4. Waits while the one-minute load is at or above `loadLimit`, re-checking it every 60 seconds
    with `departure.lock` and the runner locks held, so nothing else is delivered meanwhile. It
    continues once the load is below the limit. A load still at or above the limit 15 minutes after
    the scheduled minute (for a request, 15 minutes after it starts) skips that delivery with
-   `blocked-load` and `main` retained. A runner shutdown ends the wait without a report.
-5. Stops with `blocked-push` when the remote `main` is known locally and is not an ancestor of
-   HEAD. Nothing is gated or pushed; the app maintainer merges the remote `main` into local `main`.
+   `blocked-load`; the next delivery reads the branch again. A runner shutdown ends the wait
+   without a report.
+5. Stops with `blocked-push` when the remote branch's head is known locally and is not an
+   ancestor of HEAD. Nothing is gated or pushed; the app maintainer merges the remote branch into
+   the local one.
 6. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
    records `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
-7. Pushes the checked SHA to main by fast-forward, after durably recording it in
+7. Pushes the checked SHA to the remote branch by fast-forward, after durably recording it in
    `push-intent.json`. A deployable Cloudflare delivery also pushes its exact admission ref in the
    same atomic operation. A rejected push advances neither ref.
 8. Stages observation, then watches CI and any protected GitHub deployment for that exact SHA.
@@ -287,25 +283,25 @@ metadata when adding or removing a gate worktree and can update the remote-track
 
 - **Push intent:** the runner removes `push-intent.json` once the push, its events, deployment
   staging and CI watch are recorded. A delivery that stops after pushing, or whose push reports a
-  failure, leaves it. The next delivery, after reading the remote `main` in step 2 and before
-  step 3, records a push whose SHA the remote `main` holds as if it had just completed: it
+  failure, leaves it. The next delivery, after reading the remote branch in step 2 and before
+  step 3, records a push whose SHA the remote branch holds as if it had just completed: it
   updates `last-push.sha`, reports `push` (and `gate_skipped` for a docs-only range), stages or
   skips the deployment and watches CI. Otherwise it discards the intent. A hosted Cloudflare
   deployment is recovered by its prepared deployment record, which verifies the admission ref.
 - **Fix forward:** a red gate (a gate command that exits nonzero, ends by a signal or times out)
-  reports `blocked-full-gate` naming the step and command, leaves `main` unpushed and records
+  reports `blocked-full-gate` naming the step and command, leaves the SHA unpushed and records
   `gate-failed/<sha>`, so that SHA is never gated again. Red CI also requires a new commit. A
   failed deployment with passing CI retains its exact attempt identity for retry or
   supersession.
 - **Forbidden tracked path:** when source admission refuses a tracked path by name (see
   [Source identity library](libraries.md#source-identity-library)), no gate command runs.
   The delivery reports `blocked-gate` naming the path and records `gate-failed/<sha>`, so that SHA
-  is not gated again; the next delivery gates a new main HEAD.
-- **Docs-only range:** when every path changed from the remote `main` to HEAD starts with `docs/`
-  (both sides of a rename count) and no deployment is pending, the delivery runs no gate. It
+  is not gated again; the next delivery gates a new HEAD.
+- **Docs-only range:** when every path changed from the remote branch's head to HEAD starts with
+  `docs/` (both sides of a rename count) and no deployment is pending, the delivery runs no gate. It
   pushes the exact SHA as in step 7, records `last-deploy-skipped.sha`, reports
   `deploy_skipped` and watches CI as usual; that range is never deployed. The `gate_skipped`
-  event and the `push` detail say the gate was skipped. An unknown range (no remote `main`, or a
+  event and the `push` detail say the gate was skipped. An unknown range (no remote branch, or a
   remote commit missing locally), an empty diff or a pending deployment of an earlier push is
   delivered with the full gate, so the gated push supersedes the pending deployment. The prefix
   is fixed, not configured.
@@ -340,12 +336,12 @@ metadata when adding or removing a gate worktree and can update the remote-track
   locally. It refuses a legacy local upload record, in gate worktree or sealed payload form, with
   `deploy_failure` and keeps it and its inputs until the operator clears it or a gated push
   supersedes it.
-- **`deliver`:** a user-authorized one-off delivery of the current `main` HEAD with the same
-  rules and receipts, including the 15-minute load wait, which starts when the request starts. A
-  HEAD that is the last pushed SHA or failed its gate is refused. At delivery, the runner compares
-  the captured SHA with the local ref and uses that exact SHA for gate and push. A changed ref
-  rejects the request. An unavailable ref is a main-read failure. Pending requests start in key
-  order. Their events use the key `request-KEY`.
+- **`deliver`:** a user-authorized one-off delivery of the delivered branch's current local HEAD
+  with the same rules and receipts, including the 15-minute load wait, which starts when the
+  request starts. A HEAD that is the last pushed SHA or failed its gate is refused. At delivery,
+  the runner compares the captured SHA with the local ref and uses that exact SHA for gate and
+  push. A changed ref rejects the request. An unavailable ref reports `blocked-main`. Pending
+  requests start in key order. Their events use the key `request-KEY`.
   The `deliver` command, runner and status validate the receipt against its file name and
   captured SHA. An invalid receipt is preserved and blocks an idle status. See
   [state](state.md#delivery-request-receipts) for the receipt format.
