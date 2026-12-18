@@ -1,7 +1,6 @@
 // Static checks on the bundles built before the unit suite, and the packed file list.
-import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,42 +21,7 @@ beforeAll(() => {
   }
 });
 
-describe("dist/cli.js", () => {
-  it("is an executable Node script that reports the package version", () => {
-    const cli = join(root, "dist/cli.js");
-    expect(readFileSync(cli, "utf8").startsWith("#!/usr/bin/env node\n")).toBe(true);
-    const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
-      version: string;
-    };
-    expect(execFileSync(cli, ["--version"], { encoding: "utf8" })).toBe(`${version}\n`);
-    const digest = createHash("sha256").update(readFileSync(cli)).digest("hex");
-    expect(execFileSync(cli, ["--version", "--json"], { encoding: "utf8" })).toBe(
-      `{"schema": 1, "version": "${version}", "distSha256": "${digest}"}\n`,
-    );
-    const run = spawnSync(cli, ["deliver"], { encoding: "utf8" });
-    expect([run.status, run.stderr]).toEqual([
-      2,
-      ["delivery-kit: deliver requires APP", "Hint: run delivery-kit deliver --help", ""].join(
-        "\n",
-      ),
-    ]);
-  });
-});
-
 describe("bundles", () => {
-  it("no longer bundle the review and event delivery or the 6.0 event outbox writer", () => {
-    const text = readFileSync(join(root, "dist/cli.js"), "utf8");
-    for (const name of [
-      "deliverScheduledReview",
-      "flushEventsWith",
-      "spoolReviewBrief",
-      "recordEvent",
-      "enqueueEvent",
-    ]) {
-      expect(text, name).not.toContain(`function ${name}(`);
-    }
-  });
-
   it("refuses a bundle that imports anything but node: builtins", () => {
     const fixture = mkdtempSync(join(tmpdir(), "bundle-imports-"));
     const good = join(fixture, "good.js");

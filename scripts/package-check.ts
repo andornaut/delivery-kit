@@ -66,6 +66,8 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
   for (const doc of packagedDocs(root))
     if (!existsSync(join(pkg, doc))) throw new Error(`package ${doc} is missing`);
   if (existsSync(join(pkg, "docs", "work"))) throw new Error("package must not contain docs/work");
+  if (!readFileSync(join(pkg, "dist/cli.js"), "utf8").startsWith("#!/usr/bin/env node\n"))
+    throw new Error("package CLI must start with a Node shebang");
   const version = spawnSync(process.execPath, [join(pkg, "dist/cli.js"), "--version"], {
     encoding: "utf8",
   });
