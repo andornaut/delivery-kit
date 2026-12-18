@@ -57,9 +57,9 @@ describe("runGate", () => {
       ["-c", "test -f README.md && pwd"],
       ["-c", 'git rev-parse HEAD && echo "$0"'],
     ]);
-    expect(exec.calls.map((call) => [call.cwd, call.processGroup])).toEqual([
-      [work, true],
-      [work, true],
+    expect(exec.calls.map((call) => [call.cwd, call.processGroup, call.killGraceMs])).toEqual([
+      [work, true, 30_000],
+      [work, true, 30_000],
     ]);
     expect(readFileSync(join(logs, "1.log"), "utf8")).toBe(`${work}\n`);
     expect(readFileSync(join(logs, "2.log"), "utf8")).toBe(`${input.sha}\nsh\n`);

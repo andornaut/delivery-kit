@@ -23,8 +23,13 @@ interface GateContext {
   readonly signal?: AbortSignal;
 }
 
-/** An upper bound for each gate command; its process group is killed after it. */
+/** An upper bound for each gate command; its process group is stopped after it. */
 const STEP_TIMEOUT_SECONDS = 4 * 3600;
+/**
+ * Seconds between SIGTERM and SIGKILL when a step's process group is stopped by its timeout or
+ * the runner's shutdown; well within the 150 seconds `stop` waits for the runner.
+ */
+const STOP_GRACE_SECONDS = 30;
 /** The most characters of a command that a failure names. */
 const COMMAND_LABEL_LIMIT = 120;
 
@@ -150,6 +155,7 @@ async function runSteps(context: GateContext, input: GateInput): Promise<GateOut
         logFile: log,
         processGroup: true,
         ...(context.signal === undefined ? {} : { signal: context.signal }),
+        killGraceMs: STOP_GRACE_SECONDS * 1000,
         timeoutMs: STEP_TIMEOUT_SECONDS * 1000,
       }),
     );

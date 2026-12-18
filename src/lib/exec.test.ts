@@ -112,6 +112,50 @@ describe("spawnExec process groups", () => {
   });
 });
 
+describe("spawnExec grace periods", () => {
+  it("sends SIGTERM first on shutdown and returns once the group has exited", async () => {
+    const abort = new AbortController();
+    const started = Date.now();
+    const pending = spawnExec({
+      args: ["-c", 'trap "echo stopping; exit 0" TERM; echo ready; while :; do sleep 0.05; done'],
+      command: "sh",
+      killGraceMs: 5_000,
+      processGroup: true,
+      signal: abort.signal,
+    });
+    setTimeout(() => abort.abort(), 300);
+    const result = await pending;
+    expect(result).toMatchObject({ signal: "SIGTERM", status: null });
+    expect(result.stdout).toBe("ready\nstopping\n");
+    expect(Date.now() - started).toBeLessThan(5_000);
+  }, 10_000);
+
+  it("sends SIGKILL after the grace period to a process that ignores SIGTERM", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "exec-grace-"));
+    try {
+      const pidFile = join(cwd, "transport.pid");
+      const started = Date.now();
+      // The leader exits on SIGTERM; its background child ignores it and holds no output pipe.
+      const result = await spawnExec({
+        args: [
+          "-c",
+          '(trap "" TERM; exec sleep 30) >/dev/null 2>&1 & echo $! > transport.pid; wait',
+        ],
+        command: "sh",
+        cwd,
+        killGraceMs: 1_000,
+        processGroup: true,
+        timeoutMs: 300,
+      });
+      expect(result).toMatchObject({ signal: "SIGKILL", status: null, timedOut: true });
+      expect(Date.now() - started).toBeGreaterThanOrEqual(1_300);
+      await vi.waitFor(() => expect(transportStopped(pidFile)).toBe(true), { timeout: 1_000 });
+    } finally {
+      rmSync(cwd, { force: true, recursive: true });
+    }
+  }, 10_000);
+});
+
 describe("spawnExec allowed children", () => {
   it("runs sh for the gate commands and refuses docker", async () => {
     await expect(spawnExec({ args: ["-c", "echo gate"], command: "sh" })).resolves.toMatchObject({

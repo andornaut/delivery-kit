@@ -334,9 +334,11 @@ and run the app's own container.
   commit from the worktree (`git rev-parse HEAD`).
 - Step `N` writes its standard output and error to `N.log` in the attempt's `gate-logs`
   directory ([State](state.md)).
-- The first command that exits nonzero, ends by a signal or runs past four hours (its process
-  group is then killed) fails the gate. The report names the 1-based step and the command, cut
-  to 120 characters, such as `step 2 (make test) exited 2`. No later command runs.
+- The first command that exits nonzero, ends by a signal or runs past four hours fails the gate.
+  A command that times out or is stopped by the runner's shutdown gets `SIGTERM` to its process
+  group, then `SIGKILL` 30 s later if any process in it remains, within the 150 s that `stop`
+  waits. The report names the 1-based step and the command, cut to 120 characters, such as
+  `step 2 (make test) exited 2`. No later command runs.
 - A passing gate compares Git status and the contents of the files it reports with the
   pre-gate fingerprint. A change discards the result.
 

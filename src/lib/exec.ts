@@ -16,6 +16,11 @@ export interface ExecSpec {
   /** Cancel an independently grouped transport during runner shutdown. */
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+  /**
+   * Stop a process group with SIGTERM, then SIGKILL once this many milliseconds pass with any
+   * process left in it. Without it, a stopped group gets SIGKILL at once.
+   */
+  readonly killGraceMs?: number;
 }
 
 export interface ExecResult {
@@ -44,6 +49,45 @@ function allowed(spec: ExecSpec): boolean {
   return ALLOWED.has(spec.command);
 }
 
+/** How often a stopped group is checked for remaining processes during its grace period. */
+const GROUP_POLL_MS = 100;
+
+/** Signal the process group led by `pid`; false when the group no longer exists. */
+function signalGroup(pid: number, signal: NodeJS.Signals | 0): boolean {
+  try {
+    process.kill(-pid, signal);
+    return true;
+  } catch (error) {
+    if (errnoCode(error) === "ESRCH") {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** Resolve once the group led by `pid` is empty, or after `graceMs` with SIGKILL sent to it. */
+function reapGroup(pid: number, graceMs: number): Promise<void> {
+  const deadline = Date.now() + graceMs;
+  return new Promise((resolve) => {
+    const check = (): void => {
+      const left = deadline - Date.now();
+      try {
+        if (signalGroup(pid, 0) && left > 0) {
+          setTimeout(check, Math.min(GROUP_POLL_MS, left));
+          return;
+        }
+        if (left <= 0) {
+          signalGroup(pid, "SIGKILL");
+        }
+      } catch {
+        // A group this runner may not signal is not its own; leave it.
+      }
+      resolve();
+    };
+    setTimeout(check, Math.min(GROUP_POLL_MS, graceMs));
+  });
+}
+
 export const spawnExec: Exec = (spec) => {
   if (!allowed(spec)) {
     return Promise.reject(new ExecRefused(spec.command));
@@ -62,7 +106,7 @@ export const spawnExec: Exec = (spec) => {
       cwd: spec.cwd,
       detached: group,
       stdio: ["ignore", output, output],
-      // A timeout kills with SIGKILL, so SIGTERM and SIGINT always mean an outside stop.
+      // A timeout reports SIGKILL, so SIGTERM and SIGINT always mean an outside stop.
       ...(spec.timeoutMs === undefined || group
         ? {}
         : { killSignal: "SIGKILL", timeout: spec.timeoutMs }),
@@ -75,18 +119,24 @@ export const spawnExec: Exec = (spec) => {
     let stopped:
       | { readonly signal: NodeJS.Signals; readonly detail: string; readonly timedOut: boolean }
       | undefined;
+    /** Settles once a stopped group with a grace period is empty or killed. */
+    let reaped: Promise<void> | undefined;
+    // `signal` is what the result reports: SIGTERM for a shutdown, SIGKILL for a timeout.
     const stopGroup = (signal: NodeJS.Signals, detail: string, timedOut = false): void => {
       if (settled || stopped !== undefined || child.pid === undefined) {
         return;
       }
       stopped = { detail, signal, timedOut };
+      const graceful = spec.killGraceMs !== undefined;
       try {
-        // Killing only git can leave its SSH transport holding the output pipes open.
-        process.kill(-child.pid, "SIGKILL");
-      } catch (error) {
-        if (errnoCode(error) !== "ESRCH") {
-          child.kill("SIGKILL");
-        }
+        // Signal the whole group: stopping only git can leave its SSH transport holding the
+        // output pipes open, and a gate step's own children must stop too.
+        signalGroup(child.pid, graceful ? "SIGTERM" : "SIGKILL");
+      } catch {
+        child.kill(graceful ? "SIGTERM" : "SIGKILL");
+      }
+      if (spec.killGraceMs !== undefined) {
+        reaped = reapGroup(child.pid, spec.killGraceMs);
       }
     };
     const abort = (): void => stopGroup("SIGTERM", "");
@@ -118,13 +168,20 @@ export const spawnExec: Exec = (spec) => {
       const timedOut = group
         ? stopped?.timedOut === true
         : spec.timeoutMs !== undefined && child.killed && signal === "SIGKILL";
-      resolve({
+      const result: ExecResult = {
         signal: stopped?.signal ?? signal,
         status: stopped === undefined ? status : null,
         stderr: Buffer.concat(stderr).toString("utf8") + extra + (stopped?.detail ?? ""),
         stdout: Buffer.concat(stdout).toString("utf8"),
         ...(timedOut ? { timedOut } : {}),
-      });
+      };
+      // A stopped group's remaining processes, such as a container client, get their grace
+      // period before the result returns.
+      if (reaped === undefined) {
+        resolve(result);
+      } else {
+        void reaped.then(() => resolve(result));
+      }
     };
     child.once("error", (error) => finish(null, error.message));
     child.once("close", (status, signal) => finish(status, "", signal));
