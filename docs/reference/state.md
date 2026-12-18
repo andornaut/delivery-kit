@@ -69,12 +69,10 @@ messages use the same procedure, and their removal syncs the directory. Locks us
 | Field                | Content                                                                                       |
 | -------------------- | --------------------------------------------------------------------------------------------- |
 | `schema`, `revision` | `1` and the record revision.                                                                  |
-| `desired`            | `state` (`enabled` or `paused`), `reason`, `requester` (null), `updatedAt` and `revision`.    |
+| `desired`            | `state` (`enabled` or `paused`), `reason`, `updatedAt` and `revision`.                        |
 | `observed`           | Null before a runner claims control; otherwise `state`, `sha`, `updatedAt` and `runnerToken`. |
 | `activities`         | Activity IDs mapped to `state` (`checking`, `deploying` or `failed`), `sha` and `updatedAt`.  |
 | `lastFailure`        | Optional failed observation for the current runner token, or null.                            |
-
-`requester` is always null; a record with any other value is invalid.
 
 The runner claims observations only after acquiring its singleton locks. Observation writes
 must match its token; an earlier runner cannot overwrite the current runner's observations.
@@ -85,8 +83,8 @@ ID or null; timestamps are ISO strings.
 `paused` prevents admission of new scheduled and requested deliveries. An already admitted gate,
 CI watch or deployment finishes. On restart, an existing CI watch can resume while paused;
 pause does not admit a new delivery to retry a deployment. When the runner first claims an app
-whose record is missing, it creates it with desired `enabled`, reason `enabled on first claim`
-and a null requester. An invalid or unreadable record fails closed until repaired; the runner
+whose record is missing, it creates it with desired `enabled` and reason
+`enabled on first claim`. An invalid or unreadable record fails closed until repaired; the runner
 never replaces it. Readiness probes, candidates and blockers remain separate from desired
 control; none creates a competing control file or implies permission to deliver.
 
@@ -121,12 +119,6 @@ receipt `started` when its delivery begins and `finished` when that delivery end
 crash leaves it `started`, and the next runner start marks it `interrupted`; it is never resumed.
 
 A receipt whose name is not its key's SHA-256 is invalid.
-
-<!-- CLEANUP (added 2026-12-17): remove once every Delivery Kit root has started an 18.x runner. -->
-
-At start, the root runner rewrites a control record that names a requester, and a receipt named
-by its request ID, into these formats and logs any it cannot rewrite. `pause`, `resume` and
-`deliver` rewrite their app's records first and warn on stderr about any they cannot rewrite.
 
 ## Repository writes
 

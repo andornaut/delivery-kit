@@ -681,7 +681,6 @@ describe("text format", () => {
     expect(paused).toMatchObject({ code: EXIT_OK, err: "" });
     expect(paused.out).toContain("state: paused\n");
     expect(paused.out).toContain("reason: hold\n");
-    expect(paused.out).toContain("requester: null\n");
     writeFixtureJson(join(repos[APP], "delivery-kit.json"), { ...projectConfig(APP), schema: 2 });
     const invalid = await text("check", APP);
     expect(invalid.code).toBe(EXIT_INVALID);

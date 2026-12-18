@@ -143,7 +143,6 @@ export function controlReport(
   const common = {
     desired: {
       reason: desired.reason,
-      requester: desired.requester,
       revision: desired.revision,
       state: desired.state,
       updatedAt: desired.updatedAt,

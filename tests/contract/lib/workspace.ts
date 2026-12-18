@@ -198,7 +198,6 @@ export class Workspace {
         desired: {
           state,
           reason: "fixture adoption",
-          requester: null,
           updatedAt,
           revision: 1,
         },

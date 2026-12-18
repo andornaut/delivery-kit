@@ -7,7 +7,6 @@ import { EXIT_INVALID, EXIT_OK, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
 import { errorMessage } from "../lib/values.ts";
 import { setDesiredDelivery } from "../state/control.ts";
-import { migrateBeforeCommand } from "../state/migration.ts";
 import { locateApp, option } from "./app.ts";
 
 /** The reason resume records when none is given. */
@@ -22,9 +21,6 @@ function setState(state: "enabled" | "paused"): Handler {
     }
     // The parser requires a pause reason and checks any given reason.
     const reason = option(resolved.values, "reason") ?? DEFAULT_RESUME_REASON;
-    // CLEANUP (added 2026-12-17): remove once every Delivery Kit root has started an 18.x runner,
-    // which rewrites a control record that names a requester.
-    migrateBeforeCommand(io, resolved.location.state);
     try {
       mkdirSync(resolved.location.state, { recursive: true });
       const record = setDesiredDelivery({ dir: resolved.location.state }, { reason, state });

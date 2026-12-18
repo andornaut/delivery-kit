@@ -28,7 +28,7 @@ function configure(ws: Workspace, cron: string): void {
 async function enable(ws: Workspace, reason: string): Promise<void> {
   const result = await cli(ws, ["resume", "--reason", reason]);
   expect(result.code, result.stderr).toBe(0);
-  expect(JSON.parse(result.stdout)).toMatchObject({ reason, requester: null, state: "enabled" });
+  expect(JSON.parse(result.stdout)).toMatchObject({ reason, state: "enabled" });
 }
 
 async function status(ws: Workspace): Promise<Record<string, unknown>> {

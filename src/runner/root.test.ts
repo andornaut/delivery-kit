@@ -1,13 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
 import type { AppLocation } from "../lib/app.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
-import { readDeliveryControl } from "../state/control.ts";
 import { busPaths } from "../state/paths.ts";
-import { receiptStem } from "../state/request-receipts.ts";
 import { lockHeld } from "../status/locks.ts";
 import { makeApp, manualClock, testContext } from "../testing/app.ts";
 import { until } from "../testing/wait.ts";
@@ -125,57 +123,4 @@ it("loads an app without loadLimit with twice the CPU count it reads at load", a
   controller.abort();
   await running;
   expect(loaded).toMatchObject([{ loadLimit: 6, loadLimitSource: "default" }]);
-});
-
-// CLEANUP (added 2026-12-17): remove once every Delivery Kit root has started an 18.x runner, which
-// rewrites older control and request records before its app runners start.
-it("rewrites older control and request records before an app runner claims the bus", async () => {
-  const test = makeApp();
-  const paths = busPaths(join(test.root, ".delivery-kit"));
-  const app = busPaths(test.app.busDir);
-  mkdirSync(app.requestsDir, { recursive: true });
-  const updatedAt = "2026-11-01T08:00:00.000Z";
-  writeFileSync(
-    app.deliveryControl,
-    JSON.stringify({
-      activities: {},
-      desired: { reason: "on", requester: "operator", revision: 1, state: "enabled", updatedAt },
-      lastFailure: null,
-      observed: { runnerToken: "token-1", sha: null, state: "stopped", updatedAt },
-      revision: 2,
-      schema: 1,
-    }),
-  );
-  const cliPath = join(test.base, "cli.js");
-  writeFileSync(cliPath, "loaded build");
-  const legacy = join(app.requestsDir, "oneoff-1.json");
-  writeFileSync(legacy, `{"head": "${"a".repeat(40)}", "id": "oneoff-1", "state": "started"}\n`);
-  const lines: string[] = [];
-  const controller = new AbortController();
-  const location: AppLocation = {
-    config: test.app.configFile,
-    id: test.app.id,
-    name: test.app.name,
-    repo: test.repo,
-    sharedWith: [],
-    state: test.app.busDir,
-  };
-  const running = runRoot(
-    { cliPath, log: (line) => lines.push(line), signal: controller.signal },
-    paths,
-    [location],
-    () => testContext(test),
-  );
-  await until(() => lockHeld(app.loopLock));
-  controller.abort();
-  await running;
-  expect(lines).toEqual(
-    expect.arrayContaining([
-      `bus: ${test.app.id}: migrated ${app.deliveryControl}`,
-      `bus: ${test.app.id}: migrated ${legacy}`,
-    ]),
-  );
-  expect(readDeliveryControl({ dir: test.app.busDir }).desired.requester).toBeNull();
-  expect(existsSync(legacy)).toBe(false);
-  expect(existsSync(join(app.requestsDir, `${receiptStem("oneoff-1")}.json`))).toBe(true);
 });

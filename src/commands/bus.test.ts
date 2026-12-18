@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -30,25 +30,5 @@ describe("deliver", () => {
       err: '{"app": "unknown", "error": "unknown-app"}\n',
       out: "",
     });
-  });
-
-  // CLEANUP (added 2026-12-17): remove once every Delivery Kit root has started an 18.x runner.
-  it("renames a receipt named by its request ID before repeating that key", async () => {
-    const test = makeApp();
-    const requests = join(test.app.busDir, "requests");
-    mkdirSync(requests, { recursive: true });
-    const legacy = join(requests, "oneoff-1.json");
-    const head = "a".repeat(40);
-    writeFileSync(legacy, `{"head": "${head}", "id": "oneoff-1", "state": "finished"}\n`);
-    const broken = join(requests, "broken.json");
-    writeFileSync(broken, "{");
-    const result = await run(test.root, "deliver", APP, "--key", "oneoff-1");
-    expect(result.code).toBe(0);
-    expect(result.err).toMatch(/^delivery-kit: warning: .*broken\.json: not migrated: /u);
-    expect(JSON.parse(result.out)).toEqual({ head, key: "oneoff-1", state: "finished" });
-    expect(existsSync(legacy)).toBe(false);
-    expect(readFileSync(join(requests, `${receiptStem("oneoff-1")}.json`), "utf8")).toBe(
-      result.out,
-    );
   });
 });

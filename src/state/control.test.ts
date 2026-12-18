@@ -75,7 +75,6 @@ describe("persistent delivery control", () => {
     const claimed = claimDeliveryRunner(context, TOKEN);
     expect(claimed.desired).toEqual({
       reason: "enabled on first claim",
-      requester: null,
       revision: 1,
       state: "enabled",
       updatedAt: TIME,
@@ -109,25 +108,10 @@ describe("persistent delivery control", () => {
     expect(initial.desired).toEqual({
       state: "paused",
       reason: "adopt",
-      requester: null,
       updatedAt: TIME,
       revision: 1,
     });
     expect(readDeliveryControl({ dir: context.dir })).toEqual(initial);
-  });
-
-  it("rejects a desired record whose requester is not null", () => {
-    const context = store();
-    const path = join(context.dir, "delivery-control.json");
-    const desired = { reason: "adopt", requester: null, revision: 1, state: "paused" };
-    const record = { activities: {}, desired: { ...desired, updatedAt: TIME }, observed: null };
-    writeFileSync(path, JSON.stringify({ ...record, revision: 1, schema: 1 }));
-    expect(readDeliveryControl(context).desired.requester).toBeNull();
-    for (const requester of ["game-coordinator", " ", true, undefined]) {
-      const invalid = { ...record.desired, requester };
-      writeFileSync(path, JSON.stringify({ ...record, desired: invalid, revision: 1, schema: 1 }));
-      expect(() => readDeliveryControl(context), String(requester)).toThrow(ControlInvalid);
-    }
   });
 
   it.each(["{"])("preserves corrupt control %s", (contents) => {

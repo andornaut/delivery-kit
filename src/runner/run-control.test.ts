@@ -79,7 +79,6 @@ describe("delivery admission", () => {
     expect(gitSync(test.origin, "rev-parse", "main")).toBe(head);
     expect(readDeliveryControl({ dir: test.app.busDir }).desired).toMatchObject({
       reason: "enabled on first claim",
-      requester: null,
       state: "enabled",
     });
   });

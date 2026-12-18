@@ -369,7 +369,6 @@ describe("controlReport", () => {
   const AT = "2026-11-04T03:20:00.000Z";
   const desired = {
     reason: "adopt",
-    requester: null,
     revision: 1,
     state: "enabled",
     updatedAt: AT,

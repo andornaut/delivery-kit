@@ -39,7 +39,6 @@ interface DeliveryControl {
   readonly schema: 1;
   readonly revision: number;
   readonly desired: DesiredDeliveryInput & {
-    readonly requester: null;
     readonly updatedAt: string;
     readonly revision: number;
   };
@@ -114,9 +113,7 @@ function selected(
   return first?.[1];
 }
 
-// CLEANUP (added 2026-12-17): stop exporting once every Delivery Kit root has started an 18.x
-// runner, which rewrites older records through state/migration.ts.
-export function validateDeliveryControl(store: ControlStore, value: unknown): DeliveryControl {
+function validateDeliveryControl(store: ControlStore, value: unknown): DeliveryControl {
   const invalid = (): never => {
     throw new ControlInvalid(busPaths(store.dir).deliveryControl);
   };
@@ -129,7 +126,6 @@ export function validateDeliveryControl(store: ControlStore, value: unknown): De
     value.desired.revision > value.revision ||
     !timestamp(value.desired.updatedAt) ||
     !text(value.desired.reason) ||
-    value.desired.requester !== null ||
     (value.desired.state !== "enabled" && value.desired.state !== "paused") ||
     !isRecord(value.activities)
   ) {
@@ -224,7 +220,6 @@ export function setDesiredDelivery(
       activities: current?.activities ?? {},
       desired: {
         reason: input.reason,
-        requester: null,
         revision: nextRevision,
         state: input.state,
         updatedAt: now(store),
@@ -250,7 +245,6 @@ function readOrEnable(store: ControlStore): DeliveryControl {
     activities: {},
     desired: {
       reason: "enabled on first claim",
-      requester: null,
       revision: 1,
       state: "enabled",
       updatedAt: now(store),
