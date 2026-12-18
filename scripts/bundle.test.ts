@@ -42,7 +42,7 @@ describe("bundles", () => {
   });
 });
 describe("packed package", () => {
-  it("contains exactly the bundles, their declarations and metadata", () => {
+  it("contains exactly the bundle and metadata", () => {
     const [pack] = JSON.parse(
       execFileSync("npm", ["pack", "--dry-run", "--json", "--offline", "--ignore-scripts"], {
         cwd: root,
@@ -59,19 +59,7 @@ describe("packed package", () => {
       [],
     );
     expect(files.filter((path) => path.startsWith("docs/work/"))).toEqual([]);
-    expect(dist.filter((path) => !path.startsWith("dist/types/"))).toEqual([
-      "dist/cli.js",
-      "dist/source-identity.d.ts",
-      "dist/source-identity.js",
-    ]);
-    expect(
-      dist.filter((path) => path.startsWith("dist/types/") && !path.endsWith(".d.ts")),
-    ).toEqual([]);
-    expect(readdirSync(join(root, "dist")).sort()).toEqual([
-      "cli.js",
-      "source-identity.d.ts",
-      "source-identity.js",
-      "types",
-    ]);
+    expect(dist).toEqual(["dist/cli.js"]);
+    expect(readdirSync(join(root, "dist"))).toEqual(["cli.js"]);
   });
 });

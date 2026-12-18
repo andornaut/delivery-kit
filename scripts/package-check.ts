@@ -1,23 +1,16 @@
 // Inspect a built package without claiming that its source snapshot is an immutable commit.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdtempSync,
-  mkdirSync,
-  readFileSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { packagedDocs } from "./docs-check.ts";
-import { isMain, node, run } from "./run.ts";
+import { isMain, run } from "./run.ts";
 
 /** The bundles the package ships; each must import only node: builtins. */
-export const BUNDLES = ["dist/cli.js", "dist/source-identity.js"];
+export const BUNDLES = ["dist/cli.js"];
 
 /** The module specifiers a bundle imports or re-exports, statically or dynamically. */
 export function bundleSpecifiers(text: string): string[] {
@@ -58,7 +51,7 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
   }
   const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")) as {
     version: string;
-    exports: Record<string, string | { types: string; import: string }>;
+    exports: unknown;
     dependencies?: unknown;
   };
   if (manifest.version !== readFileSync(join(root, "VERSION"), "utf8").trim())
@@ -73,24 +66,8 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
   });
   if (version.status !== 0 || version.stdout.trim() !== manifest.version)
     throw new Error("package CLI version differs from package.json");
-  const sourceIdentityPath = "./build/source-identity";
-  const expectedExports = [sourceIdentityPath, "./package.json"];
-  if (JSON.stringify(Object.keys(manifest.exports).sort()) !== JSON.stringify(expectedExports))
-    throw new Error("package must export only the source identity build API and metadata");
-  if (manifest.exports["./package.json"] !== "./package.json")
-    throw new Error("package metadata export differs");
-  const entry = manifest.exports[sourceIdentityPath];
-  if (
-    entry === undefined ||
-    typeof entry === "string" ||
-    entry.types !== "./dist/source-identity.d.ts" ||
-    entry.import !== "./dist/source-identity.js" ||
-    JSON.stringify(Object.keys(entry).sort()) !== JSON.stringify(["import", "types"]) ||
-    !existsSync(join(pkg, entry.types)) ||
-    !existsSync(join(pkg, entry.import))
-  ) {
-    throw new Error("package source identity export target differs");
-  }
+  if (JSON.stringify(manifest.exports) !== JSON.stringify({ "./package.json": "./package.json" }))
+    throw new Error("package must export only its metadata");
   for (const lockfile of ["package-lock.json", "tests/contract/package-lock.json"]) {
     const lock = JSON.parse(readFileSync(join(root, lockfile), "utf8")) as {
       packages: Record<string, unknown>;
@@ -104,46 +81,6 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
   );
   if (manifest.dependencies !== undefined)
     throw new Error("package must not declare runtime dependencies");
-  node(pkg, "--input-type=module", [
-    "-e",
-    "import { snapshotSourceIdentity, restoreSourceIdentity, SourceIdentityError } " +
-      "from '@andornaut/delivery-kit/build/source-identity'; " +
-      "if (![snapshotSourceIdentity, restoreSourceIdentity, SourceIdentityError]" +
-      ".every(value => typeof value === 'function')) process.exit(1);",
-  ]);
-  const consumer = join(proof, "consumer");
-  const scope = join(consumer, "node_modules", "@andornaut");
-  mkdirSync(scope, { recursive: true });
-  symlinkSync(pkg, join(scope, "delivery-kit"), "dir");
-  const source = join(consumer, "consumer.mts");
-  const consumerSource = `import {
-  snapshotSourceIdentity, restoreSourceIdentity, SourceIdentityError,
-  type SourceIdentityManifest, type SourceIdentityStatus,
-} from "@andornaut/delivery-kit/build/source-identity";
-const commit = (manifest: SourceIdentityManifest): string => manifest.commit;
-const dirty = (status: SourceIdentityStatus): boolean => status.dirty;
-// @ts-expect-error Source identity must preserve a string expected commit, not any.
-snapshotSourceIdentity({ sourceRoot: "/source", artifactDir: "/artifact" }, { expectedCommit: 42, approvedPaths: [] });
-// @ts-expect-error Restore requires an independently pinned digest.
-restoreSourceIdentity({ workRoot: "/work", artifactDir: "/artifact" }, { expectedCommit: "", expectedTree: "" });
-export { commit, dirty, snapshotSourceIdentity, restoreSourceIdentity, SourceIdentityError };
-`;
-  writeFileSync(source, consumerSource);
-  node(consumer, join(root, "node_modules/typescript-7/bin/tsc"), [
-    "--noEmit",
-    "--strict",
-    "--module",
-    "NodeNext",
-    "--moduleResolution",
-    "NodeNext",
-    "--target",
-    "ES2024",
-    "--types",
-    "node",
-    "--typeRoots",
-    join(root, "node_modules/@types"),
-    source,
-  ]);
   const result = {
     version: 1,
     kind: "snapshot-package-inspection",
@@ -153,12 +90,6 @@ export { commit, dirty, snapshotSourceIdentity, restoreSourceIdentity, SourceIde
     archiveSha256: createHash("sha256").update(readFileSync(archive)).digest("hex"),
     cliVersion: version.stdout.trim(),
     bundleImports: imports,
-    nodeNextExports: {
-      source: "extracted-package",
-      canonicalSpecifiers: ["@andornaut/delivery-kit/build/source-identity"],
-      classification: "node-build-operations-only",
-      status: "passed",
-    },
     SOURCE_DATE_EPOCH: env.SOURCE_DATE_EPOCH ?? null,
   };
   writeFileSync(join(proof, "CHECK_CONTEXT.json"), JSON.stringify(result, null, 2) + "\n");

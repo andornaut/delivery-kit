@@ -185,14 +185,33 @@ describe("runGate", () => {
     expect(steps(exec)).toEqual([]);
   });
 
-  it("refuses an untracked or ignored entry in the worktree before any command runs", async () => {
+  it.each([
+    {
+      change: (work: string) => {
+        mkdirSync(join(work, "node_modules"));
+        writeFileSync(join(work, "node_modules", "cache.txt"), "stale\n");
+      },
+      name: "an untracked or ignored entry",
+      reason: 'gate source contains a path outside the approved tracked inventory: "node_modules"',
+    },
+    {
+      change: (work: string) => rmSync(join(work, "README.md")),
+      name: "a tracked path missing from the worktree",
+      reason:
+        'gate source does not contain the complete approved tracked inventory: "README.md" missing',
+    },
+    {
+      change: (work: string) => commitFile(work, "later.txt", "later\n"),
+      name: "a worktree whose HEAD is not the gated commit",
+      reason: "gate source HEAD is not the gated commit",
+    },
+  ])("refuses $name before any command runs", async ({ change, reason }) => {
     const { context, exec, input, work } = setup(["echo never"]);
-    mkdirSync(join(work, "node_modules"));
-    writeFileSync(join(work, "node_modules", "cache.txt"), "stale\n");
+    change(work);
     expect(await runGate(context, noVerification, input)).toEqual({
       failure: "infrastructure",
       ok: false,
-      reason: 'gate source contains a path outside the approved tracked inventory: "node_modules"',
+      reason,
     });
     expect(steps(exec)).toEqual([]);
   });
@@ -242,27 +261,6 @@ describe("runGate", () => {
       failure: "infrastructure",
       ok: false,
       reason: 'gate source contains an unsupported filesystem entry: "link"',
-    });
-    expect(steps(exec)).toEqual([]);
-  });
-
-  it("names a tracked path missing from the worktree", async () => {
-    const { context, exec, input, work } = setup(["echo never"]);
-    rmSync(join(work, "README.md"));
-    expect(await runGate(context, noVerification, input)).toEqual({
-      failure: "infrastructure",
-      ok: false,
-      reason:
-        'gate source does not contain the complete approved tracked inventory: "README.md" missing',
-    });
-    expect(steps(exec)).toEqual([]);
-  });
-
-  it("refuses a worktree whose HEAD is not the gated commit", async () => {
-    const { context, exec, input, test } = setup(["echo never"]);
-    const other = commitFile(test.repo, "later.txt", "later\n");
-    expect(await runGate(context, noVerification, { ...input, sha: other })).toMatchObject({
-      failure: "infrastructure",
     });
     expect(steps(exec)).toEqual([]);
   });

@@ -27,15 +27,15 @@ WORKAROUND: the root override keeps `markdownlint-cli2` on patched KaTeX for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
 Remove it when upstream resolves the patched version without an override.
 
-| Command                 | Checks                                                                           |
-| ----------------------- | -------------------------------------------------------------------------------- |
-| `npm run verify`        | Runs `make check`; no script runs the complete suite on the host.                |
-| `npm run check`         | Root and contract types.                                                         |
-| `npm run lint`          | Prettier, ESLint, Markdown lint and packaged docs.                               |
-| `npm run build`         | Build the CLI and public build API bundles and declarations.                     |
-| `npm test`              | Unit tests, using at most four workers by default; requires a prior build.       |
-| `npm run contract`      | Build, contract types and the complete native contract suite.                    |
-| `npm run package:check` | Inspect the extracted CLI, source identity API and strict NodeNext declarations. |
+| Command                 | Checks                                                                     |
+| ----------------------- | -------------------------------------------------------------------------- |
+| `npm run verify`        | Runs `make check`; no script runs the complete suite on the host.          |
+| `npm run check`         | Root and contract types.                                                   |
+| `npm run lint`          | Prettier, ESLint, Markdown lint and packaged docs.                         |
+| `npm run build`         | Build the CLI bundle.                                                      |
+| `npm test`              | Unit tests, using at most four workers by default; requires a prior build. |
+| `npm run contract`      | Build, contract types and the complete native contract suite.              |
+| `npm run package:check` | Inspect the extracted package and its CLI.                                 |
 
 `make check` and `make test` also run the protected workflow fixtures. To run them on their own, use
 `npm run test:cloudflare-workflow` in the same isolated Node environment. The command installs the

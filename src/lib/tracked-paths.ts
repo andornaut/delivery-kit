@@ -1,11 +1,8 @@
-// Tracked path names that no delivery admits: shared by the gate's source admission and the
-// source identity library. The gate also admits tracked submodule metadata and agent skill
-// trees; the library refuses both, since it supports no gitlink or symbolic link.
-
-// Names of Git metadata, agent instructions and secret files. A name that only contains a word
-// such as "secret" (secret-room.ts) is ordinary source.
+// Tracked path names the gate's source admission refuses: Git metadata, agent instructions and
+// secret files. A name that only contains a word such as "secret" (secret-room.ts) is ordinary
+// source. Tracked submodule metadata and the root agent skill trees are admitted.
 const FORBIDDEN_NAMES = [
-  /^(?:\.git|\.gitmodules|\.gitconfig|\.git-credentials|\.ssh|\.private|\.aws|\.gnupg)$/iu,
+  /^(?:\.git|\.gitconfig|\.git-credentials|\.ssh|\.private|\.aws|\.gnupg)$/iu,
   /^(?:\.npmrc|\.netrc|\.claude|\.codex|agents\.md|gemini\.md|claude(?:\.local)?\.md)$/iu,
   /^\.env(?:\..+)?$/iu,
   /^(?:credentials?|secrets?)(?:\.(?:json|ya?ml|toml|ini|env|conf|cfg|txt|xml))?$/iu,
@@ -17,26 +14,30 @@ const ALLOWED_NAMES = /^\.env\.example$/iu;
 /** Agent skill trees at the checkout root that the gate admits, apart from forbidden names. */
 const SKILL_TREES = [".claude/skills", ".codex/skills"];
 
-/** Whether one path component names Git metadata, agent instructions or a secret file. */
-export function forbiddenName(part: string): boolean {
-  return !ALLOWED_NAMES.test(part) && FORBIDDEN_NAMES.some((pattern) => pattern.test(part));
+/** The gate refuses a tracked path with a forbidden name. */
+export class ForbiddenTrackedPath extends Error {
+  readonly path: string;
+
+  constructor(path: string) {
+    super(`forbidden tracked path: ${path}`);
+    this.name = "ForbiddenTrackedPath";
+    this.path = path;
+  }
 }
 
 /**
- * Whether the gate refuses one tracked path: a component with a forbidden name, except a
- * `.gitmodules` file and the root `.claude/skills` and `.codex/skills` trees, whose own entries
- * are still checked.
+ * The first tracked path the gate refuses, or undefined when every path is admitted. A path is
+ * refused when a component has a forbidden name; a `.gitmodules` file and the entries of the root
+ * `.claude/skills` and `.codex/skills` trees are checked below the tree.
  */
-function gateRefuses(path: string): boolean {
-  const tree = SKILL_TREES.find((root) => path === root || path.startsWith(`${root}/`));
-  const parts = path.split("/").slice(tree === undefined ? 0 : 2);
-  return parts.some((part) => part !== ".gitmodules" && forbiddenName(part));
-}
-
-/** The first tracked path the gate refuses, or undefined when every path is admitted. */
 export function forbiddenPath(paths: Iterable<string>): string | undefined {
   for (const path of paths) {
-    if (gateRefuses(path)) {
+    const tree = SKILL_TREES.find((root) => path === root || path.startsWith(`${root}/`));
+    const parts = path.split("/").slice(tree === undefined ? 0 : 2);
+    const refused = parts.some(
+      (part) => !ALLOWED_NAMES.test(part) && FORBIDDEN_NAMES.some((name) => name.test(part)),
+    );
+    if (refused) {
       return path;
     }
   }

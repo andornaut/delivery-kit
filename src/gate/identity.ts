@@ -5,8 +5,7 @@ import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { assertNotInterrupted, type Exec, git } from "../lib/exec.ts";
-import { forbiddenPath } from "../lib/tracked-paths.ts";
-import { ForbiddenTrackedPath } from "../source-identity.ts";
+import { forbiddenPath, ForbiddenTrackedPath } from "../lib/tracked-paths.ts";
 
 /** What the worktree must hold at a tracked path. A gitlink is a directory left untraversed. */
 type TrackedKind = "file" | "gitlink" | "link" | "tree";

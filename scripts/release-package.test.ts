@@ -46,7 +46,7 @@ function fixture(omitGuide?: string) {
 }
 
 describe("actual release package", () => {
-  it("ships the README-linked guides and public API from the real staging and npm pack helper", () => {
+  it("ships the README-linked guides from the real staging and npm pack helper", () => {
     const test = fixture();
     execFileSync(process.execPath, [helper, test.staging, test.output], {
       cwd: test.source,
@@ -79,15 +79,6 @@ describe("actual release package", () => {
         "--input-type=module",
         "-e",
         `
-      const canonical = await import('@andornaut/delivery-kit/build/source-identity');
-      if (!['snapshotSourceIdentity', 'restoreSourceIdentity']
-        .every(name => typeof canonical[name] === 'function')) process.exit(1);
-      try {
-        await import('@andornaut/delivery-kit/source-identity');
-        process.exit(1);
-      } catch (error) {
-        if (error.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error;
-      }
       const manifest = JSON.parse((await import('node:fs')).readFileSync('package.json', 'utf8'));
       if ('devDependencies' in manifest || 'dependencies' in manifest) process.exit(1);
     `,

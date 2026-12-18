@@ -1,15 +1,14 @@
 # Packaging
 
-The package is `@andornaut/delivery-kit`. Its CLI and `build/source-identity` API import
-only Node built-ins. Delivery Kit calls Coordination Kit only through its CLI
+The package is `@andornaut/delivery-kit`. It exports only its CLI and `package.json`, and the CLI
+bundle imports only Node built-ins. Delivery Kit calls Coordination Kit only through its CLI
 ([Coordination Kit boundary](architecture.md#coordination-kit-boundary)); contract cases use a
 fake CLI at that path. Public interfaces follow semver.
 See [Development](../guides/development.md) for package contents, checks and release procedure.
 
 The source is layered, and each module imports only its own group and lower layers: `src/lib/`
 (child processes, the Coordination Kit CLI, files, clock, zoned time, the test clock and load
-overrides, and the forbidden tracked path names); then `src/compatibility.ts` and
-`src/source-identity.ts`; then `src/state/` (the bus
+overrides, and the forbidden tracked path names); then `src/compatibility.ts`; then `src/state/` (the bus
 directory's files); then `src/status/` (the read-only report) and `src/gate/` (the gate
 commands); then `src/runner/` (the resident process, deliveries, CI and deployment) and
 `src/supervision/` (detached runner start and guarded stop); then `src/commands/`; then
@@ -20,7 +19,7 @@ including from nested directories and type-only declarations. It rejects runtime
 in `src/`, `scripts/` and `tests/` with `import-x/no-cycle`. Imports
 of only types are written `import type`, so the cycle rule sees every runtime import.
 
-Reference: [libraries](../reference/libraries.md), [install](../guides/getting-started.md#install-and-pin),
+Reference: [install](../guides/getting-started.md#install-and-pin),
 [Development](../guides/development.md), [Compatibility and releases](../guides/development.md#compatibility-and-releases).
 
 ## Work items

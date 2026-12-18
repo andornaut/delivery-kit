@@ -35,7 +35,7 @@ const NO_COORDINATION_KIT = {
 // Support code (src/testing/, scripts/, tests/) and tests never ship and are exempt.
 const LAYERS = [
   ["lib"],
-  ["compatibility.ts", "source-identity.ts"],
+  ["compatibility.ts"],
   ["state"],
   ["status", "gate"],
   ["runner", "supervision"],

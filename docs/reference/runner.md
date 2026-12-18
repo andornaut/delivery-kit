@@ -339,9 +339,14 @@ and run the app's own container.
 - Source admission runs first. The worktree must hold the commit's complete tracked tree at
   HEAD and nothing else: an untracked or ignored entry, an entry whose type differs from the
   tracked one or a different HEAD blocks the gate, and a forbidden tracked path refuses it. A
-  forbidden path has a component that the
-  [Source identity library](libraries.md#source-identity-library) forbids, except that the gate
-  admits `.gitmodules` and the `.claude/skills` and `.codex/skills` trees at the checkout root.
+  forbidden path has a component naming Git metadata (`.git`, `.gitconfig`,
+  `.git-credentials`), a credential directory (`.ssh`, `.private`, `.aws`, `.gnupg`), `.npmrc`,
+  `.netrc`, agent configuration (`.claude`, `.codex`) or instructions, or a secret file: `.env`
+  and `.env.*` except `.env.example`; `credentials` or `secrets` with no extension or a data
+  extension such as `.json`; `id_rsa`, `id_ed25519` or `id_ecdsa` keys; and `.pem`, `.key`,
+  `.p12`, `.pfx`, `.jks`, `.keystore`, `.crt` or `.cer` files. Source files such as
+  `secret-room.ts` or `secrets.ts` are allowed. The gate admits `.gitmodules` and the
+  `.claude/skills` and `.codex/skills` trees at the checkout root.
   Other `.claude` and `.codex` content stays refused, as do agent instruction files (`AGENTS.md`,
   `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`) and secret names inside those trees. Tracked
   symbolic links and gitlinks are admitted as they are; a gitlink's directory is not inspected. Admission builds no

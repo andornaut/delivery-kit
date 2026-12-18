@@ -7,7 +7,6 @@
 | [Runner](runner.md)                           | Delivery messages, supervision, the runner record, deliveries, the gate and status |
 | [State](state.md)                             | State layout, durable writes, delivery control and request receipts                |
 | [Cloudflare delivery](cloudflare-delivery.md) | The protected GitHub build and deploy workflow and its caller interface            |
-| [Libraries](libraries.md)                     | The public source identity build API                                               |
 
 Coordination Kit defines the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/registry.md),
 [messages](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/messages.md) and

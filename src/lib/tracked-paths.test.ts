@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { forbiddenName, forbiddenPath } from "./tracked-paths.ts";
+import { forbiddenPath } from "./tracked-paths.ts";
 
 describe("forbiddenPath", () => {
   it.each([
@@ -34,13 +34,5 @@ describe("forbiddenPath", () => {
     "keys/id_ed25519",
   ])("refuses %s", (path) => {
     expect(forbiddenPath(["README.md", path, "z.md"])).toBe(path);
-  });
-});
-
-describe("forbiddenName", () => {
-  it("keeps refusing submodule metadata and agent directories for the source identity library", () => {
-    for (const name of [".gitmodules", ".claude", ".codex", "agents.md"]) {
-      expect(forbiddenName(name), name).toBe(true);
-    }
   });
 });

@@ -17,8 +17,8 @@ import {
   rethrowInterrupted,
 } from "../lib/exec.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
+import { ForbiddenTrackedPath } from "../lib/tracked-paths.ts";
 import { errorMessage } from "../lib/values.ts";
-import { ForbiddenTrackedPath } from "../source-identity.ts";
 import { checkGateSource } from "./identity.ts";
 
 /** What a gate needs from the runner: its child processes, gate commands and shutdown signal. */
