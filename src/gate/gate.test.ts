@@ -197,12 +197,23 @@ describe("runGate", () => {
     expect(steps(exec)).toEqual([]);
   });
 
-  /** An app whose HEAD tracks a symbolic link `link` and a gitlink `submodule`, in a worktree. */
+  /**
+   * An app whose HEAD tracks a symbolic link `link`, a gitlink `submodule` with its `.gitmodules`,
+   * and a `.claude/skills` skill that `.codex/skills` links to, in a worktree.
+   */
   function linkedWorktree() {
     const test = makeApp();
     symlinkSync("README.md", join(test.repo, "link"));
+    writeFileSync(
+      join(test.repo, ".gitmodules"),
+      '[submodule "submodule"]\n\tpath = submodule\n\turl = ../submodule\n',
+    );
+    mkdirSync(join(test.repo, ".claude/skills/deploy"), { recursive: true });
+    writeFileSync(join(test.repo, ".claude/skills/deploy/SKILL.md"), "# Deploy\n");
+    mkdirSync(join(test.repo, ".codex/skills"), { recursive: true });
+    symlinkSync("../../.claude/skills/deploy", join(test.repo, ".codex/skills/deploy"));
     const base = gitSync(test.repo, "rev-parse", "HEAD");
-    gitSync(test.repo, "add", "link");
+    gitSync(test.repo, "add", "link", ".gitmodules", ".claude", ".codex");
     gitSync(test.repo, "update-index", "--add", "--cacheinfo", `160000,${base},submodule`);
     gitSync(test.repo, "commit", "-q", "-m", "links");
     const sha = gitSync(test.repo, "rev-parse", "HEAD");
@@ -213,16 +224,14 @@ describe("runGate", () => {
     return { context: testContext(test, { exec }), exec, input: { logs, sha, work }, work };
   }
 
-  it("admits tracked symbolic links and gitlinks as they are", async () => {
+  it("admits tracked symbolic links, gitlinks, .gitmodules and skill trees as they are", async () => {
     const { context, exec, input } = linkedWorktree();
-    const gate = ["test -L link && test -d submodule"];
+    const command = "test -L link && test -d submodule && test -L .codex/skills/deploy";
+    const gate = [command];
     expect(
       await runGate({ ...context, config: { ...context.config, gate } }, noVerification, input),
-    ).toEqual({
-      ok: true,
-      output: "step 1 (test -L link && test -d submodule) passed",
-    });
-    expect(steps(exec)).toEqual([["-c", gate[0]]]);
+    ).toEqual({ ok: true, output: `step 1 (${command}) passed` });
+    expect(steps(exec)).toEqual([["-c", command]]);
   });
 
   it("names a tracked symbolic link that the worktree replaced", async () => {

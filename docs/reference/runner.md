@@ -261,7 +261,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   failed deployment with passing CI retains its exact attempt identity for retry or
   supersession.
 - **Forbidden tracked path:** when source admission refuses a tracked path by name (see
-  [Source identity library](libraries.md#source-identity-library)), no gate command runs.
+  [Gate](#gate)), no gate command runs.
   The delivery reports `blocked-gate` naming the path and records `gate-failed/<sha>`, so that SHA
   is not gated again; the next delivery gates a new HEAD.
 - **Docs-only range:** when every path changed from the remote branch's head to HEAD starts with
@@ -320,9 +320,13 @@ and run the app's own container.
 - The delivery adds a detached worktree of the exact commit at `<bus>/gate-<sha>`.
 - Source admission runs first. The worktree must hold the commit's complete tracked tree at
   HEAD and nothing else: an untracked or ignored entry, an entry whose type differs from the
-  tracked one or a different HEAD blocks the gate, and a forbidden tracked path refuses it
-  ([Source identity library](libraries.md#source-identity-library)). Tracked symbolic links and
-  gitlinks are admitted as they are; a gitlink's directory is not inspected. Admission builds no
+  tracked one or a different HEAD blocks the gate, and a forbidden tracked path refuses it. A
+  forbidden path has a component that the
+  [Source identity library](libraries.md#source-identity-library) forbids, except that the gate
+  admits `.gitmodules` and the `.claude/skills` and `.codex/skills` trees at the checkout root.
+  Other `.claude` and `.codex` content stays refused, as do agent instruction files (`AGENTS.md`,
+  `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`) and secret names inside those trees. Tracked
+  symbolic links and gitlinks are admitted as they are; a gitlink's directory is not inspected. Admission builds no
   source pack. No command runs before admission passes.
 - Each command then runs in list order with `sh -c` in that worktree, in its own process group,
   with the runner's environment. Delivery Kit sets no variables of its own; a command reads the

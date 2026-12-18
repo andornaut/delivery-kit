@@ -99,7 +99,9 @@ export async function checkGateSource(
     throw new Error("gate source tracked inventory unavailable");
   }
   const entries = trackedEntries(inventory.stdout);
-  const forbidden = forbiddenPath(entries.keys());
+  // Each leaf path holds its ancestors' names, so a forbidden directory name is still refused.
+  const leaves = [...entries].filter(([, kind]) => kind !== "tree").map(([path]) => path);
+  const forbidden = forbiddenPath(leaves);
   if (forbidden !== undefined) {
     throw new ForbiddenTrackedPath(forbidden);
   }
