@@ -23,7 +23,6 @@ export interface BusPaths {
   readonly lastDeploySha: string;
   readonly lastDeploySkippedSha: string;
   /** The last pushed SHA whose deployment an absent `deploy` disabled. */
-  readonly lastDeployDisabledSha: string;
   readonly deployPending: string;
   readonly deployDir: string;
   readonly ciDir: string;
@@ -58,7 +57,6 @@ export function busPaths(dir: string): BusPaths {
     gateLogsDir: at("gate-logs"),
     lastCompleteSha: at("last-complete.sha"),
     lastDeploy: at("last-deploy"),
-    lastDeployDisabledSha: at("last-deploy-disabled.sha"),
     lastDeploySha: at("last-deploy.sha"),
     lastDeploySkippedSha: at("last-deploy-skipped.sha"),
     lastPush: at("last-push"),

@@ -67,21 +67,6 @@ describe("recent delivery", () => {
       push_sha: current,
     });
   });
-
-  it("reads a disabled deployment only for the exact push", () => {
-    const bus = paths();
-    mkdirSync(bus.dir, { recursive: true });
-    writeFileSync(bus.lastPushSha, current);
-    writeFileSync(bus.lastDeployDisabledSha, `${previous}\n`);
-    expect(deliverySummary(bus).deployment).toBeNull();
-    writeFileSync(bus.lastDeployDisabledSha, `${current}\n`);
-    expect(deliverySummary(bus)).toEqual({
-      ci: null,
-      deployment: "disabled",
-      last_deployed_sha: null,
-      push_sha: current,
-    });
-  });
 });
 
 function controlledRunner() {

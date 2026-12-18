@@ -130,14 +130,15 @@ in `src/state/events.ts`.
 | `ci_timeout`                                                         | `ci`      | `timeout` |
 | `deploy_success`                                                     | `deploy`  | `ok`      |
 | `deploy_failure`                                                     | `deploy`  | `failed`  |
-| `deploy_skipped`, `deploy_disabled`                                  | `deploy`  | `skipped` |
+| `deploy_skipped`                                                     | `deploy`  | `skipped` |
 | `runner.started`                                                     | `runner`  | null      |
 
 `blocked-full-gate` is a failed gate: the SHA is never gated again.
 `blocked-gate` is a gate that could not run; a forbidden tracked path refusal also records the
 SHA as failed. `blocked-departure` is an unexpected error that
-ended one delivery; the next delivery tries again. `deploy_disabled` reports a push of an app
-without `deploy`. `ci_superseded` reports a commit whose push runs a later push cancelled;
+ended one delivery; the next delivery tries again. `deploy_skipped` reports a push that is never
+deployed, with the reason in its detail: every changed path matches `deploy.skipPattern`, or the
+app has no `deploy`. `ci_superseded` reports a commit whose push runs a later push cancelled;
 the later commit's delivery decides. A null status is progress or a notice, not an outcome. A scheduled minute
 sends no event of its own; read the delivery state with `status`.
 
@@ -175,7 +176,7 @@ Each `apps[]` entry of the `status` response includes `delivery` for that app.
 | ------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `push_sha`          | The last pushed commit.                                                                                     |
 | `ci`                | The watch state for `push_sha`: pending, running, success, failure, superseded, timeout or unauthenticated. |
-| `deployment`        | The outcome for `push_sha`: pending, success, failure, superseded, skipped or disabled.                     |
+| `deployment`        | The outcome for `push_sha`: pending, success, failure, superseded or skipped.                               |
 | `last_deployed_sha` | The latest successful deployment stamp, which may precede `push_sha`.                                       |
 
 Each value is null when its evidence is unavailable. CI and deployment for the

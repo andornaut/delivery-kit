@@ -389,17 +389,10 @@ async function stagePending(
     recordAbandoned(paths, previous);
     removeDurable(preparedFile(paths));
   }
-  if (!needed) {
-    skipDeploy(context, sha, "every changed path matches deploy.skipPattern");
-  } else {
-    writeLines(paths.lastDeployDisabledSha, sha);
-    context.events.emit(
-      "deploy_disabled",
-      sha,
-      `Deployment disabled for pushed ${sha}: delivery-kit.json has no deploy; CI pending until ` +
-        "verified.",
-    );
-    context.log(`deployment disabled for ${sha}`);
-  }
+  skipDeploy(
+    context,
+    sha,
+    needed ? "delivery-kit.json has no deploy" : "every changed path matches deploy.skipPattern",
+  );
   await removeWorktree(context, gated.work);
 }

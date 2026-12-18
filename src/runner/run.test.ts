@@ -109,8 +109,12 @@ describe("runRunner", () => {
         },
       ],
     ]);
-    // Deployment mode none reports the pushed SHA as deployment disabled.
-    expect(events.list.map(([type]) => type)).toContain("deploy_disabled");
+    // An app without deploy reports the pushed SHA as deployment skipped.
+    expect(events.list).toContainEqual([
+      "deploy_skipped",
+      expect.any(String),
+      expect.stringContaining(": delivery-kit.json has no deploy;"),
+    ]);
     expect(context.lines.join("\n")).not.toMatch(/coordinator CLI|scheduled review|event ingest/u);
   });
 });

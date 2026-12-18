@@ -36,10 +36,7 @@ function deploymentState(paths: BusPaths, pushed: string, lastDeployed: string |
   if (prepared.state === "valid" && prepared.receipt.sha === pushed) {
     return "pending";
   }
-  if (existsSync(join(paths.deployDir, `${pushed}.superseded`))) {
-    return "superseded";
-  }
-  return readTrimmed(paths.lastDeployDisabledSha) === pushed ? "disabled" : null;
+  return existsSync(join(paths.deployDir, `${pushed}.superseded`)) ? "superseded" : null;
 }
 
 /** CI and deployment describe the exact last push. Prior successful deployment is separate. */

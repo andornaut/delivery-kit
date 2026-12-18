@@ -354,7 +354,7 @@ suite("departure", () => {
       }
       expect(ws.read("ci", `${SHA}.status`).trim()).toBe("running");
       // Without deploy, the push is the whole delivery: nothing is staged for deployment.
-      expect(kinds(ws)).toContain("deploy_disabled");
+      expect(kinds(ws)).toContain("deploy_skipped");
       expect(ws.exists("deploy-pending")).toBe(false);
     } finally {
       await runner.stop();

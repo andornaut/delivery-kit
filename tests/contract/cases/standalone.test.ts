@@ -54,7 +54,7 @@ function expectDelivery(ws: Workspace, head: string, deployed: boolean): void {
   expect(
     pushes(ws).map((call) => call.args.filter((arg) => arg.startsWith(`${head}:refs/`))),
   ).toEqual([[`${head}:refs/heads/main`, ...(deployed ? [`${head}:${admissionRef(head)}`] : [])]]);
-  const deployEvent = deployed ? "deploy_success" : "deploy_disabled";
+  const deployEvent = deployed ? "deploy_success" : "deploy_skipped";
   const outcomes = ws
     .events()
     .filter((event) =>

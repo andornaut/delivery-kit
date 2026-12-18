@@ -117,7 +117,7 @@ describe("trunk-based departures", () => {
       "attempt-captured",
       "gate_passed",
       "push",
-      "deploy_disabled",
+      "deploy_skipped",
     ]);
     expect(capturesAtGate).toEqual([
       [
@@ -280,7 +280,7 @@ describe("trunk-based departures", () => {
     expect(receipt).toBe(`{"head": "${head}", "key": "r1", "state": "pending"}\n`);
     expect(await depart(context, { requestKey: "r1" })).toBe(0);
     expect(originMain(test)).toBe(head);
-    const completed = ["attempt", "attempt-captured", "gate_passed", "push", "deploy_disabled"];
+    const completed = ["attempt", "attempt-captured", "gate_passed", "push", "deploy_skipped"];
     expect(kinds()).toEqual(completed);
     await expect(captureRequest(requestStore(context), "r2")).rejects.toThrow(
       "nothing new to deliver",
@@ -485,7 +485,7 @@ describe("departures at high load", () => {
       "attempt-captured",
       "gate_passed",
       "push",
-      "deploy_disabled",
+      "deploy_skipped",
     ]);
     expect(context.lines).toContain(
       "2027-01-15 03:00 EST bus: load at or above 24; re-checking every 60 seconds until " +
@@ -802,7 +802,7 @@ describe("push intent", () => {
     expect(events.list.filter(([kind]) => kind === "push")).toEqual([
       ["push", head, expect.stringContaining(head)],
     ]);
-    expect(kinds()).toContain("deploy_disabled");
+    expect(kinds()).toContain("deploy_skipped");
     expect(started).toEqual([head]);
     expect(existsSync(intent(test))).toBe(false);
   });
