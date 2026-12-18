@@ -15,6 +15,7 @@ import { eventId, messageKey } from "../state/events.ts";
 import { recordIdentity } from "../state/identity.ts";
 import { enqueueMessage, parkMessage } from "../state/outbox.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
+import { receiptStem } from "../state/request-receipts.ts";
 import { makeApp } from "../testing/app.ts";
 import { deliverySummary } from "./delivery.ts";
 import { controlReport, identityStatus, runnerReport, statusReport } from "./status.ts";
@@ -371,20 +372,22 @@ describe("status report", () => {
     expect(statusReport(bus).config_status).toBeNull();
   });
 
-  it("lists idle blockers, including an unmigrated legacy outbox", () => {
+  it("lists idle blockers", () => {
     const bus = paths();
     writeFileSync(bus.activeDeparture, "1\n");
-    writeFileSync(bus.deployPending, `${"a".repeat(40)}\n/gated/worktree\n`);
+    writeFileSync(
+      bus.deployPending,
+      JSON.stringify({ attempt: "1", schema: 2, sha: "a".repeat(40) }),
+    );
     writeFileSync(bus.lastPushSha, `${"a".repeat(40)}\n`);
     mkdirSync(bus.ciDir);
     writeFileSync(join(bus.ciDir, `${"b".repeat(40)}.status`), "running\n");
     mkdirSync(bus.requestsDir);
     writeFileSync(
-      join(bus.requestsDir, "r1.json"),
-      JSON.stringify({ head: "a".repeat(40), id: "r1", state: "pending" }),
+      join(bus.requestsDir, `${receiptStem("r1")}.json`),
+      JSON.stringify({ head: "a".repeat(40), key: "r1", state: "pending" }),
     );
     writeFileSync(join(bus.requestsDir, "r2.json"), '{"state": "finished"}\n');
-    mkdirSync(bus.legacyOutbox);
     mkdirSync(bus.gateFailedDir);
     writeFileSync(join(bus.gateFailedDir, "c".repeat(40)), "failed\n");
     expect(statusReport(bus)).toMatchObject({
@@ -396,7 +399,6 @@ describe("status report", () => {
         `ci_watch_unrecorded:${"a".repeat(40)}`,
         "request_pending:r1",
         "request_unreadable:r2",
-        "events_legacy_outbox",
       ],
       gate_failed: ["c".repeat(40)],
     });

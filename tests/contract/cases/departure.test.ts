@@ -11,7 +11,6 @@ import {
   admissionRef,
   attachRemote,
   commitWorkflow,
-  seedLegacyPending,
   serveDeployment,
 } from "../lib/protected-delivery.ts";
 import { at, LOAD_WAIT_SECONDS, sleep } from "../lib/time.ts";
@@ -278,29 +277,6 @@ suite("departure", () => {
       expect(ws.exists("deploy-pending")).toBe(false);
       expect(ws.readJson("deploy", `${sha}.completed`)).toEqual({ ...prepared, remote: receipt });
       expect(pushes(ws)).toBe(1);
-    },
-  );
-
-  contract.each(["sealed", "worktree"] as const)(
-    "a retained %s local upload record fails closed and stays for the operator to clear",
-    async (format) => {
-      const ws = workspace();
-      bus(ws, { cron: "0 * * * *" });
-      const inputs = seedLegacyPending(ws, format);
-      const record = ws.read("deploy-pending");
-      const runner = await departOnce(ws, () => kinds(ws).includes("deploy_failure"));
-      await runner.stop();
-      const refusal = ws.events().find((event) => event.type === "deploy_failure");
-      expect(refusal).toMatchObject({ kind: "deploy", sha: SHA, status: "failed" });
-      expect(String(refusal?.detail)).toContain("is a legacy local upload record");
-      expect(String(refusal?.detail)).toContain("Clear it before upgrading the runner");
-      expect(ws.read("deploy-pending")).toBe(record);
-      expect(ws.exists("deploy", `${SHA}.completed`)).toBe(false);
-      expect(readFileSync(`${inputs}/dist/index.html`, "utf8")).toBe("retained legacy assets");
-      expect(kinds(ws)).not.toContain("deploy_success");
-      expect(ws.calls("gh")).toEqual([]);
-      expect(gated(ws)).toBe(false);
-      expect(pushes(ws)).toBe(0);
     },
   );
 

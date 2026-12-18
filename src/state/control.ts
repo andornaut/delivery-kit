@@ -39,8 +39,7 @@ interface DeliveryControl {
   readonly schema: 1;
   readonly revision: number;
   readonly desired: DesiredDeliveryInput & {
-    /** The role a Delivery Kit 14 record names; Delivery Kit 15 writes null. */
-    readonly requester: string | null;
+    readonly requester: null;
     readonly updatedAt: string;
     readonly revision: number;
   };
@@ -128,7 +127,7 @@ function validateDeliveryControl(store: ControlStore, value: unknown): DeliveryC
     value.desired.revision > value.revision ||
     !timestamp(value.desired.updatedAt) ||
     !text(value.desired.reason) ||
-    (value.desired.requester !== null && !text(value.desired.requester)) ||
+    value.desired.requester !== null ||
     (value.desired.state !== "enabled" && value.desired.state !== "paused") ||
     !isRecord(value.activities)
   ) {

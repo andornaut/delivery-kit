@@ -1,7 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { SHA, type Workspace, writeJson } from "./workspace.ts";
+import { type Workspace, writeJson } from "./workspace.ts";
 
 const WORKFLOW = ".github/workflows/delivery-artifact.yml";
 const RUN_ID = 420;
@@ -91,21 +90,4 @@ export function serveDeployment(
     jobsPath,
     receipt: { attempt, jobId: JOB_ID, runId: RUN_ID, state },
   };
-}
-
-/** A pending local upload record from an earlier release, with the inputs it references. */
-export function seedLegacyPending(ws: Workspace, format: "sealed" | "worktree"): string {
-  const digest = "a".repeat(64);
-  const root = format === "sealed" ? ws.path("deploy", "payloads", digest) : ws.path(`gate-${SHA}`);
-  mkdirSync(join(root, "dist"), { recursive: true });
-  writeFileSync(join(root, "dist", "index.html"), "retained legacy assets");
-  ws.write(
-    "deploy-pending",
-    format === "worktree"
-      ? `${SHA}\n${root}\n`
-      : JSON.stringify({ attempt: "legacy", digest, schema: 1, sha: SHA }),
-  );
-  ws.write(`ci/${SHA}.status`, "success\n");
-  ws.remoteHead = SHA;
-  return root;
 }

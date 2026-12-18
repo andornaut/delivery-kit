@@ -1,6 +1,5 @@
 // The bus state directory layout. File names and encodings are persisted app
 // state.
-import { lstatSync } from "node:fs";
 import { join } from "node:path";
 
 export interface BusPaths {
@@ -34,16 +33,9 @@ export interface BusPaths {
   readonly outboxDir: string;
   /** Messages Coordination Kit refused for good, kept for operator review. */
   readonly outboxParkedDir: string;
-  /** The unmigrated 6.0 event outbox. Its presence blocks startup. */
-  readonly legacyOutbox: string;
   /** The last SHA the runner saw complete: the base of the next deploy event's work range. */
   readonly lastCompleteSha: string;
   readonly gateLogsDir: string;
-  /**
-   * The 15.x identity record, read only beside a 15.x runner.json.
-   * CLEANUP (added 2026-12-17): remove once every root runs Delivery Kit 16.
-   */
-  readonly legacyIdentity: string;
   /** The runner record: identity, token and loaded package. */
   readonly runnerJson: string;
   readonly runnerLog: string;
@@ -71,8 +63,6 @@ export function busPaths(dir: string): BusPaths {
     lastDeploySkippedSha: at("last-deploy-skipped.sha"),
     lastPush: at("last-push"),
     lastPushSha: at("last-push.sha"),
-    legacyIdentity: at("runner.identity.json"),
-    legacyOutbox: at("events"),
     loopLock: at("loop.lock"),
     outboxDir: at("outbox"),
     outboxParkedDir: join(dir, "outbox", "parked"),
@@ -83,31 +73,6 @@ export function busPaths(dir: string): BusPaths {
     runnerLock: at("runner.lock"),
     runnerLog: at("runner.log"),
     runnerOut: at("runner.out"),
-  };
-}
-
-/** Check the old outbox path without following symlinks or reading its contents. */
-export function legacyOutboxIssue(paths: BusPaths):
-  | {
-      readonly blocker: "events_legacy_outbox" | "events_legacy_outbox_unreadable";
-      readonly detail: string;
-    }
-  | undefined {
-  try {
-    if (lstatSync(paths.legacyOutbox, { throwIfNoEntry: false }) === undefined) {
-      return undefined;
-    }
-  } catch (error) {
-    return {
-      blocker: "events_legacy_outbox_unreadable",
-      detail: `cannot check the legacy event outbox at ${paths.legacyOutbox} (${String(error)})`,
-    };
-  }
-  return {
-    blocker: "events_legacy_outbox",
-    detail:
-      `legacy event outbox at ${paths.legacyOutbox}. Run Delivery Kit 6.1.2 with Coordination Kit ` +
-      ">=2.0.1 <3.0.0 to import and drain it before starting this version",
   };
 }
 

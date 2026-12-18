@@ -1,18 +1,14 @@
 // Hosted deployment of the exact pushed SHA, observed after it passes CI.
-import { existsSync, lstatSync, readdirSync, renameSync, unlinkSync } from "node:fs";
+import { lstatSync, renameSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 import { fsyncDirectory } from "../../lib/durable.ts";
 import { git, Interrupted } from "../../lib/exec.ts";
-import { ensureDir, errnoCode, readTrimmed, writeLines } from "../../lib/files.ts";
-import { DIGEST } from "../../lib/values.ts";
+import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import {
   type CiDeploy,
   deployPendingExists,
   type GatedWorktree,
-  isCiDeployment,
-  type PendingDeploy,
-  type PreparedDeploy,
   preparedFile,
   readPending,
   readPrepared,
@@ -22,55 +18,14 @@ import type { BusContext } from "../context.ts";
 import { type DeploymentAttempt, type PendingLifecycle, withPendingLifecycle } from "../session.ts";
 import { remoteMain, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
-import { removePayload } from "./payload.ts";
 import { admissionRef, DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
 
-function binding(pending: PendingDeploy): string {
-  if (isCiDeployment(pending)) {
-    return `ci:${pending.attempt}`;
-  }
-  return "digest" in pending ? pending.digest : pending.work;
-}
-
-function retirePayloads(context: BusContext): void {
-  const { paths } = context;
-  try {
-    // The pending lifecycle lock covers every writer. Unreadable pointers block retirement.
-    const pending = readPending(paths);
-    if (pending === undefined && existsSync(paths.deployPending)) {
-      return;
-    }
-    const prepared = readPrepared(paths);
-    const referenced = new Set([
-      pending === undefined ? undefined : binding(pending),
-      prepared?.schema === 1 ? prepared.digest : undefined,
-    ]);
-    for (const digest of readdirSync(join(paths.deployDir, "payloads"))) {
-      if (DIGEST.test(digest) && !referenced.has(digest)) {
-        removePayload(paths.deployDir, digest);
-      }
-    }
-  } catch (error) {
-    if (errnoCode(error) !== "ENOENT") {
-      context.log(`bus: deployment payload cleanup deferred: ${String(error)}`);
-    }
-  }
-}
-
-function movePending(context: BusContext, pending: PendingDeploy, outcome: string): void {
+function movePending(context: BusContext, pending: CiDeploy, outcome: string): void {
   const { paths } = context;
   ensureDir(paths.deployDir);
   renameSync(paths.deployPending, join(paths.deployDir, `${pending.sha}.${outcome}`));
   fsyncDirectory(paths.dir);
   fsyncDirectory(paths.deployDir);
-}
-
-async function releaseCompleted(context: BusContext, pending: PendingDeploy): Promise<void> {
-  if ("work" in pending) {
-    await removeWorktree(context, pending.work);
-  } else {
-    retirePayloads(context);
-  }
 }
 
 /**
@@ -122,20 +77,6 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<bo
   return observeHosted(context, pending);
 }
 
-/**
- * A local upload record from an earlier release. This release never deploys it; the record and
- * any payload it references stay in place until the operator clears it.
- */
-function refuseLegacy(context: BusContext, sha: string, file: string): void {
-  const detail = [
-    `Deployment of ${sha} refused: ${file} is a legacy local upload record, which this release`,
-    "cannot deploy. Clear it before upgrading the runner, or clear it now and fix forward with a",
-    "new merge on main.",
-  ].join(" ");
-  context.events.emit("deploy_failure", `${sha}:legacy`, detail, sha);
-  context.log(detail);
-}
-
 async function observeHosted(context: BusContext, pending: CiDeploy): Promise<boolean | undefined> {
   const { paths } = context;
   const { sha } = pending;
@@ -171,15 +112,11 @@ async function observeHosted(context: BusContext, pending: CiDeploy): Promise<bo
     return undefined;
   }
   writeLines(paths.deployPending, JSON.stringify(observed));
-  await completePending(context, observed, `${detail} succeeded; CI passed.`);
+  completePending(context, observed, `${detail} succeeded; CI passed.`);
   return true;
 }
 
-async function completePending(
-  context: BusContext,
-  pending: PendingDeploy,
-  detail: string,
-): Promise<void> {
+function completePending(context: BusContext, pending: CiDeploy, detail: string): void {
   const { paths } = context;
   const { sha } = pending;
   writeLines(paths.lastDeploySha, sha);
@@ -187,17 +124,12 @@ async function completePending(
   movePending(context, pending, "completed");
   context.events.emit("deploy_success", sha, detail);
   context.log(`deployed ${sha}`);
-  await releaseCompleted(context, pending);
 }
 
 /** Deploy `pending`, reporting a failure; true once deployed. */
-async function attempt(context: BusContext, pending: PendingDeploy): Promise<boolean> {
+async function attempt(context: BusContext, pending: CiDeploy): Promise<boolean> {
   // Hosted work runs upstream. Serialize local reconciliation without claiming a local deploy.
-  if (isCiDeployment(pending)) {
-    return (await finishPending(context, pending)) === true;
-  }
-  refuseLegacy(context, pending.sha, context.paths.deployPending);
-  return false;
+  return (await finishPending(context, pending)) === true;
 }
 
 /**
@@ -207,13 +139,13 @@ async function attempt(context: BusContext, pending: PendingDeploy): Promise<boo
 export function sharesAttempt(
   last: DeploymentAttempt | undefined,
   prior: DeploymentAttempt | undefined,
-  pending: PendingDeploy,
+  pending: CiDeploy,
 ): last is DeploymentAttempt {
   return (
     last !== undefined &&
     last !== prior &&
     last.pending.sha === pending.sha &&
-    binding(last.pending) === binding(pending)
+    last.pending.attempt === pending.attempt
   );
 }
 
@@ -221,7 +153,7 @@ function attemptOnce(
   context: BusContext,
   lifecycle: PendingLifecycle,
   prior: DeploymentAttempt | undefined,
-  pending: PendingDeploy,
+  pending: CiDeploy,
 ): Promise<boolean> {
   const last = lifecycle.lastAttempt;
   if (sharesAttempt(last, prior, pending)) {
@@ -252,7 +184,7 @@ export async function deployAfterCi(context: BusContext, sha: string): Promise<b
 export async function observeHostedDeployment(context: BusContext, sha: string): Promise<void> {
   await withPendingLifecycle(context, async (lifecycle, prior) => {
     const pending = readPending(context.paths);
-    if (isCiDeployment(pending) && pending.sha === sha) {
+    if (pending?.sha === sha) {
       await attemptOnce(context, lifecycle, prior, pending);
     }
   });
@@ -260,8 +192,7 @@ export async function observeHostedDeployment(context: BusContext, sha: string):
 
 /**
  * At a departure: retry a pending deployment whose CI has passed. True when nothing is pending,
- * CI has not passed yet, or the retry deployed. A red CI waits for a fix merged on main. A legacy
- * local upload record is refused whatever its CI status.
+ * CI has not passed yet, or the retry deployed. A red CI waits for a fix merged on main.
  */
 export async function retryDeploy(context: BusContext): Promise<boolean> {
   return withPendingLifecycle(context, async (lifecycle, prior) => {
@@ -270,7 +201,7 @@ export async function retryDeploy(context: BusContext): Promise<boolean> {
       return true;
     }
     const ci = readTrimmed(ciStatusFile(context.paths, pending.sha));
-    if (ci !== "success" && isCiDeployment(pending)) {
+    if (ci !== "success") {
       if (ci === "failure") {
         context.log(
           `deployment pending ${pending.sha} has failing CI; it waits for a fix merged on main`,
@@ -302,14 +233,13 @@ export async function retryPendingDelivery(context: BusContext): Promise<void> {
   }
 }
 
-async function supersede(context: BusContext, sha: string): Promise<void> {
+function supersede(context: BusContext, sha: string): void {
   const previous = readPending(context.paths);
   if (previous === undefined || previous.sha === sha) {
     return;
   }
   movePending(context, previous, "superseded");
   context.log(`deployment pending ${previous.sha} superseded by pushed ${sha}`);
-  await releaseCompleted(context, previous);
 }
 
 /** Record the CI build intent before push. A failure leaves main unpushed. */
@@ -347,18 +277,17 @@ export async function prepareDeploy(
       recordAbandoned(paths, previous);
     }
     writeLines(preparedFile(paths), JSON.stringify(prepared));
-    retirePayloads(context);
     await removeWorktree(context, gated.work);
   });
 }
 
-function recordAbandoned(paths: BusPaths, prepared: PreparedDeploy): void {
+function recordAbandoned(paths: BusPaths, prepared: CiDeploy): void {
   writeLines(join(paths.deployDir, `${prepared.sha}.abandoned`), JSON.stringify(prepared));
 }
 
-async function promotePrepared(context: BusContext, prepared: CiDeploy): Promise<void> {
+function promotePrepared(context: BusContext, prepared: CiDeploy): void {
   const { paths } = context;
-  await supersede(context, prepared.sha);
+  supersede(context, prepared.sha);
   renameSync(preparedFile(paths), paths.deployPending);
   fsyncDirectory(paths.dir);
   fsyncDirectory(paths.deployDir);
@@ -367,13 +296,8 @@ async function promotePrepared(context: BusContext, prepared: CiDeploy): Promise
 
 async function recoverPrepared(context: BusContext): Promise<string | undefined> {
   const { config, paths } = context;
-  retirePayloads(context);
   const prepared = readPrepared(paths);
   if (prepared === undefined) {
-    return undefined;
-  }
-  if (!isCiDeployment(prepared)) {
-    refuseLegacy(context, prepared.sha, preparedFile(paths));
     return undefined;
   }
   try {
@@ -409,7 +333,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
       prepared.sha,
       `Recovered exact pushed SHA ${prepared.sha}; CI pending.`,
     );
-    await promotePrepared(context, prepared);
+    promotePrepared(context, prepared);
     await removeWorktree(context, join(paths.dir, `gate-${prepared.sha}`));
     return prepared.sha;
   } catch (error) {
@@ -459,19 +383,18 @@ async function stagePending(
   const { sha } = gated;
   if (needed && context.config.deploy.mode === "cloudflare") {
     const prepared = readPrepared(paths);
-    if (prepared?.sha !== sha || !isCiDeployment(prepared)) {
+    if (prepared?.sha !== sha) {
       throw new Error(`no hosted deployment prepared for pushed ${sha}`);
     }
-    await promotePrepared(context, prepared);
+    promotePrepared(context, prepared);
     return;
   }
-  await supersede(context, sha);
+  supersede(context, sha);
   const previous = readPrepared(paths);
   if (previous !== undefined) {
     recordAbandoned(paths, previous);
     unlinkSync(preparedFile(paths));
     fsyncDirectory(paths.deployDir);
-    retirePayloads(context);
   }
   if (!needed) {
     skipDeploy(context, sha, "every changed path matches deploy.skipPattern");

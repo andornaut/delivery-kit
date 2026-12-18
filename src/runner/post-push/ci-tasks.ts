@@ -1,4 +1,4 @@
-import { isCiDeployment, readPending } from "../../state/deployment-receipts.ts";
+import { readPending } from "../../state/deployment-receipts.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endDeliveryWork, updateDeliveryWork } from "../session.ts";
 import { unfinishedCi, watchCi } from "./ci.ts";
@@ -72,7 +72,7 @@ export class CiTasks {
     }
     try {
       const pending = readPending(context.paths);
-      if (!isCiDeployment(pending)) {
+      if (pending === undefined) {
         return;
       }
       this.#observation = observeHostedDeployment(context, pending.sha)

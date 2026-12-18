@@ -1,11 +1,15 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { spawnExec } from "../../lib/exec.ts";
 import { busPaths } from "../../state/paths.ts";
-import { receiptStem, type RequestRecord } from "../../state/request-receipts.ts";
+import {
+  parseRequestReceipt,
+  receiptStem,
+  type RequestRecord,
+} from "../../state/request-receipts.ts";
 import { makeApp, mergeFastForward, type TestApp } from "../../testing/app.ts";
 import {
   captureRequest,
@@ -137,37 +141,17 @@ describe("one-off requests", () => {
     });
   });
 
-  it("reads a Delivery Kit 14 receipt by its ID and rewrites it with the key fields", async () => {
-    const requests = store();
-    const head = mergeFastForward(requests.test, "feature");
-    const legacy = join(requests.paths.requestsDir, "old-1.json");
-    mkdirSync(requests.paths.requestsDir, { recursive: true });
-    writeFileSync(legacy, JSON.stringify({ head, id: "old-1", state: "pending" }));
-    expect(JSON.parse(await captureRequest(requests, "old-1"))).toEqual({
-      head,
-      key: "old-1",
-      state: "pending",
-    });
-    expect(await claimRequest(requests)).toBe("old-1");
-    await finishRequest(requests, "old-1", 1);
-    expect(JSON.parse(readFileSync(legacy, "utf8"))).toEqual({
-      completion: "delivery flow only; consult exact-commit CI and deployment state",
-      delivery_exit: 1,
-      head,
-      key: "old-1",
-      state: "finished",
-    });
-    expect(existsSync(requests.file("old-1"))).toBe(false);
-    const finished = { head, id: "old-2", state: "finished", departure_exit: 0 };
-    writeFileSync(join(requests.paths.requestsDir, "old-2.json"), JSON.stringify(finished));
-    expect(JSON.parse(await captureRequest(requests, "old-2"))).toMatchObject({
-      delivery_exit: 0,
-      key: "old-2",
-    });
-    const mixed = { ...finished, key: "old-2" };
-    writeFileSync(join(requests.paths.requestsDir, "old-2.json"), JSON.stringify(mixed));
-    await expect(captureRequest(requests, "old-2")).rejects.toThrow(
-      "invalid request receipt old-2",
-    );
+  it("rejects a receipt that is not named by its key's SHA-256 or has no key", () => {
+    const head = "a".repeat(40);
+    const named = { head, key: "old-1", state: "pending" };
+    expect(parseRequestReceipt(JSON.stringify(named), receiptStem("old-1"))).toEqual(named);
+    for (const [record, stem] of [
+      [named, "old-1"],
+      [{ head, id: "old-1", state: "pending" }, receiptStem("old-1")],
+    ] as const) {
+      expect(() => parseRequestReceipt(JSON.stringify(record), stem)).toThrow(
+        `invalid request receipt ${stem}`,
+      );
+    }
   });
 });

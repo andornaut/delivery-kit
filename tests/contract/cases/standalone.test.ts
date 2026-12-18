@@ -1,10 +1,8 @@
 // Apps of a Coordination Kit root: one root runner delivers each app at its configured minute with
-// its bus in <root>/.delivery-kit/apps/<id>/bus, writes nothing into the app checkout, uses a
-// Delivery Kit 14 bus moved there, and rejects APP on the runner commands and the removed path
-// options.
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+// its bus in <root>/.delivery-kit/apps/<id>/bus, writes nothing into the app checkout, and rejects
+// APP on the runner commands and the removed path options.
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { expect } from "vitest";
 
@@ -203,59 +201,6 @@ suite("apps", () => {
       expect(readFileSync(rootLog, "utf8")).toContain(`bus: ${ws.app}: stopped`);
     },
     CASE_TIMEOUT_MS,
-  );
-
-  contract(
-    "a Delivery Kit 14 bus moved to <root>/.delivery-kit/apps/<id>/bus is used",
-    async () => {
-      const ws = workspace({ deliveryState: null, app: "catalog" });
-      configure(ws, "42 * * * *");
-      // A Delivery Kit 14 workspace kept this app's bus in var/apps/<id>/bus.
-      const old = join(ws.coordinationRoot, "var", "apps", ws.app, "bus");
-      rmSync(ws.state, { force: true, recursive: true });
-      mkdirSync(join(old, "npm-cache"), { recursive: true });
-      const updatedAt = "2026-11-09T20:00:00.000Z";
-      const desired = { state: "enabled", reason: "dk14", requester: null, updatedAt, revision: 1 };
-      writeJson(join(old, "delivery-control.json"), {
-        schema: 1,
-        revision: 1,
-        desired,
-        observed: null,
-        activities: {},
-      });
-      const key = "manual-release:2026-12.17_a";
-      const head = ws.git("rev-parse", "main");
-      const receipt = `${createHash("sha256").update(key).digest("hex")}.json`;
-      writeJson(join(old, "requests", receipt), { head, key, state: "pending" });
-      const earlier = `${"e".repeat(64)}:${ws.app}`;
-      writeJson(join(old, "outbox", `${earlier}.json`), { type: "push" });
-      writeFileSync(join(old, "events.jsonl"), '{"type":"push"}\n');
-      mkdirSync(dirname(ws.state), { recursive: true });
-      renameSync(old, ws.state);
-      const before = ws.read("events.jsonl");
-
-      expect(await status(ws)).toMatchObject({ outbox_pending: 1, state: ws.state });
-      ws.holdClock(at(17));
-      const runner = startRunner(ws);
-      try {
-        await runner.until(
-          () =>
-            ws.readJson("requests", receipt).state === "finished" &&
-            ws.events().some((event) => event.type === "ci_success"),
-        );
-        await runner.until(() => earlier in ws.coordinationKitStore());
-        await drained(ws, runner);
-      } finally {
-        await runner.stop();
-      }
-      expect(ws.readJson("requests", receipt)).toMatchObject({ head, key, state: "finished" });
-      expect(ws.events().filter((event) => event.type === "attempt")).toMatchObject([
-        { appId: ws.app, key: `request-${key}` },
-      ]);
-      expectDelivery(ws, head, false);
-      expect(ws.read("events.jsonl")).toBe(before);
-      expect(ws.readJson("delivery-control.json").desired).toMatchObject({ reason: "dk14" });
-    },
   );
 
   contract("APP on the runner commands and the removed path options are usage errors", async () => {

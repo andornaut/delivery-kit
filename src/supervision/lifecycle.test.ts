@@ -204,24 +204,22 @@ describe("deployment receipt drain", () => {
   const sealed = JSON.stringify({ attempt: "gate", digest: "b".repeat(64), schema: 1, sha });
   const ci = JSON.stringify({ attempt: "gate", schema: 2, sha });
 
-  it("recognises missing receipts and the supported pending and prepared formats", () => {
+  it("recognises missing receipts and the hosted pending and prepared format", () => {
     const { paths } = target();
     expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: false });
     mkdirSync(paths.deployDir);
-    writeFileSync(preparedFile(paths), sealed);
+    writeFileSync(preparedFile(paths), ci);
     expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: false });
-    for (const pending of [sealed, ci, `${sha}\n/gated/worktree\n`]) {
-      writeFileSync(preparedFile(paths), ci);
-      writeFileSync(paths.deployPending, pending);
-      expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: true });
-    }
+    writeFileSync(paths.deployPending, ci);
+    expect(deploymentReceipts(paths)).toEqual({ blockers: [], pending: true });
   });
 
   it.each([
     ["pending", "invalid", ""],
-    ["pending", "invalid", `${sha}\n/gated/worktree\nunexpected\n`],
+    ["pending", "invalid", `${sha}\n/gated/worktree\n`],
+    ["pending", "invalid", sealed],
     ["pending", "unreadable", null],
-    ["prepared", "invalid", `${sha}\n/gated/worktree\n`],
+    ["prepared", "invalid", sealed],
     ["prepared", "invalid", '{"schema":2'],
     ["prepared", "unreadable", null],
   ] as const)(

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -12,14 +12,7 @@ import { ciStatusFile } from "../../state/paths.ts";
 import { lockHeld } from "../../status/locks.ts";
 import { gitSync, makeApp, ok, recordingEvents, testContext } from "../../testing/app.ts";
 import { withDeliveryRunner } from "../session.ts";
-import {
-  deployAfterCi,
-  deployNeeded,
-  retryDeploy,
-  retryPendingDelivery,
-  sharesAttempt,
-  stageDeploy,
-} from "./deploy.ts";
+import { deployAfterCi, deployNeeded, retryDeploy, sharesAttempt, stageDeploy } from "./deploy.ts";
 
 const failed: ExecResult = { status: 1, stderr: "temporarily unavailable", stdout: "" };
 /** GitHub has not reported a delivery run for the SHA yet. */
@@ -181,71 +174,6 @@ describe("stageDeploy", () => {
   });
 });
 
-describe("legacy local upload records", () => {
-  const legacy = (sha: string, work: string) => ({
-    sealed: JSON.stringify({ attempt: "first", digest: "a".repeat(64), schema: 1, sha }),
-    worktree: `${sha}\n${work}`,
-  });
-
-  it.each(["sealed", "worktree"] as const)(
-    "refuses a %s pending record, retains it and its inputs, and spawns no upload",
-    async (form) => {
-      const { context, events, observations, pending, spawned } = setup();
-      const work = join(context.paths.dir, `gate-${pending.sha}`);
-      gitSync(context.app.repo, "worktree", "add", "-q", "--detach", work, pending.sha);
-      const payload = join(context.paths.deployDir, "payloads", "a".repeat(64));
-      mkdirSync(payload, { recursive: true });
-      writeLines(context.paths.deployPending, legacy(pending.sha, work)[form]);
-      // The refusal does not wait for CI.
-      writeLines(ciStatusFile(context.paths, pending.sha), "failure");
-      const before = readPending(context.paths);
-
-      await expect(retryDeploy(context)).resolves.toBe(false);
-      await expect(deployAfterCi(context, pending.sha)).resolves.toBe(false);
-      expect(readPending(context.paths)).toEqual(before);
-      expect(existsSync(work)).toBe(true);
-      expect(existsSync(payload)).toBe(true);
-      expect(observations).toEqual([]);
-      expect(spawned).toEqual([]);
-      const refusal = [
-        "deploy_failure",
-        `${pending.sha}:legacy`,
-        expect.stringMatching(
-          new RegExp(
-            `^Deployment of ${pending.sha} refused: .*deploy-pending is a legacy local upload ` +
-              "record, .* Clear it before upgrading the runner",
-            "u",
-          ),
-        ),
-        pending.sha,
-      ];
-      expect(events.list).toEqual([refusal, refusal]);
-      expect(context.lines).toContainEqual(expect.stringContaining("Clear it before upgrading"));
-    },
-  );
-
-  it("refuses to recover a sealed prepared record and leaves it in place", async () => {
-    const { context, events, observations, pending, spawned } = setup();
-    mkdirSync(context.paths.deployDir, { recursive: true });
-    const prepared = join(context.paths.deployDir, "prepared.json");
-    writeLines(prepared, legacy(pending.sha, "/unused").sealed);
-
-    await retryPendingDelivery(context);
-    expect(readFileSync(prepared, "utf8")).toBe(`${legacy(pending.sha, "/unused").sealed}\n`);
-    expect(readPending(context.paths)).toBeUndefined();
-    expect(observations).toEqual([]);
-    expect(spawned).toEqual([]);
-    expect(events.list).toEqual([
-      [
-        "deploy_failure",
-        `${pending.sha}:legacy`,
-        expect.stringContaining(`${prepared} is a legacy local upload record`),
-        pending.sha,
-      ],
-    ]);
-  });
-});
-
 describe("deployNeeded", () => {
   it("needs a deployment unless every changed path matches the skip pattern", () => {
     expect(deployNeeded("^docs/", ["docs/a.md", "docs/b.md"])).toBe(false);
@@ -261,7 +189,7 @@ describe("deployNeeded", () => {
 });
 
 describe("sharesAttempt", () => {
-  const pending = { sha: "a".repeat(40), work: "/work/a" };
+  const pending = { attempt: "a", schema: 2, sha: "a".repeat(40) } as const;
   const attempt = { pending, result: Promise.resolve(true) };
 
   it("shares an attempt at the same pending deployment that finished while it waited", () => {
@@ -272,7 +200,7 @@ describe("sharesAttempt", () => {
   it("starts its own attempt otherwise", () => {
     expect(sharesAttempt(undefined, undefined, pending)).toBe(false);
     expect(sharesAttempt(attempt, attempt, pending)).toBe(false);
-    expect(sharesAttempt(attempt, undefined, { ...pending, work: "/work/b" })).toBe(false);
+    expect(sharesAttempt(attempt, undefined, { ...pending, attempt: "b" })).toBe(false);
     expect(sharesAttempt(attempt, undefined, { ...pending, sha: "b".repeat(40) })).toBe(false);
   });
 });

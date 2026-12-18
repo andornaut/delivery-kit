@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -104,7 +104,6 @@ describe("runRunner", () => {
     expect(readTrimmed(context.paths.runnerLock)).toBe(
       JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token,
     );
-    expect(existsSync(context.paths.legacyIdentity)).toBe(false);
     expect(readFileSync(context.paths.activeDeparture, "utf8")).toBe("");
     expect(events.opens).toBe(1);
     const token = JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token as string;

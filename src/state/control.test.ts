@@ -116,21 +116,14 @@ describe("persistent delivery control", () => {
     expect(readDeliveryControl({ dir: context.dir })).toEqual(initial);
   });
 
-  it("reads a Delivery Kit 14 requester and replaces it with null on the next write", () => {
+  it("rejects a desired record whose requester is not null", () => {
     const context = store();
     const path = join(context.dir, "delivery-control.json");
-    const desired = {
-      reason: "adopt",
-      requester: "game-coordinator",
-      revision: 1,
-      state: "paused",
-    };
+    const desired = { reason: "adopt", requester: null, revision: 1, state: "paused" };
     const record = { activities: {}, desired: { ...desired, updatedAt: TIME }, observed: null };
     writeFileSync(path, JSON.stringify({ ...record, revision: 1, schema: 1 }));
-    expect(readDeliveryControl(context).desired.requester).toBe("game-coordinator");
-    const resumed = setDesiredDelivery(context, { state: "enabled", reason: "resumed" });
-    expect(resumed.desired).toMatchObject({ requester: null, revision: 2, state: "enabled" });
-    for (const requester of [" ", true, undefined]) {
+    expect(readDeliveryControl(context).desired.requester).toBeNull();
+    for (const requester of ["game-coordinator", " ", true, undefined]) {
       const invalid = { ...record.desired, requester };
       writeFileSync(path, JSON.stringify({ ...record, desired: invalid, revision: 1, schema: 1 }));
       expect(() => readDeliveryControl(context), String(requester)).toThrow(ControlInvalid);

@@ -2,11 +2,11 @@
 // `--notify` recipients with `--default-role` on each bare `APP` and per-recipient keys, retries
 // without duplicates, resumption of pending messages, parking of a refused recipient's message, a
 // stop that never waits for a send, options that `start` passes to the detached runner, no
-// session environment in the child, refusal of an unmigrated 6.0 outbox, and refusal to run or
-// report without a usable Coordination Kit or a resolvable app. The fake Coordination Kit CLI sits
+// session environment in the child, and refusal to run or report without a usable Coordination
+// Kit or a resolvable app. The fake Coordination Kit CLI sits
 // at the coordination root's node_modules path.
 import { createHash } from "node:crypto";
-import { readFileSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
@@ -382,32 +382,4 @@ suite("messages", () => {
       expect(ws.list("outbox")).toEqual([]);
     },
   );
-
-  contract("both startup paths refuse an unmigrated outbox before writing bus state", async () => {
-    const ws = workspace();
-    idle(ws);
-    const outbox = '{"kind":"attempt","key":"old","message":"pending","sent":false}\n';
-    ws.write("events/pending.json", outbox);
-    const sha = "c".repeat(40);
-    const deploy = `${sha}\n${ws.path(`gate-${sha}`)}\n`;
-    ws.write("deploy-pending", deploy);
-    const before = ws.list();
-
-    const run = await execute(impl.run(ws));
-    const start = await cli(ws, ["start"]);
-    expect(run).toMatchObject({ code: EXIT_REFUSED, stdout: "" });
-    expect(run.stderr).toContain(`no delivery app is running: ${ws.app}: `);
-    // The detached root runner stops the same way; start names its output.
-    expect(start).toMatchObject({ code: EXIT_INVALID, stdout: "" });
-    expect(start.stderr).toContain("the runner exited during startup");
-    const output = readFileSync(join(ws.rootState, "runner.out"), "utf8");
-    for (const text of [run.stderr, output]) {
-      expect(text).toContain(ws.path("events"));
-      expect(text).toContain("Delivery Kit 6.1.2 with Coordination Kit >=2.0.1 <3.0.0");
-    }
-    expect(ws.list()).toEqual(before);
-    expect(ws.list("events")).toEqual(["pending.json"]);
-    expect(ws.read("events/pending.json")).toBe(outbox);
-    expect(ws.read("deploy-pending")).toBe(deploy);
-  });
 });

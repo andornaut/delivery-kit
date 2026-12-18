@@ -24,12 +24,10 @@ function deploymentState(paths: BusPaths, pushed: string, lastDeployed: string |
     return "skipped";
   }
   // Promotion renames the prepared receipt to pending.
-  const prepared = inspectDeploymentReceipt(preparedFile(paths), "prepared");
-  const pending = inspectDeploymentReceipt(paths.deployPending, "pending");
+  const prepared = inspectDeploymentReceipt(preparedFile(paths));
+  const pending = inspectDeploymentReceipt(paths.deployPending);
   if (pending.state === "valid" && pending.receipt.sha === pushed) {
-    return "remote" in pending.receipt && pending.receipt.remote?.state === "failure"
-      ? "failure"
-      : "pending";
+    return pending.receipt.remote?.state === "failure" ? "failure" : "pending";
   }
   if (prepared.state === "valid" && prepared.receipt.sha === pushed) {
     return "pending";

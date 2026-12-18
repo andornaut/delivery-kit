@@ -9,7 +9,7 @@ import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/co
 import { deploymentReceipts } from "../state/deployment-receipts.ts";
 import { readIdentity, recordedNotify } from "../state/identity.ts";
 import { parkedCount, pendingCount } from "../state/outbox.ts";
-import { type BusPaths, ciStatusFile, legacyOutboxIssue } from "../state/paths.ts";
+import { type BusPaths, ciStatusFile } from "../state/paths.ts";
 import { parseRequestReceipt } from "../state/request-receipts.ts";
 import { lockHeld } from "./locks.ts";
 import { type ProvenanceReport, provenanceReport } from "./provenance.ts";
@@ -281,10 +281,6 @@ export function statusReport(paths: BusPaths): StatusReport {
     if (value === "pending" || value === "started" || value === "unreadable") {
       blockers.push(`request_${value}:${label}`);
     }
-  }
-  const legacy = legacyOutboxIssue(paths);
-  if (legacy !== undefined) {
-    blockers.push(legacy.blocker);
   }
   const gateFailed = jsonFiles(paths.gateFailedDir, "");
   if (gateFailed === null) {

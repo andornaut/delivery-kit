@@ -2,7 +2,7 @@
 // runner writes it, while it holds runner.lock, and binds its token into runner.lock so a reader
 // can attest it.
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, existsSync, fsyncSync, openSync, rmSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fsyncSync, openSync, writeSync } from "node:fs";
 
 import { writeDurable } from "../lib/durable.ts";
 import { fileSha256, readText } from "../lib/files.ts";
@@ -55,9 +55,6 @@ export function recordIdentity(paths: BusPaths, input: IdentityInput): Record<st
     '"__STARTED_NS__"',
     String(started),
   );
-  // CLEANUP (added 2026-12-17): remove once every root runs Delivery Kit 16. A stale 15.x
-  // identity must not stand in for this record.
-  rmSync(paths.legacyIdentity, { force: true });
   writeDurable(paths.runnerJson, `${text}\n`, { mode: 0o644 });
   // O_TRUNC keeps the lock inode, so the holder's lock stays valid while the token changes.
   const fd = openSync(paths.runnerLock, constants.O_WRONLY | constants.O_TRUNC);
@@ -96,13 +93,7 @@ function parse(text: string | undefined): unknown {
  * when it exists but cannot be read or is not a JSON object.
  */
 export function readIdentity(paths: BusPaths): Record<string, unknown> | "unreadable" | null {
-  const record = readRecord(paths.runnerJson);
-  // CLEANUP (added 2026-12-17): remove once every root runs Delivery Kit 16. A 15.x runner wrote
-  // its identity to runner.identity.json and a runner.json without a token.
-  if (record !== null && record !== "unreadable" && !("token" in record)) {
-    return existsSync(paths.legacyIdentity) ? readRecord(paths.legacyIdentity) : record;
-  }
-  return record;
+  return readRecord(paths.runnerJson);
 }
 
 /** The `--notify` addresses a runner record lists, or null when it lists none. */

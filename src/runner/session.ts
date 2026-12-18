@@ -13,7 +13,7 @@ import {
   setObservedDelivery,
   updateDeliveryActivity,
 } from "../state/control.ts";
-import type { PendingDeploy } from "../state/deployment-receipts.ts";
+import type { CiDeploy } from "../state/deployment-receipts.ts";
 import type { BusContext } from "./context.ts";
 
 interface DeliverySession {
@@ -167,7 +167,7 @@ export function settleDeliveryRunner(
 
 /** A deployment attempt of one pending deployment, and its outcome. */
 export interface DeploymentAttempt {
-  readonly pending: PendingDeploy;
+  readonly pending: CiDeploy;
   readonly result: Promise<boolean>;
 }
 

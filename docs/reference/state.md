@@ -20,8 +20,7 @@ The app bus holds:
 
 - `runner.lock`, `loop.lock` and `departure.lock`, plus the [runner record](runner.md#runner-record)
   `runner.json`. The app runner runs in the root runner's process, so it names the root runner's
-  PID. A runner deletes a 15.x `runner.identity.json` when it writes `runner.json`; until then,
-  `status` and `stop` read a 15.x runner's identity from it.
+  PID.
 - `active-departure`: the running delivery's start epoch, empty when none.
 - `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`.
 - `ci/` (`<sha>.status` and `<sha>.json` per watched commit), `deploy/` and `deploy-pending`.
@@ -43,10 +42,7 @@ The app bus holds:
 For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and attempt.
 The runner records the observed hosted deployment by workflow run, attempt and job. Terminal
 `deploy/<sha>.completed`, `deploy/<sha>.superseded` and `deploy/<sha>.abandoned` (a prepared
-record replaced before its push) records keep the binding and outcome. A legacy local upload
-record can refer to its original gate worktree or to `deploy/payloads/<sha256>/`. The runner
-refuses to deploy it and preserves those inputs until the operator clears the record or a gated
-push supersedes it.
+record replaced before its push) records keep the binding and outcome.
 
 Each new gate log attempt is a directory `gate-logs/gate-<short-sha>/attempt.<id>/` holding
 `commit.sha` and one `<n>.log` per gate command, with a sibling `attempt.<id>.json` receipt.
@@ -61,14 +57,6 @@ Durable record replacement uses a temporary file, file fsync, rename and directo
 messages use the same procedure, and their removal syncs the directory. Locks use
 `flock(1)`.
 
-## Earlier event files
-
-Delivery Kit 15 and later neither write nor read `events.jsonl`, `events.cursor`,
-`events.quarantine.jsonl`, rotated `events.<epoch>.jsonl` files or `events.imported-<epoch>/`
-archives; an upgraded bus keeps them untouched. An unmigrated `bus/events` outbox directory keeps
-its app runner from starting and remains in place. Use the
-[6.1.2 migration bridge](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/upgrading.md#upgrading-to-80) to import and drain it.
-
 ## Desired and observed delivery control
 
 `bus/delivery-control.json` is the single persistent control record. Writers hold
@@ -82,9 +70,7 @@ its app runner from starting and remains in place. Use the
 | `activities`         | Activity IDs mapped to `state` (`checking`, `deploying` or `failed`), `sha` and `updatedAt`.  |
 | `lastFailure`        | Optional failed observation for the current runner token, or null.                            |
 
-Delivery Kit 15 and later write `requester` as null. A record that Delivery Kit 14 wrote with a
-requester role still reads, and its requester shows in `status` until the next `pause` or
-`resume` replaces the desired record. Delivery Kit 14 rejects a record with a null requester.
+`requester` is always null; a record with any other value is invalid.
 
 The runner claims observations only after acquiring its singleton locks. Observation writes
 must match its token; an earlier runner cannot overwrite the current runner's observations.
@@ -144,11 +130,7 @@ one JSON line with `key`, `head` (the captured full SHA) and `state` (`pending`,
 receipt `started` when its delivery begins and `finished` when that delivery ends. A shutdown or
 crash leaves it `started`, and the next runner start marks it `interrupted`; it is never resumed.
 
-A Delivery Kit 14 receipt named `<id>.json` with `id` and `departure_exit` fields still reads as
-the receipt for the key equal to its ID, and `deliver`, the runner and `status` report it with
-`key` and `delivery_exit`. The runner's next write of such a receipt keeps its file name and
-stores the Delivery Kit 15 fields. A receipt that mixes both sets of fields, or whose name
-matches neither its key's SHA-256 nor its key, is invalid.
+A receipt whose name is not its key's SHA-256 is invalid.
 
 ## Repository writes
 

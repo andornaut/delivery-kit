@@ -159,10 +159,9 @@ suite("status", () => {
       );
       ws.write(`ci/${"b".repeat(40)}.status`, "running\n");
       ws.write("last-push.sha", "d".repeat(40) + "\n");
-      // A Delivery Kit 14 receipt is named by its ID; a Delivery Kit 15 one by its key's SHA-256.
       ws.write(
-        "requests/one.json",
-        JSON.stringify({ head: "a".repeat(40), id: "one", state: "started" }),
+        `requests/${createHash("sha256").update("one").digest("hex")}.json`,
+        JSON.stringify({ head: "a".repeat(40), key: "one", state: "started" }),
       );
       const key = "two:release.b";
       ws.write(

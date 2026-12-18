@@ -10,8 +10,8 @@ against the exact local HEAD of the delivered branch. The app runner executes de
 - **App set:** the root runner reads `role list` once, at startup. Apps added to or removed from
   it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
   there is no live reload.
-- **Isolation:** an app whose configuration fails to load, whose app locks are held or whose
-  legacy outbox check fails is logged in the root `runner.log` as `bus: APP: not started: ...` or
+- **Isolation:** an app whose configuration fails to load or whose app locks are held is logged
+  in the root `runner.log` as `bus: APP: not started: ...` or
   `bus: APP: runner stopped: ...`, while the other apps keep running. `status` lists a
   configuration problem in that app's `problems`.
   Once no app runner is left, the root runner stops too ([Commands](commands.md)).
@@ -88,7 +88,7 @@ in `src/state/events.ts`.
 - **Fields:** `schema`, `id`, `appId`, `kind`, `type`, `key`, `at`, `sha`, `status`,
   `detail` and `work`. The event ID is the SHA-256 hex digest of `${appId}\n${type}\n${key}`.
   `sha` is the key when the key is a commit SHA. The runner sets it explicitly for
-  `attempt-captured` and for `deploy_failure` keys that add a run or `:legacy` suffix. `at` is
+  `attempt-captured` and for `deploy_failure` keys that add a run suffix. `at` is
   UTC to the second. `detail` carries the operator-facing text; one that does not fit is cut at
   a character boundary and ends in `[truncated]`.
 - **Deduplication:** the runner records each (type, key) at most once while it runs. Across
@@ -139,9 +139,6 @@ SHA as failed. `blocked-departure` is an unexpected error that
 ended one delivery; the next delivery tries again. `deploy_disabled` reports a push under
 `deploy.mode` `none`. A null status is progress or a notice, not an outcome. A scheduled minute
 sends no event of its own; read the delivery state with `status`.
-
-Event files from earlier releases, and an unmigrated `bus/events` outbox that keeps an app from
-starting, are described in [State](state.md#earlier-event-files).
 
 ## Supervision
 
@@ -303,9 +300,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   the exact repository, main SHA, run, attempt and job. It keeps watching the pending receipt.
   A successful GitHub retry can complete the receipt on the next observation once local CI
   records success. Missing or ambiguous observations stay pending. The runner never uploads
-  locally. It refuses a legacy local upload record, in gate worktree or sealed payload form, with
-  `deploy_failure` and keeps it and its inputs until the operator clears it or a gated push
-  supersedes it.
+  locally.
 - **`deliver`:** a user-authorized one-off delivery of the delivered branch's current local HEAD
   with the same rules and receipts, including the 15-minute load wait, which starts when the
   request starts. A HEAD that is the last pushed SHA or failed its gate is refused. At delivery,

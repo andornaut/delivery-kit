@@ -1,7 +1,7 @@
 // Durable user-authorized one-off delivery request receipts. A request delivers the local main
 // HEAD it captured, under the same rules as a scheduled delivery; it never admits queue entries.
 // Mutations hold requests/requests.lock.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { fsyncDirectory, writeDurable } from "../../lib/durable.ts";
@@ -11,7 +11,6 @@ import { dumpsJson } from "../../lib/json.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
 import type { BusPaths } from "../../state/paths.ts";
 import {
-  legacyReceiptStem,
   parseRequestReceipt,
   receiptStem,
   REQUEST_KEY_PATTERN,
@@ -44,22 +43,12 @@ export function requestStore(context: BusContext): RequestStore {
   };
 }
 
-/**
- * The receipt path for a key: the Delivery Kit 14 `<id>.json` when one exists for it, otherwise
- * the `<sha256 of key>.json` that Delivery Kit 15 writes.
- */
+/** The receipt path for a key: `<sha256 of key>.json`. */
 function recordPath(store: RequestStore, key: string): string {
   if (!REQUEST_KEY_PATTERN.test(key)) {
     throw new RequestError(
       "request key must be 1 to 256 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'",
     );
-  }
-  const legacy = legacyReceiptStem(key);
-  if (legacy !== undefined) {
-    const path = join(store.paths.requestsDir, `${legacy}.json`);
-    if (existsSync(path)) {
-      return path;
-    }
   }
   return join(store.paths.requestsDir, `${receiptStem(key)}.json`);
 }

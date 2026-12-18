@@ -9,7 +9,7 @@ import { ensureDir, readText } from "../lib/files.ts";
 import { holdLock, LockBusy, type LockHandle } from "../lib/lock.ts";
 import { errorMessage } from "../lib/values.ts";
 import { readIdentity, recordIdentity } from "../state/identity.ts";
-import { type BusPaths, legacyOutboxIssue } from "../state/paths.ts";
+import type { BusPaths } from "../state/paths.ts";
 import { loadedIdentity, type PinIdentity, toolRootOf } from "../state/pin.ts";
 import type { BusContext } from "./context.ts";
 import { departureLoop } from "./departure/loop.ts";
@@ -76,10 +76,6 @@ export async function runRunner(
   const signal = AbortSignal.any([options.signal, stop.signal]);
   const tasks = new CiTasks(signal);
   const context: BusContext = makeContext((sha) => tasks.start(context, sha), signal);
-  const legacy = legacyOutboxIssue(context.paths);
-  if (legacy !== undefined) {
-    throw new RunnerRefused(legacy.detail);
-  }
   const cliPath = options.cliPath ?? realpathSync(process.argv[1] ?? "");
   const toolRoot = toolRootOf(cliPath);
   const loaded = loadedIdentity(VERSION, cliPath);

@@ -81,7 +81,7 @@ syntax hint.
   a problem of that app, and `pause` and `resume` do not load it.
 - **Runner:** `run` and `start` exit 3 when a root runner holds the root's locks. `run` exits 130
   on `SIGINT` and 143 on `SIGTERM`. When no app runner is left (none could start, or every one
-  stopped with an error) it exits 3 if every app was refused (held app locks or an unmigrated legacy outbox) and 1
+  stopped with an error) it exits 3 if every app was refused (held app locks) and 1
   otherwise, naming each app's cause.
 
 The main help groups app operations, runner supervision and foreground execution. Use
@@ -141,8 +141,8 @@ in the caller's own records.
   accepts 1 to 9999999 seconds in decimal without leading zeros. See
   [Supervision](runner.md#supervision).
 - `run [--notify ADDR]...`: holds the root locks, then starts one app runner per delivery app.
-  An app whose configuration fails to load, whose locks are held or whose legacy outbox check
-  fails is logged and left untouched while the other apps run.
+  An app whose configuration fails to load or whose locks are held is logged and left untouched
+  while the other apps run.
 - `start [--notify ADDR]...`: starts nothing and exits 3 while either root lock is held, or 1
   while a deployment receipt of any app is unreadable or invalid or while `check` with no `APP`
   reports a problem, which it prints on stderr. Spawns the running Delivery Kit CLI as
@@ -201,7 +201,6 @@ and missing deployment receipts are allowed.
 | `deploy_KIND_STATE: PATH (REASON)`                                           | `deploy/prepared.json` (`prepared`) or `deploy-pending` (`pending`) is `unreadable` or `invalid`. Also in `deployment_receipt_blockers`. |
 | `identity_unreadable`                                                        | `runner.json` cannot be read; `identity_status` is `unreadable`.                                                                         |
 | `ci_dir_unreadable`, `requests_dir_unreadable`, `gate_failed_dir_unreadable` | The `ci/`, `requests/` or `gate-failed/` directory cannot be read. An unreadable directory never counts as empty.                        |
-| `events_legacy_outbox`, `events_legacy_outbox_unreadable`                    | An unmigrated legacy `bus/events` outbox, which keeps the app runner from starting, or one that cannot be checked.                       |
 
 ## Coordination Kit commands
 

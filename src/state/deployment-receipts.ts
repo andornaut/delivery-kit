@@ -2,19 +2,12 @@ import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync } f
 import { join } from "node:path";
 
 import { errnoCode, readText } from "../lib/files.ts";
-import { DIGEST, isRecord, positiveInteger, SHA_PATTERN } from "../lib/values.ts";
+import { isRecord, positiveInteger, SHA_PATTERN } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
 
 export interface GatedWorktree {
   readonly sha: string;
   readonly work: string;
-}
-
-export interface SealedDeploy {
-  readonly schema: 1;
-  readonly sha: string;
-  readonly digest: string;
-  readonly attempt: string;
 }
 
 export interface RemoteDeploymentReceipt {
@@ -30,9 +23,6 @@ export interface CiDeploy {
   readonly attempt: string;
   readonly remote?: RemoteDeploymentReceipt;
 }
-
-export type PreparedDeploy = SealedDeploy | CiDeploy;
-export type PendingDeploy = GatedWorktree | PreparedDeploy;
 
 export function preparedFile(paths: BusPaths): string {
   return join(paths.deployDir, "prepared.json");
@@ -56,91 +46,61 @@ function parseRemote(value: unknown): RemoteDeploymentReceipt {
   return { attempt, jobId, runId, state };
 }
 
-export function parsePrepared(text: string): PreparedDeploy {
+/** Parse a prepared or pending deployment record. */
+export function parseDeploy(text: string): CiDeploy {
   const value: unknown = JSON.parse(text);
   if (!isRecord(value)) {
     throw new Error("invalid deployment record");
   }
-  const { attempt, digest, remote, schema, sha } = value;
+  const { attempt, remote, schema, sha } = value;
   if (
     typeof sha !== "string" ||
     !SHA_PATTERN.test(sha) ||
     typeof attempt !== "string" ||
-    attempt.length === 0
+    attempt.length === 0 ||
+    schema !== 2 ||
+    Object.keys(value).length !== (remote === undefined ? 3 : 4)
   ) {
     throw new Error("invalid deployment record");
   }
-  if (
-    schema === 1 &&
-    typeof digest === "string" &&
-    DIGEST.test(digest) &&
-    Object.keys(value).length === 4
-  ) {
-    return { attempt, digest, schema, sha };
-  }
-  if (schema === 2 && Object.keys(value).length === (remote === undefined ? 3 : 4)) {
-    return {
-      attempt,
-      ...(remote === undefined ? {} : { remote: parseRemote(remote) }),
-      schema,
-      sha,
-    };
-  }
-  throw new Error("invalid deployment record");
-}
-
-export function parsePending(text: string, strict = false): PendingDeploy {
-  if (text.startsWith("{")) {
-    return parsePrepared(text);
-  }
-  const [sha = "", work = "", extra] = text.split("\n");
-  if (
-    !SHA_PATTERN.test(sha) ||
-    !work.startsWith("/") ||
-    (strict && (extra !== undefined || work.includes("\0")))
-  ) {
-    throw new Error("invalid legacy pending deployment record");
-  }
-  return { sha, work };
+  return {
+    attempt,
+    ...(remote === undefined ? {} : { remote: parseRemote(remote) }),
+    schema,
+    sha,
+  };
 }
 
 /** The prepared deployment record; undefined when absent, and throws when unreadable. */
-export function readPrepared(paths: BusPaths): PreparedDeploy | undefined {
+export function readPrepared(paths: BusPaths): CiDeploy | undefined {
   const file = preparedFile(paths);
   const text = readText(file);
   if (text === undefined && existsSync(file)) {
     throw new Error("unreadable prepared deployment record");
   }
-  return text === undefined ? undefined : parsePrepared(text);
+  return text === undefined ? undefined : parseDeploy(text);
 }
 
 /** The pending deployment record; undefined when absent or empty. */
-export function readPending(paths: BusPaths): PendingDeploy | undefined {
+export function readPending(paths: BusPaths): CiDeploy | undefined {
   const text = readText(paths.deployPending)?.trimEnd();
   if (text === undefined || text === "") {
     return undefined;
   }
-  return parsePending(text);
+  return parseDeploy(text);
 }
 
 export function deployPendingExists(paths: BusPaths): boolean {
   return (readText(paths.deployPending)?.trim() ?? "") !== "";
 }
 
-export function isCiDeployment(pending: PendingDeploy | undefined): pending is CiDeploy {
-  return pending !== undefined && "schema" in pending && pending.schema === 2;
-}
-
 type ReceiptInspection =
   | { readonly state: "absent" }
-  | { readonly state: "valid"; readonly receipt: PendingDeploy }
+  | { readonly state: "valid"; readonly receipt: CiDeploy }
   | { readonly state: "invalid" | "unreadable"; readonly reason: string };
 
 /** Read-only inspection for supervision. Active runner readers retain their recovery semantics. */
-export function inspectDeploymentReceipt(
-  file: string,
-  kind: "pending" | "prepared",
-): ReceiptInspection {
+export function inspectDeploymentReceipt(file: string): ReceiptInspection {
   let text: Buffer;
   try {
     // Open the exact entry without following links or blocking on a FIFO.
@@ -161,9 +121,7 @@ export function inspectDeploymentReceipt(
   }
   try {
     const decoded = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(text);
-    const receipt =
-      kind === "prepared" ? parsePrepared(decoded) : parsePending(decoded.trimEnd(), true);
-    return { receipt, state: "valid" };
+    return { receipt: parseDeploy(decoded), state: "valid" };
   } catch {
     return { reason: "expected a supported deployment receipt", state: "invalid" };
   }
@@ -180,7 +138,7 @@ export function deploymentReceipts(paths: BusPaths): {
     ["prepared", preparedFile(paths)],
     ["pending", paths.deployPending],
   ] as const) {
-    const receipt = inspectDeploymentReceipt(file, kind);
+    const receipt = inspectDeploymentReceipt(file);
     if (receipt.state === "invalid" || receipt.state === "unreadable") {
       blockers.push(`deploy_${kind}_${receipt.state}: ${file} (${receipt.reason})`);
     } else if (kind === "pending") {
