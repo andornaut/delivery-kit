@@ -65,7 +65,7 @@ describe("spawnExec process groups", () => {
         processGroup: true,
         timeoutMs: 2_000,
       });
-      expect(result).toMatchObject({ signal: "SIGKILL", status: null });
+      expect(result).toMatchObject({ signal: "SIGKILL", status: null, timedOut: true });
       expect(result.stderr).toMatch(/timed out|timeout/i);
       expect(result.stdout).toContain("transport ready");
       expect(result.stdout).not.toContain("transport survived");
@@ -92,12 +92,24 @@ describe("spawnExec process groups", () => {
       }
       const result = await pending;
       expect(result).toMatchObject({ signal: "SIGTERM", status: null });
+      expect(result.timedOut).toBeUndefined();
       expect(result.stderr).not.toMatch(/timed out|timeout/i);
       expect(result.stdout).not.toContain("transport survived");
       await vi.waitFor(() => expect(transportStopped(pidFile)).toBe(true), { timeout: 1_000 });
       expect(() => assertNotInterrupted("git ls-remote", result)).toThrow(Interrupted);
     });
   }, 10_000);
+
+  it("reports a SIGKILL from outside before the timeout as not timed out", async () => {
+    const result = await spawnExec({
+      args: ["-c", "kill -KILL $$"],
+      command: "sh",
+      processGroup: true,
+      timeoutMs: 10_000,
+    });
+    expect(result).toMatchObject({ signal: "SIGKILL", status: null });
+    expect(result.timedOut).toBeUndefined();
+  });
 });
 
 describe("spawnExec allowed children", () => {

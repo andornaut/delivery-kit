@@ -305,13 +305,17 @@ function inventory(
     .filter(Boolean)
     .map((line): SourceIdentityEntry => {
       const match = /^(040000|100644|100755|120000) (tree|blob) ([a-f0-9]{40})\t(.+)$/u.exec(line);
-      requireIdentity(match !== null, "unsupported tracked mode or gitlink");
+      requireIdentity(
+        match !== null,
+        // Quoted: the path is not yet validated and may hold control characters.
+        `unsupported tracked mode or gitlink: ${JSON.stringify(line.slice(line.indexOf("\t") + 1))}`,
+      );
       const mode = match[1]!;
       const type = match[2] as "tree" | "blob";
       const oid = match[3]!;
       const path = match[4]!;
       safePath(path);
-      requireIdentity(mode !== "120000", "symbolic links unsupported");
+      requireIdentity(mode !== "120000", `symbolic links unsupported: ${JSON.stringify(path)}`);
       requireIdentity((mode === "040000") === (type === "tree"), "invalid tree mode");
       return { mode, oid, path, type };
     });

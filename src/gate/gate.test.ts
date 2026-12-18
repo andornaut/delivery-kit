@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -109,10 +117,24 @@ describe("runGate", () => {
       status: null,
       stderr: "\nsh timed out after 14400000 ms",
       stdout: "",
+      timedOut: true,
     }));
     expect(await runGate(context, noVerification, input)).toMatchObject({
       failure: "step",
       reason: "step 1 (make test) timed out after 4 hours",
+    });
+  });
+
+  it("reports a step killed by another SIGKILL, such as out of memory, as the signal", async () => {
+    const { context, input } = setup(["make test"], () => ({
+      signal: "SIGKILL",
+      status: null,
+      stderr: "",
+      stdout: "",
+    }));
+    expect(await runGate(context, noVerification, input)).toMatchObject({
+      failure: "step",
+      reason: "step 1 (make test) ended by SIGKILL",
     });
   });
 
@@ -170,7 +192,41 @@ describe("runGate", () => {
     expect(await runGate(context, noVerification, input)).toEqual({
       failure: "infrastructure",
       ok: false,
-      reason: "gate source contains a path outside the approved tracked inventory",
+      reason: 'gate source contains a path outside the approved tracked inventory: "node_modules"',
+    });
+    expect(steps(exec)).toEqual([]);
+  });
+
+  it("names a tracked symbolic link that admission refuses", async () => {
+    const test = makeApp();
+    symlinkSync("README.md", join(test.repo, "link"));
+    gitSync(test.repo, "add", "link");
+    gitSync(test.repo, "commit", "-q", "-m", "link");
+    const head = gitSync(test.repo, "rev-parse", "HEAD");
+    const work = join(test.base, "gate-link");
+    gitSync(test.repo, "worktree", "add", "-q", "--detach", work, head);
+    const exec = fakeExec(hostGate());
+    const outcome = await runGate(testContext(test, { exec }), noVerification, {
+      logs: mkdtempSync(join(tmpdir(), "logs-")),
+      sha: head,
+      work,
+    });
+    expect(outcome).toEqual({
+      failure: "infrastructure",
+      ok: false,
+      reason: 'gate source contains an unsupported filesystem entry: "link"',
+    });
+    expect(steps(exec)).toEqual([]);
+  });
+
+  it("names a tracked path missing from the worktree", async () => {
+    const { context, exec, input, work } = setup(["echo never"]);
+    rmSync(join(work, "README.md"));
+    expect(await runGate(context, noVerification, input)).toEqual({
+      failure: "infrastructure",
+      ok: false,
+      reason:
+        'gate source does not contain the complete approved tracked inventory: "README.md" missing',
     });
     expect(steps(exec)).toEqual([]);
   });

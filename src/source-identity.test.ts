@@ -293,7 +293,7 @@ describe("isolated source identity", () => {
         expectedCommit: command(test.sourceRoot, "rev-parse", "HEAD"),
         approvedPaths: [...test.approvedPaths, "submodule"],
       }),
-    ).toThrow("gitlink");
+    ).toThrow('unsupported tracked mode or gitlink: "submodule"');
     expect(interception.blobs).toBe(0);
     expect(interception.packs).toBe(0);
   });
@@ -308,7 +308,7 @@ describe("isolated source identity", () => {
         expectedCommit: command(test.sourceRoot, "rev-parse", "HEAD"),
         approvedPaths: [...test.approvedPaths, "link"],
       }),
-    ).toThrow("symbolic links unsupported");
+    ).toThrow('symbolic links unsupported: "link"');
     expect(interception.blobs).toBe(0);
     expect(interception.packs).toBe(0);
   });

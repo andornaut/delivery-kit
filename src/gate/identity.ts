@@ -7,7 +7,10 @@ import { join, resolve } from "node:path";
 import { assertNotInterrupted, type Exec, git } from "../lib/exec.ts";
 import { snapshotSourceIdentity, type SourceIdentityEntry } from "../source-identity.ts";
 
-/** Names/modes only. An unapproved directory is rejected without traversing its contents. */
+/**
+ * Names/modes only. An unapproved directory is rejected without traversing its contents. Errors
+ * name the offending path as a JSON string, since an untracked name may hold control characters.
+ */
 function sourceOnly(
   root: string,
   entries: readonly Pick<SourceIdentityEntry, "path" | "type">[],
@@ -25,7 +28,9 @@ function sourceOnly(
       }
       const entry = approved.get(relative);
       if (entry === undefined) {
-        throw new Error("gate source contains a path outside the approved tracked inventory");
+        throw new Error(
+          `gate source contains a path outside the approved tracked inventory: ${JSON.stringify(relative)}`,
+        );
       }
       const path = join(directory, name);
       const stat = lstatSync(path);
@@ -33,7 +38,9 @@ function sourceOnly(
         (entry.type === "tree" && !stat.isDirectory()) ||
         (entry.type === "blob" && !stat.isFile())
       ) {
-        throw new Error("gate source contains an unsupported filesystem entry");
+        throw new Error(
+          `gate source contains an unsupported filesystem entry: ${JSON.stringify(relative)}`,
+        );
       }
       seen.add(relative);
       if (entry.type === "tree") {
@@ -42,8 +49,13 @@ function sourceOnly(
     }
   }
   walk(root, "");
-  if (seen.size !== approved.size) {
-    throw new Error("gate source does not contain the complete approved tracked inventory");
+  const missing = [...approved.keys()].filter((path) => !seen.has(path));
+  if (missing.length > 0) {
+    const more = missing.length > 1 ? ` and ${missing.length - 1} more` : "";
+    throw new Error(
+      "gate source does not contain the complete approved tracked inventory: " +
+        `${JSON.stringify(missing[0])}${more} missing`,
+    );
   }
 }
 

@@ -126,7 +126,8 @@ function ending(result: ExecResult): string {
   if (result.status !== null) {
     return `exited ${result.status}`;
   }
-  return result.signal === "SIGKILL"
+  // Any other SIGKILL, such as the kernel's out-of-memory killer, is reported as the signal.
+  return result.timedOut === true
     ? `timed out after ${STEP_TIMEOUT_SECONDS / 3600} hours`
     : `ended by ${result.signal ?? "an unknown cause"}`;
 }

@@ -25,6 +25,8 @@ export interface ExecResult {
   readonly stderr: string;
   /** The signal that ended the process, when one did. */
   readonly signal?: NodeJS.Signals | null;
+  /** True only when `timeoutMs` elapsed and the process was killed for it. */
+  readonly timedOut?: boolean;
 }
 
 export type Exec = (spec: ExecSpec) => Promise<ExecResult>;
@@ -70,12 +72,14 @@ export const spawnExec: Exec = (spec) => {
     child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
     child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
     let settled = false;
-    let stopped: { readonly signal: NodeJS.Signals; readonly detail: string } | undefined;
-    const stopGroup = (signal: NodeJS.Signals, detail: string): void => {
+    let stopped:
+      | { readonly signal: NodeJS.Signals; readonly detail: string; readonly timedOut: boolean }
+      | undefined;
+    const stopGroup = (signal: NodeJS.Signals, detail: string, timedOut = false): void => {
       if (settled || stopped !== undefined || child.pid === undefined) {
         return;
       }
-      stopped = { detail, signal };
+      stopped = { detail, signal, timedOut };
       try {
         // Killing only git can leave its SSH transport holding the output pipes open.
         process.kill(-child.pid, "SIGKILL");
@@ -89,7 +93,8 @@ export const spawnExec: Exec = (spec) => {
     const timeout =
       group && spec.timeoutMs !== undefined
         ? setTimeout(
-            () => stopGroup("SIGKILL", `\n${spec.command} timed out after ${spec.timeoutMs} ms`),
+            () =>
+              stopGroup("SIGKILL", `\n${spec.command} timed out after ${spec.timeoutMs} ms`, true),
             spec.timeoutMs,
           )
         : undefined;
@@ -109,11 +114,16 @@ export const spawnExec: Exec = (spec) => {
       if (logFd !== undefined) {
         closeSync(logFd);
       }
+      // Without a group, only Node's own timeout kills the child, with SIGKILL.
+      const timedOut = group
+        ? stopped?.timedOut === true
+        : spec.timeoutMs !== undefined && child.killed && signal === "SIGKILL";
       resolve({
         signal: stopped?.signal ?? signal,
         status: stopped === undefined ? status : null,
         stderr: Buffer.concat(stderr).toString("utf8") + extra + (stopped?.detail ?? ""),
         stdout: Buffer.concat(stdout).toString("utf8"),
+        ...(timedOut ? { timedOut } : {}),
       });
     };
     child.once("error", (error) => finish(null, error.message));
