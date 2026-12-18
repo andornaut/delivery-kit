@@ -22,12 +22,6 @@ on:
         description: Worker name that the Build Output must declare
         required: true
         type: string
-      required_checks:
-        description: JSON array of independent push workflow files and their exact job names
-        default: >-
-          [{"workflow":"ai-attributions.yml","jobs":["AI attributions"]},
-          {"workflow":"test.yml","jobs":["Changes","Lint","Test"]}]
-        type: string
 
 permissions: {}
 
@@ -105,7 +99,6 @@ jobs:
       - name: Preflight required check coverage and job names
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUIRED_CHECKS: ${{ inputs.required_checks }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs preflight
       - uses: ./kit/.github/actions/setup-delivery-docker
       - name: Check out the admitted app commit
@@ -194,7 +187,6 @@ jobs:
           CALLABLE_SHA: ${{ job.workflow_sha }}
           CALLABLE_REPOSITORY: ${{ job.workflow_repository }}
           CALLABLE_PATH: ${{ job.workflow_file_path }}
-          REQUIRED_CHECKS: ${{ inputs.required_checks }}
           PUSH_BEFORE: ${{ github.event.before }}
           PUSH_FORCED: ${{ github.event.forced }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs checks

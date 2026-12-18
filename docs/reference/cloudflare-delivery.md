@@ -10,20 +10,19 @@ delivery artifact and Deploy to Cloudflare.
 
 ## Caller interface
 
-| Input              | Meaning                                                                                                                                                                                 |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes main and the admission marker.                                                                                            |
-| build_command      | Locked install and release build, run in the exact app checkout without production credentials.                                                                                         |
-| build_output       | App-relative Build Output version directory that build_command writes, default .cloudflare/output/v1. Set it when the build writes elsewhere, such as under a non-root Vite root.       |
-| worker_name        | Required Worker name. The Build Output must declare exactly this name.                                                                                                                  |
-| required_checks    | JSON array with workflow and jobs fields. Each workflow is a filename in .github/workflows. Defaults to AI attributions in ai-attributions.yml and Changes, Lint, and Test in test.yml. |
+| Input              | Meaning                                                                                                                                                                           |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes main and the admission marker.                                                                                      |
+| build_command      | Locked install and release build, run in the exact app checkout without production credentials.                                                                                   |
+| build_output       | App-relative Build Output version directory that build_command writes, default .cloudflare/output/v1. Set it when the build writes elsewhere, such as under a non-root Vite root. |
+| worker_name        | Required Worker name. The Build Output must declare exactly this name.                                                                                                            |
 
-Before building, the callable verifies that the required workflow files exist and that
-the listed job names match the admitted commit's `ci.requiredNames`.
-It checks names against completed exact-commit runs when those runs are available and
-stable. The protected deploy validates the actual jobs and checks even if those runs
-were still pending before the build. Update both definitions together when required
-checks change.
+The admitted commit's `delivery-kit.json` `ci.requiredNames` is the only list of required
+jobs. The callable finds each name among the jobs of the newest exact-commit push run of every
+workflow except the delivery caller, and refuses a name that runs of two workflows hold. Before
+building, it checks the names against completed exact-commit runs when those runs are available
+and stable. The protected deploy validates the actual jobs and checks even if those runs were
+still pending, or held no required name yet, before the build.
 
 The caller grants contents, actions and checks read access. Supply
 DELIVERY_ADMISSION_ACTOR_ID as a repository variable. Store
@@ -72,9 +71,8 @@ environment wait, the deploy job checks admission and waits for the newest
 same-repository push run of each required workflow at the exact SHA. It binds
 each required job to a successful GitHub Actions check in that run's check
 suite. A failed-jobs-only rerun can reuse a successful job from an earlier
-attempt of the same run. Required jobs must succeed. Test may be skipped only in test.yml with a
-verified Changes job and a nonempty diff on the exact non-forced push whose
-every path is under `docs/`. The check includes both sides of renames. An incomplete diff fails
+attempt of the same run. Required jobs must succeed. A required job may be skipped only on a
+nonempty diff on the exact non-forced push whose every path is under `docs/`. The check includes both sides of renames. An incomplete diff fails
 to qualify the skip. The runner should admit only commits for which
 deployment is needed.
 
@@ -95,11 +93,11 @@ Each caller owns its Cloudflare Worker target.
 
 ## Preserve the build check for other events
 
-The required Test workflow can use the read-only `.github/actions/delivery-admission`
+A required test workflow can use the read-only `.github/actions/delivery-admission`
 composite action pinned to the same Delivery Kit release commit. Give the step an ID,
 grant contents read access, and pass the repository's `DELIVERY_ADMISSION_ACTOR_ID`
 as `admission_actor_id`. Call it on main pushes before the existing build step.
-Keep the required Test job and its tests for every existing trigger.
+Keep its required job and tests for every existing trigger.
 
 Run the previous build check when the action's `state` output is anything
 other than `admitted`. This includes a skipped action on a pull request,

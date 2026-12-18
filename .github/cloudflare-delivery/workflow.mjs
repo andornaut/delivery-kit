@@ -158,36 +158,8 @@ export async function verifyArtifact(get, identity, { attempt, digest, id }) {
   );
 }
 
-export function requiredChecks(text) {
-  const checks = JSON.parse(text);
-  invariant(
-    Array.isArray(checks) && checks.length > 0 && checks.length <= 10,
-    "Required check workflows are missing",
-  );
-  const files = new Set();
-  for (const check of checks) {
-    invariant(
-      object(check) &&
-        Object.keys(check).length === 2 &&
-        typeof check.workflow === "string" &&
-        /^[a-zA-Z0-9_-]+\.ya?ml$/u.test(check.workflow) &&
-        ![callerPath, callablePath].includes(".github/workflows/" + check.workflow) &&
-        !files.has(check.workflow) &&
-        Array.isArray(check.jobs) &&
-        check.jobs.length > 0 &&
-        check.jobs.length <= 20 &&
-        check.jobs.every(
-          (job) => typeof job === "string" && job.trim() === job && job.length > 0,
-        ) &&
-        new Set(check.jobs).size === check.jobs.length,
-      "Required checks must name distinct independent workflow files and jobs",
-    );
-    files.add(check.workflow);
-  }
-  return checks;
-}
-
-export async function verifyRequiredCheckCoverage(get, sha, checks) {
+/** The admitted commit's ci.requiredNames: the one definition of its required jobs. */
+export async function requiredNames(get, sha) {
   const file = await get("contents/delivery-kit.json?ref=" + sha);
   invariant(
     file.type === "file" &&
@@ -202,19 +174,84 @@ export async function verifyRequiredCheckCoverage(get, sha, checks) {
   invariant(bytes.length === file.size, "Incomplete delivery-kit.json");
   const config = JSON.parse(bytes.toString("utf8"));
   const ci = config?.ci;
-  const required =
-    ci !== null && typeof ci === "object" && !Array.isArray(ci) ? ci.requiredNames : undefined;
-  const jobs = checks.flatMap(({ jobs }) => jobs);
+  const names = object(ci) ? ci.requiredNames : undefined;
   invariant(
-    Array.isArray(required) &&
-      required.length > 0 &&
-      required.every((name) => typeof name === "string" && name.length > 0) &&
-      required.length === jobs.length &&
-      new Set(required).size === required.length &&
-      new Set(jobs).size === jobs.length &&
-      required.every((name) => jobs.includes(name)),
-    "The callable's required jobs must exactly match ci.requiredNames in delivery-kit.json",
+    Array.isArray(names) &&
+      names.length > 0 &&
+      names.length <= 100 &&
+      names.every((name) => typeof name === "string" && name.trim() === name && name.length > 0) &&
+      new Set(names).size === names.length,
+    "The admitted commit's delivery-kit.json must list distinct ci.requiredNames",
   );
+  return names;
+}
+
+/**
+ * The workflow file of each required name: the newest exact-commit push run of each workflow
+ * other than the delivery caller holds the name in one of its last ten attempts. A name that no
+ * run holds yet is missing; a name that runs of two workflows hold is refused.
+ */
+export async function requiredChecks(get, identity, names) {
+  const query = new URLSearchParams({
+    branch: "main",
+    event: "push",
+    head_sha: identity.sha,
+    per_page: "100",
+  });
+  const newest = new Map();
+  for (const run of rows(await get("actions/runs?" + query), "workflow_runs")) {
+    const workflow = /^\.github\/workflows\/([a-zA-Z0-9_-]+\.ya?ml)(?:@|$)/u.exec(run.path)?.[1];
+    const path = ".github/workflows/" + workflow;
+    if (workflow === undefined || path === callerPath || path === callablePath) {
+      continue;
+    }
+    const prior = newest.get(workflow);
+    invariant(
+      exactRun(run, identity, path, run.workflow_id) &&
+        positive(run.workflow_id) &&
+        positive(run.id) &&
+        positive(run.run_number) &&
+        positive(run.run_attempt) &&
+        (prior === undefined ||
+          (prior.workflow_id === run.workflow_id && prior.run_number !== run.run_number)),
+      "GitHub returned ambiguous workflow run identities",
+    );
+    if (prior === undefined || run.run_number > prior.run_number) {
+      newest.set(workflow, run);
+    }
+  }
+  const owners = new Map();
+  for (const [workflow, run] of [...newest].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const held = new Set();
+    for (let attempt = run.run_attempt; attempt > Math.max(0, run.run_attempt - 10); attempt--) {
+      for (const job of await attemptJobs(get, run, attempt)) {
+        held.add(job.name);
+      }
+    }
+    for (const name of names.filter((required) => held.has(required))) {
+      invariant(
+        !owners.has(name),
+        "Required name " +
+          JSON.stringify(name) +
+          " is a job of both " +
+          owners.get(name) +
+          " and " +
+          workflow,
+      );
+      owners.set(name, workflow);
+    }
+  }
+  const checks = [];
+  for (const name of names.filter((required) => owners.has(required))) {
+    const workflow = owners.get(name);
+    const check = checks.find((entry) => entry.workflow === workflow);
+    if (check === undefined) {
+      checks.push({ workflow, jobs: [name] });
+    } else {
+      check.jobs.push(name);
+    }
+  }
+  return { checks, missing: names.filter((name) => !owners.has(name)) };
 }
 
 async function newestRun(get, identity, workflow) {
@@ -322,15 +359,17 @@ async function preflightJobNames(get, identity, check) {
   }
 }
 
-export async function preflightRequiredChecks(get, identity, checks) {
-  await verifyRequiredCheckCoverage(get, identity.sha, checks);
-  const deferred = [];
+/** The required names whose job-name validation waits for the protected deploy. */
+export async function preflightRequiredChecks(get, identity) {
+  const names = await requiredNames(get, identity.sha);
+  const { checks, missing } = await requiredChecks(get, identity, names);
+  const deferred = [...missing];
   for (const check of checks) {
     if (!(await preflightJobNames(get, identity, check))) {
-      deferred.push(check.workflow);
+      deferred.push(...check.jobs);
     }
   }
-  return deferred;
+  return names.filter((name) => deferred.includes(name));
 }
 
 async function docsOnly(get, identity) {
@@ -357,7 +396,7 @@ async function docsOnly(get, identity) {
   );
 }
 
-async function verifyJobs(get, identity, run, { jobs: names, workflow }) {
+async function verifyJobs(get, identity, run, { jobs: names }) {
   const remaining = new Set(names);
   // GitHub omits successful jobs from a failed-jobs-only rerun. For each name use
   // its latest occurrence in this run, without falling back past a failing occurrence.
@@ -370,12 +409,7 @@ async function verifyJobs(get, identity, run, { jobs: names, workflow }) {
       }
       const [job] = matching;
       const checkId = /\/check-runs\/([1-9][0-9]*)$/u.exec(job.check_run_url ?? "")?.[1];
-      const docsSkip =
-        job.conclusion === "skipped" &&
-        workflow === "test.yml" &&
-        name === "Test" &&
-        names.includes("Changes") &&
-        (await docsOnly(get, identity));
+      const docsSkip = job.conclusion === "skipped" && (await docsOnly(get, identity));
       invariant(
         matching.length === 1 &&
           job.run_id === run.id &&
@@ -920,33 +954,37 @@ async function main(command, env) {
       await verifyAdmission(get, { ...identity, actorId: number(env.ADMISSION_ACTOR_ID) });
       break;
     case "preflight": {
-      const deferred = await preflightRequiredChecks(
-        get,
-        identity,
-        requiredChecks(env.REQUIRED_CHECKS),
-      );
-      console.log("Required-check coverage matches the admitted commit's delivery-kit.json.");
+      const deferred = await preflightRequiredChecks(get, identity);
       console.log(
         deferred.length === 0
-          ? "Observed all required job names in completed exact-commit workflow runs."
-          : "Job-name validation deferred to the protected deploy for: " + deferred.join(", "),
+          ? "Observed every ci.requiredNames job in completed exact-commit workflow runs."
+          : "Job-name validation deferred to the protected deploy for: " +
+              deferred.map((name) => JSON.stringify(name)).join(", "),
       );
       break;
     }
     case "checks": {
       const admitted = { ...identity, actorId: number(env.ADMISSION_ACTOR_ID) };
-      const checks = requiredChecks(env.REQUIRED_CHECKS);
-      await verifyRequiredCheckCoverage(get, identity.sha, checks);
+      const names = await requiredNames(get, identity.sha);
       const deadline = Date.now() + 30 * 60_000;
+      let missing;
       do {
         await verifyAdmission(get, admitted);
-        if (await checksPassed(get, identity, checks)) {
+        const required = await requiredChecks(get, identity, names);
+        missing = required.missing;
+        if (missing.length === 0 && (await checksPassed(get, identity, required.checks))) {
           await verifyAdmission(get, admitted);
           return;
         }
         await pause(30_000);
       } while (Date.now() < deadline);
-      throw new Error("Timed out waiting for required GitHub checks");
+      throw new Error(
+        "Timed out waiting for required GitHub checks" +
+          (missing.length === 0
+            ? ""
+            : "; no exact-commit push run has " +
+              missing.map((name) => JSON.stringify(name)).join(", ")),
+      );
     }
     case "artifact":
       await verifyArtifact(get, identity, {
