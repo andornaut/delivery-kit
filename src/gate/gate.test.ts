@@ -160,7 +160,7 @@ describe("runGate", () => {
       stdout: "",
     }));
     await expect(runGate(context, noVerification, input)).rejects.toThrow(
-      "gate step 1 (make test) was stopped by a shutdown signal",
+      "gate step 1 (make test) was interrupted",
     );
   });
 

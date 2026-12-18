@@ -218,12 +218,12 @@ function interrupted(result: ExecResult): boolean {
 
 export class Interrupted extends Error {
   constructor(what: string) {
-    super(`${what} was stopped by a shutdown signal`);
+    super(`${what} was interrupted`);
     this.name = "Interrupted";
   }
 }
 
-/** Throw Interrupted when `result` was stopped by a shutdown signal. */
+/** Throw Interrupted when `result` was stopped by SIGTERM or SIGINT. */
 export function assertNotInterrupted(what: string, result: ExecResult): ExecResult {
   if (interrupted(result)) {
     throw new Interrupted(what);
