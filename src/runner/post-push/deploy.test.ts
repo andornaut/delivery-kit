@@ -18,6 +18,7 @@ import {
   retryDeploy,
   retryPendingDelivery,
   sharesAttempt,
+  stageDeploy,
 } from "./deploy.ts";
 
 const failed: ExecResult = { status: 1, stderr: "temporarily unavailable", stdout: "" };
@@ -160,6 +161,23 @@ describe("pending deployment lifecycle", () => {
     remote.result = healthy;
     await expect(retryDeploy(context)).resolves.toBe(false);
     expect(observations).toHaveLength(1);
+  });
+});
+
+describe("stageDeploy", () => {
+  it("removes the gate worktree when staging throws", async () => {
+    const { context, pending, test } = setup();
+    const work = join(test.base, `gate-${pending.sha}`);
+    gitSync(test.repo, "worktree", "add", "-q", "--detach", work, pending.sha);
+    const hosted = {
+      ...context,
+      config: { ...context.config, deploy: { mode: "cloudflare" as const } },
+    };
+    await expect(stageDeploy(hosted, { sha: pending.sha, work }, true)).rejects.toThrow(
+      `no hosted deployment prepared for pushed ${pending.sha}`,
+    );
+    expect(existsSync(work)).toBe(false);
+    expect(gitSync(test.repo, "worktree", "list", "--porcelain")).not.toContain("gate-");
   });
 });
 

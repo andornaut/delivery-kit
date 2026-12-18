@@ -1,4 +1,5 @@
 import { cronOf } from "../../lib/cron.ts";
+import { Interrupted } from "../../lib/exec.ts";
 import { ensureDir, truncate, writeLines } from "../../lib/files.ts";
 import { stamp, untilNext } from "../../lib/time.ts";
 import type { BusContext } from "../context.ts";
@@ -47,7 +48,16 @@ async function serveRequest(
   }
   try {
     writeLines(paths.activeDeparture, String(now));
-    const result = await depart(context, { admission, requestKey: request, signal });
+    let result: number;
+    try {
+      result = await depart(context, { admission, requestKey: request, signal });
+    } catch (error) {
+      // A shutdown leaves the receipt started; recoverRequests marks it interrupted.
+      if (error instanceof Interrupted) {
+        return true;
+      }
+      throw error;
+    }
     await finishRequest(store, request, result);
   } finally {
     if (admission !== undefined) {

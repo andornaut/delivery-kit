@@ -125,7 +125,10 @@ export function reportDepartureError(context: BusContext, key: string, error: un
   unexpected(context, { key, when: stamp(context.timezone, context.clock.now()) }, error);
 }
 
-/** 0 when the departure pushed or had nothing new, otherwise 1. */
+/**
+ * 0 when the departure pushed or had nothing new, otherwise 1. A request stopped by the runner's
+ * shutdown throws Interrupted instead, so its receipt stays started.
+ */
 export async function depart(context: BusContext, options: DepartOptions = {}): Promise<number> {
   return withDeliveryRunner(context, () => departAdmitted(context, options));
 }
@@ -163,8 +166,12 @@ async function departAdmitted(context: BusContext, options: DepartOptions): Prom
     } catch (error) {
       if (error instanceof Interrupted) {
         // Stopped by the runner's own shutdown: nothing failed, so nothing is recorded or
-        // reported. A later departure starts this HEAD again.
+        // reported. A later departure starts this HEAD again; the next runner start marks a
+        // request's receipt interrupted.
         context.log(`${attempt.when} bus: delivery stopped by shutdown (${error.message})`);
+        if (requestKey !== undefined) {
+          throw error;
+        }
         return 1;
       }
       updateDeliveryWork(context, activity, "failed", attempt.sha ?? null);
@@ -532,7 +539,24 @@ async function gateAndPush(
   const work = join(paths.dir, `gate-${head}`);
   // A worktree left by an interrupted departure is replaced.
   await removeWorktree(context, work);
-  await git(context.exec, app.repo, ["worktree", "add", "-q", "--detach", work, head]);
+  try {
+    await git(context.exec, app.repo, ["worktree", "add", "-q", "--detach", work, head]);
+    return await gateWorktree(context, attempt, { needed, sha: head, work });
+  } catch (error) {
+    // A shutdown or unexpected error leaves no worktree behind; every return path removes it.
+    await removeWorktree(context, work);
+    throw error;
+  }
+}
+
+/** Gate the exact-commit worktree `gated.work`, then push it. */
+async function gateWorktree(
+  context: BusContext,
+  attempt: Attempt,
+  gated: { readonly needed: boolean; readonly sha: string; readonly work: string },
+): Promise<number> {
+  const { config, paths } = context;
+  const { needed, sha: head, work } = gated;
   const gateAttempt = openGateAttempt(context, { ...attempt, sha: head });
   const { logs } = gateAttempt;
   context.log(`${attempt.when} bus delivers main ${head}; gate logs: ${logs}`);
@@ -604,9 +628,8 @@ async function gateAndPush(
   // The gate outcome a completion consumer needs; gate_skipped is the docs-only counterpart.
   context.events.emit("gate_passed", head, `Gate passed for ${head}.`);
   gateAttempt.finish("passed");
-  const gated = { sha: head, work };
   try {
-    await prepareDeploy(context, gated, needed, attempt.key);
+    await prepareDeploy(context, { sha: head, work }, needed, attempt.key);
   } catch (error) {
     rethrowInterrupted(error);
     // The check logs are durable and no push was attempted for this checkout.
@@ -629,7 +652,7 @@ async function gateAndPush(
     await removeWorktree(context, work);
     return failed;
   }
-  await finishGatedPush(context, attempt, gated, needed, false);
+  await finishGatedPush(context, attempt, { sha: head, work }, needed, false);
   clearPushIntent(context.paths);
   return 0;
 }

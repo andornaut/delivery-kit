@@ -714,6 +714,8 @@ describe("shutdown", () => {
     const { context, events } = interruptible(test, gate, killed);
     expect(await depart(context)).toBe(1);
     expect(existsSync(join(test.app.busDir, "gate-failed", head))).toBe(false);
+    expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
+    expect(gitSync(test.repo, "worktree", "list", "--porcelain")).not.toContain("gate-");
     expect(events.list.map(([kind]) => kind)).toEqual(["attempt", "attempt-captured"]);
     expect(originMain(test)).not.toBe(head);
   });
@@ -738,6 +740,19 @@ describe("unexpected departure errors", () => {
     expect(existsSync(join(test.app.busDir, "gate-failed"))).toBe(false);
     expect(await depart(context)).toBe(0);
     expect(originMain(test)).toBe(head);
+  });
+
+  it("removes the gate worktree after an unexpected error during the gate", async () => {
+    const { context, events, exec, test } = setup();
+    const head = mergeFastForward(test, "feature");
+    const failing: Exec = (spec) =>
+      spec.command === "git" && spec.args.includes("--porcelain=v1")
+        ? Promise.reject(new Error("status unavailable"))
+        : exec(spec);
+    expect(await depart({ ...context, exec: failing })).toBe(1);
+    expect(events.list.at(-1)?.[2]).toContain("status unavailable");
+    expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
+    expect(gitSync(test.repo, "worktree", "list", "--porcelain")).not.toContain("gate-");
   });
 });
 
@@ -776,6 +791,7 @@ describe("push intent", () => {
     };
     expect(await depart({ ...context, exec: interrupted })).toBe(1);
     expect(originMain(test)).toBe(head);
+    expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
     expect(existsSync(context.paths.lastPushSha)).toBe(false);
     expect(kinds()).not.toContain("push");
     expect(existsSync(intent(test))).toBe(true);

@@ -438,15 +438,21 @@ export function skipDeploy(context: BusContext, sha: string, reason: string): vo
 }
 
 /**
- * After a successful push: record the pending deployment, which runs once CI passes, or skip it
- * and drop the worktree. Never deploys before CI.
+ * After a successful push: record the pending deployment, which runs once CI passes, or skip it.
+ * The worktree is gone afterwards, also when staging throws. Never deploys before CI.
  */
 export async function stageDeploy(
   context: BusContext,
   gated: GatedWorktree,
   needed: boolean,
 ): Promise<void> {
-  return withPendingLifecycle(context, () => stagePending(context, gated, needed));
+  try {
+    await withPendingLifecycle(context, () => stagePending(context, gated, needed));
+  } catch (error) {
+    // Nothing reads the worktree after the push.
+    await removeWorktree(context, gated.work);
+    throw error;
+  }
 }
 
 async function stagePending(

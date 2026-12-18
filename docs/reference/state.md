@@ -142,7 +142,9 @@ starts no manual delivery.
 SHA-256 of the UTF-8 key because a 256-character key does not fit in a file name. The receipt is
 one JSON line with `key`, `head` (the captured full SHA) and `state` (`pending`, `started`,
 `finished`, `rejected` or `interrupted`). A rejected receipt adds `reason`; a finished one adds
-`delivery_exit` and `completion`. Repeating a key returns the stored receipt.
+`delivery_exit` and `completion`. Repeating a key returns the stored receipt. The runner marks a
+receipt `started` when its delivery begins and `finished` when that delivery ends. A shutdown or
+crash leaves it `started`, and the next runner start marks it `interrupted`; it is never resumed.
 
 A Delivery Kit 14 receipt named `<id>.json` with `id` and `departure_exit` fields still reads as
 the receipt for the key equal to its ID, and `deliver`, the runner and `status` report it with

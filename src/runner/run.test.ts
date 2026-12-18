@@ -18,7 +18,7 @@ import {
   testContext,
 } from "../testing/app.ts";
 import { scheduledStep } from "./departure/loop.ts";
-import { captureRequest, requestStore } from "./departure/requests.ts";
+import { captureRequest, recoverRequests, requestStore } from "./departure/requests.ts";
 import { RunnerRefused, runRunner } from "./run.ts";
 
 function holdWithBash(path: string): Promise<() => void> {
@@ -121,6 +121,42 @@ describe("runRunner", () => {
     // Deployment mode none reports the pushed SHA as deployment disabled.
     expect(events.list.map(([type]) => type)).toContain("deploy_disabled");
     expect(context.lines.join("\n")).not.toMatch(/coordinator CLI|scheduled review|event ingest/u);
+  });
+});
+
+describe("requests stopped by shutdown", () => {
+  it("leaves the receipt started for recovery to mark interrupted", async () => {
+    const test = makeApp((config) => {
+      (config.deploy as Record<string, unknown>).mode = "none";
+    });
+    const head = mergeFastForward(test, "feature");
+    const clock = manualClock(Date.UTC(2026, 10, 4, 3, 15, 0) / 1000);
+    const controller = new AbortController();
+    const context = testContext(test, {
+      clock,
+      exec: fakeExec(
+        hostGate(() => {
+          // The runner's shutdown reaches the gate step's process group.
+          controller.abort();
+          return { signal: "SIGTERM", status: null, stderr: "", stdout: "" };
+        }),
+      ),
+    });
+    const store = requestStore(context);
+    await captureRequest(store, "r1");
+    await runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
+    const request = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);
+    expect(JSON.parse(readFileSync(request, "utf8")), context.lines.join("\n")).toEqual({
+      head,
+      key: "r1",
+      state: "started",
+    });
+    await recoverRequests(store);
+    expect(JSON.parse(readFileSync(request, "utf8"))).toEqual({
+      head,
+      key: "r1",
+      state: "interrupted",
+    });
   });
 });
 
