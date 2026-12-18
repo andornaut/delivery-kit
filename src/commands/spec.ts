@@ -6,10 +6,14 @@ import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
 const NOTIFY = { notify: { multiple: true, type: "string" } } as const;
 const NOTIFY_DETAILS =
-  "Each event goes to its app's default role. Each --notify ADDR (APP or APP/ROLE) adds a recipient.";
+  "Each event goes to its app's default role. Each --notify ADDRESS (APP or APP/ROLE) adds a\n" +
+  "recipient.";
 
-/** Whether a command takes the APP positional: always, optionally (one app or every app), or never. */
-export type AppArity = "none" | "optional" | "required";
+/**
+ * Whether a command takes APP positionals: exactly one, any number (none selects every app), or
+ * none.
+ */
+export type AppArity = "many" | "none" | "required";
 
 /** An option value check: the problem with a given value, or undefined when it is valid. */
 export type OptionCheck = (value: string) => string | undefined;
@@ -32,9 +36,11 @@ const REASON_CHECK: OptionCheck = (value) =>
  */
 export const SPECS = {
   check: {
-    app: "optional",
-    arguments: "[APP]",
-    details: "With no APP, check every delivery app of the root and the schedule across them.",
+    app: "many",
+    arguments: "[APP...]",
+    details:
+      "With no APP, check every delivery app of the root and the schedule across them.\n" +
+      "Reads local files and Git settings only; makes no network call.",
     options: {},
     summary: "validate delivery-kit.json and hosted workflow pins",
   },
@@ -73,14 +79,14 @@ export const SPECS = {
   },
   run: {
     app: "none",
-    arguments: "[--notify ADDR]...",
+    arguments: "[--notify ADDRESS]...",
     details: NOTIFY_DETAILS,
     options: NOTIFY,
     summary: "run the root runner for every delivery app in the foreground",
   },
   start: {
     app: "none",
-    arguments: "[--notify ADDR]...",
+    arguments: "[--notify ADDRESS]...",
     details:
       `${NOTIFY_DETAILS}\nWithout --notify, the runner has no other recipients.\n` +
       "The detached runner gets the absolute --root and those --notify values.\n" +
@@ -89,8 +95,8 @@ export const SPECS = {
     summary: "start the detached root runner",
   },
   status: {
-    app: "optional",
-    arguments: "[APP]",
+    app: "many",
+    arguments: "[APP...]",
     details: "With no APP, report every delivery app of the root.",
     options: {},
     summary: "print the read-only runner and delivery status",

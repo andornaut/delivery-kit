@@ -73,7 +73,7 @@ export const start: Handler = async (io, root, args) => {
   const paths = busPaths(kitStateDir(listing));
   try {
     const result = await startRunner(systemLifecycle(rootStatus(io, listing)), {
-      check: () => checkRoot(io, listing, undefined).every,
+      check: () => checkRoot(io, listing, []).every,
       paths,
       spawn: {
         args: runArguments(listing.root, notifyAddresses(values)),

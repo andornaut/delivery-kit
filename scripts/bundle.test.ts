@@ -1,5 +1,6 @@
 // Static checks on the bundles built before the unit suite, and the packed file list.
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -29,18 +30,16 @@ describe("dist/cli.js", () => {
       version: string;
     };
     expect(execFileSync(cli, ["--version"], { encoding: "utf8" })).toBe(`${version}\n`);
+    const digest = createHash("sha256").update(readFileSync(cli)).digest("hex");
     expect(execFileSync(cli, ["--version", "--json"], { encoding: "utf8" })).toBe(
-      `{"version": "${version}"}\n`,
+      `{"schema": 1, "version": "${version}", "distSha256": "${digest}"}\n`,
     );
     const run = spawnSync(cli, ["deliver"], { encoding: "utf8" });
     expect([run.status, run.stderr]).toEqual([
       2,
-      [
-        "delivery-kit: deliver requires APP",
-        "usage: delivery-kit deliver APP --key KEY",
-        "Hint: Run delivery-kit deliver --help for accepted syntax.",
-        "",
-      ].join("\n"),
+      ["delivery-kit: deliver requires APP", "Hint: run delivery-kit deliver --help", ""].join(
+        "\n",
+      ),
     ]);
   });
 });

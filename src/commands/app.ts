@@ -1,5 +1,5 @@
 // Argument parsing and root resolution shared by every command: the Coordination Kit root lists
-// the apps, and an APP positional names one of them.
+// the apps, and each APP positional names one of them.
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
@@ -17,14 +17,30 @@ import { cpuCount } from "../lib/overrides.ts";
 import { APP_ID, type ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage, MESSAGE_ADDRESS } from "../lib/values.ts";
 import { toolRootOf } from "../state/pin.ts";
-import { type Command, commandUsage, type OptionCheck, SPECS } from "./spec.ts";
+import { type Command, type OptionCheck, SPECS } from "./spec.ts";
 
 export type Values = Readonly<Record<string, string | readonly string[] | boolean | undefined>>;
 
 export interface ParsedArgs {
-  /** The APP positional, or undefined when the command takes none or it is omitted. */
+  /**
+   * The one APP positional, or undefined when the command takes none or is given none or several.
+   */
   readonly app: string | undefined;
+  /** The APP positionals, once each in the order given; empty selects every delivery app. */
+  readonly apps: readonly string[];
   readonly values: Values;
+}
+
+/** A failure to resolve one named app, with that app. */
+export class NamedAppFailure extends Error {
+  readonly app: string;
+  readonly failure: unknown;
+
+  constructor(app: string, failure: unknown) {
+    super(errorMessage(failure));
+    this.app = app;
+    this.failure = failure;
+  }
 }
 
 /** The `--notify` addresses, once each. */
@@ -49,7 +65,7 @@ export function requiredOption(values: Values, name: string): string {
 }
 
 /**
- * Parse a command's options and its APP positional, if it takes one, and apply the command's
+ * Parse a command's options and its APP positionals, if it takes any, and apply the command's
  * required options and value checks. Throws on a usage error.
  */
 export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
@@ -60,16 +76,20 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
     options: spec.options,
     strict: true,
   });
-  const [app, extra] = spec.app === "none" ? [undefined, positionals[0]] : positionals;
+  const limit = { many: Infinity, none: 0, required: 1 }[spec.app];
+  const extra = positionals[limit];
   if (extra !== undefined) {
     throw new Error(`unexpected argument: ${extra}`);
   }
-  if (app === undefined && spec.app === "required") {
+  if (positionals.length === 0 && spec.app === "required") {
     throw new Error(`${command} requires APP`);
   }
-  if (app !== undefined && !APP_ID.test(app)) {
-    throw new Error(`APP ${app}: must be an app ID`);
+  for (const app of positionals) {
+    if (!APP_ID.test(app)) {
+      throw new Error(`APP ${app}: must be an app ID`);
+    }
   }
+  const apps = [...new Set(positionals)];
   const parsed = values as Values;
   for (const name of "required" in spec ? spec.required : []) {
     if (parsed[name] === undefined) {
@@ -88,21 +108,27 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
       throw new Error(`--notify ${address}: must be APP or APP/ROLE`);
     }
   }
-  return { app, values: parsed };
+  return { app: apps.length === 1 ? apps[0] : undefined, apps, values: parsed };
 }
 
-/** Parse the arguments, or print the problem with the usage and return EXIT_USAGE. */
+/** Parse the arguments, or print the problem and return EXIT_USAGE; the dispatcher adds a hint. */
 export function parseOrUsage(io: Io, command: Command, args: string[]): ParsedArgs | number {
   try {
     return parseCommandArgs(command, args);
   } catch (error) {
-    io.err(`delivery-kit: ${errorMessage(error)}\n${commandUsage(command)}\n`);
+    io.err(`delivery-kit: ${errorMessage(error)}\n`);
     return EXIT_USAGE;
   }
 }
 
-/** Print a resolution failure: a refusal as one JSON line (exit 3), anything else as exit 1. */
-export function resolutionFailure(io: Io, app: string | undefined, error: unknown): number {
+/**
+ * Print a resolution failure: a refusal as one JSON line (exit 3), anything else as exit 1. A
+ * NamedAppFailure names its app in place of `given`.
+ */
+export function resolutionFailure(io: Io, given: string | undefined, failure: unknown): number {
+  const named = failure instanceof NamedAppFailure;
+  const app = named ? failure.app : given;
+  const error = named ? failure.failure : failure;
   if (error instanceof CoordinationRefusal) {
     io.err(
       `${dumpsJson(app === undefined ? { error: error.code } : { app, error: error.code })}\n`,
@@ -208,9 +234,23 @@ export function runningToolRoot(io: Io): string | undefined {
   }
 }
 
-/** The named app, or every delivery app without a name; throws a resolution failure. */
-export function selectedApps(listing: RoleListing, app: string | undefined): AppLocation[] {
-  return app === undefined ? deliveryApps(listing) : [namedApp(listing, app)];
+/**
+ * The named apps in app ID order, or every delivery app without a name. Throws a NamedAppFailure
+ * for the first named app that does not resolve.
+ */
+export function selectedApps(listing: RoleListing, apps: readonly string[]): AppLocation[] {
+  if (apps.length === 0) {
+    return deliveryApps(listing);
+  }
+  return apps
+    .map((app) => {
+      try {
+        return namedApp(listing, app);
+      } catch (error) {
+        throw new NamedAppFailure(app, error);
+      }
+    })
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 /** An app's loaded configuration, or undefined with the problem loading it. */

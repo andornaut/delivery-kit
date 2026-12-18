@@ -1,4 +1,4 @@
-// status [APP]: the root runner's and the delivery apps' read-only status as one JSON line.
+// status [APP...]: the root runner's and the delivery apps' read-only status as one JSON line.
 import { kitStateDir } from "../lib/app.ts";
 import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { dumpsJson } from "../lib/json.ts";
@@ -18,10 +18,10 @@ export const status: Handler = (io, root, args) => {
   if (typeof opened === "number") {
     return opened;
   }
-  const { app, listing } = opened;
+  const { app, apps: named, listing } = opened;
   let selected;
   try {
-    selected = selectedApps(listing, app);
+    selected = selectedApps(listing, named);
   } catch (error) {
     return resolutionFailure(io, app, error);
   }
@@ -29,8 +29,8 @@ export const status: Handler = (io, root, args) => {
   const report = (location: (typeof selected)[number]) =>
     appReport({ ...appConfig(cpus, location), location });
   const apps = selected.map(report);
-  // The runner is idle only when every delivery app is, whichever app is selected.
-  const all = app === undefined ? apps : selectedApps(listing, undefined).map(report);
+  // The runner is idle only when every delivery app is, whichever apps are selected.
+  const all = named.length === 0 ? apps : selectedApps(listing, []).map(report);
   const runner = rootRunnerReport(busPaths(kitStateDir(listing)), runningToolRoot(io), all);
   // The envelope leads with its schema, as the published contract lists it.
   io.out(`{"schema": 1, ${dumpsJson({ apps, runner }).slice(1)}\n`);

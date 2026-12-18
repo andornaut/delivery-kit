@@ -7,7 +7,7 @@ write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`
 
 ## Read the state
 
-`delivery-kit status [APP]` prints the root runner and each app's report without changing
+`delivery-kit status [APP...]` prints the root runner and each app's report without changing
 anything. Check these fields before an operation:
 
 | Field                                                          | Shows                                                                                                         |

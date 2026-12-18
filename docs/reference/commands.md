@@ -1,7 +1,7 @@
 # Commands
 
 The `delivery-kit` CLI manages the root runner, configuration checks, status and delivery
-requests. Each command is one verb, then an `APP` positional where the command takes one: a
+requests. Each command is one verb, then `APP` positionals where the command takes them: each a
 Coordination Kit app ID.
 
 Delivery Kit requires a
@@ -16,18 +16,32 @@ null `path`, are ignored unless named as `APP`. One root runner runs every deliv
 root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](state.md) for
 `<root>/.delivery-kit/`.
 
-| Command                          | Purpose                                                                                           |
-| -------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `status [APP]`                   | Read-only root runner and app report as one JSON line.                                            |
-| `check [APP]`                    | Validate each app's `delivery-kit.json` and hosted workflow pins, with no network use or gate.    |
-| `deliver APP --key KEY`          | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it. |
-| `pause APP --reason TEXT`        | Persist paused delivery control with its reason.                                                  |
-| `resume APP [--reason TEXT]`     | Persist enabled delivery control with its reason.                                                 |
-| `start [--notify ADDR]...`       | Start the detached root runner.                                                                   |
-| `stop [--timeout SECONDS]`       | Wait until every app is idle, then stop the root runner by signal.                                |
-| `run [--notify ADDR]...`         | The root runner, in the foreground.                                                               |
-| `help`, `--help`, `--version`    | Usage and version.                                                                                |
-| `COMMAND --help`, `help COMMAND` | Show the syntax and purpose of one command.                                                       |
+| Command                       | Purpose                                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| `status [APP...]`             | Read-only root runner and app report as one JSON line.                                            |
+| `check [APP...]`              | Validate each app's `delivery-kit.json` and hosted workflow pins, with no network use or gate.    |
+| `deliver APP --key KEY`       | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it. |
+| `pause APP --reason TEXT`     | Persist paused delivery control with its reason.                                                  |
+| `resume APP [--reason TEXT]`  | Persist enabled delivery control with its reason.                                                 |
+| `start [--notify ADDRESS]...` | Start the detached root runner.                                                                   |
+| `stop [--timeout SECONDS]`    | Wait until every app is idle, then stop the root runner by signal.                                |
+| `run [--notify ADDRESS]...`   | The root runner, in the foreground.                                                               |
+| `help [COMMAND]`, `--version` | Usage and version.                                                                                |
+
+## Global options
+
+These options go anywhere before the `--` option terminator, each at most once.
+
+| Option                | Effect                                                                                                                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--root DIR`          | The Coordination Kit root, also `--root=DIR`.                                                                                                                                                                           |
+| `--format json\|text` | `json`, the default, prints the documented JSON. `text` prints a short rendering for people: a summary for `status`, `check` and `stop`, and `key: value` lines for the other commands' JSON. Exit codes do not change. |
+| `-h`, `--help`        | Print the help of the command given, or the general help, on stdout and exit 0. Nothing else runs, and other arguments are not checked.                                                                                 |
+
+`help` prints the general help and `help COMMAND` the help of one command.
+
+`status` and `check` take any number of `APP` positionals. Each named app counts once, and
+`apps` lists them in app ID order. With none, they cover every delivery app of the root.
 
 ## Output
 
@@ -36,17 +50,21 @@ usage go to stderr with the exit codes below, and stdout stays empty unless note
 
 | Command                       | Stdout                                                                               |
 | ----------------------------- | ------------------------------------------------------------------------------------ |
-| `status [APP]`                | JSON: `{schema, apps, runner}`.                                                      |
-| `check [APP]`                 | JSON: `{schema, apps, ok, problems}`, also when it exits 1.                          |
+| `status [APP...]`             | JSON: `{schema, apps, runner}`.                                                      |
+| `check [APP...]`              | JSON: `{schema, apps, ok, problems}`, also when it exits 1.                          |
 | `deliver APP --key KEY`       | JSON: the delivery request receipt.                                                  |
 | `pause APP`, `resume APP`     | JSON: the desired control record.                                                    |
 | `start`                       | JSON: `{schema, method, pid, started, status}`.                                      |
 | `stop`                        | JSON: `{schema, locksFree, method, pid, stopped}`, also when it exits 1.             |
 | `run`                         | Nothing: the root runner writes text log lines to `<root>/.delivery-kit/runner.log`. |
-| `--version --json`            | JSON: `{"version": VERSION}`.                                                        |
+| `--version --json`            | JSON: `{schema, version, distSha256}`.                                               |
 | `--version`, `help`, `--help` | Text, for people.                                                                    |
 
-`check [APP]` validates the `delivery-kit.json` of `APP`, or of every delivery app, including
+`--version --json` prints `{"schema": 1, "version": VERSION, "distSha256": HEX}`, where `HEX` is
+the sha256 of the bytes of the running `dist/cli.js`, the same digest `status` reports as the
+runner's `cli_sha256`. Run from source, `version` is `0.0.0-source` and `distSha256` is 64 zeros.
+
+`check [APP...]` validates the `delivery-kit.json` of each `APP`, or of every delivery app, including
 that no other listed app shares its path and that the checkout supplies its
 [Git settings](configuration.md#git-settings). It also compares Delivery Kit reusable workflow and action calls within
 each checkout's `.github/workflows/` to the running package's `SOURCE_COMMIT`. Use the same
@@ -58,25 +76,28 @@ effective [`loadLimit`](configuration.md#app-delivery-kitjson) and its source, `
 root problems: one for each set of apps whose schedules share a minute of the week on some date, naming the first shared minute and
 the count, such as `schedule minute Mon 09:00 of the week is used by A, B (5 shared minutes of
 the week)`, and one when the root lists no delivery apps. With `APP`, it holds only those
-involving `APP`. Each problem is text and is repeated on stderr prefixed `delivery-kit:`. It
+involving a named app. Each problem is text and is repeated on stderr prefixed `delivery-kit:`. It
 exits 0 with no problems, 1 with any problem and 2 for a usage error. A configuration that cannot
-be read or fails validation is reported as a problem.
+be read or fails validation is reported as a problem. `check` reads files, the checkout's local
+Git configuration and `role list`; it makes no network call.
 
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition, an unavailable
 read or an unexpected runtime error, 2 for a usage error and 3 for a refusal. Errors and refused
-delivery requests go to stderr prefixed `delivery-kit:`. Only a usage error prints usage or a
-syntax hint.
+delivery requests go to stderr prefixed `delivery-kit:`. Only a usage error prints a hint: one
+line, `Hint: run delivery-kit COMMAND --help`, or `Hint: run delivery-kit --help` without a
+command, after the problem. No error prints the usage.
 
 - **Usage:** an unknown command, `help` topic or option, a missing or extra positional, an `APP`
   that is not an app ID, a missing `deliver --key` or `pause --reason`, and an invalid `--root`,
-  `--notify`, `--key`, `--reason` or `--timeout` exit 2 with usage on stderr, before the
-  Coordination Kit root is resolved. An unknown command or `help` topic is named.
+  `--format`, `--notify`, `--key`, `--reason` or `--timeout` exit 2 with the problem and hint on
+  stderr, before the Coordination Kit root is resolved. An unknown command or `help` topic is
+  named.
 - **App resolution:** a missing Coordination Kit CLI, a version outside the supported range or
   an unreadable `role list` exits 1. An `APP` that `role list` does not report, or reports with
   a null `path`, exits 3 with one stderr JSON line `{"app": APP, "error": CODE}`, where `CODE` is
-  `unknown-app` or `app-path-missing`. A Coordination Kit refusal (exit 3, such as
-  `config-missing` or `config-invalid`) exits 3 with the same line and code, or with
-  `{"error": CODE}` when the command names no app.
+  `unknown-app` or `app-path-missing`; with several, the first such `APP` in the order given. A
+  Coordination Kit refusal (exit 3, such as `config-missing` or `config-invalid`) exits 3 with
+  the same line and code, or with `{"error": CODE}` when the command names no app or several.
 - **Configuration:** an `APP` whose checkout has no `delivery-kit.json` exits 1. An invalid one,
   or one whose path another listed app shares, exits 1 for `deliver`; `check` and `status` report it as
   a problem of that app, and `pause` and `resume` do not load it.
@@ -92,7 +113,7 @@ The main help groups app operations, runner supervision and foreground execution
 
 Each app runner sends every delivery event to its app, as a bare app address with
 `--default-role`, so it reaches that app's default role. `run` and `start` accept repeatable
-`--notify ADDR` for other recipients of every app's events, such as `--notify games-workspace`.
+`--notify ADDRESS` for other recipients of every app's events, such as `--notify games-workspace`.
 Each `start` takes the complete set; without `--notify` there are no other recipients. A
 bare app address also carries `--default-role`. The `APP/ROLE` form names one role and goes as
 written. Each name is a lowercase letter or digit followed by up to 63 lowercase letters, digits
@@ -109,8 +130,8 @@ in the caller's own records.
 
 ## Command semantics
 
-- `status [APP]` prints `{"schema": 1, "apps", "runner"}`, creates no state and exits 0 even
-  when an app's configuration has problems. `apps` holds the report of `APP`, or of every
+- `status [APP...]` prints `{"schema": 1, "apps", "runner"}`, creates no state and exits 0 even
+  when an app's configuration has problems. `apps` holds the report of each `APP`, or of every
   delivery app ([App status](#app-status)). `runner` is the root runner report: `status`,
   `identity` (null or only the PID), `identity_status`, `runner_lock_held`, `loop_lock_held`,
   `notify` (the `--notify` addresses of a `current` runner, otherwise null), `provenance`
@@ -141,10 +162,10 @@ in the caller's own records.
   with `deployment_receipt_blockers` in the result even if both locks are free. `--timeout`
   accepts 1 to 9999999 seconds in decimal without leading zeros. See
   [Supervision](runner.md#supervision).
-- `run [--notify ADDR]...`: holds the root locks, then starts one app runner per delivery app.
+- `run [--notify ADDRESS]...`: holds the root locks, then starts one app runner per delivery app.
   An app whose configuration fails to load or whose locks are held is logged and left untouched
   while the other apps run.
-- `start [--notify ADDR]...`: starts nothing and exits 3 while either root lock is held, or 1
+- `start [--notify ADDRESS]...`: starts nothing and exits 3 while either root lock is held, or 1
   while a deployment receipt of any app is unreadable or invalid or while `check` with no `APP`
   reports a problem, which it prints on stderr. Spawns the running Delivery Kit CLI as
   `run --root ROOT`, with the absolute Coordination Kit root and only the given `--notify` values,

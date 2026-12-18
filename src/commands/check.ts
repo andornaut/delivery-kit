@@ -1,4 +1,4 @@
-// check [APP]: validate each delivery app's delivery-kit.json, the Git settings of its checkout and
+// check [APP...]: validate each delivery app's delivery-kit.json, the Git settings of its checkout and
 // its hosted workflow pins, and the schedule across the root's apps, and print the outcome as one
 // JSON line.
 import { type AppLocation, sharedPathProblem } from "../lib/app.ts";
@@ -77,25 +77,26 @@ export interface RootCheck {
 }
 
 /**
- * Check `APP`, or every delivery app without one, and the schedule across the root's apps. A root
- * that lists no delivery apps is a root problem. Throws a resolution failure for an unknown APP.
+ * Check the named apps, or every delivery app without a name, and the schedule across the root's
+ * apps. A root that lists no delivery apps is a root problem. Throws a resolution failure for an
+ * unknown app. Reads files and the local Git configuration only; nothing reaches the network.
  */
-export function checkRoot(io: Io, listing: RoleListing, app: string | undefined): RootCheck {
-  const selected = selectedApps(listing, app);
-  const all = selectedApps(listing, undefined);
+export function checkRoot(io: Io, listing: RoleListing, named: readonly string[]): RootCheck {
+  const selected = selectedApps(listing, named);
+  const all = selectedApps(listing, []);
   const toolRoot = runningToolRoot(io);
   const source = toolRoot === undefined ? null : packageIdentity(toolRoot).sourceCommit;
   const cpus = cpuCount(io.env);
   const checked = all.map((location) => checkApp(cpus, source, location));
+  const ids = new Set(selected.map((location) => location.id));
   const problems = sharedMinutes(checked)
-    .filter((shared) => app === undefined || shared.ids.includes(app))
+    .filter((shared) => named.length === 0 || shared.ids.some((id) => ids.has(id)))
     .map(sharedProblem);
   if (all.length === 0) {
     problems.push(
       `${listing.root} lists no delivery apps: no listed app checkout holds delivery-kit.json`,
     );
   }
-  const ids = new Set(selected.map((location) => location.id));
   const apps = checked
     .filter(({ location }) => ids.has(location.id))
     .map(({ config, location, problems: found }) => ({
@@ -119,10 +120,10 @@ export const check: Handler = (io, root, args) => {
   if (typeof opened === "number") {
     return opened;
   }
-  const { app, listing } = opened;
+  const { app, apps: named, listing } = opened;
   let result: RootCheck;
   try {
-    result = checkRoot(io, listing, app);
+    result = checkRoot(io, listing, named);
   } catch (error) {
     return resolutionFailure(io, app, error);
   }
