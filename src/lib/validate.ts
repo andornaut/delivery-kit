@@ -1,6 +1,6 @@
 // Small structural validation helpers shared by the configuration schemas.
 // Each check records a JSON-pointer-style issue and returns whether the value passed.
-import { CANONICAL_UUID, isRecord } from "./values.ts";
+import { isRecord } from "./values.ts";
 
 export class ValidationError extends Error {
   readonly issues: readonly string[];
@@ -14,9 +14,6 @@ export class ValidationError extends Error {
 
 export type Json = Record<string, unknown>;
 
-/** Anything shaped like a UUID in either case: names must never look like one. */
-const UUID_PATTERN = new RegExp(CANONICAL_UUID.source, "i");
-/** A conversation ID in the canonical lowercase form native receipts and routes compare. */
 const SECRET_KEY_PATTERN = /secret|token|passw|api[-_]?key|credential|private[-_]?key|auth/i;
 
 export class Issues {
@@ -80,25 +77,6 @@ export function checkString(
   return true;
 }
 
-/** A plain value that is neither a conversation ID nor an absolute path. */
-export function checkName(
-  issues: Issues,
-  at: string,
-  pattern: RegExp | null,
-  value: unknown,
-): value is string {
-  if (!checkString(issues, at, pattern, value)) {
-    return false;
-  }
-  if (UUID_PATTERN.test(value)) {
-    return issues.add(at, "must be a name, not a conversation ID");
-  }
-  if (value.startsWith("/")) {
-    return issues.add(at, "must not be an absolute path");
-  }
-  return true;
-}
-
 export function checkInteger(
   issues: Issues,
   at: string,
@@ -117,25 +95,12 @@ export function checkInteger(
   return true;
 }
 
-export function checkArray(
-  issues: Issues,
-  at: string,
-  options: { readonly nonEmpty?: boolean; readonly unique?: boolean },
-  value: unknown,
-): value is unknown[] {
+/** A non-empty array. */
+export function checkNonEmptyArray(issues: Issues, at: string, value: unknown): value is unknown[] {
   if (!Array.isArray(value)) {
     return issues.add(at, "must be an array");
   }
-  if (options.nonEmpty === true && value.length === 0) {
-    return issues.add(at, "must not be empty");
-  }
-  if (
-    options.unique === true &&
-    new Set(value.map((item) => JSON.stringify(item))).size !== value.length
-  ) {
-    return issues.add(at, "must not contain duplicates");
-  }
-  return true;
+  return value.length > 0 || issues.add(at, "must not be empty");
 }
 
 export function checkEnum<T extends string>(

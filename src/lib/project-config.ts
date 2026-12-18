@@ -6,9 +6,9 @@ import type { GitSettings } from "./checkout.ts";
 import { parseCron } from "./cron.ts";
 import { readJson } from "./durable.ts";
 import {
-  checkArray,
   checkEnum,
   checkInteger,
+  checkNonEmptyArray,
   checkObject,
   checkString,
   Issues,
@@ -90,7 +90,7 @@ function checkGate(issues: Issues, value: unknown): void {
     issues.add("/gate", GATE_POINTER);
     return;
   }
-  if (checkArray(issues, "/gate", { nonEmpty: true }, value)) {
+  if (checkNonEmptyArray(issues, "/gate", value)) {
     value.forEach((command, index) => checkCommand(issues, `/gate/${index}`, command));
   }
 }

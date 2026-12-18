@@ -141,19 +141,6 @@ export function holdLockAsync(path: string, options: LockOptions = {}): Promise<
   });
 }
 
-/** True when no other process holds the lock. Takes and releases it, so it never waits. */
-export function lockIsFree(path: string): boolean {
-  try {
-    holdLock(path, { nonBlocking: true }).release();
-    return true;
-  } catch (error) {
-    if (error instanceof LockBusy) {
-      return false;
-    }
-    throw error;
-  }
-}
-
 /** Run `fn` while holding the lock. A returned promise keeps the lock until it settles. */
 export function withLock<T>(path: string, fn: () => T, options: LockOptions = {}): T {
   const lock = holdLock(path, options);

@@ -1,6 +1,5 @@
 // Value checks and formatting shared across modules.
 
-export const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const SHA_PATTERN = /^[0-9a-f]{40}$/;
 /** A Coordination Kit message address: an app ID, or an app ID and role as `APP/ROLE`. */
 export const MESSAGE_ADDRESS = /^[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})?$/u;
