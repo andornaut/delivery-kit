@@ -64,21 +64,19 @@ Package inspection always reports `immutableCommitClaim: false` and invents no c
 source hash. Inspection writes its archive and `CHECK_CONTEXT.json` to a fresh temporary
 directory and prints that location.
 
-The separately invoked `npm run pack -- EXACT_COMMIT_SHA /new/absolute/directory` is the
-explicit host release-controller exception: it archives the requested commit and starts
-its own offline release container with the pinned Node image and the read-only
-`delivery-kit-npm-check` cache volume (`DELIVERY_KIT_NPM_VOLUME` names another); a missing
-volume or dependency fails without fallback. The controller retains the source epoch and copies
-the exact revision's `SOURCE_COMMIT` and `SHA256SUMS` out with the archive. CI fills the cache
-volume from the lockfile, then invokes this controller after the checks.
+The package job builds the release from `git archive` of the exact commit in an offline
+container with the pinned Node image and the read-only `delivery-kit-npm-check` cache volume,
+which it fills from the lockfile first; a missing dependency fails without fallback. The build
+keeps the commit's source epoch and writes the commit's `SOURCE_COMMIT` and `SHA256SUMS` beside
+the archive. No host command builds a release.
 
 ## Compatibility and releases
 
-`VERSION` and `package.json` carry the version, and `pack` refuses a mismatch. The CLI, the source
+`VERSION` and `package.json` carry the version, and the release build refuses a mismatch. The CLI, the source
 identity module API, and Delivery Kit's configuration and bus contracts follow semver. An incompatible
 change needs a major version. Delivery Kit owns `delivery-kit.json`.
 
-A release is three files from `pack`:
+A release is three files from the package job:
 
 - `delivery-kit-VERSION.tgz`, the npm package (`dist/`, `README.md`, [guides, reference and design docs](../README.md), `LICENSE` and `SOURCE_COMMIT`);
 - `SOURCE_COMMIT`, the exact commit it was built from, also inside the archive;
