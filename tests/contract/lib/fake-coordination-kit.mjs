@@ -1,4 +1,4 @@
-// A fake Coordination Kit 22 CLI for contract cases, installed at the coordination root's
+// A fake Coordination Kit 23 CLI for contract cases, installed at the coordination root's
 // node_modules/@andornaut/coordination-kit/dist/cli.js. It reads DK_FAKE_DIR/coordination-kit.json
 // on every invocation: `fail` (sends left to fail with exit 1) and `hang` (seconds a send waits
 // before storing). `role list` reports the apps in DK_FAKE_DIR/coordination-kit-apps.json (app ID
@@ -45,7 +45,7 @@ appendFileSync(
 
 if (args.includes("--version")) {
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), version: "22.0.0" })}\n`,
+    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), version: "23.0.0" })}\n`,
   );
   process.exit(0);
 }

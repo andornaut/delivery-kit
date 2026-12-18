@@ -29,7 +29,7 @@ import {
 export const APP = "archies-dog-walks";
 
 /** A Coordination Kit for contexts that never send: they have no send loop. */
-export const TEST_KIT = { cli: "/nonexistent/cli.js", root: "/nonexistent", version: "22.0.0" };
+export const TEST_KIT = { cli: "/nonexistent/cli.js", root: "/nonexistent", version: "23.0.0" };
 
 // Commits in fixtures need an identity; children inherit it from the environment.
 Object.assign(process.env, {
