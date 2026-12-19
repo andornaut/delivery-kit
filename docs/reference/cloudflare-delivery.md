@@ -23,8 +23,9 @@ workflow, completes with every job passed or skipped. The protected deploy waits
 commit with no other
 push run passes 2 minutes after the caller's run was created.
 
-A later push can supersede the delivery. A run that did not pass only through cancellation (it
-concluded `cancelled`, or every job that did not pass was cancelled) is superseded when its
+A later push can supersede the delivery. A run that did not pass only through cancellation (every
+job that did not pass was cancelled, and the run concluded `cancelled` or failed through those
+jobs) is superseded when its
 workflow has a newer push run on the delivered branch for another commit that descends from the
 admitted one, which the GitHub comparison `compare/<admitted>...<later>` confirms with status
 `ahead`. This is the case when a later push cancels runs in a `cancel-in-progress` concurrency
@@ -34,8 +35,8 @@ delivery without failing and without deploying. The rest of that job is skipped.
 superseded at admission skips the Deploy to Cloudflare job; a deploy superseded at
 admission or during the wait skips its deploy step, which runs only when the wait reports
 `passed`. An admission check that finds the branch moved past the admitted commit consults the
-same rule: superseded ends the delivery, still incomplete runs keep the wait polling, and
-anything else fails the delivery. A cancelled run without such a newer run, a newer run on an
+same rule: superseded ends the delivery, still incomplete runs keep the wait polling but fail an
+admission step outside the wait, and anything else fails the delivery. A cancelled run without such a newer run, a newer run on an
 unrelated commit or another branch, or a failed lookup fails the delivery. Delivery Kit never
 reruns a run; the later commit's delivery decides.
 
@@ -60,8 +61,9 @@ The callable reads the repository's current default branch from GitHub for each 
 verifies the push, its workflow runs and the branch head against it. The admission action takes
 it from the push event. Neither needs app configuration.
 
-Each GitHub API read retries twice, after 2 and 5 seconds, on a 5xx status, a network error or
-its 25-second timeout. A 4xx status fails at once.
+Each GitHub API read by the callable retries twice, after 2 and 5 seconds, on a 5xx status, a
+network error or its 25-second timeout. A 4xx status fails at once. The admission action reads
+with a 10-second timeout and retries only a 404 for tag visibility.
 
 The read-only eligibility job checks the exact default-branch push, actor and lightweight
 `refs/tags/delivery-kit-admitted/<sha>` tag. A confirmed missing tag skips both
@@ -91,7 +93,7 @@ fails. A rerun that includes the build produces a new attempt's artifact.
 GitHub serializes production jobs within the caller repository. After the
 environment wait, the deploy job checks admission and polls every 30 seconds until those
 runs pass. A queued or running run is waited for. Any other run or job conclusion fails the
-deploy. It binds each job to its GitHub Actions check in that run's check suite and lists the
+deploy, except a cancellation that a later push superseded. It binds each job to its GitHub Actions check in that run's check suite and lists the
 runs again to confirm that none changed meanwhile. A failed-jobs-only rerun keeps the jobs it
 did not rerun from earlier attempts of the same run. The runner should admit only commits for
 which deployment is needed.
@@ -172,10 +174,10 @@ cf runs from that directory with only PATH, a new empty HOME,
 `CF_SEND_TELEMETRY=false` and, for the upload, `CLOUDFLARE_API_TOKEN`. No other
 variable is inherited, so `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`,
 `CLOUDFLARE_ACCESS_*`, the `CLOUDFLARE_CI_*` Worker name and tag overrides
-and `WRANGLER_API_ENVIRONMENT` never apply. stdin is closed, so cf runs
+and `WRANGLER_API_ENVIRONMENT` never apply. stdin is `/dev/null`, so cf runs
 non-interactively. Before the wait for the other push runs, an uncredentialed
 `cf deploy --prebuilt --provision=false --dry-run` checks the staged output.
-The deploy step then runs the same command without `--dry-run`, with
+The deploy step then runs the same command without `--dry-run`. Both pass
 `--tag` set to the full commit SHA and `--message` naming the delivery. It
 never passes `--force`, `--temporary-account`, `--worker`, `--secrets-file`
 or `--dispatch-namespace`, and `--provision=false` keeps a deploy from

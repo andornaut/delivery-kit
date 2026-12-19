@@ -99,7 +99,7 @@ export const SPECS = {
       "Reuse the same KEY to retrieve the existing receipt.",
     options: { key: { type: "string" } },
     required: ["key"],
-    summary: "record a user-authorized one-off delivery of the current local main HEAD",
+    summary: "record a user-authorized one-off delivery of the delivered branch's local HEAD",
   },
   "runner run": {
     app: "none",

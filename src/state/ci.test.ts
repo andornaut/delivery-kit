@@ -3,18 +3,20 @@ import { describe, expect, it } from "vitest";
 import { unfinishedCiWatches } from "./ci.ts";
 
 describe("unfinishedCiWatches", () => {
-  it("returns the SHAs whose status reads pending or running, in name order", () => {
+  it("returns the SHAs whose status reads running, in name order", () => {
     const files: Record<string, string> = {
       "aaa.json": "running",
       "bbb.status": "running",
       "ccc.status": "success",
-      "ddd.status": "pending",
+      "ddd.status": "running",
+      "ggg.status": "pending",
       "eee.status": "timeout",
     };
     const read = (name: string): string | undefined => files[name];
     expect(
       unfinishedCiWatches(read, [
         "ddd.status",
+        "ggg.status",
         "fff.status",
         "bbb.status",
         "aaa.json",

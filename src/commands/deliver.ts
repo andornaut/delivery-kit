@@ -1,5 +1,5 @@
-// delivery ship APP --key KEY: a user-authorized one-off delivery of the current local main
-// HEAD. It records the request only; the resident runner delivers it under the same rules as a
+// delivery ship APP --key KEY: a user-authorized one-off delivery of the delivered branch's
+// local HEAD. It records the request only; the resident runner delivers it under the same rules as a
 // scheduled delivery.
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../lib/cli.ts";
 import { spawnExec } from "../lib/exec.ts";

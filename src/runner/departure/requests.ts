@@ -88,7 +88,7 @@ function printed(record: RequestRecord): string {
 }
 
 /**
- * Capture the current local main HEAD and print its receipt. Repeating a key prints its existing
+ * Capture the delivered branch's local HEAD and print its receipt. Repeating a key prints its existing
  * receipt. A HEAD with nothing new (already pushed) or whose gate already failed is refused.
  */
 export function captureRequest(store: RequestStore, key: string): Promise<string> {

@@ -25,11 +25,11 @@ checkout and start the [root runner](docs/reference/runner.md).
 
 ## Documentation
 
-| Section                               | Contents                                                                    |
-| ------------------------------------- | --------------------------------------------------------------------------- |
-| [Guides](docs/guides/README.md)       | Getting started, day-to-day operation, development and releases             |
-| [Reference](docs/reference/README.md) | Commands, configuration, the runner, state, Cloudflare delivery and the API |
-| [Design](docs/design/README.md)       | The delivery model, its Coordination Kit boundary and packaging             |
+| Section                               | Contents                                                           |
+| ------------------------------------- | ------------------------------------------------------------------ |
+| [Guides](docs/guides/README.md)       | Getting started, day-to-day operation, development and releases    |
+| [Reference](docs/reference/README.md) | Commands, configuration, the runner, state and Cloudflare delivery |
+| [Design](docs/design/README.md)       | The delivery model, its Coordination Kit boundary and packaging    |
 
 The [documentation map](docs/README.md) lists every page.
 

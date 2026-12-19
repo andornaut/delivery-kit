@@ -24,7 +24,7 @@ The app bus holds:
 - `active-departure`: the running delivery's start epoch, empty when none.
 - `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`.
 - `ci/` (`<sha>.status` and `<sha>.json` per watched commit), `deploy/` and `deploy-pending`.
-  A status is `pending` or `running` while the watch runs, then `success`, `failure`,
+  A status is `running` while the watch runs, then `success`, `failure`,
   `superseded`, `timeout` or `unauthenticated`. A [CI recheck](runner.md#deliveries) can change
   `failure` to `success`.
 - `ci/recheck.json` and `ci/recheck.lock`: the latest `delivery recheck` request, one JSON line with

@@ -17,8 +17,8 @@ against the exact local HEAD of the delivered branch. The app runner executes de
   Once no app runner is left, the root runner stops too ([Commands](commands.md)).
 - **Departure errors:** an unexpected error in one scheduled or requested delivery ends that
   delivery only. The app runner logs it with its stack, reports `blocked-departure` with the
-  error and keeps its schedule. After a failed request, pending requests wait for the next
-  scheduled minute. A runner that stops for any other reason is not restarted.
+  error and keeps its schedule. After an error outside a request's delivery, such as a request
+  receipt that cannot be read or written, pending requests wait for the next scheduled minute. A runner that stops for any other reason is not restarted.
 - **Time:** the cron schedule and day boundaries use the system time zone. A local time that a
   daylight saving change skips does not run, and a matching minute of a repeated hour runs once,
   at its first occurrence. Stored timestamps are UTC.
@@ -134,11 +134,12 @@ in `src/state/events.ts`.
 | `runner.started`                                                     | `runner`  | null      |
 
 `blocked-full-gate` is a failed gate: the SHA is never gated again.
-`blocked-gate` is a gate that could not run; a forbidden tracked path refusal also records the
+`blocked-gate` is a gate that could not run, or a passing gate whose deployment intent could not
+be recorded; a forbidden tracked path refusal also records the
 SHA as failed. `blocked-departure` is an unexpected error that
 ended one delivery; the next delivery tries again. `deploy_skipped` reports a push that is never
-deployed, with the reason in its detail: every changed path matches `deploy.skipPattern`, or the
-app has no `deploy`. `ci_superseded` reports a commit whose push runs a later push cancelled;
+deployed, with the reason in its detail: every changed path matches `deploy.skipPattern`, every changed
+path is under `docs/`, or the app has no `deploy`. `ci_superseded` reports a commit whose push runs a later push cancelled;
 the later commit's delivery decides. A `ci_success` after a `ci_failure` for the same SHA reports
 a [CI recheck](#deliveries) that found every rerun passing. A null status is progress or a notice, not an outcome. A scheduled minute
 sends no event of its own; read the delivery state with `status`.
@@ -273,7 +274,8 @@ metadata when adding or removing a gate worktree and can update the remote-track
   - source admission fails for a reason other than a forbidden tracked path
     ([Gate](#gate));
   - a gate command cannot start;
-  - the worktree fingerprint changes during a passing gate.
+  - the worktree fingerprint changes during a passing gate;
+  - the deployment intent cannot be recorded after a passing gate.
 - **CI:** polls the GitHub Actions workflow runs of the exact pushed commit through the existing
   `gh` login. It
   waits for every `push` run of that commit on the delivered branch in the app's repository,
@@ -291,8 +293,8 @@ metadata when adding or removing a gate worktree and can update the remote-track
   reaches `timeoutSeconds` reports the status as unknown (`ci_timeout`), and a refused GitHub
   authentication stops the watch with `ci_auth_failed`. The next delivery restarts either watch,
   so a pending deployment still runs once CI passes.
-- **Superseded CI:** a run that did not pass only through cancellation (it concluded
-  `cancelled`, or every job that did not pass was cancelled) is superseded when its workflow
+- **Superseded CI:** a run that did not pass only through cancellation (every job that did not
+  pass was cancelled, and the run concluded `cancelled` or failed through those jobs) is superseded when its workflow
   (same workflow ID and path) has a newer push run on the delivered branch for another commit
   that descends from the watched one, as when a later push cancels runs in a
   `cancel-in-progress` concurrency group. The watch reads the first page of that workflow's push
@@ -315,10 +317,10 @@ metadata when adding or removing a gate worktree and can update the remote-track
   `failure` or a running watch of the commit changes nothing; the request records why. A recheck
   does not check supersession.
 - **Deployment:** a deployable Cloudflare delivery records the deployment intent before pushing and atomically
-  advances main and the lightweight `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies
+  advances the remote delivered branch and the lightweight `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies
   both refs before promoting an interrupted push. GitHub Actions builds and uploads the admitted
   artifact. The minute observer reports confirmed admission, build or deployment failures for
-  the exact repository, main SHA, run, attempt and job. It keeps watching the pending receipt.
+  the exact repository, delivered branch SHA, run, attempt and job. It keeps watching the pending receipt.
   A successful GitHub retry can complete the receipt on the next observation once local CI
   records success, as a CI recheck does after passing reruns. Success needs the protected job's `Deploy the validated Build Output` step to
   have succeeded. A hosted run that ended without deploying because a later push superseded the
@@ -356,8 +358,8 @@ and run the app's own container.
   `.claude/skills` and `.codex/skills` trees at the checkout root.
   Other `.claude` and `.codex` content stays refused, as do agent instruction files (`AGENTS.md`,
   `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`) and secret names inside those trees. Tracked
-  symbolic links and gitlinks are admitted as they are; a gitlink's directory is not inspected. Admission builds no
-  source pack. No command runs before admission passes.
+  symbolic links and gitlinks are admitted as they are; a gitlink's directory is not inspected.
+  No command runs before admission passes.
 - Each command then runs in list order with `sh -c` in that worktree, in its own process group,
   with the runner's environment. Delivery Kit sets no variables of its own; a command reads the
   commit from the worktree (`git rev-parse HEAD`).
@@ -377,7 +379,7 @@ GitHub Actions builds the deployment artifact.
 ## Test overrides
 
 Three environment variables are test-only overrides for the contract harness, never configuration.
-`runner run` honours them, and `check` and `status` also honour `DELIVERY_KIT_TEST_CPUS`. An invalid
+`runner run` honours them, and `check`, `status` and `delivery ship` also honour `DELIVERY_KIT_TEST_CPUS`. An invalid
 value stops the command.
 
 - `DELIVERY_KIT_TEST_CLOCK` names a JSON file `{epoch, realStartMs, speed, maxRealSleep?}`.
