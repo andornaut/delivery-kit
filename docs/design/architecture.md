@@ -22,7 +22,7 @@ Delivery Kit adds scheduled, gated delivery for each app whose checkout holds a
 
 1. The app maintainer merges reviewed work into the app's local delivered branch and never
    pushes.
-2. At a scheduled minute, or for a `delivery request`, the app runner gates the exact local HEAD.
+2. At a scheduled minute, or for a `delivery ship` request, the app runner gates the exact local HEAD.
 3. A passing commit is pushed by fast-forward. A commit whose gate fails is recorded and never
    gated again; the next commit fixes forward.
 4. The runner watches every push workflow run of the pushed commit and, for Cloudflare apps,

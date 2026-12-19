@@ -150,7 +150,7 @@ describe("watchCi", () => {
     expect(
       detail.endsWith(
         "merge a fix on main, or, once GitHub reruns pass, run " +
-          `\`delivery-kit delivery check ${jobFailed.context.app.id}\``,
+          `\`delivery-kit delivery recheck ${jobFailed.context.app.id}\``,
       ),
     ).toBe(true);
     const runFailed = setup();

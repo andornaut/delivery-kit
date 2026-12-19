@@ -150,7 +150,7 @@ describe("check", () => {
       err: `delivery-kit: ${repo}: ${message}\n`,
     });
     expect(JSON.parse(result.out)).toMatchObject({ apps: [{ appId: APP, problems: [several] }] });
-    expect(await run(root, "delivery", "request", APP, "--key", "k")).toEqual({
+    expect(await run(root, "delivery", "ship", APP, "--key", "k")).toEqual({
       code: EXIT_INVALID,
       err: `delivery-kit: ${repo}: ${message}\n`,
       out: "",
@@ -184,10 +184,10 @@ describe("app resolution", () => {
   it("requires APP only on the app commands and refuses one on the runner commands", async () => {
     const { root } = makeFixture();
     for (const command of [
-      "delivery request",
+      "delivery ship",
       "delivery pause",
       "delivery resume",
-      "delivery check",
+      "delivery recheck",
     ]) {
       // eslint-disable-next-line no-await-in-loop
       const missing = await run(root, ...command.split(" "));
@@ -216,9 +216,9 @@ describe("app resolution", () => {
   it("rejects a missing or invalid option as a usage error before resolving the root", async () => {
     const outside = makeFixture().base;
     for (const argv of [
-      ["delivery", "request", APP],
-      ["delivery", "request", APP, "--key", "not a key"],
-      ["delivery", "request", APP, "--key="],
+      ["delivery", "ship", APP],
+      ["delivery", "ship", APP, "--key", "not a key"],
+      ["delivery", "ship", APP, "--key="],
       ["delivery", "pause", APP],
       ["delivery", "pause", APP, "--reason", " "],
       ["delivery", "resume", APP, "--reason="],
@@ -229,13 +229,13 @@ describe("app resolution", () => {
       expect(result, argv.join(" ")).toMatchObject({ code: EXIT_USAGE, out: "" });
       expect(result.err, argv.join(" ")).not.toContain("Coordination Kit");
     }
-    expect((await run(outside, "delivery", "request", APP)).err).toContain(
-      "delivery request requires --key",
+    expect((await run(outside, "delivery", "ship", APP)).err).toContain(
+      "delivery ship requires --key",
     );
     expect((await run(outside, "delivery", "pause", APP)).err).toContain(
       "delivery pause requires --reason",
     );
-    expect((await run(outside, "delivery", "request", APP, "--key", "a/b")).err).toContain(
+    expect((await run(outside, "delivery", "ship", APP, "--key", "a/b")).err).toContain(
       "--key must be 1 to 256 characters",
     );
   });
@@ -345,9 +345,11 @@ describe("dispatcher", () => {
       [["runner"], "runner requires a verb: start, stop or run"],
       [["runner", "--notify", "a"], "runner requires a verb: start, stop or run"],
       [["runner", "status"], "unknown command: runner status"],
-      [["delivery"], "delivery requires a verb: request, pause, resume or check"],
+      [["delivery"], "delivery requires a verb: ship, pause, resume or recheck"],
       [["delivery", APP], "unknown command: delivery archies-dog-walks"],
-      [["delivery", "recheck", APP], "unknown command: delivery recheck"],
+      // The renamed verbs are ordinary unknown verbs, with no hint toward their new names.
+      [["delivery", "request", APP, "--key", "k"], "unknown command: delivery request"],
+      [["delivery", "check", APP], "unknown command: delivery check"],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(root, ...argv), argv.join(" ")).toEqual({
@@ -411,10 +413,10 @@ describe("dispatcher", () => {
     const delivery = await invoke("help", "delivery");
     expect(delivery).toMatchObject({ code: EXIT_OK, err: "" });
     expect(delivery.out.split("\n").filter((line) => line.startsWith("  delivery "))).toEqual([
-      "  delivery request APP --key KEY",
+      "  delivery ship APP --key KEY",
       "  delivery pause APP --reason TEXT",
       "  delivery resume APP [--reason TEXT]",
-      "  delivery check APP",
+      "  delivery recheck APP",
     ]);
     expect(await invoke("delivery", "--help")).toEqual(delivery);
     expect(await invoke("help", "bogus")).toEqual({
@@ -466,7 +468,7 @@ describe("dispatcher", () => {
       [["status", "--root", "a", "--root", "b"], "Hint: run delivery-kit status --help\n"],
       [["check", "--format", "yaml"], CHECK_HINT],
       [["check", APP, "--unknown"], CHECK_HINT],
-      [["delivery", "request", APP], "Hint: run delivery-kit delivery request --help\n"],
+      [["delivery", "ship", APP], "Hint: run delivery-kit delivery ship --help\n"],
       [["runner", "stop", "--timeout", "0"], "Hint: run delivery-kit runner stop --help\n"],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
@@ -496,10 +498,10 @@ describe("dispatcher", () => {
     for (const form of [
       "status [APP...]",
       "check [APP...]",
-      "delivery request APP --key KEY",
+      "delivery ship APP --key KEY",
       "delivery pause APP --reason TEXT",
       "delivery resume APP [--reason TEXT]",
-      "delivery check APP",
+      "delivery recheck APP",
       "runner start [--notify ADDRESS]...",
       "runner stop [--timeout DURATION]",
       "runner run [--notify ADDRESS]...",

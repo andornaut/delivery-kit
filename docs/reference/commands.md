@@ -21,10 +21,10 @@ root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](
 | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `status [APP...]`                     | Read-only root runner and app report as one JSON line.                                            |
 | `check [APP...]`                      | Validate each app's `delivery-kit.json` and hosted workflow pins, with no network use or gate.    |
-| `delivery request APP --key KEY`      | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it. |
+| `delivery ship APP --key KEY`         | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it. |
 | `delivery pause APP --reason TEXT`    | Persist paused delivery control with its reason.                                                  |
 | `delivery resume APP [--reason TEXT]` | Persist enabled delivery control with its reason.                                                 |
-| `delivery check APP`                  | Ask the runner to re-read the last push's failed CI; it records success if every run passes.      |
+| `delivery recheck APP`                | Ask the runner to re-read the last push's failed CI; it records success if every run passes.      |
 | `runner start [--notify ADDRESS]...`  | Start the detached root runner.                                                                   |
 | `runner stop [--timeout DURATION]`    | Wait until every app is idle, then stop the root runner by signal.                                |
 | `runner run [--notify ADDRESS]...`    | The root runner, in the foreground.                                                               |
@@ -59,9 +59,9 @@ codes below, and stdout stays empty unless noted.
 | ------------------------------------------- | -------------------------------------------------------------------------------------- |
 | `status [APP...]`                           | JSON: `{schema, apps, runner}`.                                                        |
 | `check [APP...]`                            | JSON: `{schema, apps, ok, problems, warnings}`, also when it exits 1.                  |
-| `delivery request APP`                      | JSON: the delivery request receipt.                                                    |
+| `delivery ship APP`                         | JSON: the delivery request receipt.                                                    |
 | `delivery pause APP`, `delivery resume APP` | JSON: the desired control record.                                                      |
-| `delivery check APP`                        | JSON: the CI recheck request `{schema, reason?, sha, state}`, also on exit 1.          |
+| `delivery recheck APP`                      | JSON: the CI recheck request `{schema, reason?, sha, state}`, also on exit 1.          |
 | `runner start`                              | JSON: `{schema, method, pid, started, status}`.                                        |
 | `runner stop`                               | JSON: `{schema, locksFree, method, pid, problems, stopped, warnings}`, also on exit 1. |
 | `runner run`                                | Nothing: the root runner writes text log lines to `<root>/.delivery-kit/runner.log`.   |
@@ -127,7 +127,7 @@ command, after the problem. No error prints the usage.
 
 - **Usage:** an unknown command, `help` topic or option, `delivery` or `runner` without a verb,
   a missing or extra positional, an `APP` that is not an app ID, a missing
-  `delivery request --key` or `delivery pause --reason`, and an invalid `--root`,
+  `delivery ship --key` or `delivery pause --reason`, and an invalid `--root`,
   `--format`, `--notify`, `--key`, `--reason` or `--timeout` exit 2 with the problem and hint on
   stderr, before the Coordination Kit root is resolved. An unknown command or `help` topic is
   named.
@@ -138,9 +138,9 @@ command, after the problem. No error prints the usage.
   such as `config-missing` or `config-invalid`) is refused with its code unchanged and no
   `reason`, plus `app` when the command names exactly one.
 - **Configuration:** an `APP` whose checkout has no `delivery-kit.json` exits 1. An invalid one,
-  or one whose path another listed app shares, exits 1 for `delivery request`; `check` and
+  or one whose path another listed app shares, exits 1 for `delivery ship`; `check` and
   `status` report it as a problem of that app, and `delivery pause`, `delivery resume` and
-  `delivery check` do not load it.
+  `delivery recheck` do not load it.
 - **Runner:** `runner run` and `runner start` are refused with `runner-active` when a root runner
   holds the root's locks. `runner run` exits 130 on `SIGINT` and 143 on `SIGTERM`. When no app
   runner is left (none could start, or every one stopped with an error) it is refused with
@@ -188,13 +188,13 @@ in the caller's own records.
   ([Status provenance](runner.md#status-provenance)) and `state` (`<root>/.delivery-kit`),
   plus `idle` and `deploymentReceiptBlockers` (deployment receipt problems with the app ID as
   `subject`) over every delivery app, also with `APP`.
-- `delivery request APP --key KEY` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
+- `delivery ship APP --key KEY` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
   `-`. Reusing a key returns its existing receipt, `{head, key, state}` plus `completion`,
   `deliveryExit` and `reason` once the runner finishes it
   ([Delivery request receipts](state.md#delivery-request-receipts)).
   A new key exits 1 when the delivered branch's local HEAD is already pushed or its gate already
   failed. Omitting `--key` or giving an invalid key exits 2.
-- `delivery check APP` asks the app runner to re-read, once, the push runs of the last push whose
+- `delivery recheck APP` asks the app runner to re-read, once, the push runs of the last push whose
   recorded CI result is `failure`, as after GitHub reruns of its failed runs. With no recorded
   push, or a result other than `failure` (`pending`, `running`, `success`, `superseded`,
   `timeout` or `unauthenticated`), it is refused with `ci-not-failed`, plus `sha` when there is a

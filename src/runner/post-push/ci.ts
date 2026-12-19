@@ -1,7 +1,7 @@
 // Exact-commit CI watch over every push workflow run, run as an in-runner task. A replacement
 // runner resumes every watch whose ci/<sha>.status is still running, keeping the original
 // deadline. A watch that timed out or lost GitHub authentication is restarted by the next delivery.
-// A `delivery check` request re-reads the runs of a failed last push once, on the observer cadence.
+// A `delivery recheck` request re-reads a failed last push's runs once, on the observer cadence.
 import { appendFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -476,7 +476,7 @@ function ciOutcomeDetail(
         ...(state.notSuperseded === undefined ? [] : [`not superseded: ${state.notSuperseded};`]),
         "watch stopped on red; deployment state tracked separately; Delivery Kit does not rerun",
         "CI. Inspect the runs and merge a fix on main, or, once GitHub reruns pass, run",
-        `\`delivery-kit delivery check ${appId}\``,
+        `\`delivery-kit delivery recheck ${appId}\``,
       ].join(" ");
     case "superseded":
       return [
@@ -737,7 +737,7 @@ async function recheckOutcome(
 }
 
 /**
- * Perform a pending `delivery check` request and record its outcome in the request. CI state changes
+ * Perform a pending `delivery recheck` request and record its outcome in the request. CI state changes
  * only when every push run of the last push, whose recorded result is failure, now passes.
  */
 export async function recheckCi(context: BusContext, options: WatchOptions = {}): Promise<void> {

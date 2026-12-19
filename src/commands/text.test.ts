@@ -82,9 +82,9 @@ describe("renderText", () => {
     expect(
       keyValueText({ empty: [], list: ["a", "b"], nested: { n: 1, z: null }, objects: [{}] }),
     ).toEqual(["empty: none", "list: a, b", "nested.n: 1", "nested.z: null", "objects: [{}]"]);
-    expect(renderText("delivery request", '{"head": "abc", "state": "pending"}\n')).toBe(
+    expect(renderText("delivery ship", '{"head": "abc", "state": "pending"}\n')).toBe(
       "head: abc\nstate: pending\n",
     );
-    expect(renderText("delivery request", "not json\n[1]\n")).toBe("not json\n[1]\n");
+    expect(renderText("delivery ship", "not json\n[1]\n")).toBe("not json\n[1]\n");
   });
 });

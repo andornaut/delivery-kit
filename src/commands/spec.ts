@@ -33,7 +33,7 @@ export function durationSeconds(value: string): number | undefined {
   return match === null ? undefined : Number(match[1]) * (UNIT_SECONDS[match[2] as string] ?? 1);
 }
 
-/** How long `delivery check` waits for the runner: one observer minute and the GitHub reads. */
+/** How long `delivery recheck` waits for the runner: one observer minute and the GitHub reads. */
 export const RECHECK_WAIT_SECONDS = 90;
 
 const REASON_CHECK: OptionCheck = (value) =>
@@ -56,17 +56,6 @@ export const SPECS = {
     options: {},
     summary: "validate delivery-kit.json and hosted workflow pins",
   },
-  "delivery check": {
-    app: "required",
-    arguments: "APP",
-    details:
-      "Run it once GitHub reruns of the last push's failed CI have passed. The app runner\n" +
-      "re-reads the push runs once and records success only when every run now passes;\n" +
-      "otherwise CI stays failure and the output gives the reason.\n" +
-      `Waits up to ${RECHECK_WAIT_SECONDS} s for the runner; run it again to wait for the same request.`,
-    options: {},
-    summary: "re-read the failed CI of the last push and record success if every run passes",
-  },
   "delivery pause": {
     app: "required",
     arguments: "APP --reason TEXT",
@@ -77,7 +66,26 @@ export const SPECS = {
     required: ["reason"],
     summary: "pause new deliveries for the app without stopping the runner",
   },
-  "delivery request": {
+  "delivery recheck": {
+    app: "required",
+    arguments: "APP",
+    details:
+      "Run it once GitHub reruns of the last push's failed CI have passed. The app runner\n" +
+      "re-reads the push runs once and records success only when every run now passes;\n" +
+      "otherwise CI stays failure and the output gives the reason.\n" +
+      `Waits up to ${RECHECK_WAIT_SECONDS} s for the runner; run it again to wait for the same request.`,
+    options: {},
+    summary: "re-read the failed CI of the last push and record success if every run passes",
+  },
+  "delivery resume": {
+    app: "required",
+    arguments: "APP [--reason TEXT]",
+    checks: { reason: REASON_CHECK },
+    details: "The runner admits scheduled and requested deliveries for the app again.",
+    options: { reason: { type: "string" } },
+    summary: "resume deliveries for the app",
+  },
+  "delivery ship": {
     app: "required",
     arguments: "APP --key KEY",
     checks: {
@@ -92,14 +100,6 @@ export const SPECS = {
     options: { key: { type: "string" } },
     required: ["key"],
     summary: "record a user-authorized one-off delivery of the current local main HEAD",
-  },
-  "delivery resume": {
-    app: "required",
-    arguments: "APP [--reason TEXT]",
-    checks: { reason: REASON_CHECK },
-    details: "The runner admits scheduled and requested deliveries for the app again.",
-    options: { reason: { type: "string" } },
-    summary: "resume deliveries for the app",
   },
   "runner run": {
     app: "none",

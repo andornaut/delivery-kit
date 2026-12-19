@@ -81,7 +81,7 @@ async function withRequests<T>(store: RequestStore, fn: () => Promise<T> | T): P
   }
 }
 
-/** A receipt as `delivery request` prints it, with camelCase keys. */
+/** A receipt as `delivery ship` prints it, with camelCase keys. */
 function printed(record: RequestRecord): string {
   const { delivery_exit: deliveryExit, ...rest } = record;
   return `${sortedJson(deliveryExit === undefined ? rest : { ...rest, deliveryExit })}\n`;

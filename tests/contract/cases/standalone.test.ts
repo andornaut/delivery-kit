@@ -234,9 +234,9 @@ suite("apps", () => {
       configure(ws, "0 * * * *");
       const before = ws.list();
       for (const words of [
-        ["delivery", "request"],
-        ["delivery", "request", ws.app, "--key", "a b"],
-        ["deliver", ws.app, "--key", "k"],
+        ["delivery", "ship"],
+        ["delivery", "ship", ws.app, "--key", "a b"],
+        ["delivery", "request", ws.app, "--key", "k"],
         ["runner", "start", ws.app],
         ["runner", "stop", ws.app],
         ["status", ws.app, "--bogus", "."],
