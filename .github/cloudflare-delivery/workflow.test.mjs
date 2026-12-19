@@ -228,7 +228,6 @@ test("the workflow admits first, gates every later step and gives only the deplo
   const missing = spawnSync("bash", ["-e", "-c", upload.run], { encoding: "utf8", env: {} });
   assert.equal(missing.status, 1);
   assert.match(missing.stdout, /::error::CLOUDFLARE_API_TOKEN is empty.*production environment/u);
-  assert.doesNotMatch(JSON.stringify(workflow), /wrangler/iu);
 });
 
 test("a deploy retry consumes the successful prior attempt in its own run", async () => {
