@@ -11,7 +11,9 @@ bundled into `dist/cli.js`. The bundle imports only
 | `make test`          | Build once, then run the complete native contract suite, unit tests and workflow fixtures                     |
 | `make build`         | Build, then package inspection                                                                                |
 
-Every target runs in the stock Node image pinned in `.nvmrc`. The container binds the checkout
+Every target first runs `tests/container/admit`, which exits 75 without starting a container
+while the one-minute load is at or above twice the CPU count. Every target runs in the stock
+Node image pinned in `.nvmrc`. The container binds the checkout
 read-only and runs as the host user with four CPUs, 4 GiB memory (`CHECK_MEMORY`), a read-only
 root filesystem and no capabilities. It copies source into tmpfs, excluding `.git`, dependencies
 and build output. It installs the root and contract dependencies with `npm ci --ignore-scripts`
