@@ -150,6 +150,8 @@ describe("root runner provenance", () => {
         sourceCommit: null,
         version: null,
       });
+      writeFileSync(join(test.tool, "package.json"), JSON.stringify({ version: "3.0.1" }));
+      expect(test.report().provenance.installed).toMatchObject({ version: null });
       expect(runnerReport(test.paths, undefined).provenance.installed).toEqual(unknownEvidence);
     } finally {
       test.release();

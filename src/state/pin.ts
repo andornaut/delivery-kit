@@ -27,9 +27,7 @@ function packageVersion(toolRoot: string): string | null {
       unknown
     >;
     const { name, version } = manifest;
-    return (name === undefined || name === PACKAGE) &&
-      typeof version === "string" &&
-      version.trim() !== ""
+    return name === PACKAGE && typeof version === "string" && version.trim() !== ""
       ? version
       : null;
   } catch {
