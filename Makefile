@@ -22,15 +22,22 @@ NODE_RUN = tests/container/admit && $(DOCKER_RUN) --workdir /work $(NODE_IMAGE) 
 	$(1)'
 
 LINT := npm run check && npm run lint
-TEST := npm run contract && npm test && npm run test:cloudflare-workflow
+CONTRACT := npm run contract
+UNIT := npm test && npm run test:cloudflare-workflow
+TEST := $(CONTRACT) && $(UNIT)
 BUILD := npm run build && npm run package:check
 
-.PHONY: check lint test build
+.PHONY: check lint test unit contract build
 check:
 	$(call NODE_RUN,$(LINT) && $(TEST) && npm run package:check)
 lint:
 	$(call NODE_RUN,$(LINT))
 test:
 	$(call NODE_RUN,$(TEST))
+# CI runs unit and contract as parallel jobs; test runs both.
+unit:
+	$(call NODE_RUN,npm run build && $(UNIT))
+contract:
+	$(call NODE_RUN,$(CONTRACT))
 build:
 	$(call NODE_RUN,$(BUILD))

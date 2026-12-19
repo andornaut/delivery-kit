@@ -9,6 +9,8 @@ bundled into `dist/cli.js`. The bundle imports only
 | `make`, `make check` | Complete verification: root and contract types, lint, one build, contracts, unit tests and package inspection |
 | `make lint`          | Root and contract types, Prettier, ESLint, Markdown lint and packaged docs                                    |
 | `make test`          | Build once, then run the complete native contract suite, unit tests and workflow fixtures                     |
+| `make unit`          | Build, then unit tests and workflow fixtures                                                                  |
+| `make contract`      | The native contract suite, which builds first                                                                 |
 | `make build`         | Build, then package inspection                                                                                |
 
 Every target first runs `tests/container/admit`, which exits 75 without starting a container
