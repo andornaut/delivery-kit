@@ -26,7 +26,7 @@ function configure(ws: Workspace, cron: string): void {
 }
 
 async function enable(ws: Workspace, reason: string): Promise<void> {
-  const result = await cli(ws, ["resume", "--reason", reason]);
+  const result = await cli(ws, ["delivery", "resume", "--reason", reason]);
   expect(result.code, result.stderr).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({ reason, state: "enabled" });
 }
@@ -96,9 +96,9 @@ suite("apps", () => {
       schema: 1,
       warnings: [],
     });
-    const missing = await cli(ws, ["pause"]);
+    const missing = await cli(ws, ["delivery", "pause"]);
     expect(missing).toMatchObject({ code: 2, stdout: "" });
-    expect(missing.stderr).toContain("pause requires --reason");
+    expect(missing.stderr).toContain("delivery pause requires --reason");
     await enable(ws, "publisher window");
     expect(await status(ws)).toMatchObject({
       appId: "catalog",
@@ -228,14 +228,15 @@ suite("apps", () => {
   );
 
   contract(
-    "APP on the runner commands, an invalid key and an unknown option are usage errors",
+    "APP on the runner commands, a removed command, an invalid key and an unknown option are usage errors",
     async () => {
       const ws = workspace();
       configure(ws, "0 * * * *");
       const before = ws.list();
       for (const words of [
-        ["deliver"],
-        ["deliver", ws.app, "--key", "a b"],
+        ["delivery", "request"],
+        ["delivery", "request", ws.app, "--key", "a b"],
+        ["deliver", ws.app, "--key", "k"],
         ["runner", "start", ws.app],
         ["runner", "stop", ws.app],
         ["status", ws.app, "--bogus", "."],

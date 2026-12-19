@@ -1,7 +1,7 @@
 // Exact-commit CI watch over every push workflow run, run as an in-runner task. A replacement
 // runner resumes every watch whose ci/<sha>.status is still running, keeping the original
 // deadline. A watch that timed out or lost GitHub authentication is restarted by the next delivery.
-// A `ci recheck` request re-reads the runs of a failed last push once, on the observer cadence.
+// A `delivery check` request re-reads the runs of a failed last push once, on the observer cadence.
 import { appendFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -461,6 +461,7 @@ function timeoutDetail(state: RunsState): string {
 
 /** The event detail for a finished watch of the pushed `sha`. */
 function ciOutcomeDetail(
+  appId: string,
   timeoutSeconds: number,
   sha: string,
   result: Exclude<CiResult, "busy">,
@@ -473,8 +474,9 @@ function ciOutcomeDetail(
       return [
         `CI FAILED for pushed ${sha}: push runs failed: ${listed(state.failed)};`,
         ...(state.notSuperseded === undefined ? [] : [`not superseded: ${state.notSuperseded};`]),
-        "watch stopped on red; deployment state tracked separately; inspect the runs and merge a",
-        "fix on main. No automatic CI rerun.",
+        "watch stopped on red; deployment state tracked separately; Delivery Kit does not rerun",
+        "CI. Inspect the runs and merge a fix on main, or, once GitHub reruns pass, run",
+        `\`delivery-kit delivery check ${appId}\``,
       ].join(" ");
     case "superseded":
       return [
@@ -652,7 +654,13 @@ export async function watchCi(
       return result;
     }
     writeLines(ciStatusFile(context.paths, sha), result);
-    const detail = ciOutcomeDetail(context.config.ci.timeoutSeconds, sha, result, state);
+    const detail = ciOutcomeDetail(
+      context.app.id,
+      context.config.ci.timeoutSeconds,
+      sha,
+      result,
+      state,
+    );
     context.events.emit(CI_EVENTS[result], sha, detail);
     return result;
   } finally {
@@ -729,7 +737,7 @@ async function recheckOutcome(
 }
 
 /**
- * Perform a pending `ci recheck` request and record its outcome in the request. CI state changes
+ * Perform a pending `delivery check` request and record its outcome in the request. CI state changes
  * only when every push run of the last push, whose recorded result is failure, now passes.
  */
 export async function recheckCi(context: BusContext, options: WatchOptions = {}): Promise<void> {

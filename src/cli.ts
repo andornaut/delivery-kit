@@ -1,13 +1,14 @@
-// delivery-kit command dispatcher. The app commands are top-level verbs that take APP positionals,
-// Coordination Kit app IDs; `ci recheck APP` is a verb of the `ci` noun, and the runner commands
-// are `runner start|stop|run` and act on the root's one runner. The global
+// delivery-kit command dispatcher. `status` and `check` are top-level verbs that take APP
+// positionals, Coordination Kit app IDs; the per-app delivery actions are
+// `delivery request|pause|resume|check APP`, and the runner commands are `runner start|stop|run`
+// and act on the root's one runner. The global
 // options --root, --format, -h and --help go anywhere before --. The Coordination Kit root is
 // --root, else a nonempty COORDINATION_KIT_ROOT, else the working directory, as the
 // coordination-kit CLI resolves it.
 import { check } from "./commands/check.ts";
 import { recheck } from "./commands/ci.ts";
 import { pause, resume } from "./commands/control.ts";
-import { deliver } from "./commands/deliver.ts";
+import { request } from "./commands/deliver.ts";
 import { run } from "./commands/run.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
@@ -18,12 +19,17 @@ import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/
 import { coordinationRoot } from "./lib/coordination.ts";
 import { sortedJson } from "./lib/json.ts";
 import { errorMessage } from "./lib/values.ts";
-const APP_COMMANDS = ["status", "check", "deliver", "pause", "resume"] as const;
-const CI_COMMANDS = ["ci recheck"] as const;
+const APP_COMMANDS = ["status", "check"] as const;
+const DELIVERY_COMMANDS = [
+  "delivery request",
+  "delivery pause",
+  "delivery resume",
+  "delivery check",
+] as const;
 const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run"] as const;
 /** The nouns whose commands are the noun and a verb: the commands and their verbs as text. */
 const NOUNS: Readonly<Record<string, { commands: readonly Command[]; verbs: string }>> = {
-  ci: { commands: CI_COMMANDS, verbs: "recheck" },
+  delivery: { commands: DELIVERY_COMMANDS, verbs: "request, pause, resume or check" },
   runner: { commands: RUNNER_COMMANDS, verbs: "start, stop or run" },
 };
 
@@ -45,8 +51,8 @@ export const USAGE = [
   "App operations:",
   ...commandLines(APP_COMMANDS),
   "",
-  "CI:",
-  ...commandLines(CI_COMMANDS),
+  "Delivery:",
+  ...commandLines(DELIVERY_COMMANDS),
   "",
   "Runner:",
   ...commandLines(RUNNER_COMMANDS),
@@ -67,10 +73,10 @@ export const USAGE = [
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
   check,
-  "ci recheck": recheck,
-  deliver,
-  pause,
-  resume,
+  "delivery check": recheck,
+  "delivery pause": pause,
+  "delivery request": request,
+  "delivery resume": resume,
   "runner run": run,
   "runner start": start,
   "runner stop": stop,

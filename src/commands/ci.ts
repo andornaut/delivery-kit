@@ -1,4 +1,4 @@
-// ci recheck APP: ask the app runner to re-read, once, the push runs of the last push whose
+// delivery check APP: ask the app runner to re-read, once, the push runs of the last push whose
 // recorded CI result is failure. The runner, the only writer of CI state, records the outcome in
 // ci/recheck.json; the command waits a bounded time for it.
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
@@ -58,7 +58,7 @@ function report(io: Io, record: RecheckRecord, problem: string | undefined): num
 }
 
 export const recheck: Handler = async (io, root, args) => {
-  const located = locateApp(io, root, "ci recheck", args);
+  const located = locateApp(io, root, "delivery check", args);
   if (typeof located === "number") {
     return located;
   }

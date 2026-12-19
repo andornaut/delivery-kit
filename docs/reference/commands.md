@@ -1,9 +1,9 @@
 # Commands
 
 The `delivery-kit` CLI manages the root runner, configuration checks, status and delivery
-requests. An app command is one verb, then `APP` positionals where the command takes them: each a
-Coordination Kit app ID. `ci recheck APP` is a verb of the `ci` noun. The runner commands are
-verbs of the `runner` noun and take no `APP`.
+requests. `status` and `check` are top-level verbs, followed by any number of `APP` positionals:
+each a Coordination Kit app ID. The per-app delivery actions are verbs of the `delivery` noun and
+take one `APP`. The runner commands are verbs of the `runner` noun and take no `APP`.
 
 Delivery Kit requires a
 [supported Coordination Kit release](../guides/getting-started.md#prerequisites). Each command
@@ -17,20 +17,20 @@ null `path`, are ignored unless named as `APP`. One root runner runs every deliv
 root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](state.md) for
 `<root>/.delivery-kit/`.
 
-| Command                              | Purpose                                                                                           |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `status [APP...]`                    | Read-only root runner and app report as one JSON line.                                            |
-| `check [APP...]`                     | Validate each app's `delivery-kit.json` and hosted workflow pins, with no network use or gate.    |
-| `deliver APP --key KEY`              | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it. |
-| `pause APP --reason TEXT`            | Persist paused delivery control with its reason.                                                  |
-| `resume APP [--reason TEXT]`         | Persist enabled delivery control with its reason.                                                 |
-| `ci recheck APP`                     | Ask the runner to re-read the last push's failed CI; it records success if every run passes.      |
-| `runner start [--notify ADDRESS]...` | Start the detached root runner.                                                                   |
-| `runner stop [--timeout DURATION]`   | Wait until every app is idle, then stop the root runner by signal.                                |
-| `runner run [--notify ADDRESS]...`   | The root runner, in the foreground.                                                               |
-| `help [COMMAND]`, `--version`        | Usage and version.                                                                                |
+| Command                               | Purpose                                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `status [APP...]`                     | Read-only root runner and app report as one JSON line.                                            |
+| `check [APP...]`                      | Validate each app's `delivery-kit.json` and hosted workflow pins, with no network use or gate.    |
+| `delivery request APP --key KEY`      | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it. |
+| `delivery pause APP --reason TEXT`    | Persist paused delivery control with its reason.                                                  |
+| `delivery resume APP [--reason TEXT]` | Persist enabled delivery control with its reason.                                                 |
+| `delivery check APP`                  | Ask the runner to re-read the last push's failed CI; it records success if every run passes.      |
+| `runner start [--notify ADDRESS]...`  | Start the detached root runner.                                                                   |
+| `runner stop [--timeout DURATION]`    | Wait until every app is idle, then stop the root runner by signal.                                |
+| `runner run [--notify ADDRESS]...`    | The root runner, in the foreground.                                                               |
+| `help [COMMAND]`, `--version`         | Usage and version.                                                                                |
 
-A bare `start`, `stop`, `run` or `recheck` is an unknown command.
+A verb without its noun, such as `stop` or `pause`, is an unknown command.
 
 ## Global options
 
@@ -42,9 +42,9 @@ These options go anywhere before the `--` option terminator, each at most once.
 | `--format json\|text` | `json`, the default, prints the documented JSON. `text` prints a short rendering for people: a summary for `status`, `check` and `runner stop`, and `key: value` lines for the other commands' JSON. Exit codes do not change. |
 | `-h`, `--help`        | Print the help of the command given, or the general help, on stdout and exit 0. Nothing else runs, and other arguments are not checked.                                                                                        |
 
-`help` prints the general help, `help runner` or `runner --help` the runner commands, `help ci`
-or `ci --help` the CI commands, and `help COMMAND` the help of one command, such as
-`help runner stop`.
+`help` prints the general help, `help runner` or `runner --help` the runner commands,
+`help delivery` or `delivery --help` the delivery commands, and `help COMMAND` the help of one
+command, such as `help runner stop`.
 
 `status` and `check` take any number of `APP` positionals. Each named app counts once, and
 `apps` lists them in app ID order. With none, they cover every delivery app of the root.
@@ -55,18 +55,18 @@ Every command that agents and kits parse prints one JSON line on stdout with cam
 `schema` first and the other keys sorted. Errors, refusals and usage go to stderr with the exit
 codes below, and stdout stays empty unless noted.
 
-| Command                       | Stdout                                                                                 |
-| ----------------------------- | -------------------------------------------------------------------------------------- |
-| `status [APP...]`             | JSON: `{schema, apps, runner}`.                                                        |
-| `check [APP...]`              | JSON: `{schema, apps, ok, problems, warnings}`, also when it exits 1.                  |
-| `deliver APP --key KEY`       | JSON: the delivery request receipt.                                                    |
-| `pause APP`, `resume APP`     | JSON: the desired control record.                                                      |
-| `ci recheck APP`              | JSON: the CI recheck request `{schema, reason?, sha, state}`, also on exit 1.          |
-| `runner start`                | JSON: `{schema, method, pid, started, status}`.                                        |
-| `runner stop`                 | JSON: `{schema, locksFree, method, pid, problems, stopped, warnings}`, also on exit 1. |
-| `runner run`                  | Nothing: the root runner writes text log lines to `<root>/.delivery-kit/runner.log`.   |
-| `--version --json`            | JSON: `{schema, distSha256, version}`.                                                 |
-| `--version`, `help`, `--help` | Text, for people.                                                                      |
+| Command                                     | Stdout                                                                                 |
+| ------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `status [APP...]`                           | JSON: `{schema, apps, runner}`.                                                        |
+| `check [APP...]`                            | JSON: `{schema, apps, ok, problems, warnings}`, also when it exits 1.                  |
+| `delivery request APP`                      | JSON: the delivery request receipt.                                                    |
+| `delivery pause APP`, `delivery resume APP` | JSON: the desired control record.                                                      |
+| `delivery check APP`                        | JSON: the CI recheck request `{schema, reason?, sha, state}`, also on exit 1.          |
+| `runner start`                              | JSON: `{schema, method, pid, started, status}`.                                        |
+| `runner stop`                               | JSON: `{schema, locksFree, method, pid, problems, stopped, warnings}`, also on exit 1. |
+| `runner run`                                | Nothing: the root runner writes text log lines to `<root>/.delivery-kit/runner.log`.   |
+| `--version --json`                          | JSON: `{schema, distSha256, version}`.                                                 |
+| `--version`, `help`, `--help`               | Text, for people.                                                                      |
 
 `--version --json` prints `{"schema":1,"distSha256":HEX,"version":VERSION}`, where `HEX` is
 the sha256 of the bytes of the running `dist/cli.js`, the same digest `status` reports as the
@@ -125,9 +125,9 @@ prints a hint: one
 line, `Hint: run delivery-kit COMMAND --help`, or `Hint: run delivery-kit --help` without a
 command, after the problem. No error prints the usage.
 
-- **Usage:** an unknown command, `help` topic or option, `ci` or `runner` without a verb, a
-  missing or extra positional, an `APP`
-  that is not an app ID, a missing `deliver --key` or `pause --reason`, and an invalid `--root`,
+- **Usage:** an unknown command, `help` topic or option, `delivery` or `runner` without a verb,
+  a missing or extra positional, an `APP` that is not an app ID, a missing
+  `delivery request --key` or `delivery pause --reason`, and an invalid `--root`,
   `--format`, `--notify`, `--key`, `--reason` or `--timeout` exit 2 with the problem and hint on
   stderr, before the Coordination Kit root is resolved. An unknown command or `help` topic is
   named.
@@ -138,8 +138,9 @@ command, after the problem. No error prints the usage.
   such as `config-missing` or `config-invalid`) is refused with its code unchanged and no
   `reason`, plus `app` when the command names exactly one.
 - **Configuration:** an `APP` whose checkout has no `delivery-kit.json` exits 1. An invalid one,
-  or one whose path another listed app shares, exits 1 for `deliver`; `check` and `status` report it as
-  a problem of that app, and `pause` and `resume` do not load it.
+  or one whose path another listed app shares, exits 1 for `delivery request`; `check` and
+  `status` report it as a problem of that app, and `delivery pause`, `delivery resume` and
+  `delivery check` do not load it.
 - **Runner:** `runner run` and `runner start` are refused with `runner-active` when a root runner
   holds the root's locks. `runner run` exits 130 on `SIGINT` and 143 on `SIGTERM`. When no app
   runner is left (none could start, or every one stopped with an error) it is refused with
@@ -155,7 +156,7 @@ command, after the problem. No error prints the usage.
 | `ci-not-failed`                                  | The last push has no recorded CI `failure`.             |
 | Coordination Kit codes, such as `config-missing` | `role list` refused; the code passes through unchanged. |
 
-The main help groups app operations and the runner commands. Use `help runner stop` for the stop
+The main help groups app operations, the delivery commands and the runner commands. Use `help runner stop` for the stop
 syntax and default timeout.
 
 ## Message recipients
@@ -174,7 +175,7 @@ event's app adds no second send. Messaging cannot be turned off. See
 
 Trusted local access to the app checkout and the Coordination Kit root authorizes operations.
 Use the account with access to the repository, its bus and existing Git and GitHub
-authentication. `pause` and `resume` record only a reason; attribute a change in the reason or
+authentication. `delivery pause` and `delivery resume` record only a reason; attribute a change in the reason or
 in the caller's own records.
 
 ## Command semantics
@@ -187,13 +188,13 @@ in the caller's own records.
   ([Status provenance](runner.md#status-provenance)) and `state` (`<root>/.delivery-kit`),
   plus `idle` and `deploymentReceiptBlockers` (deployment receipt problems with the app ID as
   `subject`) over every delivery app, also with `APP`.
-- `deliver` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
+- `delivery request APP --key KEY` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
   `-`. Reusing a key returns its existing receipt, `{head, key, state}` plus `completion`,
   `deliveryExit` and `reason` once the runner finishes it
   ([Delivery request receipts](state.md#delivery-request-receipts)).
   A new key exits 1 when the delivered branch's local HEAD is already pushed or its gate already
   failed. Omitting `--key` or giving an invalid key exits 2.
-- `ci recheck APP` asks the app runner to re-read, once, the push runs of the last push whose
+- `delivery check APP` asks the app runner to re-read, once, the push runs of the last push whose
   recorded CI result is `failure`, as after GitHub reruns of its failed runs. With no recorded
   push, or a result other than `failure` (`pending`, `running`, `success`, `superseded`,
   `timeout` or `unauthenticated`), it is refused with `ci-not-failed`, plus `sha` when there is a
@@ -206,11 +207,11 @@ in the caller's own records.
   next runner start performs the request) or when the wait ends with the request pending (run
   the command again to wait for the same request). It finds `APP` in `role list` without loading
   its `delivery-kit.json`, and paused delivery does not hold it back.
-- `pause` and `resume` persist the desired state approved for the app. Each changes admission
+- `delivery pause` and `delivery resume` persist the desired state approved for the app. Each changes admission
   for subsequent deliveries without starting a runner or terminating an active batch. Each finds
   `APP` in `role list` without loading its `delivery-kit.json` or Git settings, so a
-  configuration or remote problem does not prevent a pause. `pause`
-  requires `--reason`; `resume` records `resumed` when `--reason` is omitted. A reason must be
+  configuration or remote problem does not prevent a pause. `delivery pause` requires
+  `--reason`; `delivery resume` records `resumed` when `--reason` is omitted. A reason must be
   non-blank and at most 4096 characters; another reason exits 2. Stdout is the desired record
   as one JSON line. Without either, the runner creates the record as
   enabled when it first claims the app ([State](state.md#desired-and-observed-delivery-control)).

@@ -330,7 +330,7 @@ suite("departure", () => {
     expect(paths.some((path) => path.includes(`event=push&head_sha=${SHA}`))).toBe(true);
   });
 
-  contract("ci recheck records success once reruns of a failed CI pass", async () => {
+  contract("delivery check records success once reruns of a failed CI pass", async () => {
     const ws = workspace();
     bus(ws, { github: "fixture/project" });
     delete ws.config.deploy;
@@ -343,14 +343,14 @@ suite("departure", () => {
       ws.updateControl(
         (c) => (c.gh = { checks: { [SHA]: [{ ...failed, conclusion: "success" }] } }),
       );
-      const recheck = await cli(ws, ["ci", "recheck", ws.app]);
+      const recheck = await cli(ws, ["delivery", "check"]);
       expect(recheck).toMatchObject({
         code: 0,
         stdout: `{"schema":1,"sha":"${SHA}","state":"success"}\n`,
       });
       expect(ws.read("ci", `${SHA}.status`).trim()).toBe("success");
       await runner.until(() => kinds(ws).includes("ci_success"));
-      expect(await cli(ws, ["ci", "recheck", ws.app])).toMatchObject({
+      expect(await cli(ws, ["delivery", "check"])).toMatchObject({
         code: EXIT_REFUSED,
         stderr: expect.stringContaining('"error":"ci-not-failed"'),
       });

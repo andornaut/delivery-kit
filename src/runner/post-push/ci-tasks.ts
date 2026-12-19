@@ -90,7 +90,7 @@ export class CiTasks {
     }
   }
 
-  /** Perform a pending `ci recheck` request on the observer cadence, one at a time. */
+  /** Perform a pending `delivery check` request on the observer cadence, one at a time. */
   recheck(context: BusContext): void {
     if (this.#recheck !== undefined || this.#signal.aborted) {
       return;

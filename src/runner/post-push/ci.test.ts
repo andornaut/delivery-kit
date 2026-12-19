@@ -144,9 +144,15 @@ describe("watchCi", () => {
     });
     expect(await watchCi(jobFailed.context, SHA, { source: quiet })).toBe("failure");
     expect(jobFailed.status()).toBe("failure\n");
-    expect(jobFailed.events.list.at(-1)?.[2]).toContain(
-      "push runs failed: Test / flaky (failure);",
-    );
+    const detail = jobFailed.events.list.at(-1)?.[2] ?? "";
+    expect(detail).toContain("push runs failed: Test / flaky (failure);");
+    expect(detail).toContain("Delivery Kit does not rerun CI.");
+    expect(
+      detail.endsWith(
+        "merge a fix on main, or, once GitHub reruns pass, run " +
+          `\`delivery-kit delivery check ${jobFailed.context.app.id}\``,
+      ),
+    ).toBe(true);
     const runFailed = setup();
     const cancelled = source([
       [runRow(1, "Lint", "in_progress", null), runRow(2, "Test", "completed", "cancelled")],

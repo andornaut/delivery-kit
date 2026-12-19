@@ -27,7 +27,7 @@ The app bus holds:
   A status is `pending` or `running` while the watch runs, then `success`, `failure`,
   `superseded`, `timeout` or `unauthenticated`. A [CI recheck](runner.md#deliveries) can change
   `failure` to `success`.
-- `ci/recheck.json` and `ci/recheck.lock`: the latest `ci recheck` request, one JSON line with
+- `ci/recheck.json` and `ci/recheck.lock`: the latest `delivery check` request, one JSON line with
   `schema` 1, `sha`, `state` (`pending` until the runner records `success` or `unchanged`) and,
   when unchanged, `reason`. The command writes pending requests and the runner records outcomes,
   each holding the lock.
@@ -111,11 +111,11 @@ locks are free and its runner token matches the identity and lock token.
 
 ## Delivery request receipts
 
-`deliver APP --key KEY` writes `requests/<sha256 of KEY>.json`, named by the lowercase hex
+`delivery request APP --key KEY` writes `requests/<sha256 of KEY>.json`, named by the lowercase hex
 SHA-256 of the UTF-8 key because a 256-character key does not fit in a file name. The receipt is
 one JSON line with `key`, `head` (the captured full SHA) and `state` (`pending`, `started`,
 `finished`, `rejected` or `interrupted`). A rejected receipt adds `reason`; a finished one adds
-`delivery_exit` and `completion`, which `deliver` prints as `deliveryExit` and `completion`.
+`delivery_exit` and `completion`, which `delivery request` prints as `deliveryExit` and `completion`.
 Repeating a key returns the stored receipt. The runner marks a
 receipt `started` when its delivery begins and `finished` when that delivery ends. A shutdown or
 crash leaves it `started`, and the next runner start marks it `interrupted`; it is never resumed.

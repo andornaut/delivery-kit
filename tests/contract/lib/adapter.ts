@@ -50,18 +50,23 @@ export function deliveryConfig(ws: Workspace): Record<string, unknown> {
   return c;
 }
 
-/** The commands that take the fixture app as APP; the runner commands take none. */
-const APP_COMMANDS = new Set(["check", "deliver", "pause", "resume", "status"]);
+/** The top-level commands that take the fixture app as APP; the runner commands take none. */
+const APP_COMMANDS = new Set(["check", "status"]);
 
-/** A command with the app's configuration and state context. */
+/**
+ * A command with the app's configuration and state context. The fixture app follows `status`,
+ * `check` and each `delivery` verb.
+ */
 export function appCommand(ws: Workspace, words: string[]): Command {
   writeJson(ws.configFile, deliveryConfig(ws));
-  const [verb = "", ...rest] = words;
+  const noun = words[0] === "delivery" || words[0] === "runner";
+  const command = words.slice(0, noun ? 2 : 1);
+  const rest = words.slice(command.length);
   const runner =
-    verb === "runner" && ["run", "start"].includes(rest[0] ?? "") ? ws.runnerOptions : [];
-  const app = APP_COMMANDS.has(verb) ? [ws.app] : [];
+    words[0] === "runner" && ["run", "start"].includes(words[1] ?? "") ? ws.runnerOptions : [];
+  const app = APP_COMMANDS.has(words[0] ?? "") || words[0] === "delivery" ? [ws.app] : [];
   return {
-    argv: [process.execPath, CLI, verb, ...app, ...rest, ...runner],
+    argv: [process.execPath, CLI, ...command, ...app, ...rest, ...runner],
     cwd: ws.coordinationRoot,
     env: {
       ...ws.baseEnv(),

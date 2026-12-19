@@ -1,6 +1,6 @@
-// pause APP --reason TEXT and resume APP [--reason TEXT]: persist the desired delivery state. The
-// app is found in the Coordination Kit app list only, so a delivery-kit.json or Git problem does
-// not prevent a pause.
+// delivery pause APP --reason TEXT and delivery resume APP [--reason TEXT]: persist the desired
+// delivery state. The app is found in the Coordination Kit app list only, so a delivery-kit.json
+// or Git problem does not prevent a pause.
 import { mkdirSync } from "node:fs";
 
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../lib/cli.ts";
@@ -9,11 +9,11 @@ import { errorMessage } from "../lib/values.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import { locateApp, option } from "./app.ts";
 
-/** The reason resume records when none is given. */
+/** The reason `delivery resume` records when none is given. */
 export const DEFAULT_RESUME_REASON = "resumed";
 
 function setState(state: "enabled" | "paused"): Handler {
-  const command = state === "paused" ? "pause" : "resume";
+  const command = state === "paused" ? "delivery pause" : "delivery resume";
   return (io, root, args) => {
     const resolved = locateApp(io, root, command, args);
     if (typeof resolved === "number") {

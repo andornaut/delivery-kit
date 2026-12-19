@@ -33,17 +33,18 @@ export function durationSeconds(value: string): number | undefined {
   return match === null ? undefined : Number(match[1]) * (UNIT_SECONDS[match[2] as string] ?? 1);
 }
 
-/** How long `ci recheck` waits for the runner: one observer minute and the GitHub reads. */
+/** How long `delivery check` waits for the runner: one observer minute and the GitHub reads. */
 export const RECHECK_WAIT_SECONDS = 90;
 
 const REASON_CHECK: OptionCheck = (value) =>
   isControlReason(value) ? undefined : "must have 1 to 4096 characters, not blank";
 
 /**
- * The app commands are top-level verbs; the CI and runner commands are verbs of the `ci` and
- * `runner` nouns. APP is a Coordination Kit app ID; the runner commands act on the one root runner
- * and take no APP. The parser rejects a missing required option or a value that fails its check
- * as a usage error, before the Coordination Kit root is resolved.
+ * `status` and `check` are top-level verbs; the per-app delivery actions and the runner commands
+ * are verbs of the `delivery` and `runner` nouns. APP is a Coordination Kit app ID; the runner
+ * commands act on the one root runner and take no APP. The parser rejects a missing required
+ * option or a value that fails its check as a usage error, before the Coordination Kit root is
+ * resolved.
  */
 export const SPECS = {
   check: {
@@ -55,7 +56,7 @@ export const SPECS = {
     options: {},
     summary: "validate delivery-kit.json and hosted workflow pins",
   },
-  "ci recheck": {
+  "delivery check": {
     app: "required",
     arguments: "APP",
     details:
@@ -66,7 +67,17 @@ export const SPECS = {
     options: {},
     summary: "re-read the failed CI of the last push and record success if every run passes",
   },
-  deliver: {
+  "delivery pause": {
+    app: "required",
+    arguments: "APP --reason TEXT",
+    checks: { reason: REASON_CHECK },
+    details:
+      "Admitted work finishes; the runner starts no new delivery for the app until delivery resume.",
+    options: { reason: { type: "string" } },
+    required: ["reason"],
+    summary: "pause new deliveries for the app without stopping the runner",
+  },
+  "delivery request": {
     app: "required",
     arguments: "APP --key KEY",
     checks: {
@@ -82,16 +93,7 @@ export const SPECS = {
     required: ["key"],
     summary: "record a user-authorized one-off delivery of the current local main HEAD",
   },
-  pause: {
-    app: "required",
-    arguments: "APP --reason TEXT",
-    checks: { reason: REASON_CHECK },
-    details: "Admitted work finishes; the runner starts no new delivery for the app until resume.",
-    options: { reason: { type: "string" } },
-    required: ["reason"],
-    summary: "pause new deliveries for the app without stopping the runner",
-  },
-  resume: {
+  "delivery resume": {
     app: "required",
     arguments: "APP [--reason TEXT]",
     checks: { reason: REASON_CHECK },

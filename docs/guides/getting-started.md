@@ -118,7 +118,8 @@ node node_modules/@andornaut/delivery-kit/dist/cli.js runner start
 ```
 
 The runner enables each new app the first time it claims it and delivers at the minutes its cron
-expression names. To keep a new app from delivering, [pause it](operations.md#pause-and-resume)
+expression names. To keep a new app from delivering, run
+[`delivery pause APP`](operations.md#pause-and-resume)
 before `runner start`. One root runner runs every delivery app; restart it to add an app
 ([Replace the runner](operations.md#replace-the-runner)).
 

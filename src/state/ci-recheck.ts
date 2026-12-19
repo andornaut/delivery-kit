@@ -1,4 +1,4 @@
-// The `ci recheck` request, ci/recheck.json: the command records a pending request for the last
+// The `delivery check` request, ci/recheck.json: the command records a pending request for the last
 // push, and the app runner, the only writer of CI state, records its outcome. Writers hold
 // ci/recheck.lock.
 import { join } from "node:path";

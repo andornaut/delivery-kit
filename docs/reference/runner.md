@@ -4,7 +4,7 @@ Run one root runner per Coordination Kit root with `delivery-kit runner run` in 
 or `delivery-kit runner start` for detached supervision. The root runner hosts one app runner per delivery
 app ([Commands](commands.md)) in its process. Each app runner loads its app's `delivery-kit.json`
 and uses its delivery schedule (`cron`, in the system time zone), with its own bus, locks,
-receipts, control, outbox and messages. Use `deliver APP --key KEY` for an authorized one-off
+receipts, control, outbox and messages. Use `delivery request APP --key KEY` for an authorized one-off
 against the exact local HEAD of the delivered branch. The app runner executes deliveries.
 
 - **App set:** the root runner reads `role list` once, at startup. Apps added to or removed from
@@ -304,7 +304,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   unrelated commit, another branch or another workflow, a failed lookup, or any other failed run
   beside it, fails the watch with `ci_failure`; the detail names why the cancellation is not
   superseded. Delivery Kit never reruns a run.
-- **CI recheck:** [`ci recheck APP`](commands.md#command-semantics) records a request that the
+- **CI recheck:** [`delivery check APP`](commands.md#command-semantics) records a request that the
   app runner performs at its next observer minute. The runner re-reads, once, the push runs of
   the last push whose `ci/<sha>.status` is `failure`, with the watch's rules: the newest run of
   each workflow and its latest attempt, the delivered branch, the hosted delivery workflow left
@@ -326,13 +326,13 @@ metadata when adding or removing a gate worktree and can update the remote-track
   skipped) moves the receipt to `deploy/<sha>.superseded` without a deploy event. Missing or
   ambiguous observations stay pending. The runner never uploads
   locally.
-- **`deliver`:** a user-authorized one-off delivery of the delivered branch's current local HEAD
+- **`delivery request`:** a user-authorized one-off delivery of the delivered branch's current local HEAD
   with the same rules and receipts, including the 15-minute load wait, which starts when the
   request starts. A HEAD that is the last pushed SHA or failed its gate is refused. At delivery,
   the runner compares the captured SHA with the local ref and uses that exact SHA for gate and
   push. A changed ref rejects the request. An unavailable ref reports `blocked-main`. Pending
   requests start in key order. Their events use the key `request-KEY`.
-  The `deliver` command, runner and status validate the receipt against its file name and
+  The `delivery request` command, runner and status validate the receipt against its file name and
   captured SHA. An invalid receipt is preserved and blocks an idle status. See
   [state](state.md#delivery-request-receipts) for the receipt format.
 
