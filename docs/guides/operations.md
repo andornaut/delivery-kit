@@ -74,7 +74,7 @@ commit carries the fix.
 | `blocked-push`                  | The remote branch's head is not an ancestor of the local HEAD      | Merge the remote branch into the local delivered branch               |
 | `blocked-main`, `blocked-fetch` | The local branch or the remote branch could not be read            | Repair the checkout or remote access; the next delivery retries       |
 | `blocked-load`                  | The load stayed at or above `loadLimit` for 15 minutes             | None; the next delivery tries again                                   |
-| `ci_failure`                    | A push run or job failed                                           | Commit a fix                                                          |
+| `ci_failure`                    | A push run or job failed                                           | Commit a fix, or once GitHub reruns pass, run `ci recheck APP`        |
 | `ci_timeout`, `ci_auth_failed`  | The CI result is unknown, or GitHub refused authentication         | Repair authentication if needed; the next delivery restarts the watch |
 | `deploy_failure`                | The hosted deployment failed                                       | Rerun it in GitHub Actions, or deliver a new commit                   |
 

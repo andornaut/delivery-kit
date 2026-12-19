@@ -25,7 +25,12 @@ The app bus holds:
 - `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`.
 - `ci/` (`<sha>.status` and `<sha>.json` per watched commit), `deploy/` and `deploy-pending`.
   A status is `pending` or `running` while the watch runs, then `success`, `failure`,
-  `superseded`, `timeout` or `unauthenticated`.
+  `superseded`, `timeout` or `unauthenticated`. A [CI recheck](runner.md#deliveries) can change
+  `failure` to `success`.
+- `ci/recheck.json` and `ci/recheck.lock`: the latest `ci recheck` request, one JSON line with
+  `schema` 1, `sha`, `state` (`pending` until the runner records `success` or `unchanged`) and,
+  when unchanged, `reason`. The command writes pending requests and the runner records outcomes,
+  each holding the lock.
 - `last-push`, `last-push.sha`, `last-deploy`, `last-deploy.sha` and `last-deploy-skipped.sha`
   (the last push that is never deployed).
 - `last-complete.sha`: the last commit the runner saw complete.

@@ -183,9 +183,9 @@ describe("check", () => {
 describe("app resolution", () => {
   it("requires APP only on the app commands and refuses one on the runner commands", async () => {
     const { root } = makeFixture();
-    for (const command of ["deliver", "pause", "resume"]) {
+    for (const command of ["deliver", "pause", "resume", "ci recheck"]) {
       // eslint-disable-next-line no-await-in-loop
-      const missing = await run(root, command);
+      const missing = await run(root, ...command.split(" "));
       expect(missing, command).toMatchObject({ code: EXIT_USAGE, out: "" });
       expect(missing.err, command).toContain(`${command} requires APP`);
     }
@@ -336,14 +336,20 @@ describe("dispatcher", () => {
       [["runner"], "runner requires a verb: start, stop or run"],
       [["runner", "--notify", "a"], "runner requires a verb: start, stop or run"],
       [["runner", "status"], "unknown command: runner status"],
+      [["ci"], "ci requires a verb: recheck"],
+      [["ci", APP], "unknown command: ci archies-dog-walks"],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(root, ...argv), argv.join(" ")).toEqual({
         code: EXIT_USAGE,
-        err: `delivery-kit: ${problem}\nHint: run delivery-kit runner --help\n`,
+        err: `delivery-kit: ${problem}\nHint: run delivery-kit ${argv[0]} --help\n`,
         out: "",
       });
     }
+    expect(await run(root, "recheck", APP)).toMatchObject({
+      code: EXIT_USAGE,
+      err: `delivery-kit: unknown command: recheck\n${COMMANDS_HINT}`,
+    });
     expect(await invoke("status", APP, "--bogus")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("Unknown option '--bogus'"),
@@ -387,6 +393,17 @@ describe("dispatcher", () => {
       "  runner run [--notify ADDRESS]...",
     ]);
     expect(await invoke("runner", "-h")).toEqual(runner);
+    const ci = await invoke("help", "ci");
+    expect(ci).toEqual({
+      code: EXIT_OK,
+      err: "",
+      out: [
+        "  ci recheck APP",
+        "      re-read the failed CI of the last push and record success if every run passes",
+        "",
+      ].join("\n"),
+    });
+    expect(await invoke("ci", "--help")).toEqual(ci);
     expect(await invoke("help", "bogus")).toEqual({
       code: EXIT_USAGE,
       err: `delivery-kit: unknown help topic: bogus\n${COMMANDS_HINT}`,
@@ -468,6 +485,7 @@ describe("dispatcher", () => {
       "deliver APP --key KEY",
       "pause APP --reason TEXT",
       "resume APP [--reason TEXT]",
+      "ci recheck APP",
       "runner start [--notify ADDRESS]...",
       "runner stop [--timeout DURATION]",
       "runner run [--notify ADDRESS]...",

@@ -1,0 +1,89 @@
+import { mkdirSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED } from "../lib/cli.ts";
+import { writeLines } from "../lib/files.ts";
+import { sortedJson } from "../lib/json.ts";
+import { holdLock } from "../lib/lock.ts";
+import { readRecheck, writeRecheck } from "../state/ci-recheck.ts";
+import { busPaths, ciStatusFile } from "../state/paths.ts";
+import { runAt as run } from "../testing/cli.ts";
+import { fixtureApp, makeFixture } from "../testing/fixtures.ts";
+import { until } from "../testing/wait.ts";
+
+const APP = "archies-dog-walks";
+const SHA = "c".repeat(40);
+
+/** A fixture app whose last push is SHA with the CI result `recorded`, when given. */
+function fixture(recorded?: string) {
+  const { repos, root } = makeFixture();
+  const paths = busPaths(fixtureApp(root, repos[APP]).busDir);
+  mkdirSync(paths.ciDir, { recursive: true });
+  if (recorded !== undefined) {
+    writeLines(paths.lastPushSha, SHA);
+    writeLines(ciStatusFile(paths, SHA), recorded);
+  }
+  return { paths, root };
+}
+
+describe("ci recheck", () => {
+  it("refuses without a recorded failure of the last push and records no request", async () => {
+    const none = fixture();
+    expect(await run(none.root, "ci", "recheck", APP)).toEqual({
+      code: EXIT_REFUSED,
+      err: `{"app":"${APP}","error":"ci-not-failed","reason":"the app has no recorded push"}\n`,
+      out: "",
+    });
+    for (const recorded of ["success", "superseded", "timeout", "running"]) {
+      const test = fixture(recorded);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run(test.root, "ci", "recheck", APP), recorded).toEqual({
+        code: EXIT_REFUSED,
+        err:
+          `{"app":"${APP}","error":"ci-not-failed",` +
+          `"reason":"CI for the last push is ${recorded}, not failure","sha":"${SHA}"}\n`,
+        out: "",
+      });
+      expect(readRecheck(test.paths), recorded).toBeUndefined();
+    }
+  });
+
+  it("records a pending request and exits 1 when no app runner runs", async () => {
+    const { paths, root } = fixture("failure");
+    expect(await run(root, "ci", "recheck", APP)).toEqual({
+      code: EXIT_INVALID,
+      err: `delivery-kit: no app runner is running; the next runner start rechecks ${SHA}\n`,
+      out: `{"schema":1,"sha":"${SHA}","state":"pending"}\n`,
+    });
+    expect(readRecheck(paths)).toEqual({ schema: 1, sha: SHA, state: "pending" });
+  });
+
+  it("prints the outcome the runner records: exit 0 on success, 1 with the reason otherwise", async () => {
+    for (const [outcome, code, err] of [
+      [{ state: "success" }, EXIT_OK, ""],
+      [
+        { reason: "push runs failed: Test (failure)", state: "unchanged" },
+        EXIT_INVALID,
+        "delivery-kit: push runs failed: Test (failure)\n",
+      ],
+    ] as const) {
+      const { paths, root } = fixture("failure");
+      const runner = holdLock(paths.runnerLock);
+      try {
+        const result = run(root, "ci", "recheck", APP);
+        // eslint-disable-next-line no-await-in-loop
+        await until(() => readRecheck(paths)?.state === "pending");
+        writeRecheck(paths, { schema: 1, sha: SHA, ...outcome });
+        // eslint-disable-next-line no-await-in-loop
+        expect(await result, outcome.state).toEqual({
+          code,
+          err,
+          out: `${sortedJson({ schema: 1, sha: SHA, ...outcome })}\n`,
+        });
+      } finally {
+        runner.release();
+      }
+    }
+  });
+});

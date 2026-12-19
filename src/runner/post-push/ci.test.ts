@@ -4,7 +4,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { ExecResult } from "../../lib/exec.ts";
+import { writeLines } from "../../lib/files.ts";
 import { holdLock } from "../../lib/lock.ts";
+import { readRecheck, writeRecheck } from "../../state/ci-recheck.ts";
+import { ciStatusFile } from "../../state/paths.ts";
 import { fakeExec, makeApp, manualClock, recordingEvents, testContext } from "../../testing/app.ts";
 import { FIXTURE_GITHUB } from "../../testing/fixtures.ts";
 import {
@@ -14,6 +17,7 @@ import {
   listAll,
   NO_RUNS_SETTLE_SECONDS,
   pushRuns,
+  recheckCi,
   resumeStoppedCi,
   type RunJob,
   unfinishedCi,
@@ -320,6 +324,95 @@ describe("watchCi", () => {
     const lock = holdLock(join(context.paths.ciDir, `${SHA}.lock`));
     expect(await watchCi(context, SHA, { source: source([[]]) })).toBe("busy");
     lock.release();
+  });
+});
+
+describe("recheckCi", () => {
+  const OLD_RUNS = '[{"old":true}]\n';
+
+  /** A last push of `pushed` whose CI result is `recorded`, with a pending recheck of SHA. */
+  function recheckSetup(recorded = "failure", pushed = SHA) {
+    const test = setup();
+    const { paths } = test.context;
+    writeLines(paths.lastPushSha, pushed);
+    mkdirSync(paths.ciDir, { recursive: true });
+    writeLines(ciStatusFile(paths, SHA), recorded);
+    writeFileSync(join(paths.ciDir, `${SHA}.json`), OLD_RUNS);
+    writeRecheck(paths, { schema: 1, sha: SHA, state: "pending" });
+    return {
+      ...test,
+      request: () => readRecheck(paths),
+      runs: () => readFileSync(join(paths.ciDir, `${SHA}.json`), "utf8"),
+    };
+  }
+
+  it("records success, the runs and ci_success once every rerun passes", async () => {
+    const test = recheckSetup();
+    const rerun = { run_attempt: 2 };
+    const ci = source(
+      [
+        [
+          runRow(1, "Lint", "completed", "success"),
+          runRow(2, "Test", "completed", "success", rerun),
+        ],
+      ],
+      { "1/1": [job("lint", "success")], "2/2": [job("unit", "success")] },
+    );
+    await recheckCi(test.context, { source: ci });
+    expect(test.status()).toBe("success\n");
+    expect(JSON.parse(test.runs())).toEqual([
+      expect.objectContaining({ attempt: 1, name: "Lint" }),
+      expect.objectContaining({ attempt: 2, jobs: [job("unit", "success")], name: "Test" }),
+    ]);
+    expect(test.events.list).toEqual([
+      [
+        "ci_success",
+        SHA,
+        `CI success for ${SHA} on recheck: every push run now passes; deployment completion is tracked separately.`,
+      ],
+    ]);
+    expect(test.request()).toEqual({ schema: 1, sha: SHA, state: "success" });
+    // The outcome is recorded once; a later pass finds no pending request.
+    await recheckCi(test.context, { source: ci });
+    expect(ci.runReads()).toBe(1);
+  });
+
+  it("changes nothing while a run still fails or is incomplete, and records why", async () => {
+    for (const [runs, reason] of [
+      [
+        [runRow(1, "Test", "completed", "failure")],
+        "push runs failed: Test (failure), Test / unit (failure)",
+      ],
+      [[runRow(1, "Test", "in_progress", null)], "push runs still incomplete: Test (in_progress)"],
+      [[], "no push runs found"],
+    ] as const) {
+      const test = recheckSetup();
+      // eslint-disable-next-line no-await-in-loop
+      await recheckCi(test.context, {
+        source: source([[...runs]], { "1/1": [job("unit", "failure")] }),
+      });
+      expect(test.status(), reason).toBe("failure\n");
+      expect(test.runs(), reason).toBe(OLD_RUNS);
+      expect(test.events.list, reason).toEqual([]);
+      expect(test.request(), reason).toEqual({ reason, schema: 1, sha: SHA, state: "unchanged" });
+    }
+  });
+
+  it("reads nothing from GitHub for a commit that is no longer the last push or did not fail", async () => {
+    for (const [recorded, pushed, reason] of [
+      ["failure", LATER, `${SHA} is no longer the last push`],
+      ["success", SHA, `CI for ${SHA} is success, not failure`],
+      ["superseded", SHA, `CI for ${SHA} is superseded, not failure`],
+    ] as const) {
+      const test = recheckSetup(recorded, pushed);
+      const ci = source([[runRow(1, "Test", "completed", "success")]]);
+      // eslint-disable-next-line no-await-in-loop
+      await recheckCi(test.context, { source: ci });
+      expect(ci.runReads(), reason).toBe(0);
+      expect(test.status(), reason).toBe(`${recorded}\n`);
+      expect(test.events.list, reason).toEqual([]);
+      expect(test.request(), reason).toEqual({ reason, schema: 1, sha: SHA, state: "unchanged" });
+    }
   });
 });
 

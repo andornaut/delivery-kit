@@ -25,7 +25,7 @@ In `src/runner/`, `root.ts` hosts the app runners, and `run.ts` holds each app r
 lifecycle and wires the three parts together:
 
 - `departure/` owns scheduled and requested delivery admission, the gate and the exact-SHA push.
-- `post-push/` owns CI watches, deployment and their recovery.
+- `post-push/` owns CI watches and rechecks, deployment and their recovery.
 - `observation/` owns the per-minute observer.
 
 The parts share the runner context and session state. Command handlers call

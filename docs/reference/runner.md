@@ -139,7 +139,8 @@ SHA as failed. `blocked-departure` is an unexpected error that
 ended one delivery; the next delivery tries again. `deploy_skipped` reports a push that is never
 deployed, with the reason in its detail: every changed path matches `deploy.skipPattern`, or the
 app has no `deploy`. `ci_superseded` reports a commit whose push runs a later push cancelled;
-the later commit's delivery decides. A null status is progress or a notice, not an outcome. A scheduled minute
+the later commit's delivery decides. A `ci_success` after a `ci_failure` for the same SHA reports
+a [CI recheck](#deliveries) that found every rerun passing. A null status is progress or a notice, not an outcome. A scheduled minute
 sends no event of its own; read the delivery state with `status`.
 
 ## Supervision
@@ -303,13 +304,23 @@ metadata when adding or removing a gate worktree and can update the remote-track
   unrelated commit, another branch or another workflow, a failed lookup, or any other failed run
   beside it, fails the watch with `ci_failure`; the detail names why the cancellation is not
   superseded. Delivery Kit never reruns a run.
+- **CI recheck:** [`ci recheck APP`](commands.md#command-semantics) records a request that the
+  app runner performs at its next observer minute. The runner re-reads, once, the push runs of
+  the last push whose `ci/<sha>.status` is `failure`, with the watch's rules: the newest run of
+  each workflow and its latest attempt, the delivered branch, the hosted delivery workflow left
+  out and the same listing limits. When every run has completed and passed, it rewrites
+  `ci/<sha>.json`, sets `ci/<sha>.status` to `success` and reports `ci_success`, and the pending
+  hosted deployment of that commit completes at the next observation. A failed or incomplete
+  run, no push run, a failed query, a commit that is no longer the last push, a result other than
+  `failure` or a running watch of the commit changes nothing; the request records why. A recheck
+  does not check supersession.
 - **Deployment:** a deployable Cloudflare delivery records the deployment intent before pushing and atomically
   advances main and the lightweight `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies
   both refs before promoting an interrupted push. GitHub Actions builds and uploads the admitted
   artifact. The minute observer reports confirmed admission, build or deployment failures for
   the exact repository, main SHA, run, attempt and job. It keeps watching the pending receipt.
   A successful GitHub retry can complete the receipt on the next observation once local CI
-  records success. Success needs the protected job's `Deploy the validated Build Output` step to
+  records success, as a CI recheck does after passing reruns. Success needs the protected job's `Deploy the validated Build Output` step to
   have succeeded. A hosted run that ended without deploying because a later push superseded the
   commit (the protected job skipped that step, or the build succeeded and the protected job was
   skipped) moves the receipt to `deploy/<sha>.superseded` without a deploy event. Missing or

@@ -97,6 +97,7 @@ export async function runRunner(
       observer(context, signal, () => {
         tasks.refresh(context);
         tasks.observeDeployment(context);
+        tasks.recheck(context);
       }),
     ];
     let backgroundFailure: PromiseRejectedResult | undefined;

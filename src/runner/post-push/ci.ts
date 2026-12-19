@@ -1,6 +1,7 @@
 // Exact-commit CI watch over every push workflow run, run as an in-runner task. A replacement
 // runner resumes every watch whose ci/<sha>.status is still running, keeping the original
 // deadline. A watch that timed out or lost GitHub authentication is restarted by the next delivery.
+// A `ci recheck` request re-reads the runs of a failed last push once, on the observer cadence.
 import { appendFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -12,6 +13,12 @@ import { sortedJson } from "../../lib/json.ts";
 import { holdLock, LockBusy } from "../../lib/lock.ts";
 import { isoSeconds, isRecord, positiveInteger, SHA_PATTERN } from "../../lib/values.ts";
 import { unfinishedCiWatches } from "../../state/ci.ts";
+import {
+  readRecheck,
+  type RecheckRecord,
+  withRecheckLock,
+  writeRecheck,
+} from "../../state/ci-recheck.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
 import { DELIVERY_WORKFLOW_PATH } from "./remote-deploy.ts";
@@ -541,6 +548,17 @@ async function watchedRuns(
   return watched;
 }
 
+/** Append one stamped line to ci/<sha>.log. */
+function ciLog(context: BusContext, sha: string): (line: string) => void {
+  const logFile = join(context.paths.ciDir, `${sha}.log`);
+  return (line) => appendFileSync(logFile, `${isoSeconds(context.clock.now() * 1000)} ${line}\n`);
+}
+
+/** Record the push runs of `sha`, as the watch last read them, in ci/<sha>.json. */
+function recordRuns(context: BusContext, sha: string, encoded: string): void {
+  writeDurable(join(context.paths.ciDir, `${sha}.json`), `${encoded}\n`, { mode: 0o644 });
+}
+
 async function poll(
   context: BusContext,
   sha: string,
@@ -548,9 +566,7 @@ async function poll(
   deadline: number,
 ): Promise<PollResult> {
   const { ci } = context.config;
-  const logFile = join(context.paths.ciDir, `${sha}.log`);
-  const say = (line: string): void =>
-    appendFileSync(logFile, `${isoSeconds(context.clock.now() * 1000)} ${line}\n`);
+  const say = ciLog(context, sha);
   const settleAt = deadline - ci.timeoutSeconds + NO_RUNS_SETTLE_SECONDS;
   const jobsByAttempt = new Map<string, readonly RunJob[]>();
   let last: string | undefined;
@@ -568,7 +584,7 @@ async function poll(
       const encoded = sortedJson(runs);
       if (encoded !== last) {
         say(encoded);
-        writeDurable(join(context.paths.ciDir, `${sha}.json`), `${encoded}\n`, { mode: 0o644 });
+        recordRuns(context, sha, encoded);
         last = encoded;
       }
       state = runsState(runs);
@@ -642,6 +658,100 @@ export async function watchCi(
   } finally {
     lock.release();
   }
+}
+
+type RecheckOutcome = Pick<RecheckRecord, "reason" | "state">;
+
+function unchanged(reason: string): RecheckOutcome {
+  return { reason, state: "unchanged" };
+}
+
+/** Re-read the push runs of the last push `sha` once, recording success when every run passes. */
+async function recheckOutcome(
+  context: BusContext,
+  sha: string,
+  options: WatchOptions,
+): Promise<RecheckOutcome | undefined> {
+  const { paths } = context;
+  if (readTrimmed(paths.lastPushSha) !== sha) {
+    return unchanged(`${sha} is no longer the last push`);
+  }
+  let lock;
+  try {
+    lock = holdLock(join(paths.ciDir, `${sha}.lock`), { nonBlocking: true });
+  } catch (error) {
+    if (error instanceof LockBusy) {
+      return unchanged(`a CI watch of ${sha} is running`);
+    }
+    throw error;
+  }
+  try {
+    const recorded = readTrimmed(ciStatusFile(paths, sha));
+    if (recorded !== "failure") {
+      return unchanged(`CI for ${sha} is ${recorded ?? "unrecorded"}, not failure`);
+    }
+    let runs: WatchedRun[];
+    try {
+      runs = await watchedRuns(context, options.source ?? githubSource, sha, new Map());
+    } catch (error) {
+      rethrowInterrupted(error);
+      // A query that a runner shutdown cut short leaves the request for the next runner.
+      if (stopping(options.signal)) {
+        return undefined;
+      }
+      const cause = error instanceof Error ? `${error.name} ${error.message}` : String(error);
+      return unchanged(`the GitHub query failed: ${cause}`);
+    }
+    const state = runsState(runs);
+    if (ciDecision(false, state) !== "success") {
+      if (state.failed.length > 0) {
+        return unchanged(`push runs failed: ${listed(state.failed)}`);
+      }
+      return unchanged(
+        runs.length === 0
+          ? "no push runs found"
+          : `push runs still incomplete: ${listed(state.incomplete)}`,
+      );
+    }
+    const encoded = sortedJson(runs);
+    ciLog(context, sha)(`recheck: ${encoded}`);
+    recordRuns(context, sha, encoded);
+    writeLines(ciStatusFile(paths, sha), "success");
+    context.events.emit(
+      "ci_success",
+      sha,
+      `CI success for ${sha} on recheck: every push run now passes; deployment completion is tracked separately.`,
+    );
+    return { state: "success" };
+  } finally {
+    lock.release();
+  }
+}
+
+/**
+ * Perform a pending `ci recheck` request and record its outcome in the request. CI state changes
+ * only when every push run of the last push, whose recorded result is failure, now passes.
+ */
+export async function recheckCi(context: BusContext, options: WatchOptions = {}): Promise<void> {
+  const request = readRecheck(context.paths);
+  if (request?.state !== "pending") {
+    return;
+  }
+  const { sha } = request;
+  const outcome = await recheckOutcome(context, sha, options);
+  if (outcome === undefined) {
+    return;
+  }
+  await withRecheckLock(context.paths, () => {
+    // A newer request for another commit replaced this one; it runs at the next pass.
+    const current = readRecheck(context.paths);
+    if (current?.state === "pending" && current.sha === sha) {
+      writeRecheck(context.paths, { schema: 1, sha, ...outcome });
+    }
+  });
+  context.log(
+    `bus: CI recheck of ${sha}: ${outcome.state}${outcome.reason === undefined ? "" : ` (${outcome.reason})`}`,
+  );
 }
 
 /** Restart the watch of each SHA whose last watch timed out or lost authentication. */

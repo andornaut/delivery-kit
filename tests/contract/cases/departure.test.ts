@@ -6,6 +6,7 @@ import { expect } from "vitest";
 
 import {
   appCommand,
+  cli,
   execute,
   offer,
   type Resident,
@@ -327,6 +328,35 @@ suite("departure", () => {
     expect(paths.length).toBeGreaterThan(0);
     expect(paths.every((path) => path.startsWith("repos/fixture/project/actions/runs"))).toBe(true);
     expect(paths.some((path) => path.includes(`event=push&head_sha=${SHA}`))).toBe(true);
+  });
+
+  contract("ci recheck records success once reruns of a failed CI pass", async () => {
+    const ws = workspace();
+    bus(ws, { github: "fixture/project" });
+    delete ws.config.deploy;
+    ws.config.ci = { pollSeconds: 1, timeoutSeconds: 1 };
+    const failed = { id: 2, name: "Test", status: "completed", conclusion: "failure" };
+    ws.updateControl((c) => (c.gh = { checks: { [SHA]: [failed] } }));
+    offer(ws, ["bus/feature"]);
+    const runner = await departOnce(ws, () => kinds(ws).includes("ci_failure"));
+    try {
+      ws.updateControl(
+        (c) => (c.gh = { checks: { [SHA]: [{ ...failed, conclusion: "success" }] } }),
+      );
+      const recheck = await cli(ws, ["ci", "recheck", ws.app]);
+      expect(recheck).toMatchObject({
+        code: 0,
+        stdout: `{"schema":1,"sha":"${SHA}","state":"success"}\n`,
+      });
+      expect(ws.read("ci", `${SHA}.status`).trim()).toBe("success");
+      await runner.until(() => kinds(ws).includes("ci_success"));
+      expect(await cli(ws, ["ci", "recheck", ws.app])).toMatchObject({
+        code: EXIT_REFUSED,
+        stderr: expect.stringContaining('"error":"ci-not-failed"'),
+      });
+    } finally {
+      await runner.stop();
+    }
   });
 
   contract("a detached CI watch does not hold the runner, loop or merge locks", async () => {

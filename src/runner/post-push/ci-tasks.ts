@@ -1,7 +1,7 @@
 import { readPending } from "../../state/deployment-receipts.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endDeliveryWork, updateDeliveryWork } from "../session.ts";
-import { unfinishedCi, watchCi } from "./ci.ts";
+import { recheckCi, unfinishedCi, watchCi } from "./ci.ts";
 import { deployAfterCi, observeHostedDeployment, supersedeAfterCi } from "./deploy.ts";
 
 /** In-runner CI watches, at most one per SHA. Aborted watches resume in the next runner. */
@@ -10,6 +10,7 @@ export class CiTasks {
   readonly #activities = new Map<string, string | undefined>();
   readonly #signal: AbortSignal;
   #observation: Promise<void> | undefined;
+  #recheck: Promise<void> | undefined;
 
   constructor(signal: AbortSignal) {
     this.#signal = signal;
@@ -89,11 +90,25 @@ export class CiTasks {
     }
   }
 
+  /** Perform a pending `ci recheck` request on the observer cadence, one at a time. */
+  recheck(context: BusContext): void {
+    if (this.#recheck !== undefined || this.#signal.aborted) {
+      return;
+    }
+    this.#recheck = recheckCi(context, { signal: this.#signal })
+      .catch((error: unknown) => context.log(`bus: CI recheck deferred: ${String(error)}`))
+      .finally(() => {
+        this.#recheck = undefined;
+      });
+  }
+
   async drain(): Promise<void> {
-    await Promise.all([...this.#running.values(), this.#observation]);
+    await Promise.all([...this.#running.values(), this.#observation, this.#recheck]);
   }
 
   get idle(): boolean {
-    return this.#running.size === 0 && this.#observation === undefined;
+    return (
+      this.#running.size === 0 && this.#observation === undefined && this.#recheck === undefined
+    );
   }
 }

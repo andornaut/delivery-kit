@@ -33,14 +33,17 @@ export function durationSeconds(value: string): number | undefined {
   return match === null ? undefined : Number(match[1]) * (UNIT_SECONDS[match[2] as string] ?? 1);
 }
 
+/** How long `ci recheck` waits for the runner: one observer minute and the GitHub reads. */
+export const RECHECK_WAIT_SECONDS = 90;
+
 const REASON_CHECK: OptionCheck = (value) =>
   isControlReason(value) ? undefined : "must have 1 to 4096 characters, not blank";
 
 /**
- * The app commands are top-level verbs; the runner commands are verbs of the `runner` noun. APP is
- * a Coordination Kit app ID; the runner commands act on the one root runner and take no APP. The
- * parser rejects a missing required option or a value that fails its check as a usage error,
- * before the Coordination Kit root is resolved.
+ * The app commands are top-level verbs; the CI and runner commands are verbs of the `ci` and
+ * `runner` nouns. APP is a Coordination Kit app ID; the runner commands act on the one root runner
+ * and take no APP. The parser rejects a missing required option or a value that fails its check
+ * as a usage error, before the Coordination Kit root is resolved.
  */
 export const SPECS = {
   check: {
@@ -51,6 +54,17 @@ export const SPECS = {
       "Reads local files and Git settings only; makes no network call.",
     options: {},
     summary: "validate delivery-kit.json and hosted workflow pins",
+  },
+  "ci recheck": {
+    app: "required",
+    arguments: "APP",
+    details:
+      "Run it once GitHub reruns of the last push's failed CI have passed. The app runner\n" +
+      "re-reads the push runs once and records success only when every run now passes;\n" +
+      "otherwise CI stays failure and the output gives the reason.\n" +
+      `Waits up to ${RECHECK_WAIT_SECONDS} s for the runner; run it again to wait for the same request.`,
+    options: {},
+    summary: "re-read the failed CI of the last push and record success if every run passes",
   },
   deliver: {
     app: "required",

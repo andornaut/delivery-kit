@@ -1,10 +1,11 @@
 // delivery-kit command dispatcher. The app commands are top-level verbs that take APP positionals,
-// Coordination Kit app IDs; the runner commands are `runner start|stop|run` and act on the root's
-// one runner. The global
+// Coordination Kit app IDs; `ci recheck APP` is a verb of the `ci` noun, and the runner commands
+// are `runner start|stop|run` and act on the root's one runner. The global
 // options --root, --format, -h and --help go anywhere before --. The Coordination Kit root is
 // --root, else a nonempty COORDINATION_KIT_ROOT, else the working directory, as the
 // coordination-kit CLI resolves it.
 import { check } from "./commands/check.ts";
+import { recheck } from "./commands/ci.ts";
 import { pause, resume } from "./commands/control.ts";
 import { deliver } from "./commands/deliver.ts";
 import { run } from "./commands/run.ts";
@@ -18,7 +19,17 @@ import { coordinationRoot } from "./lib/coordination.ts";
 import { sortedJson } from "./lib/json.ts";
 import { errorMessage } from "./lib/values.ts";
 const APP_COMMANDS = ["status", "check", "deliver", "pause", "resume"] as const;
+const CI_COMMANDS = ["ci recheck"] as const;
 const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run"] as const;
+/** The nouns whose commands are the noun and a verb: the commands and their verbs as text. */
+const NOUNS: Readonly<Record<string, { commands: readonly Command[]; verbs: string }>> = {
+  ci: { commands: CI_COMMANDS, verbs: "recheck" },
+  runner: { commands: RUNNER_COMMANDS, verbs: "start, stop or run" },
+};
+
+function isNoun(word: string | undefined): word is string {
+  return word !== undefined && Object.hasOwn(NOUNS, word);
+}
 
 function commandLines(commands: readonly Command[]): string[] {
   return commands.flatMap((command) => [
@@ -33,6 +44,9 @@ export const USAGE = [
   "",
   "App operations:",
   ...commandLines(APP_COMMANDS),
+  "",
+  "CI:",
+  ...commandLines(CI_COMMANDS),
   "",
   "Runner:",
   ...commandLines(RUNNER_COMMANDS),
@@ -53,6 +67,7 @@ export const USAGE = [
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
   check,
+  "ci recheck": recheck,
   deliver,
   pause,
   resume,
@@ -135,7 +150,7 @@ function extractGlobals(args: string[]): Globals {
 function isCommand(name: string): name is Command {
   return Object.hasOwn(HANDLERS, name);
 }
-/** The command a line names: its first word, or `runner` and the verb after it. */
+/** The command a line names: its first word, or a noun and the verb after it. */
 function commandOf(args: readonly string[]):
   | {
       command: Command;
@@ -143,9 +158,9 @@ function commandOf(args: readonly string[]):
     }
   | undefined {
   const [first = "", second = ""] = args;
-  const name = first === "runner" ? `runner ${second}` : first;
-  const words = first === "runner" ? 2 : 1;
-  return isCommand(name) ? { command: name, rest: args.slice(words) } : undefined;
+  const noun = isNoun(first);
+  const name = noun ? `${first} ${second}` : first;
+  return isCommand(name) ? { command: name, rest: args.slice(noun ? 2 : 1) } : undefined;
 }
 
 /** The problem with a line that names no command. */
@@ -154,12 +169,12 @@ function unknownCommand(args: readonly string[], noun: string): string {
   if (first === undefined) {
     return "a command is required";
   }
-  if (first !== "runner") {
+  if (!isNoun(first)) {
     return `unknown ${noun}: ${first}`;
   }
   return second === undefined || second.startsWith("-")
-    ? "runner requires a verb: start, stop or run"
-    : `unknown ${noun}: runner ${second}`;
+    ? `${first} requires a verb: ${NOUNS[first]?.verbs ?? ""}`
+    : `unknown ${noun}: ${first} ${second}`;
 }
 function commandHelp(command: Command): string {
   const spec = SPECS[command];
@@ -188,8 +203,9 @@ function printHelp(io: Io, topic: readonly string[], verb: boolean): number {
   }
   const found = commandOf(topic);
   if (found === undefined) {
-    if (topic[0] === "runner" && (topic.length === 1 || !verb)) {
-      io.out(`${commandLines(RUNNER_COMMANDS).join("\n")}\n`);
+    const [noun] = topic;
+    if (isNoun(noun) && (topic.length === 1 || !verb)) {
+      io.out(`${commandLines(NOUNS[noun]?.commands ?? []).join("\n")}\n`);
       return EXIT_OK;
     }
     return usageError(io, undefined, unknownCommand(topic, verb ? "help topic" : "command"));
@@ -240,11 +256,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   const found = commandOf(args);
   if (found === undefined) {
-    return usageError(
-      io,
-      word === "runner" ? "runner" : undefined,
-      unknownCommand(args, "command"),
-    );
+    return usageError(io, isNoun(word) ? word : undefined, unknownCommand(args, "command"));
   }
   const { command, rest } = found;
   const root = coordinationRoot(io.env, io.cwd, globals.root);
