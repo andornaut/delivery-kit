@@ -1,6 +1,7 @@
 .DEFAULT_GOAL := check
 
 NODE_IMAGE := node:$(shell sed 's/^v//' .nvmrc)
+SHELLCHECK_IMAGE := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149
 CHECK_MEMORY ?= 4g
 
 # The checkout is bound read-only; the Node checks run in a tmpfs copy without Git metadata,
@@ -27,11 +28,14 @@ UNIT := npm test && npm run test:cloudflare-workflow
 TEST := $(CONTRACT) && $(UNIT)
 BUILD := npm run build && npm run package:check
 
-.PHONY: check lint test unit contract build
-check:
+.PHONY: check lint shellcheck test unit contract build
+check: shellcheck
 	$(call NODE_RUN,$(LINT) && $(TEST) && npm run package:check)
-lint:
+lint: shellcheck
 	$(call NODE_RUN,$(LINT))
+shellcheck:
+	tests/container/admit && $(DOCKER_RUN) --network none --workdir /source \
+		--entrypoint /bin/shellcheck $(SHELLCHECK_IMAGE) -x -P SCRIPTDIR tests/container/admit
 test:
 	$(call NODE_RUN,$(TEST))
 # CI runs unit and contract as parallel jobs; test runs both.
