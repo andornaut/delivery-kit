@@ -8,7 +8,12 @@ import { cronOf, sharedWeekMinutes } from "../lib/cron.ts";
 import { sortedJson } from "../lib/json.ts";
 import { cpuCount } from "../lib/overrides.ts";
 import { type Problem, problemText } from "../lib/problems.ts";
-import type { LoadLimitSource, ProjectSettings } from "../lib/project-config.ts";
+import {
+  type DeliveryMode,
+  deliveryMode,
+  type LoadLimitSource,
+  type ProjectSettings,
+} from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { packageIdentity } from "../state/pin.ts";
 import { parseAndOpen, resolutionFailure, runningToolRoot, selectedApps } from "./app.ts";
@@ -37,6 +42,8 @@ export interface RootCheck {
   readonly apps: readonly {
     readonly appId: string;
     readonly config: string;
+    readonly deliveryMode: DeliveryMode | null;
+    readonly initialEnabled: boolean | null;
     /** The effective load limit, or null when the configuration does not load. */
     readonly loadLimit: number | null;
     readonly loadLimitSource: LoadLimitSource | null;
@@ -62,7 +69,7 @@ export function checkRoot(io: Io, listing: RoleListing, named: readonly string[]
   const checked = all.map((location) => checkApp(cpus, source, location));
   const ids = new Set(selected.map((location) => location.id));
   const schedules = checked.flatMap(({ config, location }) =>
-    config === undefined ? [] : [{ cron: cronOf(config.cron), id: location.id }],
+    config?.cron === undefined ? [] : [{ cron: cronOf(config.cron), id: location.id }],
   );
   // One root problem per set of apps sharing minutes of the week, naming the first shared minute.
   const problems: Problem[] = sharedWeekMinutes(schedules)
@@ -84,6 +91,8 @@ export function checkRoot(io: Io, listing: RoleListing, named: readonly string[]
     .map(({ config, location, problems: found }) => ({
       appId: location.id,
       config: location.config,
+      deliveryMode: config === undefined ? null : deliveryMode(config),
+      initialEnabled: config?.enabled ?? null,
       loadLimit: config?.loadLimit ?? null,
       loadLimitSource: config?.loadLimitSource ?? null,
       problems: found,

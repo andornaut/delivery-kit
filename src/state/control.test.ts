@@ -88,6 +88,15 @@ describe("persistent delivery control", () => {
     expect(readDeliveryControl(context)).toEqual(claimed);
   });
 
+  it("uses configured initial pause only when desired control is missing", () => {
+    const context = store();
+    const first = claimDeliveryRunner(context, TOKEN, false);
+    expect(first.desired.state).toBe("paused");
+    expect(claimDeliveryRunner(context, "replacement", true).desired).toEqual(first.desired);
+    const resumed = setDesiredDelivery(context, { reason: "operator resume", state: "enabled" });
+    expect(claimDeliveryRunner(context, "another", false).desired).toEqual(resumed.desired);
+  });
+
   it("keeps an invalid or unreadable record closed on claim", () => {
     const context = store();
     const path = join(context.dir, "delivery-control.json");

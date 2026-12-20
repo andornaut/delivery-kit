@@ -2,7 +2,7 @@
 // read-only bus report. The runner is idle when every app is.
 import type { AppLocation } from "../lib/app.ts";
 import type { Problem } from "../lib/problems.ts";
-import type { ProjectSettings } from "../lib/project-config.ts";
+import { deliveryMode, type ProjectSettings } from "../lib/project-config.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";
 import { deliverySummary } from "./delivery.ts";
 import { runnerReport, statusReport } from "./status.ts";
@@ -13,7 +13,8 @@ import { runnerReport, statusReport } from "./status.ts";
  */
 export interface ReportedApp {
   readonly location: AppLocation;
-  readonly settings: Pick<ProjectSettings, "loadLimit" | "loadLimitSource"> | undefined;
+  readonly settings:
+    Pick<ProjectSettings, "cron" | "enabled" | "loadLimit" | "loadLimitSource"> | undefined;
   readonly problems: readonly Problem[];
 }
 
@@ -29,6 +30,8 @@ export function appReport(app: ReportedApp) {
     appId: location.id,
     config: location.config,
     delivery: deliverySummary(paths),
+    deliveryMode: settings === undefined ? null : deliveryMode(settings),
+    initialEnabled: settings?.enabled ?? null,
     loadLimit: settings?.loadLimit ?? null,
     loadLimitSource: settings?.loadLimitSource ?? null,
     problems,

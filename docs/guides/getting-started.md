@@ -21,17 +21,17 @@ root.
 
 The root runner uses the Delivery Kit installed at the Coordination Kit root; apps do not pin
 it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For
-[Delivery Kit 24.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v24.0.0), install
+[Delivery Kit 24.1.0](https://github.com/andornaut/delivery-kit/releases/tag/v24.1.0), install
 the release asset:
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v24.0.0/delivery-kit-24.0.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v24.1.0/delivery-kit-24.1.0.tgz
 ```
 
 ### Install without npm
 
 From the Coordination Kit root, keep `node_modules/` ignored. This example installs the
-[Delivery Kit 24.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v24.0.0) and
+[Delivery Kit 24.1.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v24.1.0) and
 replaces any existing package directory; stop the root runner first when one is running
 ([Replace the runner](operations.md#replace-the-runner)). Retain the version, SHA-256 and source
 commit as the install pin.
@@ -39,7 +39,7 @@ commit as the install pin.
 ```bash
 (
   set -eu
-  dk_version=24.0.0
+  dk_version=24.1.0
   dk_tmp=$(mktemp -d)
   trap 'rm -r -- "$dk_tmp"' EXIT
   dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
@@ -63,7 +63,7 @@ commit as the install pin.
 ## Configure an app
 
 Commit a [`delivery-kit.json`](../reference/configuration.md) in the app's checkout. Set the gate
-commands, the `cron` schedule and, to deploy, `deploy` for the actual project. Coordination Kit
+commands, an optional `cron` schedule and, to deploy, `deploy` for the actual project. Coordination Kit
 `role list` names the app by the checkout path. Add
 `.delivery-kit/` (or `/.*-kit/` for every kit's state) to the root's `.gitignore`; the root
 runner and each app's bus live there ([State](../reference/state.md)).
@@ -91,7 +91,8 @@ the commit to pass. Without `deploy`, nothing is deployed. `loadLimit`, `ci.poll
 ### An existing Coordination Kit workspace
 
 Each app that `role list` reports with a path can have delivery. Commit `delivery-kit.json` in
-that app's checkout with a `cron` schedule that shares no minute with another app of the root. Delivery Kit writes nothing into the app checkout
+that app's checkout. Scheduled apps must have distinct scheduled minutes. Omit `cron` for
+one-off-only delivery, or set `enabled: false` to initialize delivery paused. Delivery Kit writes nothing into the app checkout
 except gate and Git metadata.
 
 Each app runner sends each delivery event to its app's default role. Add other recipients, such
@@ -117,10 +118,9 @@ minutes of the week that apps share ([Commands](../reference/commands.md)).
 node node_modules/@andornaut/delivery-kit/dist/cli.js runner start
 ```
 
-The runner enables each new app the first time it claims it and delivers at the minutes its cron
-expression names. To keep a new app from delivering, run
-[`delivery pause APP`](operations.md#pause-and-resume)
-before `runner start`. One root runner runs every delivery app; restart it to add an app
+The runner starts every configured app. On first claim it initializes missing control from
+`enabled` (default true). Use [`delivery pause APP` or `delivery resume APP`](operations.md#pause-and-resume)
+to override the default at runtime. Restart the root runner to change a cron schedule
 ([Replace the runner](operations.md#replace-the-runner)).
 
 ## Next step

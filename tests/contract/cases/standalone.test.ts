@@ -12,12 +12,13 @@ import {
   cli,
   deliveryConfig,
   execute,
+  offer,
   startRunner,
 } from "../lib/adapter.ts";
 import { CASE_TIMEOUT_MS, contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
 import { admissionRef, commitWorkflow, serveDeployment } from "../lib/protected-delivery.ts";
-import { at } from "../lib/time.ts";
-import { githubCheckout, type Workspace, writeJson } from "../lib/workspace.ts";
+import { at, sleep } from "../lib/time.ts";
+import { githubCheckout, SHA, type Workspace, writeJson } from "../lib/workspace.ts";
 
 function configure(ws: Workspace, cron: string): void {
   ws.setGithub(`fixture/${ws.app}`);
@@ -85,6 +86,8 @@ suite("apps", () => {
         {
           appId: "catalog",
           config: join(ws.repo, "delivery-kit.json"),
+          deliveryMode: "scheduled",
+          initialEnabled: true,
           loadLimit: 24,
           loadLimitSource: "configured",
           problems: [],
@@ -123,6 +126,66 @@ suite("apps", () => {
     const push = ws.events().find((event) => event.type === "push");
     expect(String(push?.detail)).toMatch(/^Catalog Game bus: /u);
   });
+
+  contract(
+    "an initially paused one-off app resumes without restarting and preserves the override",
+    async () => {
+      const ws = workspace({ deliveryState: null });
+      configure(ws, "0 * * * *");
+      delete ws.config.cron;
+      ws.config.enabled = false;
+      offer(ws, ["feature"]);
+      ws.holdClock(at(59, 59));
+      const runner = startRunner(ws);
+      let desired: unknown;
+      try {
+        await runner.armed();
+        expect(await status(ws)).toMatchObject({
+          deliveryMode: "one-off",
+          initialEnabled: false,
+          control: { desired: { state: "paused" } },
+          identity: { pid: runner.child.pid },
+          runnerLockHeld: true,
+        });
+        const request = await cli(ws, ["delivery", "ship", "--key", "initial"]);
+        expect(request.code, request.stderr).toBe(0);
+        expect(JSON.parse(request.stdout)).toMatchObject({ state: "pending", key: "initial" });
+        ws.advanceClock(61);
+        await sleep(100);
+        expect(pushes(ws)).toEqual([]);
+        await enable(ws, "operator override");
+        ws.advanceClock(10);
+        await runner.until(() => ws.events().some((event) => event.type === "ci_success"));
+        await drained(ws, runner);
+        const observed = await status(ws);
+        expect(observed).toMatchObject({
+          deliveryMode: "one-off",
+          initialEnabled: false,
+          control: { desired: { state: "enabled", reason: "operator override" } },
+          identity: { pid: runner.child.pid },
+        });
+        desired = (observed.control as { desired: unknown }).desired;
+      } finally {
+        await runner.stop();
+      }
+      expectDelivery(ws, SHA, false);
+      const replacement = startRunner(ws);
+      try {
+        await replacement.armed();
+        expect(await status(ws)).toMatchObject({
+          control: { desired },
+          identity: { pid: replacement.child.pid },
+          initialEnabled: false,
+        });
+        ws.advanceClock(3601);
+        await sleep(100);
+        expect(pushes(ws)).toHaveLength(1);
+        expect(ws.events().filter((event) => event.type === "attempt")).toHaveLength(1);
+      } finally {
+        await replacement.stop();
+      }
+    },
+  );
 
   contract(
     "the root runner starts and stops without writing into the app checkout",
@@ -213,7 +276,7 @@ suite("apps", () => {
             problems: expect.arrayContaining([
               {
                 code: "config-invalid",
-                message: "/cron: is required",
+                message: "/gate: is required",
                 path: join(second, "delivery-kit.json"),
               },
             ]),

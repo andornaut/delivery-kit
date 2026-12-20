@@ -24,7 +24,7 @@ describe("renderText", () => {
     expect(renderText("status", `${JSON.stringify(report)}\n`)).toBe(
       [
         "runner: running, busy",
-        "a: running, delivery paused, busy, load limit unknown",
+        "a: running, delivery paused, mode unknown, busy, load limit unknown",
         "  last push 0123456789ab: CI success, deployment none",
         "  blocker: ci_watch:0123",
         "  problem: /c.json: first",
@@ -56,8 +56,8 @@ describe("renderText", () => {
       [
         "check: 3 problems",
         "problem: shared",
-        "a: ok, load limit 8 (default)",
-        "b: 2 problems, load limit unknown",
+        "a: ok, mode unknown, initial unknown, load limit 8 (default)",
+        "b: 2 problems, mode unknown, initial unknown, load limit unknown",
         "  problem: x",
         "  problem: y",
       ].join("\n"),

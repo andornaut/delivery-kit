@@ -51,7 +51,7 @@ export const SPECS = {
     app: "many",
     arguments: "[APP...]",
     details:
-      "With no APP, check every delivery app of the root and the schedule across them.\n" +
+      "With no APP, check every delivery app of the root and the schedule across scheduled apps.\n" +
       "Reads local files and Git settings only; makes no network call.",
     options: {},
     summary: "validate delivery-kit.json and hosted workflow pins",
@@ -81,7 +81,8 @@ export const SPECS = {
     app: "required",
     arguments: "APP [--reason TEXT]",
     checks: { reason: REASON_CHECK },
-    details: "The runner admits scheduled and requested deliveries for the app again.",
+    details:
+      "The runner admits deliveries for the app again, including an app initially paused by configuration.",
     options: { reason: { type: "string" } },
     summary: "resume deliveries for the app",
   },
@@ -96,7 +97,7 @@ export const SPECS = {
     },
     details:
       "KEY is 1 to 256 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'.\n" +
-      "Reuse the same KEY to retrieve the existing receipt.",
+      "Reuse the same KEY to retrieve the existing receipt. Omit cron for one-off-only delivery.",
     options: { key: { type: "string" } },
     required: ["key"],
     summary: "record a user-authorized one-off delivery of the delivered branch's local HEAD",
@@ -114,7 +115,7 @@ export const SPECS = {
     details:
       `${NOTIFY_DETAILS}\nWithout --notify, the runner has no other recipients.\n` +
       "The detached runner gets the absolute --root and those --notify values.\n" +
-      "Nothing starts while check reports a problem.",
+      "Nothing starts while check reports a problem. An app with enabled false starts paused on first claim.",
     options: NOTIFY,
     summary: "start the detached root runner",
   },

@@ -19,7 +19,11 @@ directory holding the file as its `path`; each app path holds at most one app, a
 reports apps that share a path. A `delivery-kit.json` outside every listed app path belongs to no
 app and is ignored.
 
-- `cron`: one standard 5-field cron expression of scheduled deliveries in the system time zone,
+- `enabled` (optional, default `true`): initializes the desired control record on first claim.
+  Set to `false` to start paused. The app runner still observes CI and deployment, and
+  `delivery resume APP` can enable it without a runner replacement. Existing desired control
+  survives restarts and takes precedence over this default.
+- `cron` (optional): one standard 5-field cron expression of scheduled deliveries in the system time zone,
   such as `"0 * * * *"` for minute 00 of each hour. The fields are minute (0 to 59), hour (0 to
   23), day of month (1 to 31), month (1 to 12) and day of week (0 to 7, where 0 and 7
   are Sunday). Each field takes numbers, `*`, ranges `a-b`, lists `a,b` and `/` steps on `*`
@@ -29,8 +33,9 @@ app and is ignored.
   with `*` (such as `*/2`) is unrestricted for this rule, so `0 0 */2 * 1` runs on odd days of the
   month that are Mondays. A local time that a daylight
   saving change skips does not run, and a matching minute of a repeated hour runs once. Apps of
-  one root must not share a minute of the week on any date; `check` reports the first shared
-  minute.
+  one root with schedules must not share a minute of the week on any date, including initially
+  paused apps; `check` reports the first shared
+  minute. Omit `cron` for one-off-only delivery via `delivery ship APP --key KEY`; the runner still observes CI and deployment.
 - `gate`: a non-empty list of shell commands, such as `["make lint", "make test"]`. Each runs in
   list order with `sh -c` on the host in a detached worktree of the exact commit, after source
   admission, and the first failure stops the gate ([Gate](runner.md#gate)). Delivery Kit runs no

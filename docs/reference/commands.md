@@ -73,6 +73,11 @@ the sha256 of the bytes of the running `dist/cli.js`, the same digest `status` r
 runner's `provenance.resident.cliSha256`. Run from source, `version` is `0.0.0-source` and
 `distSha256` is 64 zeros.
 
+Each app entry in `check` and `status` reports `deliveryMode` (`scheduled` or `one-off`) and
+`initialEnabled` (the configured default). Both are null when configuration is invalid.
+`status` separately reports the persisted runtime desired state in `control.desired`.
+`configStatus: changed` indicates that a resident still holds the previous configuration.
+
 ## Problems
 
 `check`, the `status` app entries and `runner stop` report `problems` and `warnings`, each a list
@@ -83,7 +88,7 @@ Delivery Kit currently reports no warnings.
 
 | Code                                                  | Problem                                                                                                          |
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `config-invalid`                                      | One validation issue of `delivery-kit.json` (`path`), such as `/cron: is required`.                              |
+| `config-invalid`                                      | One validation issue of `delivery-kit.json` (`path`), such as `/gate: is required`.                              |
 | `config-unreadable`                                   | `delivery-kit.json` cannot be read or parsed.                                                                    |
 | `app-path-shared`                                     | Another listed app has the same checkout path.                                                                   |
 | `git-remote-unreadable`                               | The checkout's Git remotes cannot be read.                                                                       |
@@ -213,8 +218,8 @@ in the caller's own records.
   configuration or remote problem does not prevent a pause. `delivery pause` requires
   `--reason`; `delivery resume` records `resumed` when `--reason` is omitted. A reason must be
   non-blank and at most 4096 characters; another reason exits 2. Stdout is the desired record
-  as one JSON line. Without either, the runner creates the record as
-  enabled when it first claims the app ([State](state.md#desired-and-observed-delivery-control)).
+  as one JSON line. Without a control record, the runner initializes it from the configured
+  `enabled` default when it first claims the app ([State](state.md#desired-and-observed-delivery-control)).
 - `runner stop [--timeout DURATION]`: waits up to `DURATION` (default `15m`) until every app is
   idle, then sends `SIGTERM` to the root `runner.json` PID while that PID holds the root
   runner identity token. After the stop action it waits up to another 150 s for the root

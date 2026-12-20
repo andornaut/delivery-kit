@@ -45,7 +45,6 @@ interface Attempt {
   sha?: string;
   readonly key: string;
   readonly when: string;
-  readonly slot: number;
   /** Epoch seconds after which a departure that still meets a high load is skipped. */
   readonly loadDeadline: number;
   readonly requestKey?: string;
@@ -120,6 +119,9 @@ export function reportDepartureError(context: BusContext, key: string, error: un
  */
 export async function depart(context: BusContext, options: DepartOptions = {}): Promise<number> {
   const { requestKey, signal } = options;
+  if (requestKey === undefined && context.config.cron === undefined) {
+    return 1;
+  }
   const lock = await holdLockAsync(context.paths.departureLock);
   let activity = options.admission;
   try {
@@ -130,13 +132,15 @@ export async function depart(context: BusContext, options: DepartOptions = {}): 
     }
     const now = context.clock.now();
     const { timezone } = context;
-    const slot = latestScheduledSlot(timezone, cronOf(context.config.cron), now);
+    const slot =
+      requestKey === undefined && context.config.cron !== undefined
+        ? latestScheduledSlot(timezone, cronOf(context.config.cron), now)
+        : now;
     const attempt: Attempt = {
       activity,
       key: requestKey === undefined ? String(now) : `request-${requestKey}`,
       // A scheduled departure's window opens at its slot; a request's opens when it starts.
-      loadDeadline: (requestKey === undefined ? slot : now) + LOAD_WAIT_SECONDS,
-      slot,
+      loadDeadline: slot + LOAD_WAIT_SECONDS,
       when: stamp(timezone, now),
       ...(requestKey === undefined ? {} : { requestKey }),
       ...(signal === undefined ? {} : { signal }),

@@ -44,7 +44,7 @@ The app bus holds:
 - `delivery-control.json` and `control.lock`
   ([delivery control](#desired-and-observed-delivery-control)).
 - `runner.log`: the app runner's log. At startup its `bus: scheduled` line names the cron
-  expression, the time zone, the deployment route and the next scheduled delivery.
+  expression, the time zone, the deployment route and the next scheduled delivery. For one-off-only delivery it logs `bus: one-off only` and the deployment route.
 
 For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and attempt.
 The runner records the observed hosted deployment by workflow run, attempt and job. Terminal
@@ -85,8 +85,9 @@ ID or null; timestamps are ISO strings.
 `paused` prevents admission of new scheduled and requested deliveries. An already admitted gate,
 CI watch or deployment finishes. On restart, an existing CI watch can resume while paused;
 pause does not admit a new delivery to retry a deployment. When the runner first claims an app
-whose record is missing, it creates it with desired `enabled` and reason
-`enabled on first claim`. An invalid or unreadable record fails closed until repaired; the runner
+whose record is missing, it initializes desired control from `enabled` (default true),
+with reason `enabled on first claim` or `paused on first claim by configuration`. Explicit control
+changes survive runner replacements. An invalid or unreadable record fails closed until repaired; the runner
 never replaces it. Readiness probes, candidates and blockers remain separate from desired
 control; none creates a competing control file or implies permission to deliver.
 

@@ -46,6 +46,8 @@ export interface AppConfig {
   schema?: unknown;
   /** The 5-field cron expression of scheduled deliveries. */
   cron?: unknown;
+  /** Initial desired delivery state when no control record exists. */
+  enabled?: unknown;
   /** The gate commands. */
   gate?: unknown;
   /** The one-minute load limit; omitted, it defaults to twice the CPU count (hostCpus). */

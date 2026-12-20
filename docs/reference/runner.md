@@ -3,9 +3,10 @@
 Run one root runner per Coordination Kit root with `delivery-kit runner run` in the foreground
 or `delivery-kit runner start` for detached supervision. The root runner hosts one app runner per delivery
 app ([Commands](commands.md)) in its process. Each app runner loads its app's `delivery-kit.json`
-and uses its delivery schedule (`cron`, in the system time zone), with its own bus, locks,
+and uses its optional delivery schedule (`cron`, in the system time zone), with its own bus, locks,
 receipts, control, outbox and messages. Use `delivery ship APP --key KEY` for an authorized one-off
-against the exact local HEAD of the delivered branch. The app runner executes deliveries.
+against the exact local HEAD of the delivered branch. Omit `cron` for one-off-only delivery.
+Initially paused apps still host the runner and observer; runtime control governs departure admission.
 
 - **App set:** the root runner reads `role list` once, at startup. Apps added to or removed from
   it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
@@ -18,7 +19,7 @@ against the exact local HEAD of the delivered branch. The app runner executes de
 - **Departure errors:** an unexpected error in one scheduled or requested delivery ends that
   delivery only. The app runner logs it with its stack, reports `blocked-departure` with the
   error and keeps its schedule. After an error outside a request's delivery, such as a request
-  receipt that cannot be read or written, pending requests wait for the next scheduled minute. A runner that stops for any other reason is not restarted.
+  receipt that cannot be read or written, pending requests wait for the next scheduled minute, or retry after 60 seconds in one-off-only mode. A runner that stops for any other reason is not restarted.
 - **Time:** the cron schedule and day boundaries use the system time zone. A local time that a
   daylight saving change skips does not run, and a matching minute of a repeated hour runs once,
   at its first occurrence. Stored timestamps are UTC.

@@ -62,7 +62,7 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
     `bus: root runner ${JSON.parse(readFileSync(paths.runnerJson, "utf8")).version} started; ` +
       `delivery apps: ${test.app.id}, broken`,
   );
-  expect(lines[1]).toMatch(/^bus: broken: not started: .*delivery-kit\.json: \/cron: is required/u);
+  expect(lines[1]).toMatch(/^bus: broken: not started: .*delivery-kit\.json: \/gate: is required/u);
   await expect(
     runRoot({ cliPath, log, signal: controller.signal }, paths, [], () => testContext(test)),
   ).rejects.toThrow("a runner is already active for this Coordination Kit root");

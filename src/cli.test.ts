@@ -26,6 +26,8 @@ describe("check", () => {
     const entry = (app: string) => ({
       appId: app,
       config: join(repos[app as keyof typeof repos], "delivery-kit.json"),
+      deliveryMode: "scheduled",
+      initialEnabled: true,
       loadLimit: 24,
       loadLimitSource: "configured",
       problems: [],
@@ -77,6 +79,36 @@ describe("check", () => {
     expect(result).toMatchObject({ code: EXIT_INVALID, err: `delivery-kit: ${message}\n` });
     expect(JSON.parse(result.out)).toMatchObject({ ok: false, problems: [problem] });
     expect(JSON.parse((await run(root, "check", CHIBI)).out).problems).toEqual([problem]);
+  });
+
+  it("checks one-off apps and initially paused apps, including scheduled overlaps", async () => {
+    const { repos, root } = makeFixture();
+    const oneOff = projectConfig(APP);
+    delete oneOff.cron;
+    writeFixtureJson(join(repos[APP], "delivery-kit.json"), oneOff);
+    writeFixtureJson(join(repos[CHIBI], "delivery-kit.json"), {
+      ...projectConfig(APP),
+      enabled: false,
+    });
+    const check = await run(root, "check");
+    expect(check.code, check.err).toBe(EXIT_OK);
+    expect(JSON.parse(check.out).apps).toMatchObject([
+      { deliveryMode: "one-off", initialEnabled: true },
+      { deliveryMode: "scheduled", initialEnabled: false, problems: [] },
+    ]);
+    const report = await run(root, "status", CHIBI);
+    expect(JSON.parse(report.out).apps).toMatchObject([
+      { control: { desired: null }, deliveryMode: "scheduled", initialEnabled: false },
+    ]);
+    writeFixtureJson(join(repos[APP], "delivery-kit.json"), projectConfig(APP));
+    const overlap = await run(root, "check");
+    expect(overlap.code).toBe(EXIT_INVALID);
+    expect(JSON.parse(overlap.out).problems).toMatchObject([{ code: "schedule-shared" }]);
+    rmSync(join(repos[CHIBI], ".git"), { recursive: true });
+    const invalid = await run(root, "check", CHIBI);
+    expect(invalid.code).toBe(EXIT_INVALID);
+    expect(JSON.parse(invalid.out).apps[0].problems.length).toBeGreaterThan(0);
+    expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
   });
 
   it("checks hosted Delivery Kit workflow and action pins against the running source", async () => {
@@ -597,7 +629,7 @@ describe("status", () => {
     const [archie, chibi] = JSON.parse(result.out).apps;
     expect(archie.problems).toContainEqual({
       code: "config-invalid",
-      message: "/cron: is required",
+      message: "/gate: is required",
       path: join(repos[APP], "delivery-kit.json"),
     });
     expect(chibi.problems).toEqual([]);
@@ -672,7 +704,8 @@ describe("text format", () => {
       err: "",
       out: [
         "runner: not running, idle",
-        `${CHIBI}: not running, delivery unknown, idle, load limit 24 (configured)`,
+        `${CHIBI}: not running, delivery unknown, mode scheduled, idle, load limit 24 (configured)`,
+        "  initial delivery enabled",
         "",
       ].join("\n"),
     });
@@ -681,8 +714,8 @@ describe("text format", () => {
       err: "",
       out: [
         "check: ok",
-        `${APP}: ok, load limit 24 (configured)`,
-        `${CHIBI}: ok, load limit 24 (configured)`,
+        `${APP}: ok, mode scheduled, initial enabled, load limit 24 (configured)`,
+        `${CHIBI}: ok, mode scheduled, initial enabled, load limit 24 (configured)`,
         "",
       ].join("\n"),
     });
@@ -698,8 +731,8 @@ describe("text format", () => {
     writeFixtureJson(join(repos[APP], "delivery-kit.json"), { ...projectConfig(APP), schema: 2 });
     const invalid = await text("check", APP);
     expect(invalid.code).toBe(EXIT_INVALID);
-    expect(invalid.out).toMatch(
-      new RegExp(`^check: 1 problem\n${APP}: 1 problem, load limit unknown\n  problem: `, "u"),
+    expect(invalid.out).toContain(
+      `${APP}: 1 problem, mode unknown, initial unknown, load limit unknown\n  problem: `,
     );
     expect(await run(root, "--format", "json", "check", CHIBI)).toEqual(
       await run(root, "check", CHIBI),

@@ -73,24 +73,29 @@ async function serveRequest(
 
 /**
  * Serialized scheduled and requested departures until `signal` aborts. An unexpected error in one
- * departure is reported for it and the schedule continues; requests then wait for the next slot.
+ * departure is reported for it and the schedule continues. Requests wait for the next slot or
+ * 60 seconds in one-off-only mode.
  */
 export async function departureLoop(context: BusContext, signal: AbortSignal): Promise<void> {
   const { config, paths } = context;
-  const cron = cronOf(config.cron);
+  const cron = config.cron === undefined ? undefined : cronOf(config.cron);
   const { timezone } = context;
   const store = requestStore(context);
   ensureDir(paths.dir);
   truncate(paths.activeDeparture);
   try {
     await recoverRequests(store);
-    let next = context.clock.now() + untilNext(timezone, cron, context.clock.now());
+    const nextSlot = (now: number) =>
+      cron === undefined ? Infinity : now + untilNext(timezone, cron, now);
+    let next = nextSlot(context.clock.now());
     // Logged after the first clock reading: the contract harness waits for this line.
     context.log(
-      `bus: scheduled ${cron.text} (${timezone}), deployment route ${config.deploy?.mode ?? "none"}; ` +
-        `next delivery at ${stamp(timezone, next)}`,
+      cron === undefined
+        ? `bus: one-off only, deployment route ${config.deploy?.mode ?? "none"}`
+        : `bus: scheduled ${cron.text} (${timezone}), deployment route ${config.deploy?.mode ?? "none"}; ` +
+            `next delivery at ${stamp(timezone, next)}`,
     );
-    // A failed request is not retried before the next scheduled slot.
+    // Back off after unexpected request errors.
     let requestsFrom = 0;
     while (!signal.aborted) {
       let now = context.clock.now();
@@ -106,13 +111,13 @@ export async function departureLoop(context: BusContext, signal: AbortSignal): P
               (await serveRequest(context, store, now, signal));
           } catch (error) {
             reportDepartureError(context, String(now), error);
-            requestsFrom = next;
+            requestsFrom = cron === undefined ? context.clock.now() + 60 : next;
           }
         }
         if (served) {
           now = context.clock.now();
           if (now >= next) {
-            next = now + untilNext(timezone, cron, now);
+            next = nextSlot(now);
           }
           continue;
         }
@@ -122,7 +127,7 @@ export async function departureLoop(context: BusContext, signal: AbortSignal): P
       }
       // An active operation may cross deadlines. Never replay a missed scheduled slot.
       if (step === "missed") {
-        next = now + untilNext(timezone, cron, now);
+        next = nextSlot(now);
         continue;
       }
       if (!signal.aborted) {
@@ -137,7 +142,7 @@ export async function departureLoop(context: BusContext, signal: AbortSignal): P
         }
       }
       now = context.clock.now();
-      next = now + untilNext(timezone, cron, now);
+      next = nextSlot(now);
     }
   } finally {
     truncate(paths.activeDeparture);

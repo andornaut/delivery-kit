@@ -22,7 +22,9 @@ export type LoadLimitSource = "configured" | "default";
 export interface ProjectSettings {
   readonly schema: 1;
   /** A 5-field cron expression of scheduled deliveries, in system local time. */
-  readonly cron: string;
+  readonly cron?: string;
+  /** Whether a missing desired control record initializes enabled. */
+  readonly enabled: boolean;
   /** The gate commands, each run in order with `sh -c` in the exact-commit worktree. */
   readonly gate: readonly string[];
   /**
@@ -41,6 +43,13 @@ export interface ProjectSettings {
   };
   /** The deployment route; without it, Delivery Kit does not deploy. */
   readonly deploy?: { readonly mode: "cloudflare"; readonly skipPattern?: string };
+}
+
+export type DeliveryMode = "scheduled" | "one-off";
+
+/** The configured delivery mode; independent of runtime pause control. */
+export function deliveryMode(settings: Pick<ProjectSettings, "cron">): DeliveryMode {
+  return settings.cron === undefined ? "one-off" : "scheduled";
 }
 
 /** An app's delivery settings with the Git settings of its checkout. */
@@ -129,10 +138,10 @@ function checkDeploy(issues: Issues, value: unknown): void {
   }
 }
 
-const SECTIONS = ["schema", "cron", "gate"];
+const SECTIONS = ["schema", "gate"];
 
 function checkShape(issues: Issues, value: unknown): value is Json {
-  const shape = { optional: ["ci", "deploy", "loadLimit"], required: SECTIONS };
+  const shape = { optional: ["ci", "cron", "deploy", "enabled", "loadLimit"], required: SECTIONS };
   if (!checkObject(issues, "", shape, value)) {
     return false;
   }
@@ -159,6 +168,9 @@ export function validateProjectConfig(
     if (present("cron")) {
       checkCron(issues, value.cron);
     }
+    if (present("enabled") && typeof value.enabled !== "boolean") {
+      issues.add("/enabled", "must be a boolean");
+    }
     if (present("gate")) {
       checkGate(issues, value.gate);
     }
@@ -176,6 +188,7 @@ export function validateProjectConfig(
   return {
     ...settings,
     ci: { ...CI_DEFAULTS, ...(settings.ci as Json | undefined) },
+    enabled: settings.enabled ?? true,
     loadLimit: configured ?? defaultLoadLimit(cpuCount),
     loadLimitSource: configured === undefined ? "default" : "configured",
   } as ProjectSettings;

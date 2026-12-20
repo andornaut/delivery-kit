@@ -38,7 +38,7 @@ function controlStore(context: BusContext) {
 }
 
 /**
- * The first claim creates missing control as enabled. Invalid or unreadable control blocks
+ * The first claim initializes missing control from the configured default. Invalid or unreadable control blocks
  * admission while the existing runner continues observing.
  */
 export function deliveryRunnerReady(context: BusContext): boolean {
@@ -48,7 +48,7 @@ export function deliveryRunnerReady(context: BusContext): boolean {
   }
   if (!session.claimed) {
     try {
-      claimDeliveryRunner(controlStore(context), session.token);
+      claimDeliveryRunner(controlStore(context), session.token, context.config.enabled);
       session.claimed = true;
     } catch (error) {
       context.log(`bus: delivery control unavailable; admission blocked (${String(error)})`);

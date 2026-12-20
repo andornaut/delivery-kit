@@ -1,24 +1,29 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { readTrimmed } from "../lib/files.ts";
+import { readTrimmed, writeLines } from "../lib/files.ts";
+import { ciStatusFile } from "../state/paths.ts";
 import { receiptStem } from "../state/request-receipts.ts";
 import {
   fakeExec,
+  githubDeployment,
+  gitSync,
   hostGate,
   makeApp,
   manualClock,
   mergeFastForward,
+  ok,
   recordingEvents,
   type TestApp,
   testContext,
 } from "../testing/app.ts";
+import { runAt } from "../testing/cli.ts";
 import { until } from "../testing/wait.ts";
-import { scheduledStep } from "./departure/loop.ts";
+import { departureLoop, scheduledStep } from "./departure/loop.ts";
 import { captureRequest, recoverRequests, requestStore } from "./departure/requests.ts";
 import { RunnerRefused, runRunner } from "./run.ts";
 
@@ -61,60 +66,177 @@ describe("runRunner", () => {
     }
   });
 
-  it("records the runner, serves a request and stops on abort", async () => {
+  it.each([true, false])(
+    "records the runner, serves a request and stops on abort (scheduled: %s)",
+    async (scheduled) => {
+      const test = makeApp((config) => {
+        delete config.deploy;
+        if (!scheduled) {
+          delete config.cron;
+        }
+      });
+      mergeFastForward(test, "feature");
+      const events = recordingEvents();
+      const clock = manualClock(Date.UTC(2026, 10, 4, 3, 15, 0) / 1000);
+      const controller = new AbortController();
+      const started: string[] = [];
+      const context = testContext(test, {
+        clock,
+        events,
+        exec: fakeExec(hostGate()),
+        startCi: (sha) => started.push(sha),
+      });
+      await captureRequest(requestStore(context), "r1");
+      const running = runRunner(
+        { cliPath: cliFile(test), signal: controller.signal },
+        () => context,
+      );
+      const request = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);
+      await until(() => readTrimmed(request)?.includes('"finished"') === true);
+      controller.abort();
+      await running;
+      expect(JSON.parse(readFileSync(request, "utf8")), context.lines.join("\n")).toMatchObject({
+        delivery_exit: 0,
+        state: "finished",
+      });
+      expect(started).toHaveLength(1);
+      expect(JSON.parse(readFileSync(context.paths.runnerJson, "utf8"))).toMatchObject({
+        cli_path: expect.stringContaining("cli.js"),
+        cli_sha256: createHash("sha256").update("loaded build").digest("hex"),
+        pid: process.pid,
+        schema: 2,
+      });
+      expect(readTrimmed(context.paths.runnerLock)).toBe(
+        JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token,
+      );
+      expect(readFileSync(context.paths.activeDeparture, "utf8")).toBe("");
+      expect(events.opens).toBe(1);
+      const token = JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token as string;
+      expect(events.starts).toEqual([
+        [
+          token,
+          {
+            cliSha256: createHash("sha256").update("loaded build").digest("hex"),
+            deliveryKitVersion: expect.any(String),
+            token,
+          },
+        ],
+      ]);
+      // An app without deploy reports the pushed SHA as deployment skipped.
+      expect(events.list).toContainEqual([
+        "deploy_skipped",
+        expect.any(String),
+        expect.stringContaining(": delivery-kit.json has no deploy;"),
+      ]);
+    },
+  );
+});
+
+describe("one-off delivery", () => {
+  it("holds an explicit request while paused and delivers it after resume", async () => {
     const test = makeApp((config) => {
+      delete config.cron;
       delete config.deploy;
     });
-    mergeFastForward(test, "feature");
-    const events = recordingEvents();
-    const clock = manualClock(Date.UTC(2026, 10, 4, 3, 15, 0) / 1000);
+    const head = mergeFastForward(test, "feature");
     const controller = new AbortController();
-    const started: string[] = [];
-    const context = testContext(test, {
-      clock,
-      events,
-      exec: fakeExec(hostGate()),
-      startCi: (sha) => started.push(sha),
-    });
-    await captureRequest(requestStore(context), "r1");
+    const clock = manualClock(Date.UTC(2026, 10, 4, 3, 59, 55) / 1000);
+    const context = testContext(test, { clock, exec: fakeExec(hostGate()) });
+    expect(
+      (await runAt(test.root, "delivery", "pause", test.app.id, "--reason", "hold")).code,
+    ).toBe(0);
+    const captured = await runAt(test.root, "delivery", "ship", test.app.id, "--key", "one-off");
+    expect(JSON.parse(captured.out)).toEqual({ head, key: "one-off", state: "pending" });
+    const request = join(context.paths.requestsDir, `${receiptStem("one-off")}.json`);
     const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
-    const request = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);
-    await until(() => readTrimmed(request)?.includes('"finished"') === true);
-    controller.abort();
-    await running;
-    expect(JSON.parse(readFileSync(request, "utf8")), context.lines.join("\n")).toMatchObject({
-      delivery_exit: 0,
-      state: "finished",
+    try {
+      await until(() => context.lines.some((line) => line.includes("one-off only")));
+      expect(readTrimmed(request)).toContain('"pending"');
+      expect(gitSync(test.origin, "rev-parse", "main")).not.toBe(head);
+      expect((await runAt(test.root, "delivery", "resume", test.app.id)).code).toBe(0);
+      await until(() => readTrimmed(request)?.includes('"finished"') === true);
+      expect(JSON.parse(readFileSync(request, "utf8"))).toMatchObject({
+        delivery_exit: 0,
+        head,
+        state: "finished",
+      });
+      expect(gitSync(test.origin, "rev-parse", "main")).toBe(head);
+    } finally {
+      controller.abort();
+      await running;
+    }
+  });
+
+  it("never schedules a departure and backs off after unreadable request receipts", async () => {
+    const test = makeApp((config) => {
+      delete config.cron;
     });
-    expect(started).toHaveLength(1);
-    expect(JSON.parse(readFileSync(context.paths.runnerJson, "utf8"))).toMatchObject({
-      cli_path: expect.stringContaining("cli.js"),
-      cli_sha256: createHash("sha256").update("loaded build").digest("hex"),
-      pid: process.pid,
-      schema: 2,
-    });
-    expect(readTrimmed(context.paths.runnerLock)).toBe(
-      JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token,
+    mergeFastForward(test, "feature");
+    const controller = new AbortController();
+    const start = Date.UTC(2026, 10, 4, 3, 59, 55) / 1000;
+    const clock = manualClock(start);
+    const sleep = clock.sleep;
+    const events = recordingEvents();
+    const context = testContext(test, { clock, events });
+    clock.sleep = async (seconds, signal) => {
+      await sleep(seconds, signal);
+      if (clock.time === start + 5) {
+        writeFileSync(join(context.paths.requestsDir, "broken.json"), "!\n");
+      }
+      if (clock.time >= start + 130) {
+        controller.abort();
+      }
+    };
+    await departureLoop(context, controller.signal);
+    expect(
+      context.lines.filter((line) => line.includes("unexpected departure error")),
+    ).toHaveLength(3);
+    expect(events.list.filter(([type]) => type === "attempt")).toEqual([]);
+    expect(gitSync(test.origin, "rev-parse", "main")).not.toBe(
+      gitSync(test.repo, "rev-parse", "main"),
     );
-    expect(readFileSync(context.paths.activeDeparture, "utf8")).toBe("");
-    expect(events.opens).toBe(1);
-    const token = JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token as string;
-    expect(events.starts).toEqual([
-      [
-        token,
-        {
-          cliSha256: createHash("sha256").update("loaded build").digest("hex"),
-          deliveryKitVersion: expect.any(String),
-          token,
-        },
-      ],
-    ]);
-    // An app without deploy reports the pushed SHA as deployment skipped.
-    expect(events.list).toContainEqual([
-      "deploy_skipped",
-      expect.any(String),
-      expect.stringContaining(": delivery-kit.json has no deploy;"),
-    ]);
+  });
+
+  it("resumes existing CI and reconciles a hosted deployment while paused without a schedule", async () => {
+    const test = makeApp((config) => {
+      delete config.cron;
+    });
+    const paused = await runAt(
+      test.root,
+      "delivery",
+      "pause",
+      test.app.id,
+      "--reason",
+      "initial hold",
+    );
+    expect(paused.code).toBe(0);
+    const sha = gitSync(test.repo, "rev-parse", "main");
+    const events = recordingEvents();
+    const controller = new AbortController();
+    const context = testContext(test, {
+      clock: manualClock(Math.floor(Date.now() / 1000)),
+      events,
+      exec: fakeExec((spec) => {
+        const endpoint = spec.args.at(-1) ?? "";
+        return endpoint.includes("/actions/runs?")
+          ? ok(JSON.stringify({ total_count: 0, workflow_runs: [] }))
+          : githubDeployment(spec, test.config.git.github, sha);
+      }),
+    });
+    mkdirSync(context.paths.ciDir, { recursive: true });
+    writeLines(ciStatusFile(context.paths, sha), "running");
+    writeLines(context.paths.lastPushSha, sha);
+    writeLines(context.paths.deployPending, JSON.stringify({ attempt: "prior", schema: 2, sha }));
+    const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
+    try {
+      await until(() => readTrimmed(context.paths.lastDeploySha) === sha);
+      expect(readTrimmed(ciStatusFile(context.paths, sha))).toBe("success");
+      expect(events.list).toContainEqual(["deploy_success", sha, expect.any(String)]);
+      expect(events.list.filter(([type]) => type === "attempt")).toEqual([]);
+    } finally {
+      controller.abort();
+      await running;
+    }
   });
 });
 

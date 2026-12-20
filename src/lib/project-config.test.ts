@@ -46,6 +46,24 @@ describe("validateProjectConfig", () => {
     },
   );
 
+  it("defaults enabled and permits a missing cron while validating retained disabled settings", () => {
+    const oneOff = projectConfig();
+    delete oneOff.cron;
+    expect(validateProjectConfig(CPUS, projectConfig())).toMatchObject({
+      enabled: true,
+      cron: "0 * * * *",
+    });
+    expect(validateProjectConfig(CPUS, oneOff)).toMatchObject({ enabled: true });
+    expect(validateProjectConfig(CPUS, oneOff).cron).toBeUndefined();
+    expect(validateProjectConfig(CPUS, { ...projectConfig(), enabled: false })).toMatchObject({
+      enabled: false,
+      cron: "0 * * * *",
+    });
+    expect(() => validateProjectConfig(CPUS, { ...oneOff, enabled: false, cron: "bad" })).toThrow(
+      "/cron:",
+    );
+  });
+
   it("defaults an omitted CI section, poll and timeout and keeps explicit values", () => {
     const defaults = { pollSeconds: 60, timeoutSeconds: 1800 };
     const empty: Json = { ...projectConfig(), ci: {} };
@@ -110,7 +128,7 @@ describe("validateProjectConfig", () => {
       ["a load limit that is not a number", (c: Json) => (c.loadLimit = null), "/loadLimit"],
       ["an infinite load limit", (c: Json) => (c.loadLimit = Infinity), "/loadLimit"],
       ["an invalid cron expression", (c: Json) => (c.cron = "60 * * * *"), "/cron"],
-      ["a missing cron expression", (c: Json) => delete c.cron, "/cron"],
+      ["a non-boolean enabled flag", (c: Json) => (c.enabled = "false"), "/enabled"],
       ["a deploy without a mode", (c: Json) => delete section(c, "deploy").mode, "/deploy/mode"],
       ["invalid deploy modes", (c: Json) => (section(c, "deploy").mode = "rsync"), "/deploy/mode"],
       [
@@ -131,12 +149,12 @@ describe("validateProjectConfig", () => {
   it("reports problems in present sections when a required section is missing", () => {
     const issues = issuesFor((c: Json) => {
       c.extra = true;
-      delete c.cron;
+      delete c.schema;
       c.gate = "make test";
     });
     expect(issues).toEqual([
       "/extra: unknown key",
-      "/cron: is required",
+      "/schema: is required",
       "/gate: must be an array",
     ]);
   });

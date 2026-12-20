@@ -28,9 +28,9 @@ delivery-kit delivery resume APP
 ```
 
 `delivery pause` stops admission of new scheduled and requested deliveries; an admitted gate, CI watch or
-deployment finishes. `delivery resume` admits deliveries again. The runner enables an app that has no
-control record when it first claims it, so to start a new app paused, run `delivery pause` before the
-runner first starts with it.
+deployment finishes. `delivery resume` admits deliveries again. Set `enabled: false` in
+`delivery-kit.json` to initialize missing control paused, or run `delivery pause` before the first
+runner start. Explicit control changes survive restarts.
 
 ## Request a one-off delivery
 
@@ -59,7 +59,7 @@ configuration once, at startup. Each app's bus and control state stay in place.
 3. `delivery-kit check`, then `delivery-kit runner start` with the same `--notify` addresses.
 4. Verify with `status` that one root runner holds both root locks (`runner.runnerLockHeld`,
    `runner.loopLockHeld`, `runner.identityStatus` `current`), that each app's locks are held
-   and that each app reports `configStatus` `loaded`. Then observe the next scheduled delivery.
+   and that each app reports `configStatus` `loaded`. Observe the next scheduled delivery where configured.
 
 ## Respond to a blocked delivery
 

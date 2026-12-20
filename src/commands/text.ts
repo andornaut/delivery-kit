@@ -49,9 +49,15 @@ function statusText(report: Fields): string[] {
   for (const app of list(report.apps).map(fields)) {
     const desired = fields(fields(app.control).desired);
     lines.push(
-      `${word(app.appId)}: ${word(app.status)}, delivery ${word(desired.state)}, ` +
+      `${word(app.appId)}: ${word(app.status)}, delivery ${word(desired.state)}, mode ${word(app.deliveryMode)}, ` +
         `${app.idle === true ? "idle" : "busy"}, ${loadLimit(app.loadLimit, app.loadLimitSource)}`,
     );
+    if (typeof app.initialEnabled === "boolean") {
+      lines.push(`  initial delivery ${app.initialEnabled ? "enabled" : "paused"}`);
+    }
+    if (app.configStatus === "changed") {
+      lines.push("  configuration changed; replace the runner to apply it");
+    }
     const delivery = fields(app.delivery);
     if (typeof delivery.pushSha === "string") {
       lines.push(
@@ -76,8 +82,15 @@ function checkText(result: Fields): string[] {
   for (const app of apps) {
     const problems = list(app.problems);
     const outcome = problems.length === 0 ? "ok" : count(problems.length, "problem");
+    const limit = loadLimit(app.loadLimit, app.loadLimitSource);
+    const initial =
+      typeof app.initialEnabled === "boolean"
+        ? app.initialEnabled
+          ? "enabled"
+          : "paused"
+        : "unknown";
     lines.push(
-      `${word(app.appId)}: ${outcome}, ${loadLimit(app.loadLimit, app.loadLimitSource)}`,
+      `${word(app.appId)}: ${outcome}, mode ${word(app.deliveryMode)}, initial ${initial}, ${limit}`,
       ...problems.map((found) => item("  ", "problem", problem(found))),
     );
   }

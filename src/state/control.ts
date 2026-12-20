@@ -252,8 +252,8 @@ export function setDesiredDelivery(
   });
 }
 
-/** The current record, or a new enabled one when none exists. Invalid state is preserved. */
-function readOrEnable(store: ControlStore): DeliveryControl {
+/** The current record, or the configured initial desired state. Invalid state is preserved. */
+function readOrInitialize(store: ControlStore, initiallyEnabled: boolean): DeliveryControl {
   try {
     return readDeliveryControl(store);
   } catch (error) {
@@ -264,9 +264,11 @@ function readOrEnable(store: ControlStore): DeliveryControl {
   return {
     activities: {},
     desired: {
-      reason: "enabled on first claim",
+      reason: initiallyEnabled
+        ? "enabled on first claim"
+        : "paused on first claim by configuration",
       revision: 1,
-      state: "enabled",
+      state: initiallyEnabled ? "enabled" : "paused",
       updatedAt: now(store),
     },
     lastFailure: null,
@@ -278,11 +280,15 @@ function readOrEnable(store: ControlStore): DeliveryControl {
 
 /**
  * Caller must hold the resident singleton locks and use a fresh token for each incarnation. A
- * missing record is created enabled; an invalid or unreadable one fails closed.
+ * missing record uses the configured initial state; an invalid or unreadable one fails closed.
  */
-export function claimDeliveryRunner(store: ControlStore, runnerToken: string): DeliveryControl {
+export function claimDeliveryRunner(
+  store: ControlStore,
+  runnerToken: string,
+  initiallyEnabled = true,
+): DeliveryControl {
   return locked(store, () => {
-    const current = readOrEnable(store);
+    const current = readOrInitialize(store, initiallyEnabled);
     // Reclaiming the same incarnation must not erase already admitted work.
     if (current.observed?.runnerToken === runnerToken) {
       return current;
