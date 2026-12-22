@@ -17,7 +17,7 @@ import {
   type CoordinationKit,
   EXIT_REFUSED,
   firstLine,
-  refusalCode,
+  refusalOf,
 } from "../lib/coordination.ts";
 import { errorMessage, isoSeconds, SHA_PATTERN } from "../lib/values.ts";
 import { Completion } from "../state/completion.ts";
@@ -97,7 +97,7 @@ export function sendOutcome(result: {
     }
   }
   if (status === EXIT_USAGE || status === EXIT_REFUSED) {
-    const error = status === EXIT_REFUSED ? (refusalCode(stderr) ?? null) : null;
+    const error = status === EXIT_REFUSED ? (refusalOf(stderr)?.code ?? null) : null;
     return {
       refused: { error, exit: status, stderr: error === null ? excerpt(stderr) || null : null },
     };

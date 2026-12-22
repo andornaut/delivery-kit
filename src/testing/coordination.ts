@@ -14,7 +14,7 @@ const FAKE_CLI = [
   '  console.log(JSON.stringify({ schema: 1, version: fake.version, interface: fake.interface, distSha256: "0" }));',
   '} else if (args[0] === "crew" && args[1] === "list") {',
   '  if (!existsSync(new URL("coordination-kit.json", root))) {',
-  '    process.stderr.write(JSON.stringify({ error: "config-missing" }) + "\\n");',
+  '    process.stderr.write(JSON.stringify({ error: "config-missing", reason: "no config" }) + "\\n");',
   "    process.exit(3);",
   "  }",
   "  const rootPath = process.argv[3];",

@@ -299,12 +299,12 @@ describe("app resolution", () => {
     rmSync(join(root, "coordination-kit.json"));
     expect(await run(root, "status", APP)).toEqual({
       code: EXIT_REFUSED,
-      err: `{"app":"${APP}","error":"config-missing"}\n`,
+      err: `{"app":"${APP}","error":"config-missing","reason":"no config"}\n`,
       out: "",
     });
     expect(await run(root, "status")).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error":"config-missing"}\n',
+      err: '{"error":"config-missing","reason":"no config"}\n',
       out: "",
     });
   });
@@ -709,7 +709,7 @@ describe("several apps", () => {
     // A root refusal names the app only when one is given.
     expect(await run(root, "status", APP, CHIBI)).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error":"config-missing"}\n',
+      err: '{"error":"config-missing","reason":"no config"}\n',
       out: "",
     });
   });

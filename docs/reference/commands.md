@@ -146,8 +146,8 @@ command, after the problem. No error prints the usage.
   `APP` that `crew list` does not report, or reports with a null `path`, is refused with
   `app-unknown` or `app-path-missing` and `app`; with several, the first such `APP` in the order
   given. A Coordination Kit refusal of `crew list` (exit 3, such as `config-missing` or
-  `config-invalid`) is refused with its code unchanged and no `reason`, plus `app` when the
-  command names exactly one.
+  `config-invalid`) is refused with its code and any `reason` unchanged, plus `app` when
+  the command names exactly one.
 - **Configuration:** an `APP` whose checkout has no `delivery-kit.json` exits 1. An invalid one,
   or one whose path another listed app shares, exits 1 for `delivery ship` and `delivery show`; `check` and
   `status` report it as a problem of that app, and `delivery pause`, `delivery resume` and

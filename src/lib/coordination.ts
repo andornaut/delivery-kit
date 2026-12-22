@@ -63,8 +63,8 @@ export interface CoordinationKit {
 }
 
 /**
- * A refusal with a kebab-case error code, such as `app-unknown`. A Delivery Kit refusal gives a
- * `reason`; a Coordination Kit refusal passes its code through without one.
+ * A refusal with a kebab-case error code, such as `app-unknown`, and its `reason`. A Coordination
+ * Kit refusal passes its code through, and its reason when it gives one.
  */
 export class CoordinationRefusal extends Error {
   readonly code: string;
@@ -129,15 +129,18 @@ export function openCoordinationKit(env: NodeJS.ProcessEnv, root: string): Coord
 }
 
 /**
- * The `error` code of a Coordination Kit refusal's stderr: the last line that is
- * `{"error": CODE}` with a well-formed code, or undefined.
+ * A Coordination Kit refusal from its stderr: the last line that is `{"error": CODE}` with a
+ * well-formed code, and its `reason` if any; or undefined.
  */
-export function refusalCode(stderr: string): string | undefined {
+export function refusalOf(
+  stderr: string,
+): { readonly code: string; readonly reason: string | undefined } | undefined {
   for (const line of stderr.trim().split("\n").reverse()) {
     try {
-      const error = (JSON.parse(line) as { error?: unknown } | null)?.error;
+      const { error, reason } =
+        (JSON.parse(line) as { error?: unknown; reason?: unknown } | null) ?? {};
       if (typeof error === "string" && ERROR_CODE.test(error)) {
-        return error;
+        return { code: error, reason: typeof reason === "string" ? reason : undefined };
       }
     } catch {
       // Not the JSON refusal line.
@@ -168,8 +171,8 @@ export interface AppListing {
 export function listApps(env: NodeJS.ProcessEnv, kit: CoordinationKit): AppListing {
   const result = runCli(env, kit, ["crew", "list", "--format", "json"]);
   if (result.status === EXIT_REFUSED) {
-    const code = refusalCode(result.stderr) ?? "refused";
-    throw new CoordinationRefusal(code, `Coordination Kit crew list refused: ${code}`);
+    const { code, reason } = refusalOf(result.stderr) ?? { code: "refused", reason: undefined };
+    throw new CoordinationRefusal(code, `Coordination Kit crew list refused: ${code}`, reason);
   }
   if (result.status !== 0) {
     throw failure("crew list", result);
