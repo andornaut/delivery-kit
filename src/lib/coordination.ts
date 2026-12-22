@@ -7,7 +7,7 @@ import { isFile } from "./files.ts";
 import { errorMessage, isRecord } from "./values.ts";
 
 export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
-const SUPPORTED_MAJOR = 26;
+const SUPPORTED_MAJOR = 27;
 const SUPPORTED_RANGE = `>=${String(SUPPORTED_MAJOR)}.0.0 <${String(SUPPORTED_MAJOR + 1)}.0.0`;
 const TIMEOUT_MS = 30_000;
 /** The Coordination Kit CLI exit for a refusal, with a JSON `{"error": CODE}` stderr line. */

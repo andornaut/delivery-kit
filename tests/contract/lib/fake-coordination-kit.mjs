@@ -45,7 +45,7 @@ appendFileSync(
 
 if (args.includes("--version")) {
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), version: "26.0.0" })}\n`,
+    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), version: "27.0.0" })}\n`,
   );
   process.exit(0);
 }
