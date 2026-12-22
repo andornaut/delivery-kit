@@ -7,8 +7,8 @@ import { isFile } from "./files.ts";
 import { errorMessage, isRecord } from "./values.ts";
 
 export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
-export const SUPPORTED_RANGE = ">=25.0.0 <26.0.0";
 const SUPPORTED_MAJOR = 25;
+const SUPPORTED_RANGE = `>=${String(SUPPORTED_MAJOR)}.0.0 <${String(SUPPORTED_MAJOR + 1)}.0.0`;
 const TIMEOUT_MS = 30_000;
 /** The Coordination Kit CLI exit for a refusal, with a JSON `{"error": CODE}` stderr line. */
 export const EXIT_REFUSED = 3;
@@ -137,7 +137,7 @@ export interface ListedApp {
 }
 
 /** What Delivery Kit reads from `crew list`: the real root path and its apps. */
-export interface RoleListing {
+export interface AppListing {
   readonly root: string;
   readonly apps: readonly ListedApp[];
 }
@@ -147,7 +147,7 @@ export interface RoleListing {
  * A Coordination Kit refusal such as `config-missing` throws a CoordinationRefusal; any other
  * failure throws an Error.
  */
-export function roleList(env: NodeJS.ProcessEnv, kit: CoordinationKit): RoleListing {
+export function listApps(env: NodeJS.ProcessEnv, kit: CoordinationKit): AppListing {
   const result = runCli(env, kit, ["crew", "list"]);
   if (result.status === EXIT_REFUSED) {
     const code = refusalCode(result.stderr) ?? "refused";

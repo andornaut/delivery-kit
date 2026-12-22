@@ -6,11 +6,11 @@ import { parseArgs } from "node:util";
 import { type AppLocation, type DeliveryApp, deliveryApps, loadApp, namedApp } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_REFUSED, EXIT_USAGE, type Io } from "../lib/cli.ts";
 import {
+  type AppListing,
   type CoordinationKit,
   CoordinationRefusal,
+  listApps,
   openCoordinationKit,
-  roleList,
-  type RoleListing,
 } from "../lib/coordination.ts";
 import { sortedJson } from "../lib/json.ts";
 import { cpuCount } from "../lib/overrides.ts";
@@ -152,13 +152,13 @@ export function resolutionFailure(io: Io, given: string | undefined, failure: un
 /** The Coordination Kit at a root and its `crew list`. */
 export interface OpenRoot {
   readonly kit: CoordinationKit;
-  readonly listing: RoleListing;
+  readonly listing: AppListing;
 }
 
 /** Open the Coordination Kit at `root` and read its apps. Throws on a problem. */
 export function openRoot(io: Io, root: string): OpenRoot {
   const kit = openCoordinationKit(io.env, root);
-  return { kit, listing: roleList(io.env, kit) };
+  return { kit, listing: listApps(io.env, kit) };
 }
 
 /** Parse a command and open its root, or print the problem and return a code. */
@@ -248,7 +248,7 @@ export function runningToolRoot(io: Io): string | undefined {
  * The named apps in app ID order, or every delivery app without a name. Throws a NamedAppFailure
  * for the first named app that does not resolve.
  */
-export function selectedApps(listing: RoleListing, apps: readonly string[]): AppLocation[] {
+export function selectedApps(listing: AppListing, apps: readonly string[]): AppLocation[] {
   if (apps.length === 0) {
     return deliveryApps(listing);
   }

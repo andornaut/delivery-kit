@@ -3,7 +3,7 @@
 // JSON line.
 import { type AppLocation, appProblems } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
-import type { RoleListing } from "../lib/coordination.ts";
+import type { AppListing } from "../lib/coordination.ts";
 import { cronOf, sharedWeekMinutes } from "../lib/cron.ts";
 import { sortedJson } from "../lib/json.ts";
 import { cpuCount } from "../lib/overrides.ts";
@@ -60,7 +60,7 @@ export interface RootCheck {
  * apps. A root that lists no delivery apps is a root problem. Throws a resolution failure for an
  * unknown app. Reads files and the local Git configuration only; nothing reaches the network.
  */
-export function checkRoot(io: Io, listing: RoleListing, named: readonly string[]): RootCheck {
+export function checkRoot(io: Io, listing: AppListing, named: readonly string[]): RootCheck {
   const selected = selectedApps(listing, named);
   const all = selectedApps(listing, []);
   const toolRoot = runningToolRoot(io);

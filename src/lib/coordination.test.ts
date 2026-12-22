@@ -10,8 +10,8 @@ import {
   COORDINATION_KIT_CLI,
   CoordinationRefusal,
   coordinationRoot,
+  listApps,
   openCoordinationKit,
-  roleList,
   supportedVersion,
 } from "./coordination.ts";
 
@@ -44,7 +44,7 @@ describe("openCoordinationKit", () => {
     expect(childEnv({ ...session, HOME: "/h" })).toEqual({ HOME: "/h" });
   });
 
-  it("accepts only 24.x releases", () => {
+  it("accepts only releases of the supported major", () => {
     for (const version of ["25.0.0", "25.0.11", "25.10.0"]) {
       expect(supportedVersion(version)).toBe(true);
     }
@@ -69,7 +69,7 @@ describe("openCoordinationKit", () => {
   });
 });
 
-describe("roleList", () => {
+describe("listApps", () => {
   it("reads the root and each app's name and path, resolving relative paths against the root", () => {
     const root = scratch();
     installFakeCoordinationKit(
@@ -78,7 +78,7 @@ describe("roleList", () => {
       { names: { empty: "", relative: null, solo: "Solo Game" } },
     );
     const kit = openCoordinationKit({}, root);
-    expect(roleList({}, kit)).toEqual({
+    expect(listApps({}, kit)).toEqual({
       apps: [
         { app: "empty", name: "empty", path: "/e" },
         { app: "no-path", name: "no-path", path: null },
@@ -93,6 +93,6 @@ describe("roleList", () => {
     const root = scratch();
     installFakeCoordinationKit(root, { solo: "/s" }, { bare: true });
     const kit = openCoordinationKit({}, root);
-    expect(refusal(() => roleList({}, kit))).toBe("config-missing");
+    expect(refusal(() => listApps({}, kit))).toBe("config-missing");
   });
 });

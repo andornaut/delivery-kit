@@ -17,6 +17,7 @@ import {
 import { bindDeliveryRunner } from "../runner/session.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import type { RunnerStarted } from "../state/events.ts";
+import { TEST_KIT_VERSION } from "./coordination.ts";
 import {
   FIXTURE_APPS,
   FIXTURE_CPUS,
@@ -29,7 +30,11 @@ import {
 export const APP = "archies-dog-walks";
 
 /** A Coordination Kit for contexts that never send: they have no send loop. */
-export const TEST_KIT = { cli: "/nonexistent/cli.js", root: "/nonexistent", version: "25.0.0" };
+export const TEST_KIT = {
+  cli: "/nonexistent/cli.js",
+  root: "/nonexistent",
+  version: TEST_KIT_VERSION,
+};
 
 // Commits in fixtures need an identity; children inherit it from the environment.
 Object.assign(process.env, {

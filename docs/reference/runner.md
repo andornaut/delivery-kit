@@ -35,14 +35,13 @@ node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
   msg send --from delivery-kit --to APP --default-crew --key KEY --body-file FILE
 ```
 
-Each app address carries `--default-crew` and reaches that app's default crew, because an app can
-gain crews later. A `--notify` address that names a crew
-([Message recipients](commands.md#message-recipients)) goes as written, without
-`--default-crew`.
+`--default-crew` goes only with a bare app address
+([Message recipients](commands.md#message-recipients)). Without it, Coordination Kit refuses an app
+that has several crews.
 
-The message uses the default queue intent. The child inherits the runner's environment without
-the agent session variables `CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID`, so the store
-attributes each message to the `delivery-kit` sender alone.
+The child inherits the runner's environment without the agent session variables
+`CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID`, so the store attributes each message to the
+`delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
   CLI file exists and that `--root <root> --version --json` reports a `version` in the

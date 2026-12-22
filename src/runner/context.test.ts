@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 
 import { expect, it } from "vitest";
 
-import { makeApp, testContext } from "../testing/app.ts";
+import { makeApp, TEST_KIT, testContext } from "../testing/app.ts";
 
 it("labels runner events with the Coordination Kit app name and app identity", () => {
   const test = makeApp();
@@ -11,7 +11,7 @@ it("labels runner events with the Coordination Kit app name and app identity", (
   context.events.emit("attempt", "1", "attempt detail");
 
   expect(context.lines[0]).toBe(
-    `bus: Coordination Kit 25.0.0 messaging on; recipients ${test.app.id}`,
+    `bus: Coordination Kit ${TEST_KIT.version} messaging on; recipients ${test.app.id}`,
   );
   const line = context.lines.at(-1) ?? "";
   expect(line.startsWith("bus: event {")).toBe(true);

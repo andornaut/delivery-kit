@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 
 import { deliveryApps, kitStateDir } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
-import type { RoleListing } from "../lib/coordination.ts";
+import type { AppListing } from "../lib/coordination.ts";
 import { sortedJson } from "../lib/json.ts";
 import { problemText } from "../lib/problems.ts";
 import { errorMessage } from "../lib/values.ts";
@@ -23,7 +23,7 @@ import { checkRoot } from "./check.ts";
 import { durationSeconds } from "./spec.ts";
 
 /** The root runner status poll over the delivery apps listed when the command started. */
-function rootStatus(io: Io, listing: RoleListing): () => RunnerStatus {
+function rootStatus(io: Io, listing: AppListing): () => RunnerStatus {
   const paths = busPaths(kitStateDir(listing));
   const apps = deliveryApps(listing);
   const toolRoot = runningToolRoot(io);

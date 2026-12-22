@@ -1,5 +1,5 @@
 // A fake Coordination Kit installation for unit tests: `--version --json` and `crew list` answer
-// from fake-coordination-kit.json at the root, as Coordination Kit 25 prints them.
+// from fake-coordination-kit.json at the root, as Coordination Kit prints them.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -26,6 +26,8 @@ const FAKE_CLI = [
   "}",
   "",
 ].join("\n");
+
+export const TEST_KIT_VERSION = "25.0.0";
 
 /**
  * Install a fake Coordination Kit at `root` that reports `version` and lists `apps` (app ID to
@@ -55,7 +57,7 @@ export function installFakeCoordinationKit(
         const name = options.names?.[app] === undefined ? app : options.names[app];
         return name === null ? { app, path } : { app, name, path };
       }),
-      version: options.version ?? "25.0.0",
+      version: options.version ?? TEST_KIT_VERSION,
     }),
   );
 }

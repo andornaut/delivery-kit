@@ -6,7 +6,7 @@ import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { checkoutGit } from "./checkout.ts";
-import { CoordinationRefusal, type ListedApp, type RoleListing } from "./coordination.ts";
+import { type AppListing, CoordinationRefusal, type ListedApp } from "./coordination.ts";
 import { type Problem, problemText } from "./problems.ts";
 import {
   APP_ID,
@@ -43,7 +43,7 @@ export interface AppLocation {
 }
 
 /** Delivery Kit's state directory: `.delivery-kit` in the Coordination Kit root. */
-export function kitStateDir(listing: Pick<RoleListing, "root">): string {
+export function kitStateDir(listing: Pick<AppListing, "root">): string {
   return join(listing.root, ".delivery-kit");
 }
 
@@ -55,7 +55,7 @@ function realPath(path: string): string {
   return exists(path) ? realpathSync(path) : path;
 }
 
-function location(listing: RoleListing, listed: ListedApp, checkout: string): AppLocation {
+function location(listing: AppListing, listed: ListedApp, checkout: string): AppLocation {
   const repo = realPath(checkout);
   return {
     config: join(repo, CONFIG_FILE),
@@ -73,7 +73,7 @@ function location(listing: RoleListing, listed: ListedApp, checkout: string): Ap
  * The delivery apps, sorted by ID: listed apps with a valid ID and a checkout that holds
  * delivery-kit.json. Apps without a path or without that file are not delivery apps.
  */
-export function deliveryApps(listing: RoleListing): AppLocation[] {
+export function deliveryApps(listing: AppListing): AppLocation[] {
   return listing.apps
     .filter(({ app, path }) => APP_ID.test(app) && path !== null && exists(join(path, CONFIG_FILE)))
     .map((listed) => location(listing, listed, listed.path as string))
@@ -84,7 +84,7 @@ export function deliveryApps(listing: RoleListing): AppLocation[] {
  * The named app. An unlisted app (`app-unknown`) and one without a path (`app-path-missing`)
  * throw a CoordinationRefusal; a checkout without delivery-kit.json throws an Error.
  */
-export function namedApp(listing: RoleListing, app: string): AppLocation {
+export function namedApp(listing: AppListing, app: string): AppLocation {
   const entry = listing.apps.find((listed) => listed.app === app);
   if (entry === undefined) {
     const reason = "Coordination Kit does not list the app";
