@@ -95,12 +95,12 @@ describe("pending deployment lifecycle", () => {
     // Only the pending deployment of the superseded commit is retired.
     expect(readPending(context.paths)).toEqual(other);
     writePending(context, pending);
+    writeLines(ciStatusFile(context.paths, pending.sha), "superseded");
     await supersedeAfterCi(context, pending.sha);
     expect(readPending(context.paths)).toBeUndefined();
     expect(existsSync(join(context.paths.deployDir, `${pending.sha}.superseded`))).toBe(true);
     // A retry finds a superseded watch's deployment still pending after a restart and retires it.
     writePending(context, pending);
-    writeLines(ciStatusFile(context.paths, pending.sha), "superseded");
     await expect(retryDeploy(context)).resolves.toBe(true);
     expect(readPending(context.paths)).toBeUndefined();
     expect(observations).toEqual([]);

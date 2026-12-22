@@ -1,10 +1,12 @@
 # Protected Cloudflare delivery
 
-An app includes the [caller fixture](https://github.com/andornaut/delivery-kit/blob/main/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
-at .github/workflows/delivery-artifact.yml and replaces its placeholder pin
-with an approved full Delivery Kit commit. It calls .github/workflows/cloudflare-delivery.yml
-on pushes to the repository's default branch, which Delivery Kit delivers: list that branch in
-the caller's `push` filter. The callable accepts no other caller path, and the runner refuses a gated
+An app includes the [caller
+fixture](https://github.com/andornaut/delivery-kit/blob/main/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
+at .github/workflows/delivery-artifact.yml and replaces its placeholder pin with the full commit
+of an approved Delivery Kit release. The pin stays valid until a release changes the hosted code
+([`check`](commands.md#command-semantics)). It calls .github/workflows/cloudflare-delivery.yml on
+pushes to the repository's default branch, which Delivery Kit delivers: list that branch in the
+caller's `push` filter. The callable accepts no other caller path, and the runner refuses a gated
 commit without that file. Keep the caller job name Protected delivery: the runner observes the
 qualified names of the callable's jobs, Protected delivery / Check delivery admission, Build
 delivery artifact and Deploy to Cloudflare.
@@ -115,11 +117,11 @@ Each caller owns its Cloudflare Worker target.
 
 ## Preserve the build check for other events
 
-A required test workflow can use the read-only `.github/actions/delivery-admission`
-composite action pinned to the same Delivery Kit release commit. Give the step an ID,
-grant contents read access, and pass the repository's `DELIVERY_ADMISSION_ACTOR_ID`
-as `admission_actor_id`. Call it on default-branch pushes before the existing build step.
-Keep its required job and tests for every existing trigger.
+A required test workflow can use the read-only `.github/actions/delivery-admission` composite
+action pinned to a Delivery Kit release commit that `check` accepts. Give the step an ID, grant
+contents read access, and pass the repository's `DELIVERY_ADMISSION_ACTOR_ID` as
+`admission_actor_id`. Call it on default-branch pushes before the existing build step. Keep its
+required job and tests for every existing trigger.
 
 Run the existing build check when the action's `state` output is anything
 other than `admitted`. This includes a skipped action on a pull request,

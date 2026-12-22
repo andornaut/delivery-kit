@@ -26,9 +26,11 @@ Initially paused apps still host the runner and observer; runtime control govern
 
 ## Delivery messages
 
-The runner sends each delivery event as a Coordination Kit message through the installed CLI at
-the Coordination Kit root. It runs the running Node binary with the CLI file and an argument
-array, without a shell:
+The runner logs every delivery event and sends two kinds as Coordination Kit messages: a
+delivery's final result goes to the app, and a failure goes to the app and every `--notify`
+address. The [event table](#message-body) names the recipients of each type. It sends through the
+installed CLI at the Coordination Kit root. It runs the running Node binary with the CLI file and
+an argument array, without a shell:
 
 ```sh
 node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
@@ -44,12 +46,13 @@ The child inherits the runner's environment without the agent session variables
 attributes each message to the `delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
-  CLI file exists and that `--root <root> --version --json` reports a `version` in the
-  [supported range](../guides/getting-started.md#prerequisites), and reads the apps with
-  `crew list`; otherwise it exits without starting ([Commands](commands.md)). Each app runner logs
-  `bus: Coordination Kit VERSION messaging on; recipients ...`.
-- **Recipients:** the app and each `--notify` address, once each, so a `--notify` address equal
-  to the app ID adds no second send.
+  CLI file exists and that `--root <root> --version --json` reports a
+  [supported release](../guides/getting-started.md#prerequisites): a `version` from 28.0.0 on
+  whose `interface` is 1. It then reads the apps with `crew list`; otherwise it exits without
+  starting ([Commands](commands.md)). Each app runner logs
+  `bus: Coordination Kit VERSION messaging on; failures go to ...`.
+- **Recipients:** the app for a final result, and the app and each `--notify` address for a
+  failure, once each, so a `--notify` address equal to the app ID adds no second send.
 - **Keys:** one message per (event, recipient). The key is the event ID, a colon and the address
   with any `/` replaced by `.`, for example `ID:games-workspace`. Coordination
   Kit derives the message ID from the sender and key, so each recipient needs its own key. Keys
@@ -97,51 +100,55 @@ in `src/state/events.ts`.
 - **`work`:** on a deploy event with status `ok` or `skipped`, the work IDs whose
   `docs/work/<id>.md` front matter is `status: done` at this SHA but not at the last complete SHA,
   from `git` in the app checkout; `[]` when none, null when either commit is unknown. A commit is
-  complete once its push, CI and deploy events are `ok` (deploy `ok` or `skipped`) within one
-  runner's lifetime; the runner keeps the last one in `bus/last-complete.sha`. Elsewhere `work` is
-  null. A deploy event recorded before an earlier commit completes can list items that commit
-  also lists; the consumer records each item once.
+  complete at its `deploy_success` or `deploy_skipped`, which follow passing CI; the runner keeps
+  the last one in `bus/last-complete.sha`. Elsewhere `work` is null. A superseded commit's items
+  appear on the later commit's event.
 - **Capture evidence:** `attempt` identifies the candidate before load and source checks.
   `attempt-captured` retains its attempt key and records the full SHA after source admission
   verifies the gate worktree, before executing a gate. A docs-only delivery records the SHA
   selected for the pinned push after preflight, identified as docs-only in the event detail.
   Idle scheduled minutes, stale requests and failures before capture have no capture event.
   Gate, push, CI and deploy outcomes retain their own evidence.
-- **COMPLETE:** a consumer projection with a unique `(app ID, complete, sha)` key, formed
-  when the gate passes (`gate_passed`) or a docs-only range skips it (`gate_skipped`), push and CI
-  succeed and the deploy status is `ok` or `skipped`. The runner records no `complete` event.
+- **Final result:** each pushed commit ends in one of `deploy_success`, `deploy_skipped`,
+  `deploy_superseded` or `ci_superseded`, or in a failure. The first three are reported only after
+  CI passes, so they alone mean that the gate, push and CI are done. The runner reports a result
+  before it records it, so a crash between the two repeats the event under the same key, which
+  Coordination Kit stores once.
 
-| `type`                                                               | `kind`    | `status`  |
-| -------------------------------------------------------------------- | --------- | --------- |
-| `attempt`, `attempt-captured`                                        | `attempt` | null      |
-| `blocked-main`, `blocked-fetch`, `blocked-load`, `blocked-departure` | `attempt` | `blocked` |
-| `gate_passed`                                                        | `gate`    | `ok`      |
-| `gate_skipped`                                                       | `gate`    | `skipped` |
-| `blocked-gate`                                                       | `gate`    | `blocked` |
-| `blocked-full-gate`                                                  | `gate`    | `failed`  |
-| `push`                                                               | `push`    | `ok`      |
-| `blocked-push`                                                       | `push`    | `blocked` |
-| `ci_pending`                                                         | `ci`      | null      |
-| `ci_success`                                                         | `ci`      | `ok`      |
-| `ci_superseded`                                                      | `ci`      | `skipped` |
-| `ci_failure`                                                         | `ci`      | `failed`  |
-| `ci_auth_failed`                                                     | `ci`      | `blocked` |
-| `ci_timeout`                                                         | `ci`      | `timeout` |
-| `deploy_success`                                                     | `deploy`  | `ok`      |
-| `deploy_failure`                                                     | `deploy`  | `failed`  |
-| `deploy_skipped`                                                     | `deploy`  | `skipped` |
-| `runner.started`                                                     | `runner`  | null      |
+| `type`                                                               | `kind`    | `status`  | Sent to            |
+| -------------------------------------------------------------------- | --------- | --------- | ------------------ |
+| `attempt`, `attempt-captured`                                        | `attempt` | null      | log only           |
+| `blocked-main`, `blocked-fetch`, `blocked-load`, `blocked-departure` | `attempt` | `blocked` | app and `--notify` |
+| `gate_passed`                                                        | `gate`    | `ok`      | log only           |
+| `gate_skipped`                                                       | `gate`    | `skipped` | log only           |
+| `blocked-gate`                                                       | `gate`    | `blocked` | app and `--notify` |
+| `blocked-full-gate`                                                  | `gate`    | `failed`  | app and `--notify` |
+| `push`                                                               | `push`    | `ok`      | log only           |
+| `blocked-push`                                                       | `push`    | `blocked` | app and `--notify` |
+| `ci_pending`                                                         | `ci`      | null      | log only           |
+| `ci_success`                                                         | `ci`      | `ok`      | log only           |
+| `ci_superseded`                                                      | `ci`      | `skipped` | app                |
+| `ci_failure`                                                         | `ci`      | `failed`  | app and `--notify` |
+| `ci_auth_failed`                                                     | `ci`      | `blocked` | app and `--notify` |
+| `ci_timeout`                                                         | `ci`      | `timeout` | app and `--notify` |
+| `deploy_success`                                                     | `deploy`  | `ok`      | app                |
+| `deploy_failure`                                                     | `deploy`  | `failed`  | app and `--notify` |
+| `deploy_skipped`                                                     | `deploy`  | `skipped` | app                |
+| `deploy_superseded`                                                  | `deploy`  | `skipped` | app                |
+| `runner.started`                                                     | `runner`  | null      | log only           |
 
-`blocked-full-gate` is a failed gate: the SHA is never gated again.
-`blocked-gate` is a gate that could not run, or a passing gate whose deployment intent could not
-be recorded; a forbidden tracked path refusal also records the
-SHA as failed. `blocked-departure` is an unexpected error that
-ended one delivery; the next delivery tries again. `deploy_skipped` reports a push that is never
-deployed, with the reason in its detail: every changed path matches `deploy.skipPattern`, every changed
-path is under `docs/`, or the app has no `deploy`. `ci_superseded` reports a commit whose push runs a later push cancelled;
-the later commit's delivery decides. A `ci_success` after a `ci_failure` for the same SHA reports
-a [CI recheck](#deliveries) that found every rerun passing. A null status is progress or a notice, not an outcome. A scheduled minute
-sends no event of its own; read the delivery state with `status`.
+`blocked-full-gate` is a failed gate: the SHA is not gated again while its
+[record](state.md#retention) exists. `blocked-gate` is a gate that could not run, or a passing
+gate whose deployment intent could not be recorded; a forbidden tracked path refusal also records
+the SHA as failed. `blocked-departure` is an unexpected error that ended one delivery; the next
+delivery tries again. `deploy_skipped` reports a push that passed CI and is never deployed, with
+the reason in its detail: every changed path matches `deploy.skipPattern`, every changed path is
+under `docs/`, or the app has no `deploy`. `deploy_superseded` reports a commit that passed CI and
+whose deployment a later push replaced. `ci_superseded` reports a commit whose push runs a later
+push cancelled; the later commit's delivery decides. A `ci_success` after a `ci_failure` for the
+same SHA reports a [CI recheck](#deliveries) that found every rerun passing. A null status is
+progress or a notice, not an outcome. A scheduled minute sends no event of its own; read the
+delivery state with `status`.
 
 ## Supervision
 
@@ -246,28 +253,30 @@ metadata when adding or removing a gate worktree and can update the remote-track
 
 - **Push intent:** the runner removes `push-intent.json` once the push, its events, deployment
   staging and CI watch are recorded. A delivery that stops after pushing, or whose push reports a
-  failure, leaves it. The next delivery, after reading the remote branch in step 2 and before
-  step 3, records a push whose SHA the remote branch holds as if it had just completed: it
-  updates `last-push.sha`, reports `push` (and `gate_skipped` for a docs-only range), stages or
-  skips the deployment and watches CI. Otherwise it discards the intent. A hosted Cloudflare
-  deployment is recovered by its prepared deployment record, which verifies the admission ref.
+  failure, leaves it. The next delivery, after reading the remote branch in step 2 and before step
+  3, records a push whose SHA the remote branch holds as if it had just completed: it updates
+  `last-push.sha`, reports `push` (and `gate_skipped` for a docs-only range), stages the
+  deployment or records that it is skipped, and watches CI. Otherwise it discards the intent. A
+  hosted Cloudflare deployment is recovered by its prepared deployment record, which verifies the
+  admission ref.
 - **Fix forward:** a red gate (a gate command that exits nonzero, ends by a signal or times out)
   reports `blocked-full-gate` naming the step and command, leaves the SHA unpushed and records
-  `gate-failed/<sha>`, so that SHA is never gated again. Red CI also requires a new commit. A
-  failed deployment with passing CI retains its exact attempt identity for retry or
-  supersession.
+  `gate-failed/<sha>`, so that SHA is not gated again while the record exists. Red CI also
+  requires a new commit. A failed deployment with passing CI retains its exact attempt identity
+  for retry or supersession. A hosted refusal to deploy a commit whose CI failed sends no
+  `deploy_failure`, since `ci_failure` already reports it.
 - **Forbidden tracked path:** when source admission refuses a tracked path by name (see
   [Gate](#gate)), no gate command runs.
   The delivery reports `blocked-gate` naming the path and records `gate-failed/<sha>`, so that SHA
   is not gated again; the next delivery gates a new HEAD.
 - **Docs-only range:** when every path changed from the remote branch's head to HEAD starts with
-  `docs/` (both sides of a rename count) and no deployment is pending, the delivery runs no gate. It
-  pushes the exact SHA as in step 7, records `last-deploy-skipped.sha`, reports
-  `deploy_skipped` and watches CI as usual; that range is never deployed. The `gate_skipped`
-  event and the `push` detail say the gate was skipped. An unknown range (no remote branch, or a
-  remote commit missing locally), an empty diff or a pending deployment of an earlier push is
-  delivered with the full gate, so the gated push supersedes the pending deployment. The prefix
-  is fixed, not configured.
+  `docs/` (both sides of a rename count) and no deployment is pending, the delivery runs no gate.
+  It pushes the exact SHA as in step 7, records `last-deploy-skipped.sha` and
+  `deploy/<sha>.skipped`, watches CI as usual and reports `deploy_skipped` once CI passes; that
+  range is never deployed. The `gate_skipped` event and the `push` detail say the gate was
+  skipped. An unknown range (no remote branch, or a remote commit missing locally), an empty diff
+  or a pending deployment of an earlier push is delivered with the full gate, so the gated push
+  supersedes the pending deployment. The prefix is fixed, not configured.
 - **Gate infrastructure:** the delivery reports `blocked-gate` with the cause, writes no
   `gate-failed` record and retries the same SHA at the next delivery when:
   - source admission fails for a reason other than a forbidden tracked path
@@ -293,18 +302,18 @@ metadata when adding or removing a gate worktree and can update the remote-track
   authentication stops the watch with `ci_auth_failed`. The next delivery restarts either watch,
   so a pending deployment still runs once CI passes.
 - **Superseded CI:** a run that did not pass only through cancellation (every job that did not
-  pass was cancelled, and the run concluded `cancelled` or failed through those jobs) is superseded when its workflow
-  (same workflow ID and path) has a newer push run on the delivered branch for another commit
-  that descends from the watched one, as when a later push cancels runs in a
-  `cancel-in-progress` concurrency group. The watch reads the first page of that workflow's push
-  runs on the branch and checks ancestry with `git merge-base --is-ancestor` in the app
+  pass was cancelled, and the run concluded `cancelled` or failed through those jobs) is
+  superseded when its workflow (same workflow ID and path) has a newer push run on the delivered
+  branch for another commit that descends from the watched one, as when a later push cancels runs
+  in a `cancel-in-progress` concurrency group. The watch reads the first page of that workflow's
+  push runs on the branch and checks ancestry with `git merge-base --is-ancestor` in the app
   checkout, or with the GitHub comparison when the checkout lacks a commit. When every run that
   did not pass is superseded, the watch ends with `ci/<sha>.status` `superseded` and
   `ci_superseded`, and the pending deployment of that commit moves to `deploy/<sha>.superseded`
-  without a deploy event. A cancelled run without such a newer run, one whose newer run is on an
-  unrelated commit, another branch or another workflow, a failed lookup, or any other failed run
-  beside it, fails the watch with `ci_failure`; the detail names why the cancellation is not
-  superseded. Delivery Kit never reruns a run.
+  without a deploy event, since `ci_superseded` is the final result. A cancelled run without such
+  a newer run, one whose newer run is on an unrelated commit, another branch or another workflow,
+  a failed lookup, or any other failed run beside it, fails the watch with `ci_failure`; the
+  detail names why the cancellation is not superseded. Delivery Kit never reruns a run.
 - **CI recheck:** [`delivery recheck APP`](commands.md#command-semantics) records a request that the
   app runner performs at its next observer minute. The runner re-reads, once, the push runs of
   the last push whose `ci/<sha>.status` is `failure`, with the watch's rules: the newest run of
@@ -315,18 +324,19 @@ metadata when adding or removing a gate worktree and can update the remote-track
   run, no push run, a failed query, a commit that is no longer the last push, a result other than
   `failure` or a running watch of the commit changes nothing; the request records why. A recheck
   does not check supersession.
-- **Deployment:** a deployable Cloudflare delivery records the deployment intent before pushing and atomically
-  advances the remote delivered branch and the lightweight `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies
-  both refs before promoting an interrupted push. GitHub Actions builds and uploads the admitted
-  artifact. The minute observer reports confirmed admission, build or deployment failures for
-  the exact repository, delivered branch SHA, run, attempt and job. It keeps watching the pending receipt.
-  A successful GitHub retry can complete the receipt on the next observation once local CI
-  records success, as a CI recheck does after passing reruns. Success needs the protected job's `Deploy the validated Build Output` step to
-  have succeeded. A hosted run that ended without deploying because a later push superseded the
-  commit (the protected job skipped that step, or the build succeeded and the protected job was
-  skipped) moves the receipt to `deploy/<sha>.superseded` without a deploy event. Missing or
-  ambiguous observations stay pending. The runner never uploads
-  locally.
+- **Deployment:** a deployable Cloudflare delivery records the deployment intent before pushing
+  and atomically advances the remote delivered branch and the lightweight
+  `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies both refs before promoting an
+  interrupted push. GitHub Actions builds and uploads the admitted artifact. The minute observer
+  reports confirmed admission, build or deployment failures for the exact repository, delivered
+  branch SHA, run, attempt and job. It keeps watching the pending receipt. A successful GitHub
+  retry can complete the receipt on the next observation once local CI records success, as a CI
+  recheck does after passing reruns. Success needs the protected job's
+  `Deploy the validated Build Output` step to have succeeded. A hosted run that ended without
+  deploying because a later push superseded the commit (the protected job skipped that step, or
+  the build succeeded and the protected job was skipped) moves the receipt to
+  `deploy/<sha>.superseded` and reports `deploy_superseded`. Missing or ambiguous observations
+  stay pending. The runner never uploads locally.
 - **`delivery ship`:** a user-authorized one-off delivery of the delivered branch's current local HEAD
   with the same rules and receipts, including the 15-minute load wait, which starts when the
   request starts. A HEAD that is the last pushed SHA or failed its gate is refused. At delivery,

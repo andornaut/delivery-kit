@@ -15,6 +15,7 @@ import type { BusContext } from "./context.ts";
 import { departureLoop } from "./departure/loop.ts";
 import { observer } from "./observation/observer.ts";
 import { CiTasks } from "./post-push/ci-tasks.ts";
+import { dailyRetention } from "./retention.ts";
 import { bindDeliveryRunner, settleDeliveryRunner, unbindDeliveryRunner } from "./session.ts";
 
 export class RunnerRefused extends Error {}
@@ -93,11 +94,13 @@ export async function runRunner(
       deliveryKitVersion: VERSION,
       token: runnerToken ?? null,
     });
+    const prune = dailyRetention(context);
     const background = [
       observer(context, signal, () => {
         tasks.refresh(context);
         tasks.observeDeployment(context);
         tasks.recheck(context);
+        prune();
       }),
     ];
     let backgroundFailure: PromiseRejectedResult | undefined;

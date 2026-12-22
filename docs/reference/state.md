@@ -33,7 +33,7 @@ The app bus holds:
   each holding the lock.
 - `last-push`, `last-push.sha`, `last-deploy`, `last-deploy.sha` and `last-deploy-skipped.sha`
   (the last push that is never deployed).
-- `last-complete.sha`: the last commit the runner saw complete.
+- `last-complete.sha`: the last commit whose delivery completed, deployed or skipped.
 - `push-intent.json`: the push a delivery is about to make (`schema` 1, `sha`, the delivery's
   event `key`, `gated` and `deploy`), written before the push and removed once its outcome is
   recorded ([Deliveries](runner.md#deliveries)).
@@ -46,16 +46,27 @@ The app bus holds:
 - `runner.log`: the app runner's log. At startup its `bus: scheduled` line names the cron
   expression, the time zone, the deployment route and the next scheduled delivery. For one-off-only delivery it logs `bus: one-off only` and the deployment route.
 
-For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and attempt.
-The runner records the observed hosted deployment by workflow run, attempt and job. Terminal
-`deploy/<sha>.completed`, `deploy/<sha>.superseded` (a later push replaced the deployment,
-cancelled the commit's push runs, or ended its hosted run without deploying) and
-`deploy/<sha>.abandoned` (a prepared record replaced before its push) records keep the binding
-and outcome.
+For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and attempt. The
+runner records the observed hosted deployment by workflow run, attempt and job. Terminal
+`deploy/<sha>.completed`, `deploy/<sha>.skipped` (the reason a pushed commit is never deployed),
+`deploy/<sha>.superseded` (a later push replaced the deployment, cancelled the commit's push runs,
+or ended its hosted run without deploying) and `deploy/<sha>.abandoned` (a prepared record
+replaced before its push) records keep the binding and outcome.
 
 Each gate attempt logs to a directory `gate-logs/gate-<short-sha>/attempt.<id>/` with one
 `<n>.log` per gate command. The runner removes the directory after a verified pass; a failed or
 interrupted gate keeps it for diagnosis.
+
+## Retention
+
+At its start and then daily, each app runner deletes a commit's finished records once the newest
+of them is 30 days old: `ci/<sha>.*`, the terminal `deploy/<sha>.*` records, `gate-failed/<sha>`
+and the commit's `gate-logs/` directory. It keeps, whatever their age, the records of the last
+push, deployment, skipped deployment and complete commit, and of every pending deployment, push
+intent, CI recheck and running CI watch. A commit whose `gate-failed` record is deleted can be
+gated again. An unreadable record stops that day's deletion with a log line.
+
+## Durability
 
 Durable record replacement uses a temporary file, file fsync, rename and directory fsync. Outbox
 messages use the same procedure, and their removal syncs the directory. Locks use

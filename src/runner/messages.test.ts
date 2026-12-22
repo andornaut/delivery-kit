@@ -270,17 +270,17 @@ function harness(notify: readonly string[] = ["games-workspace"]): Harness {
 }
 
 describe("DeliveryMessages", () => {
-  it("records one message per recipient and sends each from the outbox", async () => {
+  it("records a failure once per recipient and sends each from the outbox", async () => {
     const h = harness(["games-workspace", APP, "games-workspace/game-coordinator"]);
     const stop = new AbortController();
     const messages = h.messages({ signal: stop.signal });
     messages.open();
-    expect(messages.emit("push", SHA, "pushed")).toBe(true);
-    expect(messages.emit("push", SHA, "pushed again")).toBe(false);
+    expect(messages.emit("ci_failure", SHA, "pushed")).toBe(true);
+    expect(messages.emit("ci_failure", SHA, "pushed again")).toBe(false);
     await until(() => h.sent.length === 3 && pendingMessages(h.paths).length === 0);
     stop.abort();
     await messages.delivering;
-    const id = eventId(APP, "push", SHA);
+    const id = eventId(APP, "ci_failure", SHA);
     expect(h.sent.map(({ key, to }) => [key, to])).toEqual([
       [messageKey(id, APP), APP],
       [messageKey(id, "games-workspace"), "games-workspace"],
@@ -288,10 +288,22 @@ describe("DeliveryMessages", () => {
     ]);
     const recipients = `${APP}, games-workspace, games-workspace/game-coordinator`;
     expect(h.lines[0]).toBe(
-      `bus: Coordination Kit ${TEST_KIT.version} messaging on; recipients ${recipients}`,
+      `bus: Coordination Kit ${TEST_KIT.version} messaging on; failures go to ${recipients}`,
     );
     expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(1);
     expect(h.lines).toContain(`bus: message ${messageKey(id, APP)} to ${APP} sent`);
+  });
+
+  it("sends a final result to the app alone and only logs progress", () => {
+    const h = harness(["games-workspace"]);
+    const messages = h.messages();
+    for (const type of ["push", "gate_passed", "ci_pending", "ci_success"] as const) {
+      expect(messages.emit(type, SHA, "progress")).toBe(true);
+    }
+    expect(pendingMessages(h.paths)).toEqual([]);
+    expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(4);
+    messages.emit("deploy_skipped", SHA, "skipped");
+    expect(pendingMessages(h.paths).map(({ to }) => to)).toEqual([APP]);
   });
 
   it("retries a failed send with bounded backoff and treats a duplicate as stored", async () => {
@@ -299,11 +311,11 @@ describe("DeliveryMessages", () => {
     h.outcomes.push({ failed: "exit 1: busy" }, { failed: "exit 1: busy" }, "duplicate");
     const stop = new AbortController();
     const messages = h.messages({ signal: stop.signal });
-    messages.emit("ci_success", SHA, "green");
+    messages.emit("deploy_success", SHA, "green");
     await until(() => h.sent.length === 3 && pendingMessages(h.paths).length === 0);
     stop.abort();
     await messages.delivering;
-    const key = messageKey(eventId(APP, "ci_success", SHA), APP);
+    const key = messageKey(eventId(APP, "deploy_success", SHA), APP);
     expect(h.sent.map((message) => message.key)).toEqual([key, key, key]);
     expect(h.lines).toEqual(
       expect.arrayContaining([
@@ -317,13 +329,13 @@ describe("DeliveryMessages", () => {
 
   it("parks a refused message once and keeps delivering the others", async () => {
     const h = harness(["games-workspace/missing", "games-workspace"]);
-    const id = eventId(APP, "push", SHA);
+    const id = eventId(APP, "ci_failure", SHA);
     const keys = [APP, "games-workspace/missing", "games-workspace"].map((to) =>
       messageKey(id, to),
     );
     const [delivered, refused, usage] = keys as [string, string, string];
     keys.forEach((key, index) => {
-      enqueueMessage(h.paths, key, '{"type":"push"}\n');
+      enqueueMessage(h.paths, key, '{"type":"ci_failure"}\n');
       utimesSync(outboxFile(h.paths, key), index + 1, index + 1);
     });
     h.outcomes.push(
@@ -336,14 +348,14 @@ describe("DeliveryMessages", () => {
     messages.open();
     await until(() => h.sent.length === 3 && pendingMessages(h.paths).length === 0);
     // A new event wakes the loop to rescan the outbox; parked messages are not sent again.
-    messages.emit("ci_success", SHA, "green");
-    await until(() => h.sent.length === 6 && pendingMessages(h.paths).length === 0);
+    messages.emit("deploy_success", SHA, "green");
+    await until(() => h.sent.length === 4 && pendingMessages(h.paths).length === 0);
     stop.abort();
     await messages.delivering;
     expect(h.sent.filter((message) => message.key === refused)).toHaveLength(1);
     expect(h.sent.filter((message) => message.key === usage)).toHaveLength(1);
     expect([pendingCount(h.paths), parkedCount(h.paths)]).toEqual([0, 2]);
-    expect(readFileSync(parkedFile(h.paths, refused), "utf8")).toBe('{"type":"push"}\n');
+    expect(readFileSync(parkedFile(h.paths, refused), "utf8")).toBe('{"type":"ci_failure"}\n');
     expect(JSON.parse(readFileSync(parkedCauseFile(h.paths, refused), "utf8"))).toEqual({
       error: "recipient-unregistered",
       exit: 3,
@@ -362,7 +374,7 @@ describe("DeliveryMessages", () => {
     );
     expect(h.lines.some((line) => line.includes("retrying"))).toBe(false);
     // A parked key is never queued again; a delivered one can be.
-    messages.emit("push", SHA, "pushed");
+    messages.emit("ci_failure", SHA, "pushed");
     expect(pendingMessages(h.paths).map((message) => message.key)).toEqual([delivered]);
   });
 
@@ -373,7 +385,7 @@ describe("DeliveryMessages", () => {
     }
     const stop = new AbortController();
     const messages = h.messages({ signal: stop.signal });
-    messages.emit("push", SHA, "pushed");
+    messages.emit("ci_failure", SHA, "pushed");
     await until(() => h.sent.length === 9);
     stop.abort();
     await messages.delivering;
@@ -389,23 +401,23 @@ describe("DeliveryMessages", () => {
     mkdirSync(dirname(h.paths.outboxDir), { recursive: true });
     // A file where the outbox directory belongs fails every enqueue.
     writeFileSync(h.paths.outboxDir, "");
-    expect(messages.emit("push", SHA, "pushed")).toBe(false);
+    expect(messages.emit("ci_failure", SHA, "pushed")).toBe(false);
     rmSync(h.paths.outboxDir);
-    expect(messages.emit("push", SHA, "pushed")).toBe(true);
-    const id = eventId(APP, "push", SHA);
+    expect(messages.emit("ci_failure", SHA, "pushed")).toBe(true);
+    const id = eventId(APP, "ci_failure", SHA);
     expect(
       pendingMessages(h.paths)
         .map((message) => message.key)
         .sort(),
     ).toEqual([messageKey(id, APP), messageKey(id, "games-workspace")].sort());
-    expect(messages.emit("push", SHA, "pushed")).toBe(false);
+    expect(messages.emit("ci_failure", SHA, "pushed")).toBe(false);
   });
 
   it("resumes a message written before a crash and sends it once", async () => {
     const h = harness([]);
     // A runner without a send loop stops between writing the outbox and sending.
-    h.messages().emit("push", SHA, "pushed");
-    const key = messageKey(eventId(APP, "push", SHA), APP);
+    h.messages().emit("ci_failure", SHA, "pushed");
+    const key = messageKey(eventId(APP, "ci_failure", SHA), APP);
     expect(pendingMessages(h.paths).map((message) => message.key)).toEqual([key]);
     const body = readFileSync(pendingMessages(h.paths)[0]?.file ?? "", "utf8");
     const stop = new AbortController();
@@ -415,7 +427,7 @@ describe("DeliveryMessages", () => {
     stop.abort();
     await restarted.delivering;
     expect(h.sent.map((message) => message.key)).toEqual([key]);
-    expect(JSON.parse(body)).toMatchObject({ appId: APP, sha: SHA, type: "push" });
+    expect(JSON.parse(body)).toMatchObject({ appId: APP, sha: SHA, type: "ci_failure" });
   });
 
   it("stops at shutdown during a send and keeps the message pending", async () => {
@@ -427,7 +439,7 @@ describe("DeliveryMessages", () => {
       }),
     );
     const messages = h.messages({ signal: stop.signal });
-    messages.emit("push", SHA, "pushed");
+    messages.emit("ci_failure", SHA, "pushed");
     await until(() => h.sent.length === 1);
     stop.abort();
     await messages.delivering;

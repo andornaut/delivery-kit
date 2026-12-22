@@ -35,7 +35,8 @@
     "docs/design/runner.md",
     "docs/design/work-protocol.md",
     "LICENSE",
-    "SOURCE_COMMIT"
+    "SOURCE_COMMIT",
+    "HOSTED_COMMITS"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",

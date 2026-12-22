@@ -21,6 +21,7 @@ import {
 } from "../../state/ci-recheck.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
+import { reportUndeployed } from "./final.ts";
 import { DELIVERY_WORKFLOW_PATH } from "./remote-deploy.ts";
 
 type CiResult = "busy" | "failure" | "success" | "superseded" | "timeout" | "unauthenticated";
@@ -653,7 +654,6 @@ export async function watchCi(
     if (result === "busy") {
       return result;
     }
-    writeLines(ciStatusFile(context.paths, sha), result);
     const detail = ciOutcomeDetail(
       context.app.id,
       context.config.ci.timeoutSeconds,
@@ -662,6 +662,11 @@ export async function watchCi(
       state,
     );
     context.events.emit(CI_EVENTS[result], sha, detail);
+    if (result === "success") {
+      reportUndeployed(context, sha);
+    }
+    // Last, so that a watch interrupted here runs again and repeats its reports.
+    writeLines(ciStatusFile(context.paths, sha), result);
     return result;
   } finally {
     lock.release();
@@ -724,12 +729,13 @@ async function recheckOutcome(
     const encoded = sortedJson(runs);
     ciLog(context, sha)(`recheck: ${encoded}`);
     recordRuns(context, sha, encoded);
-    writeLines(ciStatusFile(paths, sha), "success");
     context.events.emit(
       "ci_success",
       sha,
       `CI success for ${sha} on recheck: every push run now passes; deployment completion is tracked separately.`,
     );
+    reportUndeployed(context, sha);
+    writeLines(ciStatusFile(paths, sha), "success");
     return { state: "success" };
   } finally {
     lock.release();

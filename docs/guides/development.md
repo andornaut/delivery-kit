@@ -84,9 +84,14 @@ change needs a major version. Delivery Kit owns `delivery-kit.json`.
 
 A release is three files from the package job:
 
-- `delivery-kit-VERSION.tgz`, the npm package (`dist/`, `README.md`, [guides, reference and design docs](../README.md), `LICENSE` and `SOURCE_COMMIT`);
+- `delivery-kit-VERSION.tgz`, the npm package (`dist/`, `README.md`, [guides, reference and design
+  docs](../README.md), `LICENSE`, `SOURCE_COMMIT` and `HOSTED_COMMITS`);
 - `SOURCE_COMMIT`, the exact commit it was built from, also inside the archive;
 - `SHA256SUMS`, covering the archive and `SOURCE_COMMIT`.
+
+`HOSTED_COMMITS` lists the release tags since the hosted workflows and actions last changed, then
+the commit itself. `scripts/hosted-commits.mjs` derives it from the full Git history, so tag every
+release.
 
 CI retains the three files from the exact `main` push as
 `delivery-kit-release-SHA-ATTEMPT`. The release owner verifies every required workflow

@@ -20,6 +20,15 @@ function sourceCommit(toolRoot: string): string | null {
   return value !== undefined && /^[a-f0-9]{40}$/.test(value) ? value : null;
 }
 
+/**
+ * The commits whose hosted workflow code equals this package's, from HOSTED_COMMITS; empty when the
+ * file is missing or holds anything but commits.
+ */
+export function hostedCommits(toolRoot: string): ReadonlySet<string> {
+  const commits = (readTrimmed(join(toolRoot, "HOSTED_COMMITS")) ?? "").split("\n");
+  return new Set(commits.every((commit) => /^[a-f0-9]{40}$/.test(commit)) ? commits : []);
+}
+
 function packageVersion(toolRoot: string): string | null {
   try {
     const manifest = JSON.parse(readFileSync(join(toolRoot, "package.json"), "utf8")) as Record<

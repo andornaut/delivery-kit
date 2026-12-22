@@ -67,12 +67,30 @@ describe("the event type table", () => {
   });
 
   it("assigns the current event families and statuses", () => {
-    expect(EVENT_TYPES.ci_success).toEqual({ kind: "ci", status: "ok" });
-    expect(EVENT_TYPES["blocked-full-gate"]).toEqual({ kind: "gate", status: "failed" });
-    expect(EVENT_TYPES.gate_passed).toEqual({ kind: "gate", status: "ok" });
-    expect(EVENT_TYPES.gate_skipped).toEqual({ kind: "gate", status: "skipped" });
-    expect(EVENT_TYPES.ci_timeout).toEqual({ kind: "ci", status: "timeout" });
-    expect(EVENT_TYPES.ci_superseded).toEqual({ kind: "ci", status: "skipped" });
+    expect(EVENT_TYPES.ci_success).toMatchObject({ kind: "ci", status: "ok" });
+    expect(EVENT_TYPES["blocked-full-gate"]).toMatchObject({ kind: "gate", status: "failed" });
+    expect(EVENT_TYPES.gate_passed).toMatchObject({ kind: "gate", status: "ok" });
+    expect(EVENT_TYPES.gate_skipped).toMatchObject({ kind: "gate", status: "skipped" });
+    expect(EVENT_TYPES.ci_timeout).toMatchObject({ kind: "ci", status: "timeout" });
+    expect(EVENT_TYPES.ci_superseded).toMatchObject({ kind: "ci", status: "skipped" });
+  });
+
+  it("sends every failure to all, only final results to the app and logs the rest", () => {
+    const failed = new Set<string | null>(["blocked", "failed", "timeout"]);
+    const audiences = Object.entries(EVENT_TYPES).map(([type, { status, to }]) => ({
+      status,
+      to,
+      type,
+    }));
+    for (const { status, to, type } of audiences) {
+      expect(to === "all", type).toBe(failed.has(status));
+    }
+    expect(audiences.filter(({ to }) => to === "app").map(({ type }) => type)).toEqual([
+      "ci_superseded",
+      "deploy_skipped",
+      "deploy_success",
+      "deploy_superseded",
+    ]);
   });
 });
 

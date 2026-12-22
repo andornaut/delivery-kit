@@ -11,7 +11,13 @@ import { packagedDocs } from "./docs-check.ts";
 import { BUNDLES, nodeImports } from "./package-check.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const METADATA = ["LICENSE", "SOURCE_COMMIT", "package.json", ...packagedDocs(root)];
+const METADATA = [
+  "HOSTED_COMMITS",
+  "LICENSE",
+  "SOURCE_COMMIT",
+  "package.json",
+  ...packagedDocs(root),
+];
 
 beforeAll(() => {
   for (const bundle of BUNDLES) {

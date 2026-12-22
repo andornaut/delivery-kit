@@ -112,13 +112,7 @@ describe("trunk-based departures", () => {
     expect(originMain(test)).toBe(head);
     expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
     expect(started).toEqual([head]);
-    expect(kinds()).toEqual([
-      "attempt",
-      "attempt-captured",
-      "gate_passed",
-      "push",
-      "deploy_skipped",
-    ]);
+    expect(kinds()).toEqual(["attempt", "attempt-captured", "gate_passed", "push"]);
     expect(capturesAtGate).toEqual([
       [
         "attempt-captured",
@@ -280,7 +274,7 @@ describe("trunk-based departures", () => {
     expect(receipt).toBe(`{"head":"${head}","key":"r1","state":"pending"}\n`);
     expect(await depart(context, { requestKey: "r1" })).toBe(0);
     expect(originMain(test)).toBe(head);
-    const completed = ["attempt", "attempt-captured", "gate_passed", "push", "deploy_skipped"];
+    const completed = ["attempt", "attempt-captured", "gate_passed", "push"];
     expect(kinds()).toEqual(completed);
     await expect(captureRequest(requestStore(context), "r2")).rejects.toThrow(
       "nothing new to deliver",
@@ -414,13 +408,7 @@ describe("docs-only departures", () => {
     expect(originMain(test)).toBe(head);
     expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
     expect(started).toEqual([head]);
-    expect(kinds()).toEqual([
-      "attempt",
-      "attempt-captured",
-      "gate_skipped",
-      "push",
-      "deploy_skipped",
-    ]);
+    expect(kinds()).toEqual(["attempt", "attempt-captured", "gate_skipped", "push"]);
     expect(capturesAtPush).toEqual([
       [
         "attempt-captured",
@@ -480,13 +468,7 @@ describe("departures at high load", () => {
     expect(originMain(test)).toBe(head);
     expect(gates()).toBe(1);
     expect(started).toEqual([head]);
-    expect(kinds()).toEqual([
-      "attempt",
-      "attempt-captured",
-      "gate_passed",
-      "push",
-      "deploy_skipped",
-    ]);
+    expect(kinds()).toEqual(["attempt", "attempt-captured", "gate_passed", "push"]);
     expect(context.lines).toContain(
       "2027-01-15 03:00 EST bus: load at or above 24; re-checking every 60 seconds until " +
         "2027-01-15 03:15 EST",
@@ -802,7 +784,7 @@ describe("push intent", () => {
     expect(events.list.filter(([kind]) => kind === "push")).toEqual([
       ["push", head, expect.stringContaining(head)],
     ]);
-    expect(kinds()).toContain("deploy_skipped");
+    expect(readFileSync(context.paths.lastDeploySkippedSha, "utf8")).toBe(`${head}\n`);
     expect(started).toEqual([head]);
     expect(existsSync(intent(test))).toBe(false);
   });

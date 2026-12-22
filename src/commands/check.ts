@@ -15,7 +15,7 @@ import {
   type ProjectSettings,
 } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
-import { packageIdentity } from "../state/pin.ts";
+import { hostedCommits } from "../state/pin.ts";
 import { parseAndOpen, resolutionFailure, runningToolRoot, selectedApps } from "./app.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
 
@@ -25,11 +25,11 @@ interface Checked {
   readonly problems: Problem[];
 }
 
-function checkApp(cpus: number, source: string | null, location: AppLocation): Checked {
+function checkApp(cpus: number, hosted: ReadonlySet<string>, location: AppLocation): Checked {
   const { problems, settings } = appProblems(cpus, location);
   if (settings !== undefined) {
     try {
-      problems.push(...hostedPinProblems(source, location.repo));
+      problems.push(...hostedPinProblems(hosted, location.repo));
     } catch (error) {
       problems.push({ code: "workflow-unreadable", message: errorMessage(error) });
     }
@@ -64,9 +64,9 @@ export function checkRoot(io: Io, listing: AppListing, named: readonly string[])
   const selected = selectedApps(listing, named);
   const all = selectedApps(listing, []);
   const toolRoot = runningToolRoot(io);
-  const source = toolRoot === undefined ? null : packageIdentity(toolRoot).sourceCommit;
+  const hosted = toolRoot === undefined ? new Set<string>() : hostedCommits(toolRoot);
   const cpus = cpuCount(io.env);
-  const checked = all.map((location) => checkApp(cpus, source, location));
+  const checked = all.map((location) => checkApp(cpus, hosted, location));
   const ids = new Set(selected.map((location) => location.id));
   const schedules = checked.flatMap(({ config, location }) =>
     config?.cron === undefined ? [] : [{ cron: cronOf(config.cron), id: location.id }],

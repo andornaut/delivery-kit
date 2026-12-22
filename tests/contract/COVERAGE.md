@@ -12,8 +12,9 @@ Fixture defaults:
 
 The message cases check:
 
-- `runner.started`.
-- Sends of `runner.started` to the app and `--notify` recipients, with `--default-crew` on each app address but not on a crew address, one key per recipient, and no second send when `--notify` names the app itself.
+- `runner.started`, logged and not sent.
+
+- Sends of a failure (`blocked-full-gate`) to the app and `--notify` recipients, with `--default-crew` on each app address but not on a crew address, one key per recipient, and no second send when `--notify` names the app itself.
 - A single version check and no session environment.
 - Retries after failed sends without duplicate messages.
 - Resumption of messages left in the outbox by an earlier runner.
@@ -28,7 +29,7 @@ Decisions the cases assert:
 - CLI conventions: `--version --json` prints `{"schema":1,"distSha256","version"}` with the sha256 of the built `dist/cli.js`; `status` and `check` report several named apps once each in app ID order and refuse an unlisted one with `app-unknown` (exit 3); `check` calls no Git command beyond the checkout's Git settings and no `gh`.
 - Control: `delivery pause` without `--reason` exits 2; `delivery resume` prints the desired record.
 - Message delivery: pending messages never hold back `idle` or `runner stop`; `status` reports them as `outboxPending`.
-- Apps: an app without `deploy` pushes and watches CI and reports `deploy_skipped`. An app delivers at the configured minute, with the Coordination Kit display name in its event details and its bus in `<root>/.delivery-kit/apps/<id>/bus`, `check` prints the absolute `config` and `status` the absolute `config`, `repo` and `state` paths. The root runner starts and stops without writing into the app checkout beyond its `delivery-kit.json`. One root runner hosts every delivery app: `check` reports the first scheduled minute of the week two apps share as a `schedule-shared` problem, a listed app without `delivery-kit.json` is ignored, and an app with an invalid configuration is logged and reported in `status` with a `config-invalid` problem while the other app runs. A missing APP or an invalid key on `delivery ship`, the removed `delivery request`, APP on `runner start` or `runner stop`, and an unknown option exit 2 and touch nothing.
+- Apps: an app without `deploy` pushes, watches CI and then reports `deploy_skipped`. An app delivers at the configured minute, with the Coordination Kit display name in its event details and its bus in `<root>/.delivery-kit/apps/<id>/bus`, `check` prints the absolute `config` and `status` the absolute `config`, `repo` and `state` paths. The root runner starts and stops without writing into the app checkout beyond its `delivery-kit.json`. One root runner hosts every delivery app: `check` reports the first scheduled minute of the week two apps share as a `schedule-shared` problem, a listed app without `delivery-kit.json` is ignored, and an app with an invalid configuration is logged and reported in `status` with a `config-invalid` problem while the other app runs. A missing APP or an invalid key on `delivery ship`, the removed `delivery request`, APP on `runner start` or `runner stop`, and an unknown option exit 2 and touch nothing.
 - Runner lifecycle: `runner start` spawns one detached root runner as `runner run --root ROOT` and reports its PID with `started: true`, a second start is refused with `runner-active` and starts nothing, `runner stop --timeout 120s` signals the root runner once every app is idle and reports both locks free, and a stop with no runner reports method `none`; neither command changes desired control, and the runner creates a missing record as enabled. The timeout and recycled PID refusal are unit cases.
 - Refused runner start: `runner run` is refused with `runner-active` while another root runner holds the root `runner.lock`, and with `app-runners-active` when no app can start because another runner holds the app's `runner.lock` or `loop.lock`. `runner start` exits 1 when the root runner exits during startup.
 - CI decision: a failed run of any push workflow of the exact commit fails the watch.

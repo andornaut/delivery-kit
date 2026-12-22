@@ -26,6 +26,10 @@ const commit = readFileSync("SOURCE_COMMIT", "utf8");
 if (!/^[0-9a-f]{40}\n$/.test(commit)) {
   throw new Error("SOURCE_COMMIT must hold one exact commit");
 }
+const hosted = readFileSync("HOSTED_COMMITS", "utf8");
+if (!/^(?:[0-9a-f]{40}\n)+$/.test(hosted) || !hosted.endsWith(commit)) {
+  throw new Error("HOSTED_COMMITS must hold exact commits and end with SOURCE_COMMIT");
+}
 
 mkdirSync(staging);
 cpSync("dist", join(staging, "dist"), { recursive: true });

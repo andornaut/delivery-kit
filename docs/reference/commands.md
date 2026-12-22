@@ -86,40 +86,42 @@ people, `path` is the absolute file or directory concerned and `subject` the app
 list spans apps. A problem fails the command or blocks the runner; a warning does not.
 Delivery Kit currently reports no warnings.
 
-| Code                                                  | Problem                                                                                                          |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `config-invalid`                                      | One validation issue of `delivery-kit.json` (`path`), such as `/gate: is required`.                              |
-| `config-unreadable`                                   | `delivery-kit.json` cannot be read or parsed.                                                                    |
-| `app-path-shared`                                     | Another listed app has the same checkout path.                                                                   |
-| `git-remote-unreadable`                               | The checkout's Git remotes cannot be read.                                                                       |
-| `git-remote-count`                                    | The checkout has no remote or several.                                                                           |
-| `git-remote-name`                                     | The remote name is not a supported branch-style name.                                                            |
-| `git-remote-head-missing`, `git-remote-head-branch`   | The remote has no HEAD, or its HEAD names an unsupported branch.                                                 |
-| `git-remote-url`                                      | The remote URL is not a GitHub repository.                                                                       |
-| `workflows-unreadable`, `workflow-unreadable`         | `.github/workflows/` or one workflow file cannot be read.                                                        |
-| `workflow-pin-mismatch`                               | A hosted Delivery Kit workflow or action call names a revision other than the running package's `SOURCE_COMMIT`. |
-| `source-commit-missing`                               | The running Delivery Kit has no exact `SOURCE_COMMIT`, so hosted pins cannot be compared.                        |
-| `schedule-shared`                                     | Apps' schedules share a minute of the week (root problem).                                                       |
-| `apps-none`                                           | The root lists no delivery apps (root problem, `path` is the root).                                              |
-| `deploy-receipt-invalid`, `deploy-receipt-unreadable` | A deployment receipt (`path`) is invalid or unreadable. Blocks `runner start` and `runner stop`.                 |
+| Code                                                  | Problem                                                                                                        |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `config-invalid`                                      | One validation issue of `delivery-kit.json` (`path`), such as `/gate: is required`.                            |
+| `config-unreadable`                                   | `delivery-kit.json` cannot be read or parsed.                                                                  |
+| `app-path-shared`                                     | Another listed app has the same checkout path.                                                                 |
+| `git-remote-unreadable`                               | The checkout's Git remotes cannot be read.                                                                     |
+| `git-remote-count`                                    | The checkout has no remote or several.                                                                         |
+| `git-remote-name`                                     | The remote name is not a supported branch-style name.                                                          |
+| `git-remote-head-missing`, `git-remote-head-branch`   | The remote has no HEAD, or its HEAD names an unsupported branch.                                               |
+| `git-remote-url`                                      | The remote URL is not a GitHub repository.                                                                     |
+| `workflows-unreadable`, `workflow-unreadable`         | `.github/workflows/` or one workflow file cannot be read.                                                      |
+| `workflow-pin-mismatch`                               | A hosted Delivery Kit workflow or action call names a revision outside the running package's `HOSTED_COMMITS`. |
+| `hosted-commits-missing`                              | The running Delivery Kit has no valid `HOSTED_COMMITS`, so hosted pins cannot be compared.                     |
+| `schedule-shared`                                     | Apps' schedules share a minute of the week (root problem).                                                     |
+| `apps-none`                                           | The root lists no delivery apps (root problem, `path` is the root).                                            |
+| `deploy-receipt-invalid`, `deploy-receipt-unreadable` | A deployment receipt (`path`) is invalid or unreadable. Blocks `runner start` and `runner stop`.               |
 
-`check [APP...]` validates the `delivery-kit.json` of each `APP`, or of every delivery app, including
-that no other listed app shares its path and that the checkout supplies its
-[Git settings](configuration.md#git-settings). It also compares Delivery Kit reusable workflow and action calls within
-each checkout's `.github/workflows/` to the running package's `SOURCE_COMMIT`. Use the same
-full commit SHA in each hosted call. It prints
+`check [APP...]` validates the `delivery-kit.json` of each `APP`, or of every delivery app,
+including that no other listed app shares its path and that the checkout supplies its [Git
+settings](configuration.md#git-settings). It also compares Delivery Kit reusable workflow and
+action calls within each checkout's `.github/workflows/` to the running package's
+`HOSTED_COMMITS`: the full commit SHAs of the installed release and of each earlier release with
+the same hosted code. A pin therefore changes only when the hosted code does. It prints
 `{schema, apps, ok, problems, warnings}`. Each `apps[]` entry is
-`{appId, config, loadLimit, loadLimitSource, problems, warnings}` with the absolute `config` path, the
-effective [`loadLimit`](configuration.md#app-delivery-kitjson) and its source, `configured` or
-`default`; both are null when the configuration does not load. The top-level `problems` holds
-root problems: a `schedule-shared` problem for each set of apps whose schedules share a minute of
-the week on some date, naming the first shared minute and the count, such as `schedule minute
-Mon 09:00 of the week is used by A, B (5 shared minutes of the week)`, and `apps-none` when the
-root lists no delivery apps. With `APP`, it holds only those involving a named app. Each problem
-is repeated on stderr as `delivery-kit: PATH: MESSAGE`, or `delivery-kit: MESSAGE` without a path. It
-exits 0 with no problems, 1 with any problem and 2 for a usage error. A configuration that cannot
-be read or fails validation is reported as a problem. `check` reads files, the checkout's local
-Git configuration and `crew list`; it makes no network call.
+`{appId, config, loadLimit, loadLimitSource, problems, warnings}` with the absolute `config` path,
+the effective [`loadLimit`](configuration.md#app-delivery-kitjson) and its source, `configured` or
+`default`; both are null when the configuration does not load. The top-level `problems` holds root
+problems: a `schedule-shared` problem for each set of apps whose schedules share a minute of the
+week on some date, naming the first shared minute and the count, such as
+`schedule minute Mon 09:00 of the week is used by A, B (5 shared minutes of the week)`, and
+`apps-none` when the root lists no delivery apps. With `APP`, it holds only those involving a
+named app. Each problem is repeated on stderr as `delivery-kit: PATH: MESSAGE`, or
+`delivery-kit: MESSAGE` without a path. It exits 0 with no problems, 1 with any problem and 2 for
+a usage error. A configuration that cannot be read or fails validation is reported as a problem.
+`check` reads files, the checkout's local Git configuration and `crew list`; it makes no network
+call.
 
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition, an unavailable
 read or an unexpected runtime error, 2 for a usage error and 3 for a refusal. A refusal prints
@@ -136,12 +138,13 @@ command, after the problem. No error prints the usage.
   `--format`, `--notify`, `--key`, `--reason` or `--timeout` exit 2 with the problem and hint on
   stderr, before the Coordination Kit root is resolved. An unknown command or `help` topic is
   named.
-- **App resolution:** a missing Coordination Kit CLI, a version outside the supported range or
-  an unreadable `crew list` exits 1. An `APP` that `crew list` does not report, or reports with
-  a null `path`, is refused with `app-unknown` or `app-path-missing` and `app`; with several,
-  the first such `APP` in the order given. A Coordination Kit refusal of `crew list` (exit 3,
-  such as `config-missing` or `config-invalid`) is refused with its code unchanged and no
-  `reason`, plus `app` when the command names exactly one.
+- **App resolution:** a missing Coordination Kit CLI, an [unsupported
+  release](../guides/getting-started.md#prerequisites) or an unreadable `crew list` exits 1. An
+  `APP` that `crew list` does not report, or reports with a null `path`, is refused with
+  `app-unknown` or `app-path-missing` and `app`; with several, the first such `APP` in the order
+  given. A Coordination Kit refusal of `crew list` (exit 3, such as `config-missing` or
+  `config-invalid`) is refused with its code unchanged and no `reason`, plus `app` when the
+  command names exactly one.
 - **Configuration:** an `APP` whose checkout has no `delivery-kit.json` exits 1. An invalid one,
   or one whose path another listed app shares, exits 1 for `delivery ship`; `check` and
   `status` report it as a problem of that app, and `delivery pause`, `delivery resume` and
@@ -166,15 +169,15 @@ syntax and default timeout.
 
 ## Message recipients
 
-Each app runner sends every delivery event to its app, as a bare app address with
-`--default-crew`, so it reaches that app's default crew. `runner run` and `runner start` accept
-repeatable `--notify ADDRESS` for other recipients of every app's events, such as
-`--notify games-workspace`. Each `runner start` takes the complete set; without `--notify` there are no other recipients. A
-bare app address also carries `--default-crew`. The `APP/CREW` form names one crew and goes as
-written. Each name is a lowercase letter or digit followed by up to 63 lowercase letters, digits
-or hyphens; another form exits 2. Repeated addresses send once, and an address equal to the
-event's app adds no second send. Messaging cannot be turned off. See
-[Delivery messages](runner.md#delivery-messages).
+Each app runner sends the final result of each delivery, and every failure, to its app, as a bare
+app address with `--default-crew`, so it reaches that app's default crew. Other events are only
+logged. `runner run` and `runner start` accept repeatable `--notify ADDRESS` for other recipients
+of every app's failures, such as `--notify games-workspace`. Each `runner start` takes the
+complete set; without `--notify` there are no other recipients. A bare app address also carries
+`--default-crew`. The `APP/CREW` form names one crew and goes as written. Each name is a lowercase
+letter or digit followed by up to 63 lowercase letters, digits or hyphens; another form exits 2.
+Repeated addresses send once, and an address equal to the event's app adds no second send.
+Messaging cannot be turned off. See [Delivery messages](runner.md#delivery-messages).
 
 ## App-mode authorization
 
@@ -266,18 +269,18 @@ Each `apps[]` entry of `status` reports one app from its bus:
 | `configStatus`                             | `loaded`, `changed`, `unknown` or null, described below.                                                                                                                             |
 | `control`                                  | Desired and observed delivery control ([State](state.md#desired-and-observed-delivery-control)).                                                                                     |
 | `delivery`                                 | CI and deployment for the last push ([Recent delivery status](runner.md#recent-delivery-status)).                                                                                    |
-| `gateFailed`                               | The commit SHAs in `gate-failed/`.                                                                                                                                                   |
+| `gateFailed`                               | The commit SHAs in `gate-failed/`, which holds [30 days](state.md#retention) of gate failures.                                                                                       |
 | `outboxPending`, `outboxParked`            | [Messages](runner.md#delivery-messages) waiting to be sent, and messages Coordination Kit refused for good in `outbox/parked/`; null when unreadable.                                |
 | `idle`, `idleBlockers`                     | True when `idleBlockers`, listed below, is empty.                                                                                                                                    |
 | `deploymentReceiptBlockers`                | The `deploy-receipt-*` [problems](#problems) of the receipts that also appear in `idleBlockers`.                                                                                     |
 
 `identityStatus` is `current` when `runner.lock` is held with the identity record's token,
 `unattested` when it is held with another token and `stale` when it is free. Use it and the lock
-fields to assess whether the PID is current. Instance tokens stay in the runner state and
-`runner.started` messages for attestation. The app runner loads `delivery-kit.json` once at
-startup; `configStatus` is `loaded` while the file still matches, `changed` when it differs
-(the runner keeps the loaded copy until an idle restart), `unknown` when either digest is
-unavailable, and null without a current runner.
+fields to assess whether the PID is current. Instance tokens stay in the runner state and the
+logged `runner.started` events for attestation. The app runner loads `delivery-kit.json` once at
+startup; `configStatus` is `loaded` while the file still matches, `changed` when it differs (the
+runner keeps the loaded copy until an idle restart), `unknown` when either digest is unavailable,
+and null without a current runner.
 
 Each idle blocker is local delivery state. Pending and parked messages never hold back `idle`,
 and missing deployment receipts are allowed.

@@ -31,6 +31,7 @@ function fixture(omitGuide?: string) {
     cpSync(join(root, path), join(source, path), { recursive: true });
   }
   writeFileSync(join(source, "SOURCE_COMMIT"), fixtureCommit);
+  writeFileSync(join(source, "HOSTED_COMMITS"), `${"2".repeat(40)}\n${fixtureCommit}`);
   const omitted = omitGuide === undefined ? undefined : join(root, omitGuide);
   cpSync(join(root, "docs"), join(source, "docs"), {
     recursive: true,
@@ -72,6 +73,9 @@ describe("actual release package", () => {
     expect(existsSync(join(pkg, "adapters"))).toBe(false);
     expect(existsSync(join(pkg, "docs", "work"))).toBe(false);
     expect(readFileSync(join(pkg, "SOURCE_COMMIT"), "utf8")).toBe(fixtureCommit);
+    expect(readFileSync(join(pkg, "HOSTED_COMMITS"), "utf8")).toBe(
+      `${"2".repeat(40)}\n${fixtureCommit}`,
+    );
     execFileSync("sha256sum", ["--check", "SHA256SUMS"], { cwd: test.output, stdio: "pipe" });
     execFileSync(
       process.execPath,

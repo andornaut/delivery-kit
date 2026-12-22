@@ -8,10 +8,10 @@ it("labels runner events with the Coordination Kit app name and app identity", (
   const test = makeApp();
   const context = testContext(test, { events: "log" });
   context.events.open();
-  context.events.emit("attempt", "1", "attempt detail");
+  context.events.emit("blocked-fetch", "1", "attempt detail");
 
   expect(context.lines[0]).toBe(
-    `bus: Coordination Kit ${TEST_KIT.version} messaging on; recipients ${test.app.id}`,
+    `bus: Coordination Kit ${TEST_KIT.version} messaging on; failures go to ${test.app.id}`,
   );
   const line = context.lines.at(-1) ?? "";
   expect(line.startsWith("bus: event {")).toBe(true);

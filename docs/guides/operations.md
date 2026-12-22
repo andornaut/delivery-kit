@@ -53,9 +53,9 @@ configuration once, at startup. Each app's bus and control state stay in place.
    stops the root runner.
 2. To change the release, change the root's pin and lockfile and run `npm ci`, or repeat the
    [install without npm](getting-started.md#install-without-npm) with the new version. Change
-   Coordination Kit in the same step when the release requires another
-   [supported range](getting-started.md#prerequisites), and apply any configuration changes its
-   release notes list.
+   Coordination Kit in the same step when the release requires another [Coordination Kit
+   release](getting-started.md#prerequisites), and apply any configuration changes its release
+   notes list.
 3. `delivery-kit check`, then `delivery-kit runner start` with the same `--notify` addresses.
 4. Verify with `status` that one root runner holds both root locks (`runner.runnerLockHeld`,
    `runner.loopLockHeld`, `runner.identityStatus` `current`), that each app's locks are held
@@ -69,7 +69,7 @@ commit carries the fix.
 
 | Event                           | Meaning                                                            | Action                                                                |
 | ------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `blocked-full-gate`             | A gate command failed; the SHA is never gated again                | Commit a fix to the delivered branch                                  |
+| `blocked-full-gate`             | A gate command failed; the SHA is not gated again                  | Commit a fix to the delivered branch                                  |
 | `blocked-gate`                  | The gate could not run, or source admission refused a tracked path | Fix the named cause; a refused path needs a new commit                |
 | `blocked-push`                  | The remote branch's head is not an ancestor of the local HEAD      | Merge the remote branch into the local delivered branch               |
 | `blocked-main`, `blocked-fetch` | The local branch or the remote branch could not be read            | Repair the checkout or remote access; the next delivery retries       |

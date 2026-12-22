@@ -18,7 +18,7 @@ function workFile(test: TestApp, id: string, status: string): string {
 }
 
 describe("commit completion", () => {
-  it("lists work files that became done since the last complete commit on ok or skipped deploys", () => {
+  it("lists work files that became done since the last complete commit on deployed or skipped commits", () => {
     const test = makeApp();
     const paths = busPaths(test.app.busDir);
     const completion = new Completion({ log: () => undefined, paths, repo: test.repo });
@@ -30,20 +30,22 @@ describe("commit completion", () => {
     workFile(test, "dk-0001", "approved");
     const base = workFile(test, "dk-0003", "done");
     // The first complete commit has no known base.
-    record("push", base);
-    record("ci_success", base);
     expect(record("deploy_success", base)).toBeNull();
     expect(readFileSync(paths.lastCompleteSha, "utf8")).toBe(`${base}\n`);
     workFile(test, "dk-0001", "done");
     workFile(test, "dk-0002", "done");
     workFile(test, "dk-0004", "approved");
     const head = gitSync(test.repo, "rev-parse", "HEAD");
-    expect(record("push", head)).toBeNull();
-    expect(record("deploy_failure", head)).toBeNull();
-    expect(record("deploy_skipped", head)).toEqual(["dk-0001", "dk-0002"]);
+    // Neither a failure nor a superseded deployment completes a commit.
+    for (const type of ["push", "deploy_failure", "deploy_superseded"] as const) {
+      expect(record(type, head)).toBeNull();
+    }
+    expect(readFileSync(paths.lastCompleteSha, "utf8")).toBe(`${base}\n`);
     // A restarted runner reads the last complete commit back.
     const restarted = new Completion({ log: () => undefined, paths, repo: test.repo });
     expect(restarted.work("deploy_success", head)).toEqual(["dk-0001", "dk-0002"]);
+    expect(record("deploy_skipped", head)).toEqual(["dk-0001", "dk-0002"]);
+    expect(readFileSync(paths.lastCompleteSha, "utf8")).toBe(`${head}\n`);
   });
 
   it("is null for an unknown base and [] when nothing became done", () => {

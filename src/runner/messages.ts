@@ -1,5 +1,6 @@
-// Delivery events as Coordination Kit messages, sent through the installed Coordination Kit CLI of
-// the resolved root to the event's app and every `--notify` address, once each:
+// Final results and failures as Coordination Kit messages: a final result goes to the event's app,
+// a failure also to every `--notify` address, and any other event only to the log. Each is sent
+// through the installed Coordination Kit CLI of the resolved root, once per address:
 // `msg send --from delivery-kit --to ADDRESS [--default-crew] --key KEY --body-file FILE`. A bare
 // `APP` address carries `--default-crew` and reaches the app's default crew, since Coordination
 // Kit refuses a bare address to an app with several crews; an `APP/CREW` address reaches that crew
@@ -20,7 +21,9 @@ import {
 import { errorMessage, isoSeconds, SHA_PATTERN } from "../lib/values.ts";
 import { Completion } from "../state/completion.ts";
 import {
+  type Audience,
   cleanDetail,
+  EVENT_TYPES,
   eventId,
   type EventType,
   formatLine,
@@ -176,7 +179,7 @@ interface MessagesOptions {
   readonly repo: string;
   /** The Coordination Kit whose CLI sends each message. */
   readonly kit: CoordinationKit;
-  /** Recipients in addition to the app itself. */
+  /** Recipients of failures in addition to the app itself. */
   readonly notify: readonly string[];
   readonly clock: Clock;
   readonly env: NodeJS.ProcessEnv;
@@ -186,7 +189,7 @@ interface MessagesOptions {
   readonly send?: (cli: string) => Send;
 }
 
-/** The runner's delivery events: logged, then sent as Coordination Kit messages when available. */
+/** The runner's delivery events: logged, and sent as Coordination Kit messages by audience. */
 export class DeliveryMessages {
   readonly #options: MessagesOptions;
   readonly #ids = new Set<string>();
@@ -202,9 +205,13 @@ export class DeliveryMessages {
     this.#completion = new Completion(options);
   }
 
-  /** The app and each notify address, once each. */
-  recipients(): string[] {
-    return [...new Set([this.#options.appId, ...this.#options.notify])];
+  /** The addresses an audience names, once each. */
+  recipients(audience: Audience): string[] {
+    const { appId, notify } = this.#options;
+    if (audience === "log") {
+      return [];
+    }
+    return audience === "app" ? [appId] : [...new Set([appId, ...notify])];
   }
 
   /** Start the send loop once, at runner start. */
@@ -214,8 +221,8 @@ export class DeliveryMessages {
     }
     this.#opened = true;
     const { env, kit, log, signal } = this.#options;
-    const recipients = this.recipients().join(", ");
-    log(`bus: Coordination Kit ${kit.version} messaging on; recipients ${recipients}`);
+    const failures = this.recipients("all").join(", ");
+    log(`bus: Coordination Kit ${kit.version} messaging on; failures go to ${failures}`);
     if (signal !== undefined) {
       const send = (this.#options.send ?? ((cli) => cliSend({ cli, env, root: kit.root })))(
         kit.cli,
@@ -249,7 +256,7 @@ export class DeliveryMessages {
       );
       const body = formatLine(event);
       log(`bus: event ${body.trimEnd()}`);
-      for (const to of this.recipients()) {
+      for (const to of this.recipients(EVENT_TYPES[type].to)) {
         enqueueMessage(paths, messageKey(id, to), body);
       }
       // Only a fully queued event counts as sent; a failed enqueue leaves the next emit to retry.

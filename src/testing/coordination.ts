@@ -11,7 +11,7 @@ const FAKE_CLI = [
   'const fake = JSON.parse(readFileSync(new URL("fake-coordination-kit.json", root), "utf8"));',
   "const args = process.argv.slice(4);",
   'if (args[0] === "--version") {',
-  '  console.log(JSON.stringify({ schema: 1, version: fake.version, distSha256: "0" }));',
+  '  console.log(JSON.stringify({ schema: 1, version: fake.version, interface: fake.interface, distSha256: "0" }));',
   '} else if (args[0] === "crew" && args[1] === "list") {',
   '  if (!existsSync(new URL("coordination-kit.json", root))) {',
   '    process.stderr.write(JSON.stringify({ error: "config-missing" }) + "\\n");',
@@ -27,7 +27,7 @@ const FAKE_CLI = [
   "",
 ].join("\n");
 
-export const TEST_KIT_VERSION = "27.0.0";
+export const TEST_KIT_VERSION = "28.0.0";
 
 /**
  * Install a fake Coordination Kit at `root` that reports `version` and lists `apps` (app ID to
@@ -39,6 +39,8 @@ export function installFakeCoordinationKit(
   apps: Readonly<Record<string, string | null>>,
   options: {
     readonly version?: string;
+    /** The reported interface; 1 by default, null for none. */
+    readonly interface?: number | null;
     /** Leave out coordination-kit.json. */
     readonly bare?: boolean;
     readonly names?: Readonly<Record<string, string | null>>;
@@ -57,6 +59,7 @@ export function installFakeCoordinationKit(
         const name = options.names?.[app] === undefined ? app : options.names[app];
         return name === null ? { app, path } : { app, name, path };
       }),
+      interface: options.interface === null ? undefined : (options.interface ?? 1),
       version: options.version ?? TEST_KIT_VERSION,
     }),
   );

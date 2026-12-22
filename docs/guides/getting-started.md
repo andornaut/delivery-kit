@@ -6,10 +6,11 @@ root.
 
 ## Prerequisites
 
-- A Coordination Kit root with Coordination Kit `>=27.0.0 <28.0.0` installed in
-  `node_modules/@andornaut/coordination-kit/`. See
-  [Coordination Kit getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
-  Commands that read the apps exit 1 with any other version.
+- A Coordination Kit root with Coordination Kit 28.0.0 or later whose `--version --json` reports
+  `interface` 1, installed in `node_modules/@andornaut/coordination-kit/`. See [Coordination Kit
+  getting
+  started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
+  Commands that read the apps exit 1 with any other version or interface.
 - Node.js 24.24.0 or later, Git and `flock`.
 - An app checkout with exactly one remote, whose URL is a GitHub repository, and a remote HEAD
   (`git remote set-head origin --auto`). See
@@ -95,9 +96,9 @@ that app's checkout. Scheduled apps must have distinct scheduled minutes. Omit `
 one-off-only delivery, or set `enabled: false` to initialize delivery paused. Delivery Kit writes nothing into the app checkout
 except gate and Git metadata.
 
-Each app runner sends each delivery event to its app's default crew. Add other recipients, such
-as the workspace coordinator, with `--notify` on `runner start`
-([Message recipients](../reference/commands.md#message-recipients)):
+Each app runner sends each delivery's final result and every failure to its app's default crew.
+Add other recipients of failures, such as the workspace coordinator, with `--notify` on
+`runner start` ([Message recipients](../reference/commands.md#message-recipients)):
 
 ```sh
 node node_modules/@andornaut/delivery-kit/dist/cli.js runner start --notify games-workspace

@@ -12,7 +12,7 @@ import {
   coordinationRoot,
   listApps,
   openCoordinationKit,
-  supportedVersion,
+  unsupported,
 } from "./coordination.ts";
 
 function scratch(): string {
@@ -49,27 +49,39 @@ describe("openCoordinationKit", () => {
     expect(childEnv({ ...session, HOME: "/h" })).toEqual({ HOME: "/h" });
   });
 
-  it("accepts only releases of the supported major", () => {
-    for (const version of ["27.0.0", "27.0.11", "27.10.0"]) {
-      expect(supportedVersion(version)).toBe(true);
+  it("accepts every release from the first major on with the supported interface", () => {
+    for (const version of ["28.0.0", "28.10.1", "31.0.0", "128.0.0"]) {
+      expect(unsupported(version, 1)).toBeUndefined();
     }
-    for (const version of ["26.0.0", "28.0.0", "27.0.0-rc.1", "27.0", "v27.0.0", "127.0.0"]) {
-      expect(supportedVersion(version)).toBe(false);
+    for (const version of ["27.2.0", "28.0.0-rc.1", "28.0", "v28.0.0"]) {
+      expect(unsupported(version, 1)).toBe(
+        `Coordination Kit ${version} is not a release from 28.0.0 on`,
+      );
+    }
+    for (const [reported, named] of [
+      [2, "2"],
+      ["1", '"1"'],
+      [undefined, "none"],
+    ] as const) {
+      expect(unsupported("28.0.0", reported)).toBe(
+        `Coordination Kit 28.0.0 has interface ${named}, not 1; ` +
+          "install a Delivery Kit release that supports it",
+      );
     }
   });
 
-  it("requires the installed CLI in the supported range", () => {
+  it("requires the installed CLI with a supported version and interface", () => {
     const root = scratch();
     expect(() => openCoordinationKit({}, root)).toThrow("Coordination Kit is not installed");
-    installFakeCoordinationKit(root, {}, { version: "26.0.0" });
-    expect(() => openCoordinationKit({}, root)).toThrow(
-      "Coordination Kit 26.0.0 is outside >=27.0.0 <28.0.0",
-    );
+    installFakeCoordinationKit(root, {}, { version: "27.2.0" });
+    expect(() => openCoordinationKit({}, root)).toThrow("27.2.0 is not a release from 28.0.0 on");
+    installFakeCoordinationKit(root, {}, { interface: null });
+    expect(() => openCoordinationKit({}, root)).toThrow("has interface none, not 1");
     installFakeCoordinationKit(root, {});
     expect(openCoordinationKit({}, root)).toEqual({
       cli: join(root, COORDINATION_KIT_CLI),
       root,
-      version: "27.0.0",
+      version: "28.0.0",
     });
   });
 });

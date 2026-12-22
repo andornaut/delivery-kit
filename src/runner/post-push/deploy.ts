@@ -17,6 +17,7 @@ import type { BusContext } from "../context.ts";
 import { type DeploymentAttempt, type PendingLifecycle, withPendingLifecycle } from "../session.ts";
 import { recordPush, remoteMain, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
+import { recordSkipped } from "./final.ts";
 import { admissionRef, DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
 
 function movePending(context: BusContext, pending: CiDeploy, outcome: string): void {
@@ -42,8 +43,18 @@ export function deployNeeded(
   return changed.some((name) => !skip.test(name));
 }
 
-/** Retire a pending deployment that a later push superseded; `why` completes the log line. */
+/**
+ * Retire a pending deployment that a later push superseded; `why` completes the log line. With CI
+ * passed, this is the commit's final result; otherwise the end of its CI watch reports one.
+ */
 function retire(context: BusContext, pending: CiDeploy, why: string): void {
+  if (readTrimmed(ciStatusFile(context.paths, pending.sha)) === "success") {
+    context.events.emit(
+      "deploy_superseded",
+      pending.sha,
+      `Deployment of ${pending.sha} superseded${why}.`,
+    );
+  }
   movePending(context, pending, "superseded");
   context.log(`deployment pending ${pending.sha} superseded${why}`);
 }
@@ -98,13 +109,16 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<bo
   const observed = { ...pending, remote };
   const detail = `GitHub delivery for ${sha}, run ${remote.runId} attempt ${remote.attempt} job ${remote.jobId}`;
   if (remote.state === "failure") {
-    const key = `${sha}:${remote.runId}:${remote.attempt}:${remote.jobId}`;
-    context.events.emit(
-      "deploy_failure",
-      key,
-      `${detail}: ${failure ?? "failed"}. Inspect that Actions attempt, retry in GitHub or fix forward.`,
-      sha,
-    );
+    // Hosted delivery refuses a commit whose CI failed, which that watch already reported.
+    if (readTrimmed(ciStatusFile(paths, sha)) !== "failure") {
+      const key = `${sha}:${remote.runId}:${remote.attempt}:${remote.jobId}`;
+      context.events.emit(
+        "deploy_failure",
+        key,
+        `${detail}: ${failure ?? "failed"}. Inspect that Actions attempt, retry in GitHub or fix forward.`,
+        sha,
+      );
+    }
     writeLines(paths.deployPending, JSON.stringify(observed));
     context.log(`${detail}: ${failure ?? "failed"}; retained for exact retry or supersession`);
     return false;
@@ -120,10 +134,11 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<bo
 function completePending(context: BusContext, pending: CiDeploy, detail: string): void {
   const { paths } = context;
   const { sha } = pending;
+  // First, so that an interruption leaves the deployment pending and repeats the report.
+  context.events.emit("deploy_success", sha, detail);
   writeLines(paths.lastDeploySha, sha);
   writeLines(paths.lastDeploy, String(context.clock.now()));
   movePending(context, pending, "completed");
-  context.events.emit("deploy_success", sha, detail);
   context.log(`deployed ${sha}`);
 }
 
@@ -332,14 +347,9 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
   }
 }
 
-/** Record that the pushed `sha` is never deployed, with the reason. */
+/** Record that the pushed `sha` is never deployed, with the reason its final report gives. */
 export function skipDeploy(context: BusContext, sha: string, reason: string): void {
-  writeLines(context.paths.lastDeploySkippedSha, sha);
-  context.events.emit(
-    "deploy_skipped",
-    sha,
-    `Deployment skipped for pushed ${sha}: ${reason}; CI pending until verified.`,
-  );
+  recordSkipped(context.paths, sha, reason);
   context.log(`deploy skipped for ${sha}: ${reason}`);
 }
 

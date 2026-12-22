@@ -257,7 +257,16 @@ describe("hosted deployment observer", () => {
     expect(readPending(context.paths)).toBeUndefined();
     expect(existsSync(join(context.paths.deployDir, `${SHA}.superseded`))).toBe(true);
     expect(existsSync(context.paths.lastDeploySha)).toBe(false);
+    expect(events.list.map(([kind, key]) => [kind, key])).toEqual([["deploy_superseded", SHA]]);
+  });
+
+  it("leaves a hosted refusal of failed CI to the CI report", async () => {
+    const { context, events, github, pass, setCi } = setup();
+    setCi("failure");
+    github.jobs = [job(DELIVERY_JOB, "failure", 13)];
+    await pass();
     expect(events.list).toEqual([]);
+    expect(readPending(context.paths)).toMatchObject({ remote: { state: "failure" } });
   });
 
   it("does not report success while the deploy step is missing", async () => {

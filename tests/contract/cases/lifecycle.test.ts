@@ -87,12 +87,6 @@ suite("runner lifecycle", () => {
         });
         expect(rootRecord(ws, "runner.json").pid).toBe(pid);
 
-        // Let the runner.started messages drain before stopping.
-        const drained = Date.now() + 60_000;
-        const sent = () => Object.keys(ws.coordinationKitStore()).length === 1;
-        while ((!sent() || ws.list("outbox").length > 0) && Date.now() < drained) {
-          await new Promise((resolve) => setTimeout(resolve, 100));
-        }
         const stopped = await cli(ws, ["runner", "stop", "--timeout", "120s"]);
         expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
         expect(JSON.parse(stopped.stdout)).toEqual({
@@ -107,9 +101,9 @@ suite("runner lifecycle", () => {
         stoppedCleanly = true;
         // The app runner ran in the root runner's process with its own identity in its bus.
         expect(ws.readJson("runner.json").pid).toBe(pid);
-        // The runner logs and sends its events.
+        // A start is logged and sends nothing.
         expect(ws.events().map((event) => event.type)).toContain("runner.started");
-        expect(Object.keys(ws.coordinationKitStore())).toHaveLength(1);
+        expect(ws.coordinationKitStore()).toEqual({});
         const report = JSON.parse((await cli(ws, ["status"])).stdout) as {
           apps: Record<string, unknown>[];
           runner: Record<string, unknown>;

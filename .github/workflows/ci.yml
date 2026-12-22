@@ -105,7 +105,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      # The full history and tags name the releases that share this commit's hosted code.
       - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .nvmrc
@@ -136,12 +139,14 @@ jobs:
               cp /source/package.json /source/package-lock.json /tmp
               cd /tmp
               npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
+          hosted=$(node scripts/hosted-commits.mjs "$GITHUB_SHA")
           git archive -o "$RUNNER_TEMP/source.tar" "$GITHUB_SHA"
           chmod 0644 "$RUNNER_TEMP/source.tar"
           docker create --name delivery-kit-release --network none --cpus 4 --memory 4g \
             --user 19001:19001 --env HOME=/tmp --env npm_config_cache=/tmp/npm-cache \
             --env SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")" \
             --env SOURCE_REVISION="$GITHUB_SHA" \
+            --env HOSTED_REVISIONS="$hosted" \
             --mount type=bind,src="$RUNNER_TEMP/source.tar",dst=/source.tar,readonly \
             --mount type=volume,src=delivery-kit-npm-check,dst=/var/tmp,readonly \
             --workdir /tmp "$image" sh -ec \
@@ -150,6 +155,7 @@ jobs:
               tar -x -f /source.tar -C /tmp/package
               cd /tmp/package
               printf "%s\n" "$SOURCE_REVISION" >SOURCE_COMMIT
+              printf "%s\n" "$HOSTED_REVISIONS" >HOSTED_COMMITS
               cp -R /var/tmp/npm /tmp/npm-cache
               npm ci --offline --ignore-scripts --no-audit --no-fund
               node scripts/build.mjs

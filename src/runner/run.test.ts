@@ -122,12 +122,10 @@ describe("runRunner", () => {
           },
         ],
       ]);
-      // An app without deploy reports the pushed SHA as deployment skipped.
-      expect(events.list).toContainEqual([
-        "deploy_skipped",
-        expect.any(String),
-        expect.stringContaining(": delivery-kit.json has no deploy;"),
-      ]);
+      // An app without deploy keeps the reason until CI passes for the pushed SHA.
+      expect(readTrimmed(join(context.paths.deployDir, `${started[0] ?? ""}.skipped`))).toBe(
+        "delivery-kit.json has no deploy",
+      );
     },
   );
 });

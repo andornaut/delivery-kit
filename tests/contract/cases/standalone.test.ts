@@ -62,9 +62,7 @@ function expectDelivery(ws: Workspace, head: string, deployed: boolean): void {
       ["gate_passed", "push", "ci_success", deployEvent].includes(String(event.type)),
     )
     .map((event) => [event.appId, event.sha, event.type]);
-  const types = deployed
-    ? ["gate_passed", "push", "ci_success", deployEvent]
-    : ["gate_passed", "push", deployEvent, "ci_success"];
+  const types = ["gate_passed", "push", "ci_success", deployEvent];
   expect(outcomes).toEqual(types.map((type) => [ws.app, head, type]));
 }
 

@@ -1,5 +1,5 @@
-// The delivery event schema 1: the table that maps every event type the runner emits to its family
-// and status, the event ID, and the JSON body each Coordination Kit message carries. Every schema
+// The delivery event schema 1: the table that maps every event type the runner emits to its family,
+// status and audience, the event ID, and the JSON body each Coordination Kit message carries. Every schema
 // detail lives here so a contract change touches one module.
 import { createHash } from "node:crypto";
 
@@ -15,50 +15,58 @@ const SHA40 = /^[0-9a-f]{40}$/u;
 type EventKind = "attempt" | "ci" | "deploy" | "gate" | "push" | "runner";
 type EventStatus = "blocked" | "failed" | "ok" | "skipped" | "timeout";
 
+/**
+ * Who gets an event as a message, besides its runner log line: nobody (`log`), the app for the
+ * final result of a delivery (`app`), or the app and every `--notify` address for a failure (`all`).
+ */
+export type Audience = "all" | "app" | "log";
+
 interface EventFamily {
   readonly kind: EventKind;
   readonly status: EventStatus | null;
+  readonly to: Audience;
 }
 
 /** The departure stage a `blocked-<stage>` event names. */
 export type BlockedStage = "departure" | "fetch" | "full-gate" | "gate" | "load" | "main" | "push";
 
 /**
- * Every event type the runner appends, with its family and status. `blocked-full-gate` is a failed
+ * Every event type the runner logs, with its family, status and audience. `blocked-full-gate` is a failed
  * gate (the SHA is never gated again); `blocked-gate` is a gate that could not run;
  * `blocked-departure` is an unexpected error that ended one departure. A null status is progress or
  * a notice, not an outcome.
  */
 export const EVENT_TYPES = {
-  attempt: { kind: "attempt", status: null },
-  "attempt-captured": { kind: "attempt", status: null },
-  "blocked-departure": { kind: "attempt", status: "blocked" },
-  "blocked-fetch": { kind: "attempt", status: "blocked" },
-  "blocked-full-gate": { kind: "gate", status: "failed" },
-  "blocked-gate": { kind: "gate", status: "blocked" },
-  "blocked-load": { kind: "attempt", status: "blocked" },
-  "blocked-main": { kind: "attempt", status: "blocked" },
-  "blocked-push": { kind: "push", status: "blocked" },
-  ci_auth_failed: { kind: "ci", status: "blocked" },
-  ci_failure: { kind: "ci", status: "failed" },
-  ci_pending: { kind: "ci", status: null },
-  ci_success: { kind: "ci", status: "ok" },
-  ci_superseded: { kind: "ci", status: "skipped" },
-  ci_timeout: { kind: "ci", status: "timeout" },
-  deploy_failure: { kind: "deploy", status: "failed" },
-  deploy_skipped: { kind: "deploy", status: "skipped" },
-  deploy_success: { kind: "deploy", status: "ok" },
-  gate_passed: { kind: "gate", status: "ok" },
-  gate_skipped: { kind: "gate", status: "skipped" },
-  push: { kind: "push", status: "ok" },
-  "runner.started": { kind: "runner", status: null },
+  attempt: { kind: "attempt", status: null, to: "log" },
+  "attempt-captured": { kind: "attempt", status: null, to: "log" },
+  "blocked-departure": { kind: "attempt", status: "blocked", to: "all" },
+  "blocked-fetch": { kind: "attempt", status: "blocked", to: "all" },
+  "blocked-full-gate": { kind: "gate", status: "failed", to: "all" },
+  "blocked-gate": { kind: "gate", status: "blocked", to: "all" },
+  "blocked-load": { kind: "attempt", status: "blocked", to: "all" },
+  "blocked-main": { kind: "attempt", status: "blocked", to: "all" },
+  "blocked-push": { kind: "push", status: "blocked", to: "all" },
+  ci_auth_failed: { kind: "ci", status: "blocked", to: "all" },
+  ci_failure: { kind: "ci", status: "failed", to: "all" },
+  ci_pending: { kind: "ci", status: null, to: "log" },
+  ci_success: { kind: "ci", status: "ok", to: "log" },
+  ci_superseded: { kind: "ci", status: "skipped", to: "app" },
+  ci_timeout: { kind: "ci", status: "timeout", to: "all" },
+  deploy_failure: { kind: "deploy", status: "failed", to: "all" },
+  deploy_skipped: { kind: "deploy", status: "skipped", to: "app" },
+  deploy_success: { kind: "deploy", status: "ok", to: "app" },
+  deploy_superseded: { kind: "deploy", status: "skipped", to: "app" },
+  gate_passed: { kind: "gate", status: "ok", to: "log" },
+  gate_skipped: { kind: "gate", status: "skipped", to: "log" },
+  push: { kind: "push", status: "ok", to: "log" },
+  "runner.started": { kind: "runner", status: null, to: "log" },
 } as const satisfies Record<`blocked-${BlockedStage}` | (string & {}), EventFamily>;
 
 export type EventType = keyof typeof EVENT_TYPES;
 
-/** A deploy event that can complete its commit carries the `work` array. */
-export function completesDeploy(family: EventFamily): boolean {
-  return family.kind === "deploy" && (family.status === "ok" || family.status === "skipped");
+/** Whether an event completes its commit; the runner emits both only after CI passes. */
+export function completesCommit(type: string): boolean {
+  return type === "deploy_success" || type === "deploy_skipped";
 }
 
 /** At most one event per (app, type, key). */

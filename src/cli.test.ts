@@ -111,15 +111,15 @@ describe("check", () => {
     expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
   });
 
-  it("checks hosted Delivery Kit workflow and action pins against the running source", async () => {
+  it("accepts hosted pins to any release with the running package's hosted code", async () => {
     const { base, repos, root } = makeFixture();
     const app = repos[CHIBI];
     const workflow = join(app, ".github/workflows/test.yml");
     const tool = join(base, "tool");
     mkdirSync(join(tool, "dist"), { recursive: true });
     mkdirSync(join(app, ".github/workflows"), { recursive: true });
-    const source = "a".repeat(40);
-    writeFileSync(join(tool, "SOURCE_COMMIT"), source);
+    const [earlier, source] = ["b".repeat(40), "a".repeat(40)];
+    writeFileSync(join(tool, "HOSTED_COMMITS"), `${earlier}\n${source}\n`);
     writeFileSync(join(tool, "dist", "cli.js"), "");
     const configure = (action: string) =>
       writeFileSync(
@@ -142,14 +142,17 @@ describe("check", () => {
     expect(JSON.parse(refused.out).apps[0].problems).toEqual([
       {
         code: "workflow-pin-mismatch",
-        message: `Delivery Kit reference v12.2.0 must match installed source ${source}`,
+        message: `Delivery Kit reference v12.2.0 has other hosted code than the installed release; pin ${source}`,
         path: workflow,
       },
     ]);
-    configure(source);
-    expect((await check()).code).toBe(EXIT_OK);
+    for (const pin of [earlier, source]) {
+      configure(pin);
+      // eslint-disable-next-line no-await-in-loop
+      expect((await check()).code).toBe(EXIT_OK);
+    }
     expect((await run(root, "check", CHIBI)).err).toContain(
-      "the running Delivery Kit has no exact SOURCE_COMMIT",
+      "the running Delivery Kit has no valid HOSTED_COMMITS",
     );
   });
 
@@ -300,10 +303,12 @@ describe("app resolution", () => {
 
   it("exits 1 without a supported Coordination Kit", async () => {
     const { repos, root } = makeFixture();
-    installFakeCoordinationKit(root, { [APP]: repos[APP] }, { version: "28.0.0" });
+    installFakeCoordinationKit(root, { [APP]: repos[APP] }, { interface: 2 });
     expect(await run(root, "status", APP)).toEqual({
       code: EXIT_INVALID,
-      err: "delivery-kit: Coordination Kit 28.0.0 is outside >=27.0.0 <28.0.0\n",
+      err:
+        "delivery-kit: Coordination Kit 28.0.0 has interface 2, not 1; " +
+        "install a Delivery Kit release that supports it\n",
       out: "",
     });
     const empty = makeFixture().base;

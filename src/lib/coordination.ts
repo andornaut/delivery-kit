@@ -7,8 +7,13 @@ import { isFile } from "./files.ts";
 import { errorMessage, isRecord } from "./values.ts";
 
 export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
-const SUPPORTED_MAJOR = 27;
-const SUPPORTED_RANGE = `>=${String(SUPPORTED_MAJOR)}.0.0 <${String(SUPPORTED_MAJOR + 1)}.0.0`;
+/** The first release that reports `interface`. */
+const FIRST_MAJOR = 28;
+/**
+ * The Coordination Kit interface Delivery Kit uses. Coordination Kit changes the number when a
+ * command, option, output field or exit code used here changes incompatibly.
+ */
+export const COORDINATION_INTERFACE = 1;
 const TIMEOUT_MS = 30_000;
 /** The Coordination Kit CLI exit for a refusal, with a JSON `{"error": CODE}` stderr line. */
 export const EXIT_REFUSED = 3;
@@ -26,10 +31,16 @@ export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !SESSION_ENV.has(name)));
 }
 
-/** Whether `version` is a release in the supported range. */
-export function supportedVersion(version: string): boolean {
+/** Why an installed Coordination Kit is unsupported, or undefined when it is supported. */
+export function unsupported(version: string, contract: unknown): string | undefined {
   const match = /^(\d+)\.\d+\.\d+$/u.exec(version);
-  return match !== null && Number(match[1]) === SUPPORTED_MAJOR;
+  if (match === null || Number(match[1]) < FIRST_MAJOR) {
+    return `Coordination Kit ${version} is not a release from ${String(FIRST_MAJOR)}.0.0 on`;
+  }
+  return contract === COORDINATION_INTERFACE
+    ? undefined
+    : `Coordination Kit ${version} has interface ${JSON.stringify(contract) ?? "none"}, ` +
+        `not ${String(COORDINATION_INTERFACE)}; install a Delivery Kit release that supports it`;
 }
 
 /**
@@ -100,17 +111,19 @@ export function openCoordinationKit(env: NodeJS.ProcessEnv, root: string): Coord
   if (result.status !== 0) {
     throw failure("version check", result);
   }
-  let version: unknown;
+  let report: { interface?: unknown; version?: unknown } | null;
   try {
-    version = (JSON.parse(result.stdout) as { version?: unknown }).version;
+    report = JSON.parse(result.stdout) as typeof report;
   } catch {
-    version = undefined;
+    report = null;
   }
+  const version = report?.version;
   if (typeof version !== "string") {
     throw new Error("Coordination Kit version check reported no version");
   }
-  if (!supportedVersion(version)) {
-    throw new Error(`Coordination Kit ${version} is outside ${SUPPORTED_RANGE}`);
+  const refusal = unsupported(version, report?.interface);
+  if (refusal !== undefined) {
+    throw new Error(refusal);
   }
   return { cli, root, version };
 }

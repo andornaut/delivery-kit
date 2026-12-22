@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { ExecResult } from "../../lib/exec.ts";
-import { writeLines } from "../../lib/files.ts";
+import { readTrimmed, writeLines } from "../../lib/files.ts";
 import { holdLock } from "../../lib/lock.ts";
 import { readRecheck, writeRecheck } from "../../state/ci-recheck.ts";
 import { ciStatusFile } from "../../state/paths.ts";
@@ -23,6 +23,7 @@ import {
   unfinishedCi,
   watchCi,
 } from "./ci.ts";
+import { recordSkipped } from "./final.ts";
 
 const SHA = "c".repeat(40);
 /** A later commit on the delivered branch. */
@@ -135,6 +136,34 @@ describe("watchCi", () => {
     expect(events.list.at(-1)?.[2]).toBe(
       `CI success for ${SHA}; deployment completion is tracked separately.`,
     );
+  });
+
+  it("reports a skipped or superseded deployment once CI passes, before recording the result", async () => {
+    const passing = source([[runRow(1, "Test", "completed", "success")]]);
+    for (const [final, detail] of [
+      ["deploy_skipped", `Deployment skipped for pushed ${SHA}: no deploy; CI passed.`],
+      ["deploy_superseded", `Deployment of ${SHA} superseded by a later push; CI passed.`],
+    ] as const) {
+      const { context, events, status } = setup();
+      if (final === "deploy_skipped") {
+        recordSkipped(context.paths, SHA, "no deploy");
+      } else {
+        mkdirSync(context.paths.deployDir, { recursive: true });
+        writeLines(join(context.paths.deployDir, `${SHA}.superseded`), "{}");
+      }
+      const recorded: string[] = [];
+      const emit: typeof events.emit = (type, ...rest) => {
+        const current = readTrimmed(ciStatusFile(context.paths, SHA)) ?? "unrecorded";
+        recorded.push(`${type} while ${current}`);
+        events.emit(type, ...rest);
+      };
+      // eslint-disable-next-line no-await-in-loop
+      await watchCi({ ...context, events: { ...events, emit } }, SHA, { source: passing });
+      // An interruption after the report leaves the watch running, so the next runner repeats it.
+      expect(recorded.at(-1)).toBe(`${final} while running`);
+      expect(events.list.at(-1)).toEqual([final, SHA, detail]);
+      expect(status()).toBe("success\n");
+    }
   });
 
   it("fails on a failed job even when its run concluded success, and on a failed run", async () => {
@@ -381,6 +410,15 @@ describe("recheckCi", () => {
     // The outcome is recorded once; a later pass finds no pending request.
     await recheckCi(test.context, { source: ci });
     expect(ci.runReads()).toBe(1);
+  });
+
+  it("reports a skipped deployment once a rerun passes", async () => {
+    const test = recheckSetup();
+    recordSkipped(test.context.paths, SHA, "no deploy");
+    await recheckCi(test.context, {
+      source: source([[runRow(1, "Test", "completed", "success")]]),
+    });
+    expect(test.events.list.map(([kind]) => kind)).toEqual(["ci_success", "deploy_skipped"]);
   });
 
   it("changes nothing while a run still fails or is incomplete, and records why", async () => {

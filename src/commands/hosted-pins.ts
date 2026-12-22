@@ -7,16 +7,16 @@ import { parse } from "yaml";
 
 import { errnoCode } from "../lib/files.ts";
 import type { Problem } from "../lib/problems.ts";
-import { errorMessage, isRecord, SHA_PATTERN } from "../lib/values.ts";
+import { errorMessage, isRecord } from "../lib/values.ts";
 
 const DELIVERY_REFERENCE =
   /^andornaut\/delivery-kit\/\.github\/(?:actions|workflows)\/[^@]+(?:@(.*))?$/iu;
 
 /**
- * Check reusable workflow and action calls in the app's hosted workflows against `source`, the
- * SOURCE_COMMIT of the Delivery Kit package running the check.
+ * Check reusable workflow and action calls in the app's hosted workflows against `hosted`, the
+ * HOSTED_COMMITS of the Delivery Kit package running the check.
  */
-export function hostedPinProblems(source: string | null, repo: string): Problem[] {
+export function hostedPinProblems(hosted: ReadonlySet<string>, repo: string): Problem[] {
   const directory = join(repo, ".github", "workflows");
   let names: string[];
   try {
@@ -59,20 +59,21 @@ export function hostedPinProblems(source: string | null, repo: string): Problem[
   if (references.length === 0) {
     return problems;
   }
-  if (source === null) {
-    const message = "the running Delivery Kit has no exact SOURCE_COMMIT";
-    return [...problems, { code: "source-commit-missing", message }];
+  const latest = [...hosted].at(-1);
+  if (latest === undefined) {
+    const message = "the running Delivery Kit has no valid HOSTED_COMMITS";
+    return [...problems, { code: "hosted-commits-missing", message }];
   }
   const mismatched = new Set(
     references
-      .filter(({ revision }) => !SHA_PATTERN.test(revision) || revision !== source)
+      .filter(({ revision }) => !hosted.has(revision))
       .map(({ file, revision }) => `${file}\0${revision || "(missing revision)"}`),
   );
   for (const key of mismatched) {
     const [file, revision] = key.split("\0") as [string, string];
     problems.push({
       code: "workflow-pin-mismatch",
-      message: `Delivery Kit reference ${revision} must match installed source ${source}`,
+      message: `Delivery Kit reference ${revision} has other hosted code than the installed release; pin ${latest}`,
       path: file,
     });
   }
