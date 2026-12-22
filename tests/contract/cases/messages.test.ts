@@ -122,7 +122,14 @@ suite("messages", () => {
     }
     const calls = ws.coordinationKitCalls();
     expect(calls[0]!.args).toEqual(["--root", ws.coordinationRoot, "--version", "--json"]);
-    expect(calls[1]!.args).toEqual(["--root", ws.coordinationRoot, "crew", "list"]);
+    expect(calls[1]!.args).toEqual([
+      "--root",
+      ws.coordinationRoot,
+      "crew",
+      "list",
+      "--format",
+      "json",
+    ]);
     expect(calls.filter((call) => call.args.includes("--version"))).toHaveLength(1);
     for (const call of calls) expect(call.session).toEqual([]);
     const failure = ws.events().find((event) => event.type === "blocked-full-gate")!;
@@ -154,13 +161,15 @@ suite("messages", () => {
         option(call.args, "--key"),
         "--body-file",
         option(call.args, "--body-file"),
+        "--format",
+        "json",
       ]);
       expect(call.body).toBe(
         `${ws.app}: the gate failed; nothing was pushed.\n${String(failure.detail)}\n`,
       );
     }
     expect(runner.output().stdout).toContain(
-      `bus: Coordination Kit 28.0.0 messaging on; failures go to ${recipients.join(", ")}`,
+      `bus: Coordination Kit 29.0.0 messaging on; failures go to ${recipients.join(", ")}`,
     );
     expect(ws.list("outbox")).toEqual([]);
     expect(await status(ws)).toMatchObject({ idle: true, outboxPending: 0 });

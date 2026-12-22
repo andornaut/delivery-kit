@@ -8,12 +8,14 @@ describe("renderText", () => {
       apps: [
         {
           appId: "a",
-          control: { desired: { state: "paused" } },
+          control: { desired: { reason: "hold", state: "paused" } },
+          initialEnabled: true,
           delivery: { ci: "success", deployment: null, pushSha: "0123456789abcdef" },
           idle: false,
           idleBlockers: ["ci_watch:0123"],
           loadLimit: null,
           loadLimitSource: null,
+          outboxParked: 1,
           nextDelivery: "2027-01-15T08:00:00Z",
           problems: [{ code: "config-invalid", message: "first\nsecond", path: "/c.json" }],
           status: "running",
@@ -25,8 +27,10 @@ describe("renderText", () => {
     expect(renderText("status", `${JSON.stringify(report)}\n`).split("\n")).toEqual([
       "runner: running, busy",
       "a: running, delivery paused, mode unknown, busy, load limit unknown",
+      "  paused: hold",
       "  last push 0123456789ab: CI success, deployment none",
       expect.stringMatching(/^ {2}next delivery 2027-01-1[45] \d\d:\d\d \S+$/u),
+      "  1 message refused and parked in outbox/parked/",
       "  blocker: ci_watch:0123",
       "  problem: /c.json: first",
       "    second",

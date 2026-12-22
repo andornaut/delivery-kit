@@ -65,7 +65,7 @@ export const USAGE = [
   "",
   "Global options, anywhere before --:",
   "  --root DIR          the Coordination Kit root",
-  "  --format json|text  json (the default) or a short text rendering for people",
+  "  --format json|text  text (the default) or the documented JSON, for tools",
   "  -h, --help          print help for the command given, or this text",
   "",
   "APP is a Coordination Kit app ID whose checkout, from coordination-kit crew list,",
@@ -270,7 +270,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   const { command, rest } = found;
   const root = coordinationRoot(io.env, io.cwd, globals.root);
   const out =
-    globals.format === "text" ? (text: string) => io.out(renderText(command, text)) : io.out;
+    globals.format === "json" ? io.out : (text: string) => io.out(renderText(command, text));
   let code: number;
   try {
     code = await HANDLERS[command]({ ...io, out }, root, rest);

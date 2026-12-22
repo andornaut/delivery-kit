@@ -8,9 +8,8 @@ write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`
 ## Read the state
 
 `delivery-kit status [APP...]` prints the root runner and each app's report without changing
-anything, as one JSON line. `delivery-kit --format text status [APP...]` prints a short summary
-instead: for each app its state, last pushed commit, CI, deployment, next delivery and blockers.
-Check these JSON fields before an operation:
+anything: for each app its state, last pushed commit, CI, deployment, next delivery and blockers.
+`--format json` prints the full report, as one JSON line. Check these fields before an operation:
 
 | Field                                                     | Shows                                                                                                         |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -26,7 +25,7 @@ Check these JSON fields before an operation:
 ## See whether a commit has shipped
 
 ```sh
-delivery-kit --format text delivery show APP --commit REV
+delivery-kit delivery show APP --commit REV
 ```
 
 Prints whether the commit is unmerged, merged, pushed or deployed, with the CI and deployment of the

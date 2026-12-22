@@ -19,7 +19,7 @@ root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](
 
 | Command                               | Purpose                                                                                           |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `status [APP...]`                     | Read-only root runner and app report as one JSON line.                                            |
+| `status [APP...]`                     | Read-only root runner and app report.                                                             |
 | `check [APP...]`                      | Validate each app's `delivery-kit.json` and hosted workflow pins, with no network use or gate.    |
 | `delivery ship APP --key KEY`         | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it. |
 | `delivery show APP --commit REV`      | Print whether a commit is merged, pushed, passed CI and deployed. Read-only, without network use. |
@@ -37,11 +37,11 @@ A verb without its noun, such as `stop` or `pause`, is an unknown command.
 
 These options go anywhere before the `--` option terminator, each at most once.
 
-| Option                | Effect                                                                                                                                                                                                                                          |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--root DIR`          | The Coordination Kit root, also `--root=DIR`.                                                                                                                                                                                                   |
-| `--format json\|text` | `json`, the default, prints the documented JSON. `text` prints a short rendering for people: a summary for `status`, `check`, `delivery show` and `runner stop`, and `key: value` lines for the other commands' JSON. Exit codes do not change. |
-| `-h`, `--help`        | Print the help of the command given, or the general help, on stdout and exit 0. Nothing else runs, and other arguments are not checked.                                                                                                         |
+| Option                | Effect                                                                                                                                                                                                                                                                |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--root DIR`          | The Coordination Kit root, also `--root=DIR`.                                                                                                                                                                                                                         |
+| `--format json\|text` | `text`, the default, prints a summary for `status`, `check`, `delivery show` and `runner stop`, and `key: value` lines for the other commands. `json` prints the documented JSON, for tools. The text is not a stable interface. Exit codes and stderr do not change. |
+| `-h`, `--help`        | Print the help of the command given, or the general help, on stdout and exit 0. Nothing else runs, and other arguments are not checked.                                                                                                                               |
 
 `help` prints the general help, `help runner` or `runner --help` the runner commands,
 `help delivery` or `delivery --help` the delivery commands, and `help COMMAND` the help of one
@@ -52,7 +52,8 @@ command, such as `help runner stop`.
 
 ## Output
 
-Every command that agents and kits parse prints one JSON line on stdout with camelCase keys,
+Commands print text by default. A tool that parses the output passes `--format json`. The rest of
+this page describes that output: one JSON line on stdout with camelCase keys,
 `schema` first and the other keys sorted. Errors, refusals and usage go to stderr with the exit
 codes below, and stdout stays empty unless noted.
 

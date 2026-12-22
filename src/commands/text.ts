@@ -1,5 +1,5 @@
-// The --format text rendering of a command's JSON stdout, for people: a short summary for status,
-// check, delivery show and runner stop, and `key: value` lines for the other commands' objects.
+// The default text rendering of a command's JSON stdout: a short summary for status, check,
+// delivery show and runner stop, and `key: value` lines for the other commands' objects.
 // Lines that are not a JSON object pass through unchanged.
 import { stamp, systemTimeZone } from "../lib/time.ts";
 import type { Command } from "./spec.ts";
@@ -53,7 +53,11 @@ function statusText(report: Fields): string[] {
       `${word(app.appId)}: ${word(app.status)}, delivery ${word(desired.state)}, mode ${word(app.deliveryMode)}, ` +
         `${app.idle === true ? "idle" : "busy"}, ${loadLimit(app.loadLimit, app.loadLimitSource)}`,
     );
-    if (typeof app.initialEnabled === "boolean") {
+    if (desired.state === "paused") {
+      lines.push(item("  ", "paused", desired.reason));
+    }
+    // The configured default matters only until the app has a control record.
+    if (desired.state === undefined && typeof app.initialEnabled === "boolean") {
       lines.push(`  initial delivery ${app.initialEnabled ? "enabled" : "paused"}`);
     }
     if (app.configStatus === "changed") {
@@ -69,6 +73,9 @@ function statusText(report: Fields): string[] {
     if (typeof app.nextDelivery === "string") {
       const at = stamp(systemTimeZone(), Date.parse(app.nextDelivery) / 1000);
       lines.push(`  next delivery ${at}`);
+    }
+    if (typeof app.outboxParked === "number" && app.outboxParked > 0) {
+      lines.push(`  ${count(app.outboxParked, "message")} refused and parked in outbox/parked/`);
     }
     lines.push(
       ...list(app.idleBlockers).map((blocker) => item("  ", "blocker", blocker)),

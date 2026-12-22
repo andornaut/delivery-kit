@@ -241,7 +241,7 @@ suite("apps", () => {
       const shared =
         `schedule minute Sun 00:00 of the week is used by ${ws.app}, second` +
         " (168 shared minutes of the week)";
-      const check = await execute(bareCommand(ws, ["check"]));
+      const check = await execute(bareCommand(ws, ["check", "--format", "json"]));
       expect(check.code).toBe(EXIT_INVALID);
       expect(JSON.parse(check.stdout)).toMatchObject({
         apps: [
@@ -260,7 +260,7 @@ suite("apps", () => {
         expect(readFileSync(rootLog, "utf8")).toMatch(
           new RegExp(`delivery apps: ${ws.app}, second\n.*bus: second: not started: `, "su"),
         );
-        const report = await execute(bareCommand(ws, ["status"]));
+        const report = await execute(bareCommand(ws, ["status", "--format", "json"]));
         expect(report.code, report.stderr).toBe(0);
         const { apps, runner: root } = JSON.parse(report.stdout) as {
           apps: Record<string, unknown>[];

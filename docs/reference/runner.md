@@ -35,7 +35,7 @@ an argument array, without a shell:
 
 ```sh
 node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
-  msg send --from delivery-kit --to APP --default-crew --key KEY --body-file FILE [--fyi]
+  msg send --from delivery-kit --to APP --default-crew --key KEY --body-file FILE --format json [--fyi]
 ```
 
 `--default-crew` goes only with a bare app address
@@ -48,8 +48,8 @@ attributes each message to the `delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
   CLI file exists and that `--root <root> --version --json` reports a
-  [supported release](../guides/getting-started.md#prerequisites): a `version` from 28.0.0 on
-  whose `interface` is 1. It then reads the apps with `crew list`; otherwise it exits without
+  [supported release](../guides/getting-started.md#prerequisites): a `version` from 29.0.0 on
+  whose `interface` is 2. It then reads the apps with `crew list`; otherwise it exits without
   starting ([Commands](commands.md)). Each app runner logs
   `bus: Coordination Kit VERSION messaging on; failures go to ...`.
 - **Recipients:** the app for a result, and the app and each `--notify` address for a failure

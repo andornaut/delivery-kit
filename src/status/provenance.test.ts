@@ -65,7 +65,11 @@ describe("root runner provenance", () => {
   it("reports the startup evidence beside the package on disk across package replacement", async () => {
     const test = fixture();
     try {
-      const { code, err, out } = await invokeWith({ cwd: test.root, entry: test.cli }, "status");
+      const { code, err, out } = await invokeWith(
+        { cwd: test.root, entry: test.cli },
+        "status",
+        "--format=json",
+      );
       expect({ code, err }).toEqual({ code: 0, err: "" });
       const original = { cliSha256: digest("build A"), sourceCommit: SOURCE, version: "3.0.1" };
       expect(JSON.parse(out).runner.provenance).toEqual({

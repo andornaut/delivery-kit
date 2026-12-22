@@ -27,7 +27,7 @@ const FAKE_CLI = [
   "",
 ].join("\n");
 
-export const TEST_KIT_VERSION = "28.0.0";
+export const TEST_KIT_VERSION = "29.0.0";
 
 /**
  * Install a fake Coordination Kit at `root` that reports `version` and lists `apps` (app ID to
@@ -39,7 +39,7 @@ export function installFakeCoordinationKit(
   apps: Readonly<Record<string, string | null>>,
   options: {
     readonly version?: string;
-    /** The reported interface; 1 by default, null for none. */
+    /** The reported interface; 2 by default, null for none. */
     readonly interface?: number | null;
     /** Leave out coordination-kit.json. */
     readonly bare?: boolean;
@@ -59,7 +59,7 @@ export function installFakeCoordinationKit(
         const name = options.names?.[app] === undefined ? app : options.names[app];
         return name === null ? { app, path } : { app, name, path };
       }),
-      interface: options.interface === null ? undefined : (options.interface ?? 1),
+      interface: options.interface === null ? undefined : (options.interface ?? 2),
       version: options.version ?? TEST_KIT_VERSION,
     }),
   );

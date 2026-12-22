@@ -135,7 +135,14 @@ describe("check", () => {
         ].join("\n"),
       );
     const check = () =>
-      invokeWith({ entry: join(tool, "dist", "cli.js") }, "--root", root, "check", CHIBI);
+      invokeWith(
+        { entry: join(tool, "dist", "cli.js") },
+        "--root",
+        root,
+        "check",
+        CHIBI,
+        "--format=json",
+      );
     configure("v12.2.0");
     const refused = await check();
     expect(refused.code).toBe(EXIT_INVALID);
@@ -304,11 +311,11 @@ describe("app resolution", () => {
 
   it("exits 1 without a supported Coordination Kit", async () => {
     const { repos, root } = makeFixture();
-    installFakeCoordinationKit(root, { [APP]: repos[APP] }, { interface: 2 });
+    installFakeCoordinationKit(root, { [APP]: repos[APP] }, { interface: 1 });
     expect(await run(root, "status", APP)).toEqual({
       code: EXIT_INVALID,
       err:
-        "delivery-kit: Coordination Kit 28.0.0 has interface 2, not 1; " +
+        "delivery-kit: Coordination Kit 29.0.0 has interface 1, not 2; " +
         "install a Delivery Kit release that supports it\n",
       out: "",
     });
@@ -322,13 +329,18 @@ describe("app resolution", () => {
     const { root } = makeFixture();
     const expected = await run(root, "status", APP);
     expect(expected.code).toBe(EXIT_OK);
-    expect(await invoke("status", APP, `--root=${root}`)).toEqual(expected);
-    expect(await invokeWith({ env: { COORDINATION_KIT_ROOT: root } }, "status", APP)).toEqual(
-      expected,
-    );
-    expect(await invokeWith({ cwd: root }, "status", APP)).toEqual(expected);
+    expect(await invoke("status", APP, `--root=${root}`, "--format=json")).toEqual(expected);
     expect(
-      await invokeWith({ cwd: root, env: { COORDINATION_KIT_ROOT: "" } }, "status", APP),
+      await invokeWith({ env: { COORDINATION_KIT_ROOT: root } }, "status", APP, "--format=json"),
+    ).toEqual(expected);
+    expect(await invokeWith({ cwd: root }, "status", APP, "--format=json")).toEqual(expected);
+    expect(
+      await invokeWith(
+        { cwd: root, env: { COORDINATION_KIT_ROOT: "" } },
+        "status",
+        APP,
+        "--format=json",
+      ),
     ).toEqual(expected);
     expect(await run(root, "status", APP, "--root=unused")).toMatchObject({
       code: EXIT_USAGE,

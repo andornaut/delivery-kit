@@ -66,7 +66,7 @@ export function appCommand(ws: Workspace, words: string[]): Command {
     words[0] === "runner" && ["run", "start"].includes(words[1] ?? "") ? ws.runnerOptions : [];
   const app = APP_COMMANDS.has(words[0] ?? "") || words[0] === "delivery" ? [ws.app] : [];
   return {
-    argv: [process.execPath, CLI, ...command, ...app, ...rest, ...runner],
+    argv: [process.execPath, CLI, "--format", "json", ...command, ...app, ...rest, ...runner],
     cwd: ws.coordinationRoot,
     env: {
       ...ws.baseEnv(),

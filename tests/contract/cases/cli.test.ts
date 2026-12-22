@@ -41,7 +41,7 @@ suite("cli", () => {
     const ws = workspace();
     twoApps(ws);
     const ids = async (words: string[]) => {
-      const result = await execute(bareCommand(ws, words));
+      const result = await execute(bareCommand(ws, ["--format", "json", ...words]));
       expect(result.code, result.stderr).toBe(0);
       return (JSON.parse(result.stdout) as { apps: { appId: string }[] }).apps.map(
         ({ appId }) => appId,

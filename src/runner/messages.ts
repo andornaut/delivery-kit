@@ -2,7 +2,7 @@
 // event's app without a wake, a failure that does also to every `--notify` address and with a wake,
 // and any other event only to the log. Each is sent through the installed Coordination Kit CLI of
 // the resolved root, once per address: `msg send --from delivery-kit --to ADDRESS [--default-crew]
-// --key KEY --body-file FILE [--fyi]`. A bare
+// --key KEY --body-file FILE --format json [--fyi]`. A bare
 // `APP` address carries `--default-crew` and reaches the app's default crew, since Coordination
 // Kit refuses a bare address to an app with several crews; an `APP/CREW` address reaches that crew
 // and goes as written. The runner records each message in the bus outbox first and a background
@@ -133,7 +133,7 @@ export function cliSend(context: {
       if (!message.to.includes("/")) {
         args.push("--default-crew");
       }
-      args.push("--key", message.key, "--body-file", message.file);
+      args.push("--key", message.key, "--body-file", message.file, "--format", "json");
       if (message.fyi) {
         args.push("--fyi");
       }

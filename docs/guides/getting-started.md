@@ -6,8 +6,8 @@ root.
 
 ## Prerequisites
 
-- A Coordination Kit root with Coordination Kit 28.0.0 or later whose `--version --json` reports
-  `interface` 1, installed in `node_modules/@andornaut/coordination-kit/`. See [Coordination Kit
+- A Coordination Kit root with Coordination Kit 29.0.0 or later whose `--version --json` reports
+  `interface` 2, installed in `node_modules/@andornaut/coordination-kit/`. See [Coordination Kit
   getting
   started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
   Commands that read the apps exit 1 with any other version or interface.
@@ -124,6 +124,17 @@ The runner starts every configured app. On first claim it initializes missing co
 `enabled` (default true). Use [`delivery pause APP` or `delivery resume APP`](operations.md#pause-and-resume)
 to override the default at runtime. Restart the root runner to change a cron schedule
 ([Replace the runner](operations.md#replace-the-runner)).
+
+## Tell the agents
+
+Workspace Kit gives agent sessions the Delivery Kit command when they start. Without it, add a line
+such as this to the app's agent instruction file:
+
+```markdown
+- Delivery Kit gates, pushes and deploys the local delivered branch on a schedule; do not push. Run
+  `node node_modules/@andornaut/delivery-kit/dist/cli.js COMMAND` from the Coordination Kit root;
+  `help` lists the commands, and `delivery show APP --commit REV` tells whether a commit has shipped.
+```
 
 ## Next step
 

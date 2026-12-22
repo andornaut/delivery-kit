@@ -108,6 +108,8 @@ describe("cliSend", () => {
     key,
     "--body-file",
     join(root, "body.json"),
+    "--format",
+    "json",
   ];
 
   it("sends an APP/CREW address as written, without session environment", async () => {
