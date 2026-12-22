@@ -23,6 +23,8 @@ Install Delivery Kit at a Coordination Kit root, commit a `delivery-kit.json` in
 checkout and start the [root runner](docs/reference/runner.md).
 [Getting started](docs/guides/getting-started.md) walks through each step.
 
+To have an agent do the setup, give it this README or install the [agent-kits skill](https://github.com/andornaut/dotfiles/blob/main/root/%24HOME/.agents/skills/agent-kits/SKILL.md), which chooses the kit.
+
 ## Documentation
 
 | Section                               | Contents                                                           |
