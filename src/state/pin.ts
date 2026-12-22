@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 
 import { PACKAGE } from "../compatibility.ts";
 import { fileSha256, readTrimmed } from "../lib/files.ts";
+import { SHA_PATTERN } from "../lib/values.ts";
 
 export interface PinIdentity {
   readonly version: string | null;
@@ -17,7 +18,7 @@ export interface PinIdentity {
 /** Source metadata is a claim, not independent archive verification. */
 function sourceCommit(toolRoot: string): string | null {
   const value = readTrimmed(join(toolRoot, "SOURCE_COMMIT"));
-  return value !== undefined && /^[a-f0-9]{40}$/.test(value) ? value : null;
+  return value !== undefined && SHA_PATTERN.test(value) ? value : null;
 }
 
 /**
@@ -26,7 +27,7 @@ function sourceCommit(toolRoot: string): string | null {
  */
 export function hostedCommits(toolRoot: string): ReadonlySet<string> {
   const commits = (readTrimmed(join(toolRoot, "HOSTED_COMMITS")) ?? "").split("\n");
-  return new Set(commits.every((commit) => /^[a-f0-9]{40}$/.test(commit)) ? commits : []);
+  return new Set(commits.every((commit) => SHA_PATTERN.test(commit)) ? commits : []);
 }
 
 function packageVersion(toolRoot: string): string | null {

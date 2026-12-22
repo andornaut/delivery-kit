@@ -1,9 +1,9 @@
 import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { errnoCode, readText } from "../lib/files.ts";
+import { readText } from "../lib/files.ts";
 import type { Problem } from "../lib/problems.ts";
-import { isRecord, positiveInteger, SHA_PATTERN } from "../lib/values.ts";
+import { errnoCode, isRecord, positiveInteger, SHA_PATTERN } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
 
 export interface GatedWorktree {
@@ -27,6 +27,13 @@ export interface CiDeploy {
 
 export function preparedFile(paths: BusPaths): string {
   return join(paths.deployDir, "prepared.json");
+}
+
+/** How a commit's deployment ended; each outcome keeps one record. */
+type DeployOutcome = "abandoned" | "completed" | "skipped" | "superseded";
+
+export function outcomeFile(paths: BusPaths, sha: string, outcome: DeployOutcome): string {
+  return join(paths.deployDir, `${sha}.${outcome}`);
 }
 
 function parseRemote(value: unknown): RemoteDeploymentReceipt {

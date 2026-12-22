@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
 
-import { errnoCode } from "./files.ts";
+import { errnoCode } from "./values.ts";
 
 export interface ExecSpec {
   readonly command: string;

@@ -8,6 +8,7 @@ import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import {
   type CiDeploy,
   type GatedWorktree,
+  outcomeFile,
   preparedFile,
   readPending,
   readPrepared,
@@ -20,10 +21,14 @@ import { resumeStoppedCi } from "./ci.ts";
 import { recordSkipped } from "./final.ts";
 import { admissionRef, DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
 
-function movePending(context: BusContext, pending: CiDeploy, outcome: string): void {
+function movePending(
+  context: BusContext,
+  pending: CiDeploy,
+  outcome: "completed" | "superseded",
+): void {
   const { paths } = context;
   ensureDir(paths.deployDir);
-  renameSync(paths.deployPending, join(paths.deployDir, `${pending.sha}.${outcome}`));
+  renameSync(paths.deployPending, outcomeFile(paths, pending.sha, outcome));
   fsyncDirectory(paths.dir);
   fsyncDirectory(paths.deployDir);
 }
@@ -293,7 +298,7 @@ export async function prepareDeploy(
 }
 
 function recordAbandoned(paths: BusPaths, prepared: CiDeploy): void {
-  writeLines(join(paths.deployDir, `${prepared.sha}.abandoned`), JSON.stringify(prepared));
+  writeLines(outcomeFile(paths, prepared.sha, "abandoned"), JSON.stringify(prepared));
 }
 
 function promotePrepared(context: BusContext, prepared: CiDeploy): void {

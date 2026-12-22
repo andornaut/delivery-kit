@@ -5,6 +5,7 @@ import { delimiter, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { assertNotInterrupted, Interrupted, spawnExec } from "./exec.ts";
+import { errnoCode } from "./values.ts";
 
 const TRANSPORT_LIFETIME_MS = 6_000;
 
@@ -46,7 +47,7 @@ function transportStopped(pidFile: string): boolean {
     // A fixture descendant can remain a zombie until the container reaps it.
     return /^State:\s+Z\b/m.test(readFileSync(status, "utf8"));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    if (errnoCode(error) === "ENOENT") {
       return true;
     }
     throw error;

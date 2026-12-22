@@ -8,6 +8,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
 
+import { errnoCode } from "./values.ts";
+
 interface LockOptions {
   /** Fail with LockBusy instead of waiting when another holder has the lock. */
   readonly nonBlocking?: boolean;
@@ -75,7 +77,7 @@ function openLockFile(path: string, options: LockOptions): number {
   try {
     return openSync(path, constants.O_RDONLY);
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errnoCode(error);
     if (code === "ENOENT") {
       throw new LockMissing(path);
     }

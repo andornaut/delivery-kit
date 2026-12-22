@@ -14,7 +14,7 @@ import {
   Issues,
   type Json,
 } from "./validate.ts";
-import { isRecord } from "./values.ts";
+import { errorMessage, isRecord } from "./values.ts";
 
 export type LoadLimitSource = "configured" | "default";
 
@@ -85,7 +85,7 @@ function checkCron(issues: Issues, value: unknown): void {
     try {
       parseCron(value);
     } catch (error) {
-      issues.add("/cron", error instanceof Error ? error.message : String(error));
+      issues.add("/cron", errorMessage(error));
     }
   }
 }

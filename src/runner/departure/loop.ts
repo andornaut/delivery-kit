@@ -4,7 +4,8 @@ import { ensureDir, truncate, writeLines } from "../../lib/files.ts";
 import { stamp, untilNext } from "../../lib/time.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endDeliveryWork } from "../session.ts";
-import { depart, reportDepartureError } from "./depart.ts";
+import { reportDepartureError } from "./attempt.ts";
+import { depart } from "./depart.ts";
 import {
   claimRequest,
   finishRequest,

@@ -3,8 +3,9 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { errnoCode, fileSha256, readText, readTrimmed } from "../lib/files.ts";
+import { fileSha256, readText, readTrimmed } from "../lib/files.ts";
 import type { Problem } from "../lib/problems.ts";
+import { errnoCode } from "../lib/values.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
 import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/control.ts";
 import { deploymentReceipts } from "../state/deployment-receipts.ts";

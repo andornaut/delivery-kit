@@ -3,14 +3,12 @@
 // detail lives here so a contract change touches one module.
 import { createHash } from "node:crypto";
 
-import { MESSAGE_ADDRESS } from "../lib/values.ts";
+import { MESSAGE_ADDRESS, SHA_PATTERN } from "../lib/values.ts";
 
 const EVENT_SCHEMA = 1;
 /** Each body, its newline included, is fewer than this many bytes. */
 export const LINE_LIMIT = 4096;
 export const TRUNCATED = " [truncated]";
-
-const SHA40 = /^[0-9a-f]{40}$/u;
 
 type EventKind = "attempt" | "ci" | "deploy" | "gate" | "push" | "runner";
 type EventStatus = "blocked" | "failed" | "ok" | "skipped" | "timeout";
@@ -128,7 +126,7 @@ export function makeEvent(
     type,
     key,
     at: fields.at,
-    sha: fields.sha === undefined ? (SHA40.test(key) ? key : null) : fields.sha,
+    sha: fields.sha === undefined ? (SHA_PATTERN.test(key) ? key : null) : fields.sha,
     status: family.status,
     detail: fields.detail,
     work: fields.work ?? null,

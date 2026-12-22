@@ -1,9 +1,12 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 
 import { readTrimmed } from "../lib/files.ts";
 import { SHA_PATTERN } from "../lib/values.ts";
-import { inspectDeploymentReceipt, preparedFile } from "../state/deployment-receipts.ts";
+import {
+  inspectDeploymentReceipt,
+  outcomeFile,
+  preparedFile,
+} from "../state/deployment-receipts.ts";
 import { type BusPaths, ciStatusFile } from "../state/paths.ts";
 
 const CI_STATES: ReadonlySet<string> = new Set([
@@ -36,7 +39,7 @@ function deploymentState(paths: BusPaths, pushed: string, lastDeployed: string |
   if (prepared.state === "valid" && prepared.receipt.sha === pushed) {
     return "pending";
   }
-  return existsSync(join(paths.deployDir, `${pushed}.superseded`)) ? "superseded" : null;
+  return existsSync(outcomeFile(paths, pushed, "superseded")) ? "superseded" : null;
 }
 
 /** CI and deployment describe the exact last push. Prior successful deployment is separate. */

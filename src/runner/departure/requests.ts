@@ -6,9 +6,10 @@ import { basename, join } from "node:path";
 
 import { fsyncDirectory, writeDurable } from "../../lib/durable.ts";
 import type { Exec } from "../../lib/exec.ts";
-import { ensureDir, errnoCode } from "../../lib/files.ts";
+import { ensureDir } from "../../lib/files.ts";
 import { sortedJson } from "../../lib/json.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
+import { errnoCode } from "../../lib/values.ts";
 import type { BusPaths } from "../../state/paths.ts";
 import {
   parseRequestReceipt,

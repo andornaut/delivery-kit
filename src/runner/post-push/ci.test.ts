@@ -3,26 +3,16 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { ExecResult } from "../../lib/exec.ts";
 import { readTrimmed, writeLines } from "../../lib/files.ts";
 import { holdLock } from "../../lib/lock.ts";
 import { readRecheck, writeRecheck } from "../../state/ci-recheck.ts";
 import { ciStatusFile } from "../../state/paths.ts";
 import { fakeExec, makeApp, manualClock, recordingEvents, testContext } from "../../testing/app.ts";
 import { FIXTURE_GITHUB } from "../../testing/fixtures.ts";
-import {
-  type CiSource,
-  commitDescends,
-  GitHubAuthError,
-  listAll,
-  NO_RUNS_SETTLE_SECONDS,
-  pushRuns,
-  recheckCi,
-  resumeStoppedCi,
-  type RunJob,
-  unfinishedCi,
-  watchCi,
-} from "./ci.ts";
+import { NO_RUNS_SETTLE_SECONDS, resumeStoppedCi, unfinishedCi, watchCi } from "./ci.ts";
+import { recheckCi } from "./ci-recheck.ts";
+import { pushRuns, type RunJob } from "./ci-runs.ts";
+import { type CiSource, GitHubAuthError } from "./ci-source.ts";
 import { recordSkipped } from "./final.ts";
 
 const SHA = "c".repeat(40);
@@ -489,44 +479,6 @@ describe("pushRuns", () => {
   });
 });
 
-describe("listAll", () => {
-  function pages(total: number, sizes: number[]) {
-    const requested: string[] = [];
-    const get = (path: string) => {
-      requested.push(path);
-      const size = sizes.shift() ?? 0;
-      return Promise.resolve({
-        jobs: Array.from({ length: size }, (_, index) => job(`j${index}`, "success")),
-        total_count: total,
-      });
-    };
-    return { get, requested };
-  }
-
-  it("reads every page of a listing", async () => {
-    const { get, requested } = pages(250, [100, 100, 50]);
-    const rows = await listAll(get, "repos/o/r/actions/runs/1/attempts/1/jobs", "jobs");
-    expect(rows).toHaveLength(250);
-    expect(requested.map((path) => path.split("?")[1])).toEqual([
-      "per_page=100&page=1",
-      "per_page=100&page=2",
-      "per_page=100&page=3",
-    ]);
-  });
-
-  it("fails closed on a listing that disagrees with its total or exceeds ten pages", async () => {
-    await expect(listAll(pages(150, [100, 20]).get, "x", "jobs")).rejects.toThrow(
-      "incomplete GitHub jobs listing",
-    );
-    await expect(listAll(pages(1001, [100]).get, "x", "jobs")).rejects.toThrow(
-      "GitHub lists 1001 jobs, more than 1000",
-    );
-    await expect(
-      listAll(() => Promise.resolve({ jobs: "none", total_count: 0 }), "x", "jobs"),
-    ).rejects.toThrow("malformed GitHub jobs listing");
-  });
-});
-
 describe("a cancelled push run", () => {
   /** A newer push run of the Test workflow on the delivered branch for LATER. */
   const newer = (fields: Row = {}) =>
@@ -638,47 +590,5 @@ describe("a cancelled push run", () => {
     );
     expect(await watchCi(context, SHA, { source: ci })).toBe("failure");
     expect(listings).toBe(0);
-  });
-});
-
-describe("commitDescends", () => {
-  function check(local: number, comparison: unknown = {}) {
-    const requested: string[] = [];
-    const exec = (): Promise<ExecResult> =>
-      Promise.resolve({ status: local, stderr: "", stdout: "" });
-    const context = testContext(makeApp(), { exec });
-    const get = (path: string) => {
-      requested.push(path);
-      return Promise.resolve(comparison);
-    };
-    return { descends: () => commitDescends(context, get, SHA, LATER), requested };
-  }
-
-  it("answers from Git in the app checkout when it has both commits", async () => {
-    for (const [status, expected] of [
-      [0, true],
-      [1, false],
-    ] as const) {
-      const { descends, requested } = check(status);
-      // eslint-disable-next-line no-await-in-loop
-      expect(await descends()).toBe(expected);
-      expect(requested).toEqual([]);
-    }
-  });
-
-  it("asks GitHub for a commit the checkout does not have", async () => {
-    const ahead = { behind_by: 0, merge_base_commit: { sha: SHA }, status: "ahead" };
-    const local = check(128, ahead);
-    expect(await local.descends()).toBe(true);
-    expect(local.requested).toEqual([
-      `repos/${FIXTURE_GITHUB}/compare/${SHA}...${LATER}?per_page=1`,
-    ]);
-    expect(await check(128, { ...ahead, status: "diverged" }).descends()).toBe(false);
-    expect(await check(128, { ...ahead, merge_base_commit: { sha: LATER } }).descends()).toBe(
-      false,
-    );
-    await expect(check(128, { status: 3 }).descends()).rejects.toThrow(
-      "malformed GitHub comparison",
-    );
   });
 });

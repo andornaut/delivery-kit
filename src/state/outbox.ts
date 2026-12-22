@@ -8,7 +8,8 @@ import { readdirSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { fsyncDirectory, removeDurable, writeDurable, writeJsonDurable } from "../lib/durable.ts";
-import { ensureDir, errnoCode } from "../lib/files.ts";
+import { ensureDir } from "../lib/files.ts";
+import { errnoCode } from "../lib/values.ts";
 import { messageAddress } from "./events.ts";
 import type { BusPaths } from "./paths.ts";
 

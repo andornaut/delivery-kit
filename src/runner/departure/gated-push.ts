@@ -1,0 +1,157 @@
+// The gated push: the gate runs in a detached worktree of the exact commit, which is pushed only
+// after a pass. Every path removes the worktree, and a failed gate is recorded so that its SHA is
+// not gated again.
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { runGate, treeFingerprint } from "../../gate/gate.ts";
+import { git, rethrowInterrupted } from "../../lib/exec.ts";
+import { ensureDir, writeLines } from "../../lib/files.ts";
+import { errorMessage } from "../../lib/values.ts";
+import { gateFailedFile } from "../../state/paths.ts";
+import { clearPushIntent } from "../../state/push-intent.ts";
+import type { BusContext } from "../context.ts";
+import { deployNeeded, prepareDeploy } from "../post-push/deploy.ts";
+import { removeWorktree } from "../trunk.ts";
+import { type Attempt, blocked, REMEDY } from "./attempt.ts";
+import { finishGatedPush, pushHead } from "./push.ts";
+
+type GateFailure = Extract<Awaited<ReturnType<typeof runGate>>, { readonly ok: false }>;
+
+/** Gate `head` in a fresh worktree, then push it; `changed` decides whether it is deployed. */
+export async function gateAndPush(
+  context: BusContext,
+  attempt: Attempt,
+  head: string,
+  changed: readonly string[] | undefined,
+): Promise<number> {
+  const { app, config, paths } = context;
+  const needed = deployNeeded(config.deploy?.skipPattern, changed);
+  const work = join(paths.dir, `gate-${head}`);
+  // A worktree left by an interrupted departure is replaced.
+  await removeWorktree(context, work);
+  try {
+    await git(context.exec, app.repo, ["worktree", "add", "-q", "--detach", work, head]);
+    return await gateWorktree(context, attempt, { needed, sha: head, work });
+  } catch (error) {
+    // A shutdown or unexpected error leaves no worktree behind; every return path removes it.
+    await removeWorktree(context, work);
+    throw error;
+  }
+}
+
+/** A fresh log directory for one gate attempt at `sha`. */
+function gateLogs(context: BusContext, sha: string): string {
+  const directory = join(context.paths.gateLogsDir, `gate-${sha.slice(0, 12)}`);
+  mkdirSync(directory, { recursive: true });
+  return mkdtempSync(join(directory, "attempt."));
+}
+
+/** Record a gate that did not pass, unless it could not run, and report it. */
+async function gateFailed(
+  context: BusContext,
+  attempt: Attempt,
+  gated: { readonly sha: string; readonly work: string },
+  outcome: GateFailure,
+): Promise<number> {
+  const { paths } = context;
+  const { sha: head, work } = gated;
+  context.log(
+    outcome.failure === "step" ? `${outcome.reason}; see ${outcome.log}` : outcome.reason,
+  );
+  if (outcome.failure === "infrastructure") {
+    await removeWorktree(context, work);
+    return blocked(
+      context,
+      attempt,
+      "gate",
+      `${outcome.reason}; main ${head} was not gated and stays unpushed; no gate-failed record ` +
+        "is written",
+      "the next delivery gates it again",
+    );
+  }
+  const refused = outcome.failure === "refused";
+  ensureDir(paths.gateFailedDir);
+  writeLines(
+    gateFailedFile(paths, head),
+    attempt.when,
+    refused ? "source" : outcome.stage,
+    outcome.reason,
+  );
+  await removeWorktree(context, work);
+  const [stage, cause] = refused
+    ? (["gate", `the gate refused main ${head} (${outcome.reason})`] as const)
+    : ([outcome.stage, `the gate failed for main ${head}: ${outcome.reason}`] as const);
+  return blocked(
+    context,
+    attempt,
+    stage,
+    `${cause}; main stays unpushed and this SHA is not gated again`,
+    REMEDY.fix,
+  );
+}
+
+/** Gate the exact-commit worktree `gated.work`, then push it. */
+async function gateWorktree(
+  context: BusContext,
+  attempt: Attempt,
+  gated: { readonly needed: boolean; readonly sha: string; readonly work: string },
+): Promise<number> {
+  const { needed, sha: head, work } = gated;
+  const logs = gateLogs(context, head);
+  context.log(`${attempt.when} bus delivers main ${head}; gate logs: ${logs}`);
+  const before = await treeFingerprint(context.exec, work);
+  const unchanged = async (): Promise<string | undefined> =>
+    (await treeFingerprint(context.exec, work)) === before
+      ? undefined
+      : "gate discarded: Git status or reported-file fingerprints changed during checks";
+  const outcome = await runGate(context, unchanged, {
+    logs,
+    onCaptured: (sha) =>
+      context.events.emit(
+        "attempt-captured",
+        attempt.key,
+        `${attempt.when} captured verified gate snapshot for main ${sha}.`,
+        sha,
+      ),
+    sha: head,
+    work,
+  });
+  if (!outcome.ok) {
+    return gateFailed(context, attempt, { sha: head, work }, outcome);
+  }
+  for (const line of outcome.output.split("\n").filter((row) => row !== "")) {
+    context.log(`${attempt.when}  ${line}`);
+  }
+  // The gate outcome a completion consumer needs; gate_skipped is the docs-only counterpart.
+  context.events.emit("gate_passed", head, `Gate passed for ${head}.`);
+  // A passing gate's logs have served their purpose; a failed gate keeps them for diagnosis.
+  rmSync(logs, { force: true, recursive: true });
+  try {
+    await prepareDeploy(context, { sha: head, work }, needed, attempt.key);
+  } catch (error) {
+    rethrowInterrupted(error);
+    // The check logs are durable and no push was attempted for this checkout.
+    await removeWorktree(context, work);
+    return blocked(
+      context,
+      attempt,
+      "gate",
+      `CI deployment for ${head} could not be prepared (${errorMessage(error)}); nothing pushed`,
+      REMEDY.operator,
+    );
+  }
+  const failed = await pushHead(
+    context,
+    attempt,
+    { deploy: needed, gated: true, sha: head },
+    needed && context.config.deploy !== undefined,
+  );
+  if (failed !== undefined) {
+    await removeWorktree(context, work);
+    return failed;
+  }
+  await finishGatedPush(context, attempt, { sha: head, work }, needed, false);
+  clearPushIntent(context.paths);
+  return 0;
+}

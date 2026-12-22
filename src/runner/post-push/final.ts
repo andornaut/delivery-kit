@@ -1,20 +1,16 @@
 // The final report of a pushed commit that is never deployed. A deployed commit ends with
 // `deploy_success`; any other push ends once its CI passes.
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
+import { outcomeFile } from "../../state/deployment-receipts.ts";
 import type { BusPaths } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
-
-function skippedFile(paths: BusPaths, sha: string): string {
-  return join(paths.deployDir, `${sha}.skipped`);
-}
 
 /** Keep why `sha` is never deployed until its CI passes. */
 export function recordSkipped(paths: BusPaths, sha: string, reason: string): void {
   ensureDir(paths.deployDir);
-  writeLines(skippedFile(paths, sha), reason);
+  writeLines(outcomeFile(paths, sha, "skipped"), reason);
   writeLines(paths.lastDeploySkippedSha, sha);
 }
 
@@ -24,14 +20,14 @@ export function recordSkipped(paths: BusPaths, sha: string, reason: string): voi
  * under the same message key instead of losing it.
  */
 export function reportUndeployed(context: BusContext, sha: string): void {
-  const reason = readTrimmed(skippedFile(context.paths, sha));
+  const reason = readTrimmed(outcomeFile(context.paths, sha, "skipped"));
   if (reason !== undefined) {
     context.events.emit(
       "deploy_skipped",
       sha,
       `Deployment skipped for pushed ${sha}: ${reason}; CI passed.`,
     );
-  } else if (existsSync(join(context.paths.deployDir, `${sha}.superseded`))) {
+  } else if (existsSync(outcomeFile(context.paths, sha, "superseded"))) {
     context.events.emit(
       "deploy_superseded",
       sha,

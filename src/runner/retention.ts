@@ -3,8 +3,8 @@
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { errnoCode, readTrimmed } from "../lib/files.ts";
-import { errorMessage, SHA_PATTERN } from "../lib/values.ts";
+import { readTrimmed } from "../lib/files.ts";
+import { errnoCode, errorMessage, SHA_PATTERN } from "../lib/values.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
 import { readRecheck } from "../state/ci-recheck.ts";
 import { readPending, readPrepared } from "../state/deployment-receipts.ts";

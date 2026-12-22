@@ -14,6 +14,8 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
+import { errnoCode } from "./values.ts";
+
 interface DurableOptions {
   /** File mode of the result, applied with fchmod so the umask does not narrow it. */
   readonly mode?: number;
@@ -40,7 +42,7 @@ export function removeDurable(path: string): void {
   try {
     unlinkSync(path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    if (errnoCode(error) === "ENOENT") {
       return;
     }
     throw error;
@@ -113,7 +115,7 @@ function readText(path: string, missingOk: boolean): string | undefined {
   try {
     return readFileSync(path, "utf8");
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errnoCode(error);
     if (missingOk && code === "ENOENT") {
       return undefined;
     }

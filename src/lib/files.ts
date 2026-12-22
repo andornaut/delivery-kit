@@ -41,11 +41,6 @@ export function fileSha256(path: string): string | null {
   }
 }
 
-/** The error's `errno` code, such as ENOENT, when it has one. */
-export function errnoCode(error: unknown): string | undefined {
-  return (error as NodeJS.ErrnoException).code;
-}
-
 export function isFile(path: string): boolean {
   try {
     return statSync(path).isFile();
