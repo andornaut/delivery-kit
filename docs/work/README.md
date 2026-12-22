@@ -1,7 +1,8 @@
 # Work items
 
-Each user request is one file, `docs/work/<id>.md`, whether or not it is approved. It records scope and milestones; live
-progress (claims, blocks, receipts and acceptance) stays in the Coordination Kit store. Browse the files
+Work that gets its own branch, goes to another agent or must survive a restart is one file,
+`docs/work/<id>.md`, whether or not it is approved. A small fix needs none. The file records scope
+and milestones; live progress (assignment, blocks and acceptance) stays in the Coordination Kit store. Browse the files
 in this directory by request ID or return to the [documentation index](../README.md).
 
 | Front matter | Content                                                                  |
@@ -10,7 +11,7 @@ in this directory by request ID or return to the [documentation index](../README
 | `title`      | A short imperative title.                                                |
 | `status`     | `proposed`, `approved`, `declined`, `done`, `cancelled` or `superseded`. |
 | `approved`   | A short approval reference, such as `user, 2026-11-18`.                  |
-| `owner`      | The owning role, `delivery-kit`.                                         |
+| `crew`       | The owning crew, `delivery-kit`.                                         |
 | `related`    | A list of related work IDs.                                              |
 | `supersedes` | The ID of the item this one replaces; omitted otherwise.                 |
 
