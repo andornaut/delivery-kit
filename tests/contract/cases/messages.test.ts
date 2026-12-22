@@ -147,7 +147,7 @@ suite("messages", () => {
       expect(JSON.parse(call.body!)).toEqual(started);
     }
     expect(runner.output().stdout).toContain(
-      `bus: Coordination Kit 25.0.0 messaging on; recipients ${recipients.join(", ")}`,
+      `bus: Coordination Kit 26.0.0 messaging on; recipients ${recipients.join(", ")}`,
     );
     expect(ws.list("outbox")).toEqual([]);
     expect(await status(ws)).toMatchObject({ idle: true, outboxPending: 0 });

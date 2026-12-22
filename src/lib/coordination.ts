@@ -7,14 +7,19 @@ import { isFile } from "./files.ts";
 import { errorMessage, isRecord } from "./values.ts";
 
 export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
-const SUPPORTED_MAJOR = 25;
+const SUPPORTED_MAJOR = 26;
 const SUPPORTED_RANGE = `>=${String(SUPPORTED_MAJOR)}.0.0 <${String(SUPPORTED_MAJOR + 1)}.0.0`;
 const TIMEOUT_MS = 30_000;
 /** The Coordination Kit CLI exit for a refusal, with a JSON `{"error": CODE}` stderr line. */
 export const EXIT_REFUSED = 3;
 const ERROR_CODE = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 /** Agent session identity; a child never inherits it, so the store attributes it to the sender. */
-const SESSION_ENV: ReadonlySet<string> = new Set(["CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"]);
+const SESSION_ENV: ReadonlySet<string> = new Set([
+  "CLAUDE_CODE_SESSION_ID",
+  "CODEX_THREAD_ID",
+  "PI_ROAM_SESSION_ID",
+  "PI_SESSION_ID",
+]);
 
 /** The environment of a Coordination Kit child: the caller's, without session identity. */
 export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

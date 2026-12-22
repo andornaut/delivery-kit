@@ -40,8 +40,8 @@ node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
 that has several crews.
 
 The child inherits the runner's environment without the agent session variables
-`CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID`, so the store attributes each message to the
-`delivery-kit` sender alone.
+`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `PI_ROAM_SESSION_ID` and `PI_SESSION_ID`, so the store
+attributes each message to the `delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
   CLI file exists and that `--root <root> --version --json` reports a `version` in the
