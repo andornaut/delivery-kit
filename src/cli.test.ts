@@ -300,10 +300,10 @@ describe("app resolution", () => {
 
   it("exits 1 without a supported Coordination Kit", async () => {
     const { repos, root } = makeFixture();
-    installFakeCoordinationKit(root, { [APP]: repos[APP] }, { version: "25.0.0" });
+    installFakeCoordinationKit(root, { [APP]: repos[APP] }, { version: "26.0.0" });
     expect(await run(root, "status", APP)).toEqual({
       code: EXIT_INVALID,
-      err: "delivery-kit: Coordination Kit 25.0.0 is outside >=24.0.0 <25.0.0\n",
+      err: "delivery-kit: Coordination Kit 26.0.0 is outside >=25.0.0 <26.0.0\n",
       out: "",
     });
     const empty = makeFixture().base;
@@ -340,7 +340,7 @@ describe("app resolution", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(root, "runner", "run", "--notify", address)).toMatchObject({
         code: EXIT_USAGE,
-        err: expect.stringContaining(`--notify ${address}: must be APP or APP/ROLE`),
+        err: expect.stringContaining(`--notify ${address}: must be APP or APP/CREW`),
       });
     }
     expect(await run(root, "status", APP, "--notify", "games-workspace")).toMatchObject({

@@ -1,7 +1,7 @@
 # Configuration
 
 Each delivery app has one `delivery-kit.json`, in its checkout: the `path` that Coordination Kit
-`role list` reports for the app ([Commands](commands.md)). In a single-app root the checkout is
+`crew list` reports for the app ([Commands](commands.md)). In a single-app root the checkout is
 the root, so the file is `<root>/delivery-kit.json`. Commit it with the app. Delivery Kit has no
 root or workspace configuration; its state lives in `<root>/.delivery-kit/` ([State](state.md)).
 Configuration contains paths and settings. Use existing local Git and GitHub authentication for
@@ -14,7 +14,7 @@ apply a change.
 Each app uses schema 1. See the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)
 or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/blob/main/examples/delivery-kit.json).
 
-The file names no app. Its app is the one that Coordination Kit `role list` reports with the
+The file names no app. Its app is the one that Coordination Kit `crew list` reports with the
 directory holding the file as its `path`; each app path holds at most one app, and `check`
 reports apps that share a path. A `delivery-kit.json` outside every listed app path belongs to no
 app and is ignored.
@@ -65,7 +65,7 @@ Any other key is unknown, and `check` reports it as a problem.
 
 Message recipients are `--notify` options of `runner run` and `runner start`
 ([Message recipients](commands.md#message-recipients)). Event details use the display name that
-Coordination Kit `role list` reports for the app (`apps.<id>.name` in `coordination-kit.json`,
+Coordination Kit `crew list` reports for the app (`apps.<id>.name` in `coordination-kit.json`,
 the app ID by default).
 
 ### Git settings

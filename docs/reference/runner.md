@@ -8,7 +8,7 @@ receipts, control, outbox and messages. Use `delivery ship APP --key KEY` for an
 against the exact local HEAD of the delivered branch. Omit `cron` for one-off-only delivery.
 Initially paused apps still host the runner and observer; runtime control governs departure admission.
 
-- **App set:** the root runner reads `role list` once, at startup. Apps added to or removed from
+- **App set:** the root runner reads `crew list` once, at startup. Apps added to or removed from
   it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
   there is no live reload.
 - **Isolation:** an app whose configuration fails to load or whose app locks are held is logged
@@ -32,13 +32,13 @@ array, without a shell:
 
 ```sh
 node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
-  msg send --from delivery-kit --to APP --default-role --key KEY --body-file FILE
+  msg send --from delivery-kit --to APP --default-crew --key KEY --body-file FILE
 ```
 
-Each app address carries `--default-role` and reaches that app's default role, because an app can
-gain roles later. A `--notify` address that names a role
+Each app address carries `--default-crew` and reaches that app's default crew, because an app can
+gain crews later. A `--notify` address that names a crew
 ([Message recipients](commands.md#message-recipients)) goes as written, without
-`--default-role`.
+`--default-crew`.
 
 The message uses the default queue intent. The child inherits the runner's environment without
 the agent session variables `CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID`, so the store
@@ -47,7 +47,7 @@ attributes each message to the `delivery-kit` sender alone.
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
   CLI file exists and that `--root <root> --version --json` reports a `version` in the
   [supported range](../guides/getting-started.md#prerequisites), and reads the apps with
-  `role list`; otherwise it exits without starting ([Commands](commands.md)). Each app runner logs
+  `crew list`; otherwise it exits without starting ([Commands](commands.md)). Each app runner logs
   `bus: Coordination Kit VERSION messaging on; recipients ...`.
 - **Recipients:** the app and each `--notify` address, once each, so a `--notify` address equal
   to the app ID adds no second send.
@@ -64,10 +64,9 @@ attributes each message to the `delivery-kit` sender alone.
   never wait for pending messages. `status` reports the count as `outboxPending`.
 - **Exit codes:** `msg send` exit 0 means stored, or a duplicate when stdout reports
   `"duplicate": true`. Exit 2 (usage error) and exit 3 (refused, with one stderr line
-  `{"error": CODE}` such as `recipient-unregistered`, `message-role-unregistered`,
-  `role-ambiguous`, `id-conflict`, `body-too-large` or `secret-shaped-body`) are permanent,
-  whatever the code. Exit 1, any other exit, a signal, a timeout or a spawn failure is transient
-  and retried.
+  `{"error": CODE}` such as `recipient-unregistered`, `id-conflict`, `body-too-large` or
+  `secret-shaped-body`) are permanent, whatever the code. Exit 1, any other exit, a signal, a
+  timeout or a spawn failure is transient and retried.
 - **Parking:** the runner never retries a permanent failure. It durably writes
   `bus/outbox/parked/<key>.cause`, a JSON record with `schema`, `key`, `to`, `exit`, `error` (the
   refusal code or null), `stderr` (the first stderr line, at most 200 printable characters, when

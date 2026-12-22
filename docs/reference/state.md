@@ -7,7 +7,7 @@ Coordination Kit owns its own state, such as the registry and messages; see the
 Delivery Kit reads it only through the Coordination Kit CLI.
 
 Delivery Kit keeps all of its state in `<root>/.delivery-kit/`, where `<root>` is the `root`
-that Coordination Kit `role list` reports (a real path). Ignore it in the root repository with
+that Coordination Kit `crew list` reports (a real path). Ignore it in the root repository with
 `.delivery-kit/`, or `/.*-kit/` for every kit's state.
 
 - The root runner keeps `runner.lock`, `loop.lock`, `runner.json`, `runner.log` and

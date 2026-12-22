@@ -1,8 +1,8 @@
 // Delivery events as Coordination Kit messages, sent through the installed Coordination Kit CLI of
 // the resolved root to the event's app and every `--notify` address, once each:
-// `msg send --from delivery-kit --to ADDRESS [--default-role] --key KEY --body-file FILE`. A bare
-// `APP` address carries `--default-role` and reaches the app's default role, since an app can gain
-// roles later; an `APP/ROLE` address reaches that role and goes as written. The runner records
+// `msg send --from delivery-kit --to ADDRESS [--default-crew] --key KEY --body-file FILE`. A bare
+// `APP` address carries `--default-crew` and reaches the app's default crew, since an app can gain
+// crews later; an `APP/CREW` address reaches that crew and goes as written. The runner records
 // each message in the bus outbox first and a background loop sends it, retrying with bounded
 // backoff.
 // A usage error (exit 2) or refusal (exit 3) is permanent: the runner parks that message instead.
@@ -108,7 +108,7 @@ function refusalLabel(refusal: Refusal): string {
 
 /**
  * Send one message with the running Node binary and the installed CLI, classified by
- * `sendOutcome`. A bare `APP` address adds `--default-role`; an `APP/ROLE` address goes as
+ * `sendOutcome`. A bare `APP` address adds `--default-crew`; an `APP/CREW` address goes as
  * written. A spawn failure is transient. A shutdown stops waiting and leaves the child to finish
  * on its own.
  */
@@ -127,7 +127,7 @@ export function cliSend(context: {
       const args = [cli, "--root", root, "msg", "send", "--from", SENDER];
       args.push("--to", message.to);
       if (!message.to.includes("/")) {
-        args.push("--default-role");
+        args.push("--default-crew");
       }
       args.push("--key", message.key, "--body-file", message.file);
       const child = spawn(process.execPath, args, {

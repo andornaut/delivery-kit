@@ -1,7 +1,7 @@
 // A fake Coordination Kit 24 CLI for contract cases, installed at the coordination root's
 // node_modules/@andornaut/coordination-kit/dist/cli.js. It reads DK_FAKE_DIR/coordination-kit.json
 // on every invocation: `fail` (sends left to fail with exit 1) and `hang` (seconds a send waits
-// before storing). `role list` reports the apps in DK_FAKE_DIR/coordination-kit-apps.json (app ID
+// before storing). `crew list` reports the apps in DK_FAKE_DIR/coordination-kit-apps.json (app ID
 // to absolute path or null), each named by DK_FAKE_DIR/coordination-kit-names.json or its app ID.
 // Each invocation appends its argv, body, PID and any agent
 // session variables to coordination-kit-calls.jsonl. Sends store each key once in
@@ -45,18 +45,18 @@ appendFileSync(
 
 if (args.includes("--version")) {
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), version: "24.0.0" })}\n`,
+    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), version: "25.0.0" })}\n`,
   );
   process.exit(0);
 }
-if (args[2] === "role" && args[3] === "list") {
+if (args[2] === "crew" && args[3] === "list") {
   const root = args[1];
   const names = readJson(join(dir, "coordination-kit-names.json"), {});
   const apps = Object.entries(readJson(join(dir, "coordination-kit-apps.json"), {}))
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([app, path]) => ({ app, name: names[app] ?? app, path }));
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, revision: 1, root, stateDir: join(root, "var"), codexControlSocket: null, apps, roles: [] })}\n`,
+    `${JSON.stringify({ schema: 1, revision: 1, root, stateDir: join(root, "var"), codexControlSocket: null, apps, crews: [] })}\n`,
   );
   process.exit(0);
 }

@@ -46,7 +46,7 @@ Reusing a key returns the existing receipt
 ## Replace the runner
 
 Replace the root runner in a quiet window to apply a changed `delivery-kit.json`, to add or
-remove an app, or to change the installed release. The runner reads `role list` and each app's
+remove an app, or to change the installed release. The runner reads `crew list` and each app's
 configuration once, at startup. Each app's bus and control state stay in place.
 
 1. `delivery-kit runner stop` waits until every app is idle (`--timeout 15m` by default), then

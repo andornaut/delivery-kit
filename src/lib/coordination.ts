@@ -1,5 +1,5 @@
 // The Coordination Kit installation Delivery Kit requires: its root, its CLI and the app checkouts
-// its `role list` reports. Delivery Kit addresses apps by ID and never by path.
+// its `crew list` reports. Delivery Kit addresses apps by ID and never by path.
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { join, resolve } from "node:path";
 
@@ -7,8 +7,8 @@ import { isFile } from "./files.ts";
 import { errorMessage, isRecord } from "./values.ts";
 
 export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
-export const SUPPORTED_RANGE = ">=24.0.0 <25.0.0";
-const SUPPORTED_MAJOR = 24;
+export const SUPPORTED_RANGE = ">=25.0.0 <26.0.0";
+const SUPPORTED_MAJOR = 25;
 const TIMEOUT_MS = 30_000;
 /** The Coordination Kit CLI exit for a refusal, with a JSON `{"error": CODE}` stderr line. */
 export const EXIT_REFUSED = 3;
@@ -128,7 +128,7 @@ export function refusalCode(stderr: string): string | undefined {
   return undefined;
 }
 
-/** One app `role list` reports: its ID, display name and checkout, or null without one. */
+/** One app `crew list` reports: its ID, display name and checkout, or null without one. */
 export interface ListedApp {
   readonly app: string;
   /** The display name in operator-facing event details; the app ID when none is reported. */
@@ -136,31 +136,31 @@ export interface ListedApp {
   readonly path: string | null;
 }
 
-/** What Delivery Kit reads from `role list`: the real root path and its apps. */
+/** What Delivery Kit reads from `crew list`: the real root path and its apps. */
 export interface RoleListing {
   readonly root: string;
   readonly apps: readonly ListedApp[];
 }
 
 /**
- * The root's `role list`, with each app path resolved against the reported `root` when relative.
+ * The root's `crew list`, with each app path resolved against the reported `root` when relative.
  * A Coordination Kit refusal such as `config-missing` throws a CoordinationRefusal; any other
  * failure throws an Error.
  */
 export function roleList(env: NodeJS.ProcessEnv, kit: CoordinationKit): RoleListing {
-  const result = runCli(env, kit, ["role", "list"]);
+  const result = runCli(env, kit, ["crew", "list"]);
   if (result.status === EXIT_REFUSED) {
     const code = refusalCode(result.stderr) ?? "refused";
-    throw new CoordinationRefusal(code, `Coordination Kit role list refused: ${code}`);
+    throw new CoordinationRefusal(code, `Coordination Kit crew list refused: ${code}`);
   }
   if (result.status !== 0) {
-    throw failure("role list", result);
+    throw failure("crew list", result);
   }
   let listed: unknown;
   try {
     listed = JSON.parse(result.stdout);
   } catch (error) {
-    throw new Error(`Coordination Kit role list printed no JSON: ${errorMessage(error)}`, {
+    throw new Error(`Coordination Kit crew list printed no JSON: ${errorMessage(error)}`, {
       cause: error,
     });
   }
@@ -170,7 +170,7 @@ export function roleList(env: NodeJS.ProcessEnv, kit: CoordinationKit): RoleList
     listed.root === "" ||
     !Array.isArray(listed.apps)
   ) {
-    throw new Error("Coordination Kit role list reported no root and apps");
+    throw new Error("Coordination Kit crew list reported no root and apps");
   }
   const root = listed.root;
   const apps = listed.apps.filter(isRecord).flatMap((entry): ListedApp[] => {

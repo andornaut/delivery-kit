@@ -64,7 +64,7 @@ suite("cli", () => {
     expect(
       ws
         .coordinationKitCalls()
-        .every(({ args }) => args.includes("--version") || args.includes("role")),
+        .every(({ args }) => args.includes("--version") || args.includes("crew")),
     ).toBe(true);
   });
 });

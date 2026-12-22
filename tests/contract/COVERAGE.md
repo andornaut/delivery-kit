@@ -5,7 +5,7 @@ Every case under `cases/` runs against the built bundle. A behaviour that unit t
 Fixture defaults:
 
 - The fake `gh` reports one push run (`Test`) of the pushed commit completed and successful unless a case scripts it, because a delivery deploys only after CI passes.
-- Every command runs from a Coordination Kit root with `TZ=America/Toronto` and a fake Coordination Kit 24 CLI module at `node_modules/@andornaut/coordination-kit/dist/cli.js`. The fake answers `--version --json`, answers `role list` with the fixture app, its display name and its checkout (or `config-missing`, exit 3, without `coordination-kit.json`), records each call's argv, body and agent session variables and stores each key once. It can fail sends with exit 1, refuse a recipient with exit 3 and a JSON error code, or hang sends.
+- Every command runs from a Coordination Kit root with `TZ=America/Toronto` and a fake Coordination Kit 25 CLI module at `node_modules/@andornaut/coordination-kit/dist/cli.js`. The fake answers `--version --json`, answers `crew list` with the fixture app, its display name and its checkout (or `config-missing`, exit 3, without `coordination-kit.json`), records each call's argv, body and agent session variables and stores each key once. It can fail sends with exit 1, refuse a recipient with exit 3 and a JSON error code, or hang sends.
 - The fixture app's checkout holds `delivery-kit.json` and has one remote, `origin`, whose URL names a GitHub repository and whose HEAD is `main`. Cases that push make Git reach `origin` at a scratch bare repository through `url.<bare>.insteadOf`. The root runner keeps its state in the root's `.delivery-kit/` and the app's bus in `.delivery-kit/apps/<id>/bus`.
 - The adapter runs the built bundle, passes the fixture app as `APP` only to the app commands, and replays the app's `runner.log` as resident output; cases read events from its `bus: event` lines.
 - Gate commands run with the real `sh` in the gate worktree; the default gate is `echo check` and `echo test`. A runner is armed once its `bus: scheduled` line appears, which the departure loop logs after its first clock reading and after the observer has begun its first sleep.
@@ -13,7 +13,7 @@ Fixture defaults:
 The message cases check:
 
 - `runner.started`.
-- Sends of `runner.started` to the app and `--notify` recipients, with `--default-role` on each app address but not on a role address, one key per recipient, and no second send when `--notify` names the app itself.
+- Sends of `runner.started` to the app and `--notify` recipients, with `--default-crew` on each app address but not on a crew address, one key per recipient, and no second send when `--notify` names the app itself.
 - A single version check and no session environment.
 - Retries after failed sends without duplicate messages.
 - Resumption of messages left in the outbox by an earlier runner.

@@ -157,10 +157,10 @@ describe("message keys", () => {
 
   it("gives each recipient its own key within the Coordination Kit key charset", () => {
     const app = messageKey(id, APP);
-    const role = messageKey(id, "games-workspace/game-coordinator");
+    const crew = messageKey(id, "games-workspace/game-coordinator");
     expect(app).toBe(`${id}:${APP}`);
-    expect(role).toBe(`${id}:games-workspace.game-coordinator`);
-    for (const key of [app, role, messageKey(id, `${"a".repeat(64)}/${"b".repeat(64)}`)]) {
+    expect(crew).toBe(`${id}:games-workspace.game-coordinator`);
+    for (const key of [app, crew, messageKey(id, `${"a".repeat(64)}/${"b".repeat(64)}`)]) {
       expect(key).toMatch(/^[A-Za-z0-9._:-]{1,256}$/u);
     }
   });

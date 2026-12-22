@@ -1,5 +1,5 @@
-// A fake Coordination Kit installation for unit tests: `--version --json` and `role list` answer
-// from fake-coordination-kit.json at the root, as Coordination Kit 24 prints them.
+// A fake Coordination Kit installation for unit tests: `--version --json` and `crew list` answer
+// from fake-coordination-kit.json at the root, as Coordination Kit 25 prints them.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -12,14 +12,14 @@ const FAKE_CLI = [
   "const args = process.argv.slice(4);",
   'if (args[0] === "--version") {',
   '  console.log(JSON.stringify({ schema: 1, version: fake.version, distSha256: "0" }));',
-  '} else if (args[0] === "role" && args[1] === "list") {',
+  '} else if (args[0] === "crew" && args[1] === "list") {',
   '  if (!existsSync(new URL("coordination-kit.json", root))) {',
   '    process.stderr.write(JSON.stringify({ error: "config-missing" }) + "\\n");',
   "    process.exit(3);",
   "  }",
   "  const rootPath = process.argv[3];",
   "  console.log(JSON.stringify({ schema: 1, revision: 1, root: rootPath, stateDir: rootPath,",
-  "    codexControlSocket: null, apps: fake.apps, roles: [] }));",
+  "    codexControlSocket: null, apps: fake.apps, crews: [] }));",
   "} else {",
   '  process.stderr.write("coordination-kit: unknown command\\nHint: run coordination-kit --help\\n");',
   "  process.exit(2);",
@@ -46,7 +46,7 @@ export function installFakeCoordinationKit(
   mkdirSync(dirname(cli), { recursive: true });
   writeFileSync(cli, FAKE_CLI);
   if (options.bare !== true) {
-    writeFileSync(join(root, "coordination-kit.json"), '{"schema": 2}\n');
+    writeFileSync(join(root, "coordination-kit.json"), '{"schema": 3}\n');
   }
   writeFileSync(
     join(root, "fake-coordination-kit.json"),
@@ -55,7 +55,7 @@ export function installFakeCoordinationKit(
         const name = options.names?.[app] === undefined ? app : options.names[app];
         return name === null ? { app, path } : { app, name, path };
       }),
-      version: options.version ?? "24.0.0",
+      version: options.version ?? "25.0.0",
     }),
   );
 }

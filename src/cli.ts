@@ -66,7 +66,7 @@ export const USAGE = [
   "  --format json|text  json (the default) or a short text rendering for people",
   "  -h, --help          print help for the command given, or this text",
   "",
-  "APP is a Coordination Kit app ID whose checkout, from coordination-kit role list,",
+  "APP is a Coordination Kit app ID whose checkout, from coordination-kit crew list,",
   "holds delivery-kit.json. One runner per Coordination Kit root runs every such app.",
   "The default root is COORDINATION_KIT_ROOT, then the working directory.",
   "",

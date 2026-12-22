@@ -45,10 +45,10 @@ describe("openCoordinationKit", () => {
   });
 
   it("accepts only 24.x releases", () => {
-    for (const version of ["24.0.0", "24.0.11", "24.10.0"]) {
+    for (const version of ["25.0.0", "25.0.11", "25.10.0"]) {
       expect(supportedVersion(version)).toBe(true);
     }
-    for (const version of ["23.3.0", "25.0.0", "24.0.0-rc.1", "24.0", "v24.0.0", "124.0.0"]) {
+    for (const version of ["24.7.0", "26.0.0", "25.0.0-rc.1", "25.0", "v25.0.0", "125.0.0"]) {
       expect(supportedVersion(version)).toBe(false);
     }
   });
@@ -56,15 +56,15 @@ describe("openCoordinationKit", () => {
   it("requires the installed CLI in the supported range", () => {
     const root = scratch();
     expect(() => openCoordinationKit({}, root)).toThrow("Coordination Kit is not installed");
-    installFakeCoordinationKit(root, {}, { version: "23.3.0" });
+    installFakeCoordinationKit(root, {}, { version: "24.7.0" });
     expect(() => openCoordinationKit({}, root)).toThrow(
-      "Coordination Kit 23.3.0 is outside >=24.0.0 <25.0.0",
+      "Coordination Kit 24.7.0 is outside >=25.0.0 <26.0.0",
     );
     installFakeCoordinationKit(root, {});
     expect(openCoordinationKit({}, root)).toEqual({
       cli: join(root, COORDINATION_KIT_CLI),
       root,
-      version: "24.0.0",
+      version: "25.0.0",
     });
   });
 });

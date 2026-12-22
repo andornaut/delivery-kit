@@ -1,5 +1,5 @@
 // Delivery events as Coordination Kit messages: the runner.started identity, sends to the app and
-// `--notify` recipients with `--default-role` on each bare `APP` and per-recipient keys, retries
+// `--notify` recipients with `--default-crew` on each bare `APP` and per-recipient keys, retries
 // without duplicates, resumption of pending messages, a stop that never waits for a send, options
 // that `start` passes to the detached runner and no session environment in the child. The fake
 // Coordination Kit CLI sits at the coordination root's node_modules path.
@@ -111,7 +111,7 @@ suite("messages", () => {
     }
     const calls = ws.coordinationKitCalls();
     expect(calls[0]!.args).toEqual(["--root", ws.coordinationRoot, "--version", "--json"]);
-    expect(calls[1]!.args).toEqual(["--root", ws.coordinationRoot, "role", "list"]);
+    expect(calls[1]!.args).toEqual(["--root", ws.coordinationRoot, "crew", "list"]);
     expect(calls.filter((call) => call.args.includes("--version"))).toHaveLength(1);
     for (const call of calls) expect(call.session).toEqual([]);
     const started = ws.events().find((event) => event.type === "runner.started")!;
@@ -129,8 +129,8 @@ suite("messages", () => {
     expect(startedSends.map((call) => option(call.args, "--key")).sort()).toEqual(
       recipients.map((address) => key(startedId, address)).sort(),
     );
-    const defaultRole = startedSends.filter((call) => call.args.includes("--default-role"));
-    expect(defaultRole.map((call) => option(call.args, "--to")).sort()).toEqual(
+    const defaultCrew = startedSends.filter((call) => call.args.includes("--default-crew"));
+    expect(defaultCrew.map((call) => option(call.args, "--to")).sort()).toEqual(
       [ws.app, "games-workspace"].sort(),
     );
     for (const call of startedSends) {
@@ -138,7 +138,7 @@ suite("messages", () => {
       expect(call.args.slice(6)).toEqual([
         "--to",
         to,
-        ...(to.includes("/") ? [] : ["--default-role"]),
+        ...(to.includes("/") ? [] : ["--default-crew"]),
         "--key",
         option(call.args, "--key"),
         "--body-file",
@@ -147,7 +147,7 @@ suite("messages", () => {
       expect(JSON.parse(call.body!)).toEqual(started);
     }
     expect(runner.output().stdout).toContain(
-      `bus: Coordination Kit 24.0.0 messaging on; recipients ${recipients.join(", ")}`,
+      `bus: Coordination Kit 25.0.0 messaging on; recipients ${recipients.join(", ")}`,
     );
     expect(ws.list("outbox")).toEqual([]);
     expect(await status(ws)).toMatchObject({ idle: true, outboxPending: 0 });

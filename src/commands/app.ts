@@ -105,7 +105,7 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
   }
   for (const address of notifyAddresses(parsed)) {
     if (!MESSAGE_ADDRESS.test(address)) {
-      throw new Error(`--notify ${address}: must be APP or APP/ROLE`);
+      throw new Error(`--notify ${address}: must be APP or APP/CREW`);
     }
   }
   return { app: apps.length === 1 ? apps[0] : undefined, apps, values: parsed };
@@ -149,7 +149,7 @@ export function resolutionFailure(io: Io, given: string | undefined, failure: un
   return EXIT_INVALID;
 }
 
-/** The Coordination Kit at a root and its `role list`. */
+/** The Coordination Kit at a root and its `crew list`. */
 export interface OpenRoot {
   readonly kit: CoordinationKit;
   readonly listing: RoleListing;

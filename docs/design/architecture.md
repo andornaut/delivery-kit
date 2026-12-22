@@ -1,7 +1,7 @@
 # Architecture
 
 Delivery Kit delivers the apps of a Coordination Kit root from their local delivered branches.
-Coordination Kit defines the [root, apps and roles](https://github.com/andornaut/coordination-kit/blob/main/docs/README.md);
+Coordination Kit defines the [root, apps and crews](https://github.com/andornaut/coordination-kit/blob/main/docs/README.md);
 Delivery Kit adds scheduled, gated delivery for each app whose checkout holds a
 `delivery-kit.json`.
 
@@ -9,7 +9,7 @@ Delivery Kit adds scheduled, gated delivery for each app whose checkout holds a
 
 | Concept          | Meaning                                                                                                                                                   |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Delivery app     | A Coordination Kit app whose checkout, as `role list` reports it, holds [`delivery-kit.json`](../reference/configuration.md).                             |
+| Delivery app     | A Coordination Kit app whose checkout, as `crew list` reports it, holds [`delivery-kit.json`](../reference/configuration.md).                             |
 | Root runner      | The one resident process per root. It holds the root locks and hosts one app runner per delivery app ([Runner](../reference/runner.md)).                  |
 | App runner       | One app's delivery loop, per-minute observer, CI watches and outbox, with its own bus, locks and `cron` schedule.                                         |
 | Bus              | An app's state directory, `<root>/.delivery-kit/apps/<id>/bus/` ([State](../reference/state.md)).                                                         |
@@ -29,7 +29,7 @@ Delivery Kit adds scheduled, gated delivery for each app whose checkout holds a
    observes the [protected GitHub deployment](../reference/cloudflare-delivery.md), which builds
    and deploys the admitted commit in GitHub Actions.
 5. Each outcome becomes a delivery event in the app's outbox, which a background loop sends to
-   the app's default role and any `--notify` recipients.
+   the app's default crew and any `--notify` recipients.
 
 ## Coordination Kit boundary
 
@@ -38,7 +38,7 @@ a child process:
 
 | Call        | Use                                                               |
 | ----------- | ----------------------------------------------------------------- |
-| `role list` | Resolve the root, each app ID, its display name and its checkout. |
+| `crew list` | Resolve the root, each app ID, its display name and its checkout. |
 | `msg send`  | Send each delivery event as a message from `delivery-kit`.        |
 
 Coordination Kit owns the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/design/registry.md),

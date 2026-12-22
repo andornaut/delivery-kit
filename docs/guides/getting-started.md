@@ -6,7 +6,7 @@ root.
 
 ## Prerequisites
 
-- A Coordination Kit root with Coordination Kit `>=24.0.0 <25.0.0` installed in
+- A Coordination Kit root with Coordination Kit `>=25.0.0 <26.0.0` installed in
   `node_modules/@andornaut/coordination-kit/`. See
   [Coordination Kit getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
   Commands that read the apps exit 1 with any other version.
@@ -64,7 +64,7 @@ commit as the install pin.
 
 Commit a [`delivery-kit.json`](../reference/configuration.md) in the app's checkout. Set the gate
 commands, an optional `cron` schedule and, to deploy, `deploy` for the actual project. Coordination Kit
-`role list` names the app by the checkout path. Add
+`crew list` names the app by the checkout path. Add
 `.delivery-kit/` (or `/.*-kit/` for every kit's state) to the root's `.gitignore`; the root
 runner and each app's bus live there ([State](../reference/state.md)).
 
@@ -90,12 +90,12 @@ the commit to pass. Without `deploy`, nothing is deployed. `loadLimit`, `ci.poll
 
 ### An existing Coordination Kit workspace
 
-Each app that `role list` reports with a path can have delivery. Commit `delivery-kit.json` in
+Each app that `crew list` reports with a path can have delivery. Commit `delivery-kit.json` in
 that app's checkout. Scheduled apps must have distinct scheduled minutes. Omit `cron` for
 one-off-only delivery, or set `enabled: false` to initialize delivery paused. Delivery Kit writes nothing into the app checkout
 except gate and Git metadata.
 
-Each app runner sends each delivery event to its app's default role. Add other recipients, such
+Each app runner sends each delivery event to its app's default crew. Add other recipients, such
 as the workspace coordinator, with `--notify` on `runner start`
 ([Message recipients](../reference/commands.md#message-recipients)):
 
@@ -125,5 +125,5 @@ to override the default at runtime. Restart the root runner to change a cron sch
 
 ## Next step
 
-To run agent sessions for the roles of these apps, continue with
+To run agent sessions for the crews of these apps, continue with
 [Workspace Kit getting started](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/getting-started.md).

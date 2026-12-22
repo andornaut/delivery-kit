@@ -455,19 +455,19 @@ export class Workspace {
     writeJson(join(pkg, "package.json"), {
       name: "@andornaut/coordination-kit",
       type: "module",
-      version: "24.0.0",
+      version: "25.0.0",
     });
     mkdirSync(join(pkg, "dist"), { recursive: true });
     writeFileSync(
       join(pkg, "dist", "cli.js"),
       `import ${JSON.stringify(join(HERE, "fake-coordination-kit.mjs"))};\n`,
     );
-    writeJson(join(this.coordinationRoot, "coordination-kit.json"), { schema: 2 });
+    writeJson(join(this.coordinationRoot, "coordination-kit.json"), { schema: 3 });
     this.coordinationKit(control);
   }
 
   /**
-   * The apps `role list` reports: app ID to checkout path, or null for an app without one, with
+   * The apps `crew list` reports: app ID to checkout path, or null for an app without one, with
    * each app's display name from `names`, the app ID by default.
    */
   listApps(apps: Record<string, string | null>, names: Record<string, string> = {}): void {

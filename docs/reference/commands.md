@@ -11,7 +11,7 @@ resolves the Coordination Kit root from `--root DIR` or `--root=DIR`, then a non
 `COORDINATION_KIT_ROOT`, then the working directory, the same order the Coordination Kit CLI
 uses. Supply `--root` at most once, before the `--` option terminator. The command then runs
 `<root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root>`, first with
-`--version --json` and then with `role list`. A delivery app is a listed app with a valid app ID
+`--version --json` and then with `crew list`. A delivery app is a listed app with a valid app ID
 whose checkout, the `path` of its `apps[]` entry, holds `delivery-kit.json`. Listed apps without that file, or with a
 null `path`, are ignored unless named as `APP`. One root runner runs every delivery app of the
 root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](state.md) for
@@ -119,7 +119,7 @@ root lists no delivery apps. With `APP`, it holds only those involving a named a
 is repeated on stderr as `delivery-kit: PATH: MESSAGE`, or `delivery-kit: MESSAGE` without a path. It
 exits 0 with no problems, 1 with any problem and 2 for a usage error. A configuration that cannot
 be read or fails validation is reported as a problem. `check` reads files, the checkout's local
-Git configuration and `role list`; it makes no network call.
+Git configuration and `crew list`; it makes no network call.
 
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition, an unavailable
 read or an unexpected runtime error, 2 for a usage error and 3 for a refusal. A refusal prints
@@ -137,9 +137,9 @@ command, after the problem. No error prints the usage.
   stderr, before the Coordination Kit root is resolved. An unknown command or `help` topic is
   named.
 - **App resolution:** a missing Coordination Kit CLI, a version outside the supported range or
-  an unreadable `role list` exits 1. An `APP` that `role list` does not report, or reports with
+  an unreadable `crew list` exits 1. An `APP` that `crew list` does not report, or reports with
   a null `path`, is refused with `app-unknown` or `app-path-missing` and `app`; with several,
-  the first such `APP` in the order given. A Coordination Kit refusal of `role list` (exit 3,
+  the first such `APP` in the order given. A Coordination Kit refusal of `crew list` (exit 3,
   such as `config-missing` or `config-invalid`) is refused with its code unchanged and no
   `reason`, plus `app` when the command names exactly one.
 - **Configuration:** an `APP` whose checkout has no `delivery-kit.json` exits 1. An invalid one,
@@ -154,12 +154,12 @@ command, after the problem. No error prints the usage.
 
 | Refusal code                                     | Cause                                                   |
 | ------------------------------------------------ | ------------------------------------------------------- |
-| `app-unknown`                                    | `role list` does not list `APP`.                        |
-| `app-path-missing`                               | `role list` lists `APP` with a null `path`.             |
+| `app-unknown`                                    | `crew list` does not list `APP`.                        |
+| `app-path-missing`                               | `crew list` lists `APP` with a null `path`.             |
 | `runner-active`                                  | A root runner holds the root's locks.                   |
 | `app-runners-active`                             | Other runners hold the locks of every app.              |
 | `ci-not-failed`                                  | The last push has no recorded CI `failure`.             |
-| Coordination Kit codes, such as `config-missing` | `role list` refused; the code passes through unchanged. |
+| Coordination Kit codes, such as `config-missing` | `crew list` refused; the code passes through unchanged. |
 
 The main help groups app operations, the delivery commands and the runner commands. Use `help runner stop` for the stop
 syntax and default timeout.
@@ -167,10 +167,10 @@ syntax and default timeout.
 ## Message recipients
 
 Each app runner sends every delivery event to its app, as a bare app address with
-`--default-role`, so it reaches that app's default role. `runner run` and `runner start` accept
+`--default-crew`, so it reaches that app's default crew. `runner run` and `runner start` accept
 repeatable `--notify ADDRESS` for other recipients of every app's events, such as
 `--notify games-workspace`. Each `runner start` takes the complete set; without `--notify` there are no other recipients. A
-bare app address also carries `--default-role`. The `APP/ROLE` form names one role and goes as
+bare app address also carries `--default-crew`. The `APP/CREW` form names one crew and goes as
 written. Each name is a lowercase letter or digit followed by up to 63 lowercase letters, digits
 or hyphens; another form exits 2. Repeated addresses send once, and an address equal to the
 event's app adds no second send. Messaging cannot be turned off. See
@@ -210,11 +210,11 @@ in the caller's own records.
   `pending`, `success` or `unchanged`, and `reason` when unchanged. It exits 0 on `success` and 1
   when CI is unchanged (the reason also on stderr), when no app runner holds the app's bus (the
   next runner start performs the request) or when the wait ends with the request pending (run
-  the command again to wait for the same request). It finds `APP` in `role list` without loading
+  the command again to wait for the same request). It finds `APP` in `crew list` without loading
   its `delivery-kit.json`, and paused delivery does not hold it back.
 - `delivery pause` and `delivery resume` persist the desired state approved for the app. Each changes admission
   for subsequent deliveries without starting a runner or terminating an active batch. Each finds
-  `APP` in `role list` without loading its `delivery-kit.json` or Git settings, so a
+  `APP` in `crew list` without loading its `delivery-kit.json` or Git settings, so a
   configuration or remote problem does not prevent a pause. `delivery pause` requires
   `--reason`; `delivery resume` records `resumed` when `--reason` is omitted. A reason must be
   non-blank and at most 4096 characters; another reason exits 2. Stdout is the desired record
@@ -258,7 +258,7 @@ Each `apps[]` entry of `status` reports one app from its bus:
 
 | Field                                      | Content                                                                                                                                                                              |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `appId`, `config`, `repo`, `state`         | The app ID, the absolute `delivery-kit.json` path, the checkout from `role list` and the app's bus directory.                                                                        |
+| `appId`, `config`, `repo`, `state`         | The app ID, the absolute `delivery-kit.json` path, the checkout from `crew list` and the app's bus directory.                                                                        |
 | `problems`, `warnings`                     | Configuration [problems](#problems), and warnings.                                                                                                                                   |
 | `loadLimit`, `loadLimitSource`             | The effective [`loadLimit`](configuration.md#app-delivery-kitjson) of `delivery-kit.json` on this machine, and `configured` or `default`; null when the configuration does not load. |
 | `status`, `runnerLockHeld`, `loopLockHeld` | `running` or `not running`, and whether the app runner holds each bus lock.                                                                                                          |
@@ -296,6 +296,6 @@ and missing deployment receipts are allowed.
 
 ## Coordination Kit commands
 
-Messaging, inboxes, the role registry, harnesses, the work protocol and agent sessions are
+Messaging, inboxes, the crew registry, harnesses, the work protocol and agent sessions are
 [Coordination Kit](https://github.com/andornaut/coordination-kit) commands. Delivery Kit has no
 such command; the names are usage errors (exit 2).
