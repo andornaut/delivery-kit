@@ -155,7 +155,9 @@ suite("messages", () => {
         "--body-file",
         option(call.args, "--body-file"),
       ]);
-      expect(JSON.parse(call.body!)).toEqual(failure);
+      expect(call.body).toBe(
+        `${ws.app}: the gate failed; nothing was pushed.\n${String(failure.detail)}\n`,
+      );
     }
     expect(runner.output().stdout).toContain(
       `bus: Coordination Kit 28.0.0 messaging on; failures go to ${recipients.join(", ")}`,
@@ -173,7 +175,7 @@ suite("messages", () => {
     const stored = key(eventId(ws, "ci_failure", "a".repeat(40)), ws.app);
     const unsent = key(eventId(ws, "deploy_success", "a".repeat(40)), ws.app);
     ws.write(`outbox/${stored}.json`, '{"type":"ci_failure"}\n');
-    ws.write(`outbox/${unsent}.json`, '{"type":"deploy_success"}\n');
+    ws.write(`outbox/${unsent}.fyi`, "delivered\n");
     writeJson(join(ws.fakeDir, "coordination-kit-store.json"), {
       [stored]: { from: "delivery-kit", to: ws.app },
     });
@@ -197,7 +199,9 @@ suite("messages", () => {
       sends(ws)
         .filter((call) => option(call.args, "--key") === unsent)
         .at(-1)?.body,
-    ).toBe('{"type":"deploy_success"}\n');
+    ).toBe("delivered\n");
+    const quiet = sends(ws).filter((call) => call.args.includes("--fyi"));
+    expect(new Set(quiet.map((call) => option(call.args, "--key")))).toEqual(new Set([unsent]));
   });
 
   contract(
@@ -217,7 +221,7 @@ suite("messages", () => {
       const pending = [ws.app, "games-workspace"].map((to) =>
         key(eventId(ws, "ci_failure", "a".repeat(40)), to),
       );
-      for (const name of pending) ws.write(`outbox/${name}.json`, '{"type":"ci_failure"}\n');
+      for (const name of pending) ws.write(`outbox/${name}.txt`, "CI failed\n");
       const pids = (): number[] => ws.coordinationKitCalls().map((call) => call.pid);
       try {
         const started = await cli(ws, ["runner", "start"]);

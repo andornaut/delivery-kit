@@ -1,11 +1,12 @@
-// The message outbox: one file per pending Coordination Kit message, `bus/outbox/<key>.json`,
-// holding the message body. The runner writes a file durably before it sends, and removes it once
-// Coordination Kit has stored the message, so a send interrupted at any point is retried with the
-// same key. Coordination Kit stores each key once, so a retry never duplicates a message.
-// A message Coordination Kit refuses for good moves to `bus/outbox/parked/<key>.json` unchanged,
-// beside a `<key>.cause` JSON record of the refusal, and is never sent again automatically.
+// The message outbox: one file per pending Coordination Kit message, holding the message body:
+// `bus/outbox/<key>.txt`, or `<key>.fyi` for one sent with `--fyi`, which wakes nobody. The runner
+// writes a file durably before it sends, and removes it once Coordination Kit has stored the
+// message, so a send interrupted at any point is retried with the same key. Coordination Kit stores
+// each key once, so a retry never duplicates a message. A message Coordination Kit refuses for good
+// moves to `bus/outbox/parked/` unchanged, beside a `<key>.cause` JSON record of the refusal, and is
+// never sent again automatically.
 import { readdirSync, renameSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { fsyncDirectory, removeDurable, writeDurable, writeJsonDurable } from "../lib/durable.ts";
 import { ensureDir } from "../lib/files.ts";
@@ -13,7 +14,14 @@ import { errnoCode } from "../lib/values.ts";
 import { messageAddress } from "./events.ts";
 import type { BusPaths } from "./paths.ts";
 
-const SUFFIX = ".json";
+const FYI_SUFFIX = ".fyi";
+const WAKE_SUFFIX = ".txt";
+/**
+ * CLEANUP (added 2026-12-22): a message of Delivery Kit 28.0.0, sent with a wake. Remove once every
+ * root runs 28.1.0 or later and no `outbox/` or `outbox/parked/` holds a `.json` file.
+ */
+const LEGACY_SUFFIX = ".json";
+const SUFFIXES = [WAKE_SUFFIX, FYI_SUFFIX, LEGACY_SUFFIX];
 /** The refusal record beside a parked body; no message key file name ends in it. */
 const CAUSE_SUFFIX = ".cause";
 
@@ -21,17 +29,14 @@ const CAUSE_SUFFIX = ".cause";
 export interface PendingMessage {
   readonly key: string;
   readonly to: string;
+  /** Whether it is information only, which wakes nobody. */
+  readonly fyi: boolean;
   /** The body file to pass to Coordination Kit. */
   readonly file: string;
 }
 
-export function outboxFile(paths: BusPaths, key: string): string {
-  return join(paths.outboxDir, `${key}${SUFFIX}`);
-}
-
-/** The parked body of a refused message. */
-export function parkedFile(paths: BusPaths, key: string): string {
-  return join(paths.outboxParkedDir, `${key}${SUFFIX}`);
+export function outboxFile(paths: BusPaths, key: string, fyi = false): string {
+  return join(paths.outboxDir, `${key}${fyi ? FYI_SUFFIX : WAKE_SUFFIX}`);
 }
 
 /** The refusal record of a parked message. */
@@ -53,10 +58,11 @@ function exists(file: string): boolean {
 
 /** The message key an outbox file name holds, or undefined for any other name. */
 function keyOf(name: string): string | undefined {
-  if (!name.endsWith(SUFFIX)) {
+  const suffix = SUFFIXES.find((candidate) => name.endsWith(candidate));
+  if (suffix === undefined) {
     return undefined;
   }
-  const key = name.slice(0, -SUFFIX.length);
+  const key = name.slice(0, -suffix.length);
   return messageAddress(key) === undefined ? undefined : key;
 }
 
@@ -64,16 +70,20 @@ function keyOf(name: string): string | undefined {
  * Durably record a pending message; false when one with this key is already pending, which keeps
  * the body of the first attempt, or parked, which is never sent again automatically.
  */
-export function enqueueMessage(paths: BusPaths, key: string, body: string): boolean {
+export function enqueueMessage(paths: BusPaths, key: string, body: string, fyi = false): boolean {
   if (messageAddress(key) === undefined) {
     throw new Error(`not a message key: ${key}`);
   }
-  const file = outboxFile(paths, key);
-  if (exists(file) || exists(parkedFile(paths, key))) {
+  const names = SUFFIXES.map((suffix) => `${key}${suffix}`);
+  if (
+    [paths.outboxDir, paths.outboxParkedDir].some((directory) =>
+      names.some((name) => exists(join(directory, name))),
+    )
+  ) {
     return false;
   }
   ensureDir(paths.outboxDir);
-  writeDurable(file, body);
+  writeDurable(outboxFile(paths, key, fyi), body);
   return true;
 }
 
@@ -97,7 +107,8 @@ export function pendingMessages(paths: BusPaths): PendingMessage[] {
     const file = join(paths.outboxDir, name);
     try {
       const written = statSync(file, { bigint: true }).mtimeNs;
-      pending.push({ message: { file, key, to: messageAddress(key) as string }, written });
+      const to = messageAddress(key) as string;
+      pending.push({ message: { file, fyi: name.endsWith(FYI_SUFFIX), key, to }, written });
     } catch (error) {
       if (errnoCode(error) !== "ENOENT") {
         throw error;
@@ -115,8 +126,8 @@ export function pendingMessages(paths: BusPaths): PendingMessage[] {
 }
 
 /** Remove a message Coordination Kit has stored. */
-export function removeMessage(paths: BusPaths, key: string): void {
-  removeDurable(outboxFile(paths, key));
+export function removeMessage(message: PendingMessage): void {
+  removeDurable(message.file);
 }
 
 /** The pending message count for `status`; null when the outbox cannot be read. */
@@ -145,11 +156,8 @@ export interface ParkCause {
  * `outbox/` into `outbox/parked/`. A crash before the rename leaves the message pending, so the
  * next send parks it again. Moving the body back into `outbox/` retries it.
  */
-export function parkMessage(paths: BusPaths, key: string, cause: ParkCause): void {
-  const to = messageAddress(key);
-  if (to === undefined) {
-    throw new Error(`not a message key: ${key}`);
-  }
+export function parkMessage(paths: BusPaths, message: PendingMessage, cause: ParkCause): void {
+  const { file, key, to } = message;
   ensureDir(paths.outboxParkedDir);
   writeJsonDurable(parkedCauseFile(paths, key), {
     error: cause.error,
@@ -160,7 +168,7 @@ export function parkMessage(paths: BusPaths, key: string, cause: ParkCause): voi
     stderr: cause.stderr,
     to,
   });
-  renameSync(outboxFile(paths, key), parkedFile(paths, key));
+  renameSync(file, join(paths.outboxParkedDir, basename(file)));
   fsyncDirectory(paths.outboxParkedDir);
   fsyncDirectory(paths.outboxDir);
 }

@@ -9,11 +9,13 @@ import { CI_EVENTS } from "../runner/post-push/ci.ts";
 import {
   EVENT_TYPES,
   eventId,
+  type EventType,
   formatLine,
   LINE_LIMIT,
   makeEvent,
   messageAddress,
   messageKey,
+  messageText,
   type RunnerEvent,
   startedDetail,
   TRUNCATED,
@@ -75,7 +77,7 @@ describe("the event type table", () => {
     expect(EVENT_TYPES.ci_superseded).toMatchObject({ kind: "ci", status: "skipped" });
   });
 
-  it("sends every failure to all, only final results to the app and logs the rest", () => {
+  it("sends failures that need action to all, other results to the app and logs the rest", () => {
     const failed = new Set<string | null>(["blocked", "failed", "timeout"]);
     const audiences = Object.entries(EVENT_TYPES).map(([type, { status, to }]) => ({
       status,
@@ -83,9 +85,11 @@ describe("the event type table", () => {
       type,
     }));
     for (const { status, to, type } of audiences) {
-      expect(to === "all", type).toBe(failed.has(status));
+      // A load skip clears by itself.
+      expect(to === "all", type).toBe(failed.has(status) && type !== "blocked-load");
     }
     expect(audiences.filter(({ to }) => to === "app").map(({ type }) => type)).toEqual([
+      "blocked-load",
       "ci_superseded",
       "deploy_skipped",
       "deploy_success",
@@ -167,6 +171,49 @@ describe("message bodies", () => {
       "k".repeat(LINE_LIMIT),
     );
     expect(() => formatLine(event)).toThrow(/exceeds 4096 bytes/u);
+  });
+});
+
+describe("message text", () => {
+  const event = (type: EventType, key: string, detail: string, work?: string[]) =>
+    makeEvent({ appId: APP, at: "x", detail, work: work ?? null }, type, key);
+
+  it("states a result, the work it completes and that it needs no action", () => {
+    const done = event("deploy_success", SHA, "Run 1 succeeded.", ["at-0001", "at-0002"]);
+    expect(messageText("deploy_success", done)).toBe(
+      [
+        `${APP}: delivered ${SHA.slice(0, 12)}: CI passed, deployed.`,
+        "Run 1 succeeded.",
+        "Work done: at-0001, at-0002.",
+        "No action needed.",
+        "",
+      ].join("\n"),
+    );
+    expect(messageText("deploy_skipped", event("deploy_skipped", SHA, "d", []))).not.toContain(
+      "Work done",
+    );
+  });
+
+  it("states a failure and its detail, and never that it needs no action", () => {
+    const failed = event("blocked-full-gate", "attempt", "Step 1 failed; a fix is required.");
+    expect(messageText("blocked-full-gate", failed)).toBe(
+      `${APP}: the gate failed; nothing was pushed.\nStep 1 failed; a fix is required.\n`,
+    );
+  });
+
+  it("has a text for exactly the events that are sent", () => {
+    for (const [type, { to }] of Object.entries(EVENT_TYPES) as [EventType, { to: string }][]) {
+      const text = messageText(type, event(type, SHA, "detail"));
+      expect(text === undefined, type).toBe(to === "log");
+      expect(text ?? "", type).not.toContain("COMMIT");
+      expect(text?.includes("No action needed.") ?? false, type).toBe(to === "app");
+    }
+  });
+
+  it("cuts a long detail and keeps the lines around it", () => {
+    const text = messageText("deploy_skipped", event("deploy_skipped", SHA, "é".repeat(4000)));
+    expect(Buffer.byteLength(text ?? "", "utf8")).toBeLessThan(LINE_LIMIT);
+    expect(text).toMatch(/ \[truncated\]\nNo action needed\.\n$/u);
   });
 });
 

@@ -9,18 +9,29 @@ write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`
 
 `delivery-kit status [APP...]` prints the root runner and each app's report without changing
 anything, as one JSON line. `delivery-kit --format text status [APP...]` prints a short summary
-instead: for each app its state, last pushed commit, CI, deployment and blockers. Check these JSON
-fields before an operation:
+instead: for each app its state, last pushed commit, CI, deployment, next delivery and blockers.
+Check these JSON fields before an operation:
 
 | Field                                                     | Shows                                                                                                         |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `runner.identityStatus`, `runnerLockHeld`, `loopLockHeld` | Whether exactly one current root runner holds the root locks                                                  |
 | `apps[].control`                                          | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))  |
 | `apps[].delivery`                                         | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status)) |
+| `apps[].nextDelivery`                                     | The next scheduled delivery, or null when none is due                                                         |
 | `apps[].idle`, `idleBlockers`                             | Whether `runner stop` can proceed, and what holds it ([App status](../reference/commands.md#app-status))      |
 | `apps[].problems`                                         | Configuration [problems](../reference/commands.md#problems)                                                   |
 | `apps[].configStatus`                                     | Whether the loaded `delivery-kit.json` still matches the file                                                 |
 | `apps[].outboxPending`, `outboxParked`                    | Delivery messages waiting to be sent, and messages Coordination Kit refused                                   |
+
+## See whether a commit has shipped
+
+```sh
+delivery-kit --format text delivery show APP --commit REV
+```
+
+Prints whether the commit is unmerged, merged, pushed or deployed, with the CI and deployment of the
+push that shipped it ([Command semantics](../reference/commands.md#command-semantics)). Any crew can
+run it.
 
 ## Work in the checkout during a delivery
 
@@ -113,7 +124,7 @@ unregistered recipient, and never retries it
 ([Delivery messages](../reference/runner.md#delivery-messages)).
 After fixing the cause, in the app's bus (`<root>/.delivery-kit/apps/APP/bus/`):
 
-1. Move `outbox/parked/KEY.json` back to `outbox/KEY.json`.
+1. Move `outbox/parked/KEY.txt` or `KEY.fyi` back to `outbox/`.
 2. Remove `outbox/parked/KEY.cause`.
 
 The runner sends it at its next start or when the send loop next wakes.

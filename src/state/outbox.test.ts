@@ -9,9 +9,9 @@ import {
   outboxFile,
   parkedCauseFile,
   parkedCount,
-  parkedFile,
   parkMessage,
   pendingCount,
+  type PendingMessage,
   pendingMessages,
   removeMessage,
 } from "./outbox.ts";
@@ -27,9 +27,9 @@ describe("the message outbox", () => {
     expect(enqueueMessage(paths, key, "first\n")).toBe(true);
     expect(enqueueMessage(paths, key, "second\n")).toBe(false);
     expect(readFileSync(outboxFile(paths, key), "utf8")).toBe("first\n");
-    expect(readdirSync(paths.outboxDir)).toEqual([`${key}.json`]);
+    expect(readdirSync(paths.outboxDir)).toEqual([`${key}.txt`]);
     expect(pendingMessages(paths)).toEqual([
-      { file: outboxFile(paths, key), key, to: "games-workspace/game-coordinator" },
+      { file: outboxFile(paths, key), fyi: false, key, to: "games-workspace/game-coordinator" },
     ]);
     expect(() => enqueueMessage(paths, "not-a-key", "x")).toThrow(/not a message key/u);
   });
@@ -41,11 +41,12 @@ describe("the message outbox", () => {
     enqueueMessage(paths, newer, "{}\n");
     enqueueMessage(paths, older, "{}\n");
     utimesSync(outboxFile(paths, older), 1, 1);
-    writeFileSync(`${paths.outboxDir}/.${newer}.json.1.tmp`, "");
+    writeFileSync(`${paths.outboxDir}/.${newer}.txt.1.tmp`, "");
     writeFileSync(`${paths.outboxDir}/notes.txt`, "");
     expect(pendingMessages(paths).map((message) => message.key)).toEqual([older, newer]);
-    removeMessage(paths, older);
-    removeMessage(paths, older);
+    const [first] = pendingMessages(paths) as [PendingMessage];
+    removeMessage(first);
+    removeMessage(first);
     expect(pendingCount(paths)).toBe(1);
   });
 
@@ -59,9 +60,18 @@ describe("the message outbox", () => {
     enqueueMessage(paths, usage, "{}\n");
     enqueueMessage(paths, kept, "{}\n");
     const at = "2026-12-17T00:00:00Z";
-    parkMessage(paths, refused, { at, error: "recipient-unregistered", exit: 3, stderr: null });
-    parkMessage(paths, usage, { at, error: null, exit: 2, stderr: "usage: bad --to" });
-    expect(readFileSync(parkedFile(paths, refused), "utf8")).toBe('{"type":"push"}\n');
+    const pending = (key: string) =>
+      pendingMessages(paths).find((message) => message.key === key) as PendingMessage;
+    parkMessage(paths, pending(refused), {
+      at,
+      error: "recipient-unregistered",
+      exit: 3,
+      stderr: null,
+    });
+    parkMessage(paths, pending(usage), { at, error: null, exit: 2, stderr: "usage: bad --to" });
+    expect(readFileSync(`${paths.outboxParkedDir}/${refused}.txt`, "utf8")).toBe(
+      '{"type":"push"}\n',
+    );
     expect(JSON.parse(readFileSync(parkedCauseFile(paths, refused), "utf8"))).toEqual({
       error: "recipient-unregistered",
       exit: 3,
@@ -76,12 +86,34 @@ describe("the message outbox", () => {
       exit: 2,
       stderr: "usage: bad --to",
     });
-    expect(readdirSync(paths.outboxDir).sort()).toEqual([`${kept}.json`, "parked"]);
+    expect(readdirSync(paths.outboxDir).sort()).toEqual([`${kept}.txt`, "parked"]);
     expect(pendingMessages(paths).map((message) => message.key)).toEqual([kept]);
     expect([pendingCount(paths), parkedCount(paths)]).toEqual([1, 2]);
     expect(enqueueMessage(paths, refused, "second\n")).toBe(false);
     expect(pendingCount(paths)).toBe(1);
-    const cause = { at, error: null, exit: 2, stderr: null };
-    expect(() => parkMessage(paths, kept.slice(1), cause)).toThrow(/not a message key/u);
+  });
+
+  it("marks an information-only message by its file name and queues its key once", () => {
+    const paths = busPaths(makeApp().app.busDir);
+    const key = messageKey(ID, "app");
+    expect(enqueueMessage(paths, key, "quiet\n", true)).toBe(true);
+    expect(enqueueMessage(paths, key, "loud\n")).toBe(false);
+    const file = `${paths.outboxDir}/${key}.fyi`;
+    expect(pendingMessages(paths)).toEqual([{ file, fyi: true, key, to: "app" }]);
+    const [message] = pendingMessages(paths) as [PendingMessage];
+    parkMessage(paths, message, { at: "x", error: null, exit: 2, stderr: null });
+    expect([pendingCount(paths), parkedCount(paths)]).toEqual([0, 1]);
+    expect(readFileSync(`${paths.outboxParkedDir}/${key}.fyi`, "utf8")).toBe("quiet\n");
+    expect(enqueueMessage(paths, key, "loud\n")).toBe(false);
+  });
+
+  it("still sends a message that Delivery Kit 28.0.0 left pending", () => {
+    const paths = busPaths(makeApp().app.busDir);
+    const key = messageKey(ID, "app");
+    enqueueMessage(paths, messageKey(ID, "other"), "x\n");
+    const file = `${paths.outboxDir}/${key}.json`;
+    writeFileSync(file, "{}\n");
+    expect(pendingMessages(paths)).toContainEqual({ file, fyi: false, key, to: "app" });
+    expect(enqueueMessage(paths, key, "again\n")).toBe(false);
   });
 });

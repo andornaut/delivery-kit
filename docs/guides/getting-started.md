@@ -96,7 +96,8 @@ that app's checkout. Scheduled apps must have distinct scheduled minutes. Omit `
 one-off-only delivery, or set `enabled: false` to initialize delivery paused. Delivery Kit writes nothing into the app checkout
 except gate and Git metadata.
 
-Each app runner sends each delivery's final result and every failure to its app's default crew.
+Each app runner sends each delivery's final result and every failure to its app's default crew;
+only a failure that needs action wakes it.
 Add other recipients of failures, such as the workspace coordinator, with `--notify` on
 `runner start` ([Message recipients](../reference/commands.md#message-recipients)):
 

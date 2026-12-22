@@ -1,12 +1,12 @@
 // The delivery event schema 1: the table that maps every event type the runner emits to its family,
-// status and audience, the event ID, and the JSON body each Coordination Kit message carries. Every schema
-// detail lives here so a contract change touches one module.
+// status and audience, the event ID, the JSON line the runner logs and the text each Coordination Kit
+// message carries. Every schema detail lives here so a contract change touches one module.
 import { createHash } from "node:crypto";
 
 import { MESSAGE_ADDRESS, SHA_PATTERN } from "../lib/values.ts";
 
 const EVENT_SCHEMA = 1;
-/** Each body, its newline included, is fewer than this many bytes. */
+/** Each log line and message body, its newline included, is fewer than this many bytes. */
 export const LINE_LIMIT = 4096;
 export const TRUNCATED = " [truncated]";
 
@@ -14,8 +14,9 @@ type EventKind = "attempt" | "ci" | "deploy" | "gate" | "push" | "runner";
 type EventStatus = "blocked" | "failed" | "ok" | "skipped" | "timeout";
 
 /**
- * Who gets an event as a message, besides its runner log line: nobody (`log`), the app for the
- * final result of a delivery (`app`), or the app and every `--notify` address for a failure (`all`).
+ * Who gets an event as a message, besides its runner log line: nobody (`log`); the app, without a
+ * wake, for a result that needs no action (`app`); or the app and every `--notify` address, with a
+ * wake, for a failure that does (`all`).
  */
 export type Audience = "all" | "app" | "log";
 
@@ -41,7 +42,7 @@ export const EVENT_TYPES = {
   "blocked-fetch": { kind: "attempt", status: "blocked", to: "all" },
   "blocked-full-gate": { kind: "gate", status: "failed", to: "all" },
   "blocked-gate": { kind: "gate", status: "blocked", to: "all" },
-  "blocked-load": { kind: "attempt", status: "blocked", to: "all" },
+  "blocked-load": { kind: "attempt", status: "blocked", to: "app" },
   "blocked-main": { kind: "attempt", status: "blocked", to: "all" },
   "blocked-push": { kind: "push", status: "blocked", to: "all" },
   ci_auth_failed: { kind: "ci", status: "blocked", to: "all" },
@@ -61,6 +62,34 @@ export const EVENT_TYPES = {
 } as const satisfies Record<`blocked-${BlockedStage}` | (string & {}), EventFamily>;
 
 export type EventType = keyof typeof EVENT_TYPES;
+
+/** The event types sent as messages. */
+type SentType = {
+  [Type in EventType]: (typeof EVENT_TYPES)[Type]["to"] extends "log" ? never : Type;
+}[EventType];
+
+/** The first line of each message, after the app ID; COMMIT stands for the short commit SHA. */
+const HEADLINES: Readonly<Record<SentType, string>> = {
+  "blocked-departure": "the delivery stopped on an unexpected error.",
+  "blocked-fetch": "the delivery stopped: the remote branch could not be read.",
+  "blocked-full-gate": "the gate failed; nothing was pushed.",
+  "blocked-gate": "the gate could not run or finish; nothing was pushed.",
+  "blocked-load": "the delivery was skipped because the machine is busy.",
+  "blocked-main": "the delivery stopped: the local branch could not be read.",
+  "blocked-push": "the push did not succeed.",
+  ci_auth_failed: "the CI result of COMMIT is unknown: GitHub refused authentication.",
+  ci_failure: "CI failed for COMMIT.",
+  ci_superseded: "COMMIT was pushed; a later push replaced its CI, and that delivery decides.",
+  ci_timeout: "the CI result of COMMIT is unknown: the watch timed out.",
+  deploy_failure: "the deployment of COMMIT failed.",
+  deploy_skipped: "delivered COMMIT: CI passed, no deployment.",
+  deploy_success: "delivered COMMIT: CI passed, deployed.",
+  deploy_superseded: "delivered COMMIT: CI passed; a later push replaces its deployment.",
+};
+
+function isSent(type: EventType): type is SentType {
+  return Object.hasOwn(HEADLINES, type);
+}
 
 /** Whether an event completes its commit; the runner emits both only after CI passes. */
 export function completesCommit(type: string): boolean {
@@ -141,18 +170,17 @@ export function cleanDetail(text: string): string {
 }
 
 /**
- * The event as one newline-terminated JSON line under LINE_LIMIT bytes: a message body. A detail that does not fit is
- * cut at a character boundary and marked with TRUNCATED; the other fields are never cut.
+ * What `render` makes of the event's detail, under LINE_LIMIT bytes. A detail that does not fit is
+ * cut at a character boundary and marked with TRUNCATED; the rest is never cut.
  */
-export function formatLine(event: RunnerEvent): string {
-  const line = `${JSON.stringify(event)}\n`;
-  if (Buffer.byteLength(line, "utf8") < LINE_LIMIT) {
-    return line;
+function fitted(event: RunnerEvent, render: (detail: string) => string): string {
+  const whole = render(event.detail);
+  if (Buffer.byteLength(whole, "utf8") < LINE_LIMIT) {
+    return whole;
   }
   const characters = Array.from(event.detail);
   const fits = (count: number): string | undefined => {
-    const detail = `${characters.slice(0, count).join("")}${TRUNCATED}`;
-    const candidate = `${JSON.stringify({ ...event, detail })}\n`;
+    const candidate = render(`${characters.slice(0, count).join("")}${TRUNCATED}`);
     return Buffer.byteLength(candidate, "utf8") < LINE_LIMIT ? candidate : undefined;
   };
   if (fits(0) === undefined) {
@@ -169,6 +197,31 @@ export function formatLine(event: RunnerEvent): string {
     }
   }
   return fits(low) as string;
+}
+
+/** The event as one newline-terminated JSON line: its runner log record. */
+export function formatLine(event: RunnerEvent): string {
+  return fitted(event, (detail) => `${JSON.stringify({ ...event, detail })}\n`);
+}
+
+/**
+ * The event as the text of a message: what happened, the detail with any remedy, the work it
+ * completes, and whether it needs no action. Undefined for an event that is only logged.
+ */
+export function messageText(type: EventType, event: RunnerEvent): string | undefined {
+  if (!isSent(type)) {
+    return undefined;
+  }
+  const headline = HEADLINES[type].replace("COMMIT", event.sha?.slice(0, 12) ?? "the commit");
+  const after = [
+    ...(event.work === null || event.work.length === 0
+      ? []
+      : [`Work done: ${event.work.join(", ")}.`]),
+    ...(EVENT_TYPES[type].to === "app" ? ["No action needed."] : []),
+  ];
+  return fitted(event, (detail) =>
+    [`${event.appId}: ${headline}`, detail, ...after, ""].join("\n"),
+  );
 }
 
 /** The `runner.started` detail, a JSON string. */

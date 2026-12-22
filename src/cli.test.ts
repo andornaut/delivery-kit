@@ -220,6 +220,7 @@ describe("app resolution", () => {
     const { root } = makeFixture();
     for (const command of [
       "delivery ship",
+      "delivery show",
       "delivery pause",
       "delivery resume",
       "delivery recheck",
@@ -382,7 +383,7 @@ describe("dispatcher", () => {
       [["runner"], "runner requires a verb: start, stop or run"],
       [["runner", "--notify", "a"], "runner requires a verb: start, stop or run"],
       [["runner", "status"], "unknown command: runner status"],
-      [["delivery"], "delivery requires a verb: ship, pause, resume or recheck"],
+      [["delivery"], "delivery requires a verb: ship, show, pause, resume or recheck"],
       [["delivery", APP], "unknown command: delivery archies-dog-walks"],
       // The renamed verbs are ordinary unknown verbs, with no hint toward their new names.
       [["delivery", "request", APP, "--key", "k"], "unknown command: delivery request"],
@@ -451,6 +452,7 @@ describe("dispatcher", () => {
     expect(delivery).toMatchObject({ code: EXIT_OK, err: "" });
     expect(delivery.out.split("\n").filter((line) => line.startsWith("  delivery "))).toEqual([
       "  delivery ship APP --key KEY",
+      "  delivery show APP --commit REV",
       "  delivery pause APP --reason TEXT",
       "  delivery resume APP [--reason TEXT]",
       "  delivery recheck APP",
@@ -536,6 +538,7 @@ describe("dispatcher", () => {
       "status [APP...]",
       "check [APP...]",
       "delivery ship APP --key KEY",
+      "delivery show APP --commit REV",
       "delivery pause APP --reason TEXT",
       "delivery resume APP [--reason TEXT]",
       "delivery recheck APP",

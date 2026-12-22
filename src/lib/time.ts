@@ -103,7 +103,7 @@ function minutesToNext(cron: Cron, minute: number): number {
 }
 
 /** The first scheduled slot after `after`, or undefined within the search span. */
-function nextSlot(timezone: string, cron: Cron, after: number): number | undefined {
+export function nextSlot(timezone: string, cron: Cron, after: number): number | undefined {
   const end = after + SEARCH_SECONDS;
   let at = after - (((after % 60) + 60) % 60) + 60;
   while (at <= end) {

@@ -13,7 +13,12 @@ import {
 } from "../state/control.ts";
 import { eventId, messageKey } from "../state/events.ts";
 import { recordIdentity } from "../state/identity.ts";
-import { enqueueMessage, parkMessage } from "../state/outbox.ts";
+import {
+  enqueueMessage,
+  parkMessage,
+  type PendingMessage,
+  pendingMessages,
+} from "../state/outbox.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
 import { receiptStem } from "../state/request-receipts.ts";
 import { makeApp } from "../testing/app.ts";
@@ -267,7 +272,8 @@ describe("status report", () => {
     enqueueMessage(bus, messageKey(id, "fixture"), "{}\n");
     enqueueMessage(bus, messageKey(id, "games-workspace"), "{}\n");
     enqueueMessage(bus, messageKey(id, "missing"), "{}\n");
-    parkMessage(bus, messageKey(id, "missing"), {
+    const missing = pendingMessages(bus).find(({ to }) => to === "missing") as PendingMessage;
+    parkMessage(bus, missing, {
       at: "2026-12-17T00:00:00Z",
       error: "recipient-unregistered",
       exit: 3,

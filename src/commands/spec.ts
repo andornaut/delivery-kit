@@ -6,8 +6,8 @@ import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
 const NOTIFY = { notify: { multiple: true, type: "string" } } as const;
 const NOTIFY_DETAILS =
-  "Each event goes to its app's default crew. Each --notify ADDRESS (APP or APP/CREW) adds a\n" +
-  "recipient.";
+  "Results and failures go to each app's default crew. Each --notify ADDRESS (APP or APP/CREW)\n" +
+  "also gets every app's failures.";
 
 /**
  * Whether a command takes APP positionals: exactly one, any number (none selects every app), or
@@ -101,6 +101,21 @@ export const SPECS = {
     options: { key: { type: "string" } },
     required: ["key"],
     summary: "record a user-authorized one-off delivery of the delivered branch's local HEAD",
+  },
+  "delivery show": {
+    app: "required",
+    arguments: "APP --commit REV",
+    checks: {
+      commit: (value) =>
+        /^[^-\s]\S*$/u.test(value) ? undefined : "must be a commit SHA, branch or tag",
+    },
+    details:
+      "The state is unmerged, merged (on the local delivered branch), pushed or deployed. Reads the\n" +
+      "checkout and the runner's records only; makes no network call. A commit that was cherry-picked\n" +
+      "or rebased has a new SHA: give the one on the delivered branch.",
+    options: { commit: { type: "string" } },
+    required: ["commit"],
+    summary: "print whether a commit is merged, pushed, passed CI and deployed",
   },
   "runner run": {
     app: "none",

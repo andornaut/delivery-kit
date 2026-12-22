@@ -19,15 +19,27 @@ const CI_STATES: ReadonlySet<string> = new Set([
   "unauthenticated",
 ]);
 
-function sha(value: string | undefined): string | null {
+/** The recorded CI state of one push, or null without a valid record. */
+export function ciState(paths: BusPaths, pushed: string): string | null {
+  const recorded = readTrimmed(ciStatusFile(paths, pushed));
+  return recorded !== undefined && CI_STATES.has(recorded) ? recorded : null;
+}
+
+/** A recorded SHA, or null when it is absent or invalid. */
+export function recordedSha(file: string): string | null {
+  const value = readTrimmed(file);
   return value !== undefined && SHA_PATTERN.test(value) ? value : null;
 }
 
-function deploymentState(paths: BusPaths, pushed: string, lastDeployed: string | null) {
+/** The recorded deployment outcome of one push. */
+export function deploymentState(paths: BusPaths, pushed: string, lastDeployed: string | null) {
   if (lastDeployed === pushed) {
     return "success";
   }
-  if (readTrimmed(paths.lastDeploySkippedSha) === pushed) {
+  if (
+    readTrimmed(paths.lastDeploySkippedSha) === pushed ||
+    existsSync(outcomeFile(paths, pushed, "skipped"))
+  ) {
     return "skipped";
   }
   // Promotion renames the prepared receipt to pending.
@@ -44,14 +56,13 @@ function deploymentState(paths: BusPaths, pushed: string, lastDeployed: string |
 
 /** CI and deployment describe the exact last push. Prior successful deployment is separate. */
 export function deliverySummary(paths: BusPaths) {
-  const pushSha = sha(readTrimmed(paths.lastPushSha));
-  const lastDeployedSha = sha(readTrimmed(paths.lastDeploySha));
+  const pushSha = recordedSha(paths.lastPushSha);
+  const lastDeployedSha = recordedSha(paths.lastDeploySha);
   if (pushSha === null) {
     return { ci: null, deployment: null, lastDeployedSha, pushSha: null };
   }
-  const recordedCi = readTrimmed(ciStatusFile(paths, pushSha));
   return {
-    ci: recordedCi !== undefined && CI_STATES.has(recordedCi) ? recordedCi : null,
+    ci: ciState(paths, pushSha),
     deployment: deploymentState(paths, pushSha, lastDeployedSha),
     lastDeployedSha,
     pushSha,

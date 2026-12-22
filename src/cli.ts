@@ -1,6 +1,6 @@
 // delivery-kit command dispatcher. `status` and `check` are top-level verbs that take APP
 // positionals, Coordination Kit app IDs; the per-app delivery actions are
-// `delivery ship|pause|resume|recheck APP`, and the runner commands are `runner start|stop|run`
+// `delivery ship|show|pause|resume|recheck APP`, and the runner commands are `runner start|stop|run`
 // and act on the root's one runner. The global
 // options --root, --format, -h and --help go anywhere before --. The Coordination Kit root is
 // --root, else a nonempty COORDINATION_KIT_ROOT, else the working directory, as the
@@ -10,6 +10,7 @@ import { recheck } from "./commands/ci.ts";
 import { pause, resume } from "./commands/control.ts";
 import { ship } from "./commands/deliver.ts";
 import { run } from "./commands/run.ts";
+import { show } from "./commands/show.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { start, stop } from "./commands/supervise.ts";
@@ -22,6 +23,7 @@ import { errorMessage } from "./lib/values.ts";
 const APP_COMMANDS = ["status", "check"] as const;
 const DELIVERY_COMMANDS = [
   "delivery ship",
+  "delivery show",
   "delivery pause",
   "delivery resume",
   "delivery recheck",
@@ -29,7 +31,7 @@ const DELIVERY_COMMANDS = [
 const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run"] as const;
 /** The nouns whose commands are the noun and a verb: the commands and their verbs as text. */
 const NOUNS: Readonly<Record<string, { commands: readonly Command[]; verbs: string }>> = {
-  delivery: { commands: DELIVERY_COMMANDS, verbs: "ship, pause, resume or recheck" },
+  delivery: { commands: DELIVERY_COMMANDS, verbs: "ship, show, pause, resume or recheck" },
   runner: { commands: RUNNER_COMMANDS, verbs: "start, stop or run" },
 };
 
@@ -77,6 +79,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "delivery recheck": recheck,
   "delivery resume": resume,
   "delivery ship": ship,
+  "delivery show": show,
   "runner run": run,
   "runner start": start,
   "runner stop": stop,

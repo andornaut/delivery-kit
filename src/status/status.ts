@@ -45,8 +45,11 @@ function configStatus(identity: Record<string, unknown>): "changed" | "loaded" |
 
 interface StatusReport {
   readonly deploymentReceiptBlockers: readonly Problem[];
+  readonly configStatus: "changed" | "loaded" | "unknown" | null;
+  readonly control: ControlReport;
   readonly idle: boolean;
   readonly idleBlockers: string[];
+  readonly status: "not running" | "running";
   readonly [key: string]: unknown;
 }
 

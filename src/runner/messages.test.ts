@@ -19,7 +19,6 @@ import {
   outboxFile,
   parkedCauseFile,
   parkedCount,
-  parkedFile,
   pendingCount,
   type PendingMessage,
   pendingMessages,
@@ -93,7 +92,7 @@ describe("cliSend", () => {
   ): PendingMessage => {
     const file = join(root, "body.json");
     writeFileSync(file, '{"type":"push"}\n');
-    return { file, key, to };
+    return { file, fyi: false, key, to };
   };
   const sendArgs = (root: string, to: string, key: string, ...flags: string[]): string[] => [
     "--root",
@@ -134,6 +133,17 @@ describe("cliSend", () => {
       sendArgs(root, "demo", "k1", "--default-crew"),
       sendArgs(root, "games-workspace", "k2", "--default-crew"),
       sendArgs(root, "demo/art", "k3"),
+    ]);
+  });
+
+  it("sends an information-only message with --fyi", async () => {
+    const root = fakeRoot();
+    const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
+    const quiet = { ...message(root, "k1", "demo"), fyi: true };
+    expect(await send(quiet, new AbortController().signal)).toBe("stored");
+    expect(calls(root)[0]?.args).toEqual([
+      ...sendArgs(root, "demo", "k1", "--default-crew"),
+      "--fyi",
     ]);
   });
 
@@ -303,7 +313,14 @@ describe("DeliveryMessages", () => {
     expect(pendingMessages(h.paths)).toEqual([]);
     expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(4);
     messages.emit("deploy_skipped", SHA, "skipped");
-    expect(pendingMessages(h.paths).map(({ to }) => to)).toEqual([APP]);
+    expect(pendingMessages(h.paths).map(({ fyi, to }) => [fyi, to])).toEqual([[true, APP]]);
+    messages.emit("ci_failure", SHA, "failed");
+    expect(
+      pendingMessages(h.paths)
+        .filter(({ fyi }) => !fyi)
+        .map(({ to }) => to)
+        .sort(),
+    ).toEqual([APP, "games-workspace"].sort());
   });
 
   it("retries a failed send with bounded backoff and treats a duplicate as stored", async () => {
@@ -355,7 +372,9 @@ describe("DeliveryMessages", () => {
     expect(h.sent.filter((message) => message.key === refused)).toHaveLength(1);
     expect(h.sent.filter((message) => message.key === usage)).toHaveLength(1);
     expect([pendingCount(h.paths), parkedCount(h.paths)]).toEqual([0, 2]);
-    expect(readFileSync(parkedFile(h.paths, refused), "utf8")).toBe('{"type":"ci_failure"}\n');
+    expect(readFileSync(`${h.paths.outboxParkedDir}/${refused}.txt`, "utf8")).toBe(
+      '{"type":"ci_failure"}\n',
+    );
     expect(JSON.parse(readFileSync(parkedCauseFile(h.paths, refused), "utf8"))).toEqual({
       error: "recipient-unregistered",
       exit: 3,
@@ -427,7 +446,7 @@ describe("DeliveryMessages", () => {
     stop.abort();
     await restarted.delivering;
     expect(h.sent.map((message) => message.key)).toEqual([key]);
-    expect(JSON.parse(body)).toMatchObject({ appId: APP, sha: SHA, type: "ci_failure" });
+    expect(body).toBe(`${APP}: CI failed for ${SHA.slice(0, 12)}.\npushed\n`);
   });
 
   it("stops at shutdown during a send and keeps the message pending", async () => {

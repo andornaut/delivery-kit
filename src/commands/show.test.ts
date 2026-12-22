@@ -1,0 +1,96 @@
+import { mkdirSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../lib/cli.ts";
+import { writeLines } from "../lib/files.ts";
+import { outcomeFile } from "../state/deployment-receipts.ts";
+import { busPaths, ciStatusFile } from "../state/paths.ts";
+import { APP, commitFile, gitSync } from "../testing/app.ts";
+import { runAt as run } from "../testing/cli.ts";
+import { fixtureApp, makeFixture } from "../testing/fixtures.ts";
+
+/** A fixture app with three commits on main, in order. */
+function fixture() {
+  const { repos, root } = makeFixture();
+  const repo = repos[APP];
+  const paths = busPaths(fixtureApp(root, repo).busDir);
+  mkdirSync(paths.ciDir, { recursive: true });
+  mkdirSync(paths.deployDir, { recursive: true });
+  const commits = ["1", "2", "3"].map((text) => commitFile(repo, "a.txt", text));
+  const show = async (commit: string): Promise<Record<string, unknown>> => {
+    const result = await run(root, "delivery", "show", APP, "--commit", commit);
+    expect(result, result.err).toMatchObject({ code: EXIT_OK, err: "" });
+    return JSON.parse(result.out) as Record<string, unknown>;
+  };
+  return { commits: commits as [string, string, string], paths, repo, root, show };
+}
+
+describe("delivery show", () => {
+  it("tells an unmerged commit from a merged and a pushed one without records", async () => {
+    const { commits, repo, show } = fixture();
+    const [first, second] = commits;
+    gitSync(repo, "checkout", "-qb", "feature");
+    const feature = commitFile(repo, "b.txt", "x");
+    const nothing = { ci: null, deployment: null, push: null, schema: 1 };
+    expect(await show("feature")).toEqual({
+      ...nothing,
+      appId: APP,
+      sha: feature,
+      state: "unmerged",
+    });
+    // A push made without Delivery Kit moves only the remote-tracking branch.
+    gitSync(repo, "update-ref", "refs/remotes/origin/main", first);
+    expect(await show(first)).toMatchObject({ ...nothing, state: "pushed" });
+    expect(await show(second.slice(0, 10))).toMatchObject({
+      ...nothing,
+      sha: second,
+      state: "merged",
+    });
+  });
+
+  it("reports the first push containing the commit whose CI passed, else the last", async () => {
+    const { commits, paths, show } = fixture();
+    const [first, second, third] = commits;
+    writeLines(paths.lastPushSha, third);
+    writeLines(ciStatusFile(paths, second), "failure");
+    writeLines(ciStatusFile(paths, third), "running");
+    expect(await show(first)).toMatchObject({ ci: "running", push: third, state: "pushed" });
+    writeLines(ciStatusFile(paths, third), "success");
+    expect(await show(first)).toMatchObject({ ci: "success", push: third });
+    writeLines(ciStatusFile(paths, second), "success");
+    writeLines(outcomeFile(paths, second, "skipped"), "");
+    expect(await show(first)).toMatchObject({
+      ci: "success",
+      deployment: "skipped",
+      push: second,
+      state: "pushed",
+    });
+  });
+
+  it("reports a commit as deployed once a deployed commit contains it", async () => {
+    const { commits, paths, show } = fixture();
+    const [first, second, third] = commits;
+    writeLines(paths.lastPushSha, third);
+    writeLines(paths.lastDeploySha, second);
+    writeLines(ciStatusFile(paths, second), "success");
+    writeLines(ciStatusFile(paths, third), "pending");
+    const deployed = { ci: "success", deployment: "success", push: second, state: "deployed" };
+    expect(await show(first)).toMatchObject(deployed);
+    expect(await show(third)).toMatchObject({ ci: "pending", deployment: null, state: "pushed" });
+  });
+
+  it("refuses a revision that names no commit or could be an option", async () => {
+    const { repo, root } = fixture();
+    expect(await run(root, "delivery", "show", APP, "--commit", "missing")).toEqual({
+      code: EXIT_INVALID,
+      err: `delivery-kit: missing names no commit in ${repo}\n`,
+      out: "",
+    });
+    for (const argv of [["--commit=-x"], ["--commit="], []]) {
+      // eslint-disable-next-line no-await-in-loop
+      const refused = await run(root, "delivery", "show", APP, ...argv);
+      expect(refused, argv.join()).toMatchObject({ code: EXIT_USAGE, out: "" });
+    }
+  });
+});

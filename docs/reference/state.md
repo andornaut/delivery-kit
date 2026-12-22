@@ -37,9 +37,9 @@ The app bus holds:
 - `push-intent.json`: the push a delivery is about to make (`schema` 1, `sha`, the delivery's
   event `key`, `gated` and `deploy`), written before the push and removed once its outcome is
   recorded ([Deliveries](runner.md#deliveries)).
-- `outbox/`: pending [Coordination Kit messages](runner.md#delivery-messages), one `<key>.json`
-  body each, and `outbox/parked/` with each refused message's unchanged `<key>.json` body and
-  `<key>.cause` record.
+- `outbox/`: pending [Coordination Kit messages](runner.md#delivery-messages), one body file each:
+  `<key>.txt` or, for one that wakes nobody, `<key>.fyi`. `outbox/parked/` holds each refused
+  message's unchanged body file and `<key>.cause` record.
 - `requests/`: [delivery request receipts](#delivery-request-receipts) and `requests.lock`.
 - `delivery-control.json` and `control.lock`
   ([delivery control](#desired-and-observed-delivery-control)).

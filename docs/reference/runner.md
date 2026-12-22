@@ -26,15 +26,16 @@ Initially paused apps still host the runner and observer; runtime control govern
 
 ## Delivery messages
 
-The runner logs every delivery event and sends two kinds as Coordination Kit messages: a
-delivery's final result goes to the app, and a failure goes to the app and every `--notify`
-address. The [event table](#message-body) names the recipients of each type. It sends through the
+The runner logs every delivery event and sends two kinds as Coordination Kit messages. A result
+that needs no action goes to the app with `--fyi`, which wakes nobody: the app reads it at its next
+inbox check. A failure that needs action goes to the app and every `--notify` address, and wakes
+them. The [event table](#events) names the recipients of each type. It sends through the
 installed CLI at the Coordination Kit root. It runs the running Node binary with the CLI file and
 an argument array, without a shell:
 
 ```sh
 node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
-  msg send --from delivery-kit --to APP --default-crew --key KEY --body-file FILE
+  msg send --from delivery-kit --to APP --default-crew --key KEY --body-file FILE [--fyi]
 ```
 
 `--default-crew` goes only with a bare app address
@@ -51,15 +52,15 @@ attributes each message to the `delivery-kit` sender alone.
   whose `interface` is 1. It then reads the apps with `crew list`; otherwise it exits without
   starting ([Commands](commands.md)). Each app runner logs
   `bus: Coordination Kit VERSION messaging on; failures go to ...`.
-- **Recipients:** the app for a final result, and the app and each `--notify` address for a
-  failure, once each, so a `--notify` address equal to the app ID adds no second send.
+- **Recipients:** the app for a result, and the app and each `--notify` address for a failure
+  that needs action, once each, so a `--notify` address equal to the app ID adds no second send.
 - **Keys:** one message per (event, recipient). The key is the event ID, a colon and the address
   with any `/` replaced by `.`, for example `ID:games-workspace`. Coordination
   Kit derives the message ID from the sender and key, so each recipient needs its own key. Keys
   stay within `[A-Za-z0-9._:-]` and 194 characters. A repeated key returns a duplicate result,
   which the runner treats as stored.
-- **Outbox:** the runner writes each message body durably to `bus/outbox/<key>.json` before
-  sending, and removes it once the send exits 0. A background loop sends pending messages oldest
+- **Outbox:** the runner writes each message body durably to `bus/outbox/<key>.txt`, or
+  `<key>.fyi` for one sent with `--fyi`, before sending, and removes it once the send exits 0. A background loop sends pending messages oldest
   first and retries a failed key after 5 seconds, doubling to at most 300 seconds. A send
   interrupted by a crash or shutdown is retried with the same key at the next start, so it never
   duplicates a message. Deliveries never wait for a send, and startup, `runner stop` and drain
@@ -72,8 +73,8 @@ attributes each message to the `delivery-kit` sender alone.
 - **Parking:** the runner never retries a permanent failure. It durably writes
   `bus/outbox/parked/<key>.cause`, a JSON record with `schema`, `key`, `to`, `exit`, `error` (the
   refusal code or null), `stderr` (the first stderr line, at most 200 printable characters, when
-  there is no code, otherwise null) and `parkedAt`, then renames the unchanged body to
-  `bus/outbox/parked/<key>.json`. A later event with a parked key is not queued again. `status`
+  there is no code, otherwise null) and `parkedAt`, then moves the unchanged body file
+  to `bus/outbox/parked/`. A later event with a parked key is not queued again. `status`
   reports the parked count as `outboxParked`, which never holds back `idle`. See
   [Retry a parked message](../guides/operations.md#retry-a-parked-message).
 - **Log:** each event is also one `runner.log` line, `bus: event JSON`. Send outcomes are logged as
@@ -83,8 +84,21 @@ attributes each message to the `delivery-kit` sender alone.
 
 ### Message body
 
-Each body is one schema 1 event: a JSON object and a newline under 4096 bytes. The schema lives
-in `src/state/events.ts`.
+Each body is text under 4096 bytes: the app ID and what happened, then the event's `detail`, which
+includes any remedy. A result lists the work it completes, if any, and ends with
+`No action needed.`:
+
+```text
+demo: delivered 2c554cb3029f: CI passed, deployed.
+Demo bus: GitHub delivery for 2c554cb3029f..., run 12 attempt 1 job 34 succeeded; CI passed.
+Work done: demo-0123.
+No action needed.
+```
+
+### Events
+
+Each event is one schema 1 JSON object under 4096 bytes in the runner log. The schema and the
+message texts live in `src/state/events.ts`.
 
 - **Fields:** `schema`, `id`, `appId`, `kind`, `type`, `key`, `at`, `sha`, `status`,
   `detail` and `work`. The event ID is the SHA-256 hex digest of `${appId}\n${type}\n${key}`.
@@ -115,27 +129,30 @@ in `src/state/events.ts`.
   before it records it, so a crash between the two repeats the event under the same key, which
   Coordination Kit stores once.
 
-| `type`                                                               | `kind`    | `status`  | Sent to            |
-| -------------------------------------------------------------------- | --------- | --------- | ------------------ |
-| `attempt`, `attempt-captured`                                        | `attempt` | null      | log only           |
-| `blocked-main`, `blocked-fetch`, `blocked-load`, `blocked-departure` | `attempt` | `blocked` | app and `--notify` |
-| `gate_passed`                                                        | `gate`    | `ok`      | log only           |
-| `gate_skipped`                                                       | `gate`    | `skipped` | log only           |
-| `blocked-gate`                                                       | `gate`    | `blocked` | app and `--notify` |
-| `blocked-full-gate`                                                  | `gate`    | `failed`  | app and `--notify` |
-| `push`                                                               | `push`    | `ok`      | log only           |
-| `blocked-push`                                                       | `push`    | `blocked` | app and `--notify` |
-| `ci_pending`                                                         | `ci`      | null      | log only           |
-| `ci_success`                                                         | `ci`      | `ok`      | log only           |
-| `ci_superseded`                                                      | `ci`      | `skipped` | app                |
-| `ci_failure`                                                         | `ci`      | `failed`  | app and `--notify` |
-| `ci_auth_failed`                                                     | `ci`      | `blocked` | app and `--notify` |
-| `ci_timeout`                                                         | `ci`      | `timeout` | app and `--notify` |
-| `deploy_success`                                                     | `deploy`  | `ok`      | app                |
-| `deploy_failure`                                                     | `deploy`  | `failed`  | app and `--notify` |
-| `deploy_skipped`                                                     | `deploy`  | `skipped` | app                |
-| `deploy_superseded`                                                  | `deploy`  | `skipped` | app                |
-| `runner.started`                                                     | `runner`  | null      | log only           |
+`app` in the last column is a message without a wake.
+
+| `type`                                               | `kind`    | `status`  | Sent to            |
+| ---------------------------------------------------- | --------- | --------- | ------------------ |
+| `attempt`, `attempt-captured`                        | `attempt` | null      | log only           |
+| `blocked-main`, `blocked-fetch`, `blocked-departure` | `attempt` | `blocked` | app and `--notify` |
+| `blocked-load`                                       | `attempt` | `blocked` | app                |
+| `gate_passed`                                        | `gate`    | `ok`      | log only           |
+| `gate_skipped`                                       | `gate`    | `skipped` | log only           |
+| `blocked-gate`                                       | `gate`    | `blocked` | app and `--notify` |
+| `blocked-full-gate`                                  | `gate`    | `failed`  | app and `--notify` |
+| `push`                                               | `push`    | `ok`      | log only           |
+| `blocked-push`                                       | `push`    | `blocked` | app and `--notify` |
+| `ci_pending`                                         | `ci`      | null      | log only           |
+| `ci_success`                                         | `ci`      | `ok`      | log only           |
+| `ci_superseded`                                      | `ci`      | `skipped` | app                |
+| `ci_failure`                                         | `ci`      | `failed`  | app and `--notify` |
+| `ci_auth_failed`                                     | `ci`      | `blocked` | app and `--notify` |
+| `ci_timeout`                                         | `ci`      | `timeout` | app and `--notify` |
+| `deploy_success`                                     | `deploy`  | `ok`      | app                |
+| `deploy_failure`                                     | `deploy`  | `failed`  | app and `--notify` |
+| `deploy_skipped`                                     | `deploy`  | `skipped` | app                |
+| `deploy_superseded`                                  | `deploy`  | `skipped` | app                |
+| `runner.started`                                     | `runner`  | null      | log only           |
 
 `blocked-full-gate` is a failed gate: the SHA is not gated again while its
 [record](state.md#retention) exists. `blocked-gate` is a gate that could not run, or a passing

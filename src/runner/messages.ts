@@ -1,7 +1,8 @@
-// Final results and failures as Coordination Kit messages: a final result goes to the event's app,
-// a failure also to every `--notify` address, and any other event only to the log. Each is sent
-// through the installed Coordination Kit CLI of the resolved root, once per address:
-// `msg send --from delivery-kit --to ADDRESS [--default-crew] --key KEY --body-file FILE`. A bare
+// Final results and failures as Coordination Kit messages: a result that needs no action goes to the
+// event's app without a wake, a failure that does also to every `--notify` address and with a wake,
+// and any other event only to the log. Each is sent through the installed Coordination Kit CLI of
+// the resolved root, once per address: `msg send --from delivery-kit --to ADDRESS [--default-crew]
+// --key KEY --body-file FILE [--fyi]`. A bare
 // `APP` address carries `--default-crew` and reaches the app's default crew, since Coordination
 // Kit refuses a bare address to an app with several crews; an `APP/CREW` address reaches that crew
 // and goes as written. The runner records each message in the bus outbox first and a background
@@ -29,6 +30,7 @@ import {
   formatLine,
   makeEvent,
   messageKey,
+  messageText,
 } from "../state/events.ts";
 import {
   enqueueMessage,
@@ -132,6 +134,9 @@ export function cliSend(context: {
         args.push("--default-crew");
       }
       args.push("--key", message.key, "--body-file", message.file);
+      if (message.fyi) {
+        args.push("--fyi");
+      }
       const child = spawn(process.execPath, args, {
         cwd: root,
         env: childEnv(env),
@@ -254,10 +259,13 @@ export class DeliveryMessages {
         type,
         key,
       );
-      const body = formatLine(event);
-      log(`bus: event ${body.trimEnd()}`);
-      for (const to of this.recipients(EVENT_TYPES[type].to)) {
-        enqueueMessage(paths, messageKey(id, to), body);
+      log(`bus: event ${formatLine(event).trimEnd()}`);
+      const body = messageText(type, event);
+      if (body !== undefined) {
+        const audience = EVENT_TYPES[type].to;
+        for (const to of this.recipients(audience)) {
+          enqueueMessage(paths, messageKey(id, to), body, audience === "app");
+        }
       }
       // Only a fully queued event counts as sent; a failed enqueue leaves the next emit to retry.
       this.#ids.add(id);
@@ -337,7 +345,7 @@ export class DeliveryMessages {
         if (typeof outcome === "object") {
           const label = refusalLabel(outcome.refused);
           try {
-            parkMessage(paths, message.key, {
+            parkMessage(paths, message, {
               ...outcome.refused,
               at: isoSeconds(clock.now() * 1000),
             });
@@ -354,7 +362,7 @@ export class DeliveryMessages {
         }
         retries.delete(message.key);
         try {
-          removeMessage(paths, message.key);
+          removeMessage(message);
         } catch (error) {
           log(`bus: stored message ${message.key} not removed (${errorMessage(error)})`);
         }

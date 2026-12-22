@@ -22,6 +22,7 @@ root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](
 | `status [APP...]`                     | Read-only root runner and app report as one JSON line.                                            |
 | `check [APP...]`                      | Validate each app's `delivery-kit.json` and hosted workflow pins, with no network use or gate.    |
 | `delivery ship APP --key KEY`         | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it. |
+| `delivery show APP --commit REV`      | Print whether a commit is merged, pushed, passed CI and deployed. Read-only, without network use. |
 | `delivery pause APP --reason TEXT`    | Persist paused delivery control with its reason.                                                  |
 | `delivery resume APP [--reason TEXT]` | Persist enabled delivery control with its reason.                                                 |
 | `delivery recheck APP`                | Ask the runner to re-read the last push's failed CI; it records success if every run passes.      |
@@ -36,11 +37,11 @@ A verb without its noun, such as `stop` or `pause`, is an unknown command.
 
 These options go anywhere before the `--` option terminator, each at most once.
 
-| Option                | Effect                                                                                                                                                                                                                         |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--root DIR`          | The Coordination Kit root, also `--root=DIR`.                                                                                                                                                                                  |
-| `--format json\|text` | `json`, the default, prints the documented JSON. `text` prints a short rendering for people: a summary for `status`, `check` and `runner stop`, and `key: value` lines for the other commands' JSON. Exit codes do not change. |
-| `-h`, `--help`        | Print the help of the command given, or the general help, on stdout and exit 0. Nothing else runs, and other arguments are not checked.                                                                                        |
+| Option                | Effect                                                                                                                                                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--root DIR`          | The Coordination Kit root, also `--root=DIR`.                                                                                                                                                                                                   |
+| `--format json\|text` | `json`, the default, prints the documented JSON. `text` prints a short rendering for people: a summary for `status`, `check`, `delivery show` and `runner stop`, and `key: value` lines for the other commands' JSON. Exit codes do not change. |
+| `-h`, `--help`        | Print the help of the command given, or the general help, on stdout and exit 0. Nothing else runs, and other arguments are not checked.                                                                                                         |
 
 `help` prints the general help, `help runner` or `runner --help` the runner commands,
 `help delivery` or `delivery --help` the delivery commands, and `help COMMAND` the help of one
@@ -60,6 +61,7 @@ codes below, and stdout stays empty unless noted.
 | `status [APP...]`                           | JSON: `{schema, apps, runner}`.                                                        |
 | `check [APP...]`                            | JSON: `{schema, apps, ok, problems, warnings}`, also when it exits 1.                  |
 | `delivery ship APP`                         | JSON: the delivery request receipt.                                                    |
+| `delivery show APP`                         | JSON: `{schema, appId, ci, deployment, push, sha, state}`.                             |
 | `delivery pause APP`, `delivery resume APP` | JSON: the desired control record.                                                      |
 | `delivery recheck APP`                      | JSON: the CI recheck request `{schema, reason?, sha, state}`, also on exit 1.          |
 | `runner start`                              | JSON: `{schema, method, pid, started, status}`.                                        |
@@ -134,8 +136,8 @@ command, after the problem. No error prints the usage.
 
 - **Usage:** an unknown command, `help` topic or option, `delivery` or `runner` without a verb,
   a missing or extra positional, an `APP` that is not an app ID, a missing
-  `delivery ship --key` or `delivery pause --reason`, and an invalid `--root`,
-  `--format`, `--notify`, `--key`, `--reason` or `--timeout` exit 2 with the problem and hint on
+  `delivery ship --key`, `delivery show --commit` or `delivery pause --reason`, and an invalid
+  `--root`, `--format`, `--notify`, `--key`, `--commit`, `--reason` or `--timeout` exit 2 with the problem and hint on
   stderr, before the Coordination Kit root is resolved. An unknown command or `help` topic is
   named.
 - **App resolution:** a missing Coordination Kit CLI, an [unsupported
@@ -146,7 +148,7 @@ command, after the problem. No error prints the usage.
   `config-invalid`) is refused with its code unchanged and no `reason`, plus `app` when the
   command names exactly one.
 - **Configuration:** an `APP` whose checkout has no `delivery-kit.json` exits 1. An invalid one,
-  or one whose path another listed app shares, exits 1 for `delivery ship`; `check` and
+  or one whose path another listed app shares, exits 1 for `delivery ship` and `delivery show`; `check` and
   `status` report it as a problem of that app, and `delivery pause`, `delivery resume` and
   `delivery recheck` do not load it.
 - **Runner:** `runner run` and `runner start` are refused with `runner-active` when a root runner
@@ -170,8 +172,8 @@ syntax and default timeout.
 ## Message recipients
 
 Each app runner sends the final result of each delivery, and every failure, to its app, as a bare
-app address with `--default-crew`, so it reaches that app's default crew. Other events are only
-logged. `runner run` and `runner start` accept repeatable `--notify ADDRESS` for other recipients
+app address with `--default-crew`, so it reaches that app's default crew. A result that needs no
+action wakes nobody. Other events are only logged. `runner run` and `runner start` accept repeatable `--notify ADDRESS` for other recipients
 of every app's failures, such as `--notify games-workspace`. Each `runner start` takes the
 complete set; without `--notify` there are no other recipients. A bare app address also carries
 `--default-crew`. The `APP/CREW` form names one crew and goes as written. Each name is a lowercase
@@ -202,6 +204,16 @@ in the caller's own records.
   ([Delivery request receipts](state.md#delivery-request-receipts)).
   A new key exits 1 when the delivered branch's local HEAD is already pushed or its gate already
   failed. Omitting `--key` or giving an invalid key exits 2.
+- `delivery show APP --commit REV` reports one commit of the app's checkout from its branches and the
+  runner's records. `REV` is a SHA, also abbreviated, a branch or a tag; one that names no commit
+  exits 1. `state` is the furthest the commit has gone: `unmerged`, `merged` (on the local delivered
+  branch), `pushed` or `deployed` (in the last deployed commit). A commit ships in the push of a
+  branch head that contains it: `push` is the first such push whose CI passed, else the last one, and
+  `ci` and `deployment` are its [recorded states](runner.md#recent-delivery-status), with
+  `deployment` `success` for a deployed commit. The three are null without a recorded push, as for a
+  push made without Delivery Kit or older than the [retention](state.md#retention), and `pushed`
+  then rests on the remote-tracking branch. A cherry-picked or rebased commit has a new SHA; look up
+  the one on the delivered branch.
 - `delivery recheck APP` asks the app runner to re-read, once, the push runs of the last push whose
   recorded CI result is `failure`, as after GitHub reruns of its failed runs. With no recorded
   push, or a result other than `failure` (`pending`, `running`, `success`, `superseded`,
@@ -269,6 +281,7 @@ Each `apps[]` entry of `status` reports one app from its bus:
 | `configStatus`                             | `loaded`, `changed`, `unknown` or null, described below.                                                                                                                             |
 | `control`                                  | Desired and observed delivery control ([State](state.md#desired-and-observed-delivery-control)).                                                                                     |
 | `delivery`                                 | CI and deployment for the last push ([Recent delivery status](runner.md#recent-delivery-status)).                                                                                    |
+| `nextDelivery`                             | The next scheduled minute, in UTC; null without a `cron`, while the app is paused or its runner is not running, and while `configStatus` is not `loaded`.                            |
 | `gateFailed`                               | The commit SHAs in `gate-failed/`, which holds [30 days](state.md#retention) of gate failures.                                                                                       |
 | `outboxPending`, `outboxParked`            | [Messages](runner.md#delivery-messages) waiting to be sent, and messages Coordination Kit refused for good in `outbox/parked/`; null when unreadable.                                |
 | `idle`, `idleBlockers`                     | True when `idleBlockers`, listed below, is empty.                                                                                                                                    |

@@ -1,6 +1,7 @@
 // The --format text rendering of a command's JSON stdout, for people: a short summary for status,
-// check and runner stop, and `key: value` lines for the other commands' objects. Lines that are not a JSON
-// object pass through unchanged.
+// check, delivery show and runner stop, and `key: value` lines for the other commands' objects.
+// Lines that are not a JSON object pass through unchanged.
+import { stamp, systemTimeZone } from "../lib/time.ts";
 import type { Command } from "./spec.ts";
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -65,6 +66,10 @@ function statusText(report: Fields): string[] {
           `deployment ${word(delivery.deployment, "none")}`,
       );
     }
+    if (typeof app.nextDelivery === "string") {
+      const at = stamp(systemTimeZone(), Date.parse(app.nextDelivery) / 1000);
+      lines.push(`  next delivery ${at}`);
+    }
     lines.push(
       ...list(app.idleBlockers).map((blocker) => item("  ", "blocker", blocker)),
       ...list(app.problems).map((found) => item("  ", "problem", problem(found))),
@@ -105,6 +110,17 @@ function stopText(result: Fields): string[] {
   ];
 }
 
+function showText(report: Fields): string[] {
+  const lines = [`${word(report.sha)}: ${word(report.state)}`];
+  if (typeof report.push === "string") {
+    lines.push(
+      `  push ${report.push.slice(0, 12)}: CI ${word(report.ci)}, ` +
+        `deployment ${word(report.deployment, "none")}`,
+    );
+  }
+  return lines;
+}
+
 function scalar(value: unknown): string {
   if (typeof value === "string") {
     return value;
@@ -130,6 +146,7 @@ export function keyValueText(object: Fields): string[] {
 
 const RENDERERS: Partial<Record<Command, (object: Fields) => string[]>> = {
   check: checkText,
+  "delivery show": showText,
   "runner stop": stopText,
   status: statusText,
 };
