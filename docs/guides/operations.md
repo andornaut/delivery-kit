@@ -8,7 +8,9 @@ write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`
 ## Read the state
 
 `delivery-kit status [APP...]` prints the root runner and each app's report without changing
-anything. Check these fields before an operation:
+anything, as one JSON line. `delivery-kit --format text status [APP...]` prints a short summary
+instead: for each app its state, last pushed commit, CI, deployment and blockers. Check these JSON
+fields before an operation:
 
 | Field                                                     | Shows                                                                                                         |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -19,6 +21,14 @@ anything. Check these fields before an operation:
 | `apps[].problems`                                         | Configuration [problems](../reference/commands.md#problems)                                                   |
 | `apps[].configStatus`                                     | Whether the loaded `delivery-kit.json` still matches the file                                                 |
 | `apps[].outboxPending`, `outboxParked`                    | Delivery messages waiting to be sent, and messages Coordination Kit refused                                   |
+
+## Work in the checkout during a delivery
+
+Crews can commit and merge at any time, also at an app's scheduled minute. The runner never changes
+the checked-out files or the local branch: it takes the delivered branch's HEAD and gates that exact
+commit in a separate worktree ([Deliveries](../reference/runner.md#deliveries)). A later commit goes
+with the next delivery. Everything on the local delivered branch can ship, so merge only finished
+work there.
 
 ## Pause and resume
 
@@ -60,6 +70,22 @@ configuration once, at startup. Each app's bus and control state stay in place.
 4. Verify with `status` that one root runner holds both root locks (`runner.runnerLockHeld`,
    `runner.loopLockHeld`, `runner.identityStatus` `current`), that each app's locks are held
    and that each app reports `configStatus` `loaded`. Observe the next scheduled delivery where configured.
+
+## Remove an app
+
+The runner keeps delivering an app with the configuration it loaded until it is replaced, even after
+the app's `delivery-kit.json` is deleted.
+
+1. `delivery-kit delivery pause APP --reason 'Leaving Delivery Kit'`, while the file still exists:
+   the delivery commands refuse an app without it.
+2. `delivery-kit runner stop`, which waits until every app is idle.
+3. Delete `delivery-kit.json` from the app's checkout and commit.
+4. `delivery-kit runner start` with the same `--notify` addresses, if other delivery apps remain.
+   `status` no longer lists the app.
+
+The app's state stays in `<root>/.delivery-kit/apps/APP/`. Its paused control applies again if the app
+returns, until `delivery resume APP`. The root's owner can delete that directory once the app is gone
+for good.
 
 ## Respond to a blocked delivery
 
