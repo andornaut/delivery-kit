@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -37,6 +37,7 @@ describe("recent delivery", () => {
     expect(deliverySummary(paths())).toEqual({
       ci: null,
       deployment: null,
+      deploymentPendingSince: null,
       lastDeployedSha: null,
       pushSha: null,
     });
@@ -54,6 +55,7 @@ describe("recent delivery", () => {
     expect(deliverySummary(bus)).toEqual({
       ci: "timeout",
       deployment: "skipped",
+      deploymentPendingSince: null,
       lastDeployedSha: previous,
       pushSha: current,
     });
@@ -62,6 +64,7 @@ describe("recent delivery", () => {
   it("reads an exact hosted failure without treating the previous deploy as current", () => {
     const bus = paths();
     mkdirSync(bus.dir, { recursive: true });
+    writeFileSync(bus.lastPush, "1800000000\n");
     writeFileSync(bus.lastPushSha, current);
     writeFileSync(bus.lastDeploySha, previous);
     writeFileSync(
@@ -77,8 +80,25 @@ describe("recent delivery", () => {
     expect(deliverySummary(bus)).toEqual({
       ci: null,
       deployment: "failure",
+      deploymentPendingSince: null,
       lastDeployedSha: previous,
       pushSha: current,
+    });
+  });
+
+  it("dates a pending deployment from the recorded push, and gives no time without one", () => {
+    const bus = paths();
+    const receipt = { attempt: "fixture", schema: 2, sha: current };
+    writeFileSync(bus.lastPushSha, current);
+    writeFileSync(bus.deployPending, JSON.stringify(receipt));
+    const pending = { deployment: "pending", deploymentPendingSince: null };
+    expect(deliverySummary(bus)).toMatchObject(pending);
+    writeFileSync(bus.lastPush, "\n");
+    expect(deliverySummary(bus)).toMatchObject(pending);
+    writeFileSync(bus.lastPush, "1800000000\n");
+    expect(deliverySummary(bus)).toMatchObject({
+      deployment: "pending",
+      deploymentPendingSince: "2027-01-15T08:00:00Z",
     });
   });
 });
@@ -327,6 +347,30 @@ describe("status report", () => {
       idle: false,
       idleBlockers: ["identity_unreadable", "ci_dir_unreadable"],
     });
+  });
+
+  it("reports unreadable push and CI records as blockers, not as absent", () => {
+    const bus = paths();
+    const [pushed, earlier] = ["a".repeat(40), "b".repeat(40)];
+    mkdirSync(bus.ciDir);
+    // A directory where a file belongs cannot be read, unlike a file that is absent.
+    mkdirSync(ciStatusFile(bus, pushed));
+    mkdirSync(ciStatusFile(bus, earlier));
+    writeFileSync(bus.lastPushSha, pushed);
+    const ci = [pushed, earlier].map(
+      (sha) => `ci_status_unreadable: ${ciStatusFile(bus, sha)} (EISDIR)`,
+    );
+    expect(statusReport(bus)).toMatchObject({ idle: false, idleBlockers: ci });
+    expect(deliverySummary(bus)).toMatchObject({ ci: null, pushSha: pushed });
+    rmSync(bus.lastPushSha);
+    mkdirSync(bus.lastPushSha);
+    mkdirSync(bus.lastPush);
+    expect(statusReport(bus).idleBlockers).toEqual([
+      `last_push_unreadable: ${bus.lastPush} (EISDIR)`,
+      `last_push_unreadable: ${bus.lastPushSha} (EISDIR)`,
+      ...ci,
+    ]);
+    expect(deliverySummary(bus)).toMatchObject({ pushSha: null });
   });
 
   it("sees a runner lock held by a Bash flock holder", async () => {

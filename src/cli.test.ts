@@ -10,7 +10,7 @@ import { commandUsage } from "./commands/spec.ts";
 import { SOURCE_DIGEST, VERSION } from "./compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./lib/cli.ts";
 import { COORDINATION_KIT_CLI } from "./lib/coordination.ts";
-import { busPaths } from "./state/paths.ts";
+import { busPaths, ciStatusFile } from "./state/paths.ts";
 import { invokeWith, runAt as run } from "./testing/cli.ts";
 import { installFakeCoordinationKit } from "./testing/coordination.ts";
 import { makeFixture, projectConfig, writeFixtureJson } from "./testing/fixtures.ts";
@@ -697,6 +697,11 @@ describe("status", () => {
       ["control record invalid", () => writeFileSync(join(bus, "delivery-control.json"), "{")],
       ["outbox unreadable", () => writeFileSync(join(bus, "outbox"), "")],
       ["ci_dir_unreadable", () => writeFileSync(join(bus, "ci"), "")],
+      ["last_push_unreadable", () => mkdirSync(busPaths(bus).lastPushSha)],
+      [
+        "ci_status_unreadable",
+        () => mkdirSync(ciStatusFile(busPaths(bus), "a".repeat(40)), { recursive: true }),
+      ],
       ["deploy_pending_invalid", () => writeFileSync(busPaths(bus).deployPending, "{}")],
     ];
     for (const [named, damage] of sources) {

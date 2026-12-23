@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -46,6 +46,22 @@ describe("delivery recheck", () => {
         out: "",
       });
       expect(readRecheck(test.paths), recorded).toBeUndefined();
+    }
+  });
+
+  it("exits 1 for an unreadable push or CI record instead of refusing it as absent", async () => {
+    for (const record of ["lastPushSha", "ci"] as const) {
+      const { paths, root } = fixture("failure");
+      const file = record === "ci" ? ciStatusFile(paths, SHA) : paths.lastPushSha;
+      rmSync(file);
+      mkdirSync(file);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run(root, "delivery", "recheck", APP), record).toEqual({
+        code: EXIT_INVALID,
+        err: expect.stringContaining("EISDIR"),
+        out: "",
+      });
+      expect(readRecheck(paths), record).toBeUndefined();
     }
   });
 

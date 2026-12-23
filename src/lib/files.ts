@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync } from "node:fs";
 
 import { writeDurable } from "./durable.ts";
+import { errnoCode } from "./values.ts";
 
 /** File text, or undefined when it cannot be read. */
 export function readText(path: string): string | undefined {
@@ -16,6 +17,18 @@ export function readText(path: string): string | undefined {
 /** Trimmed file text, or undefined when unreadable. */
 export function readTrimmed(path: string): string | undefined {
   return readText(path)?.trim();
+}
+
+/** Trimmed file text, or undefined when the file does not exist. Any other read error throws. */
+export function readRecord(path: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8").trim();
+  } catch (error) {
+    if (errnoCode(error) === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 /** Durable small state file; `lines` are written newline-terminated. */

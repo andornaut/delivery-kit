@@ -3,7 +3,7 @@
 // ci/recheck.json; the command waits a bounded time for it.
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import { sleepMs } from "../lib/clock.ts";
-import { readTrimmed } from "../lib/files.ts";
+import { readRecord } from "../lib/files.ts";
 import { sortedJson } from "../lib/json.ts";
 import { Refusal } from "../lib/problems.ts";
 import { SHA_PATTERN } from "../lib/values.ts";
@@ -64,11 +64,11 @@ function report(io: Io, record: RecheckRecord, problem: string | undefined): num
 export const recheck: Handler = async (io, root, args) => {
   const { app, location } = locateApp(io, root, "delivery recheck", args);
   const paths = busPaths(location.state);
-  const sha = readTrimmed(paths.lastPushSha);
+  const sha = readRecord(paths.lastPushSha);
   if (sha === undefined || !SHA_PATTERN.test(sha)) {
     throw new Refusal("ci-not-failed", `${app} has no recorded push`, { app });
   }
-  const recorded = readTrimmed(ciStatusFile(paths, sha));
+  const recorded = readRecord(ciStatusFile(paths, sha));
   if (recorded !== "failure") {
     throw new Refusal(
       "ci-not-failed",

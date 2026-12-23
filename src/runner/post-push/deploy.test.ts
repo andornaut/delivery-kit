@@ -3,17 +3,18 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { type ExecResult, Interrupted, spawnExec } from "../../lib/exec.ts";
+import { type ExecResult, type ExecSpec, Interrupted, spawnExec } from "../../lib/exec.ts";
 import { writeLines } from "../../lib/files.ts";
 import { holdLock } from "../../lib/lock.ts";
 import { readDeliveryControl } from "../../state/control.ts";
-import { readPending } from "../../state/deployment-receipts.ts";
+import { preparedFile, readPending, readPrepared } from "../../state/deployment-receipts.ts";
 import { ciStatusFile } from "../../state/paths.ts";
 import { gitSync, makeApp, ok, recordingEvents, testContext } from "../../testing/app.ts";
 import {
   deployAfterCi,
   deployNeeded,
   retryDeploy,
+  retryPendingDelivery,
   stageDeploy,
   supersedeAfterCi,
 } from "./deploy.ts";
@@ -153,6 +154,35 @@ describe("pending deployment lifecycle", () => {
     await expect(retryDeploy(context)).resolves.toBe(false);
     expect(observations).toHaveLength(1);
   });
+});
+
+describe("prepared deployment recovery", () => {
+  it.each(["main", "admission ref"])(
+    "keeps the prepared record when the remote read of the %s times out",
+    async (read) => {
+      const { context, events, pending } = setup();
+      mkdirSync(context.paths.deployDir);
+      writeLines(preparedFile(context.paths), JSON.stringify(pending));
+      const detail = "git timed out after 25000 ms";
+      const timedOut = { signal: "SIGKILL", status: null, stderr: detail, stdout: "" } as const;
+      const recovering = {
+        ...context,
+        exec: (spec: ExecSpec) =>
+          spec.args[2] === "ls-remote" && spec.args.includes("--refs") === (read !== "main")
+            ? Promise.resolve({ ...timedOut, timedOut: true })
+            : context.exec(spec),
+      };
+      await retryPendingDelivery(recovering);
+      expect(readPrepared(context.paths)).toEqual(pending);
+      expect(readPending(context.paths)).toBeUndefined();
+      expect(events.list).toEqual([]);
+      expect(context.lines).toEqual([
+        expect.stringMatching(
+          new RegExp(`^deployment recovery for ${pending.sha} deferred: .*${detail}$`, "u"),
+        ),
+      ]);
+    },
+  );
 });
 
 describe("stageDeploy", () => {

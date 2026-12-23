@@ -211,9 +211,9 @@ in the caller's own records.
 
 - `status [APP...]` prints `{schema, apps, runner}` and creates no state. It exits 1 after the report
   when a source of it could not be read or parsed: `runner.json`, the control record, the outbox, a
-  bus directory, a request or deployment receipt, or an app's `delivery-kit.json` or Git remotes. A
-  stopped runner, state that does not exist yet and any other configuration problem exit 0. `apps`
-  holds the report of each `APP`, or of every delivery app ([App status](#app-status)). `runner` is the root runner report: `status`,
+  bus directory, the last push, a CI record, a request or deployment receipt, or an app's
+  `delivery-kit.json` or Git remotes. A stopped runner, state that does not exist yet and any
+  other configuration problem exit 0. `apps` holds the report of each `APP`, or of every delivery app ([App status](#app-status)). `runner` is the root runner report: `status`,
   `identity` (null or only the PID), `identityStatus`, `runnerLockHeld`, `loopLockHeld`,
   `notify` (the `--notify` addresses of a `current` runner, otherwise null), `provenance`
   ([Status provenance](runner.md#status-provenance)) and `state` (`<root>/.delivery-kit`),
@@ -234,12 +234,12 @@ in the caller's own records.
   `deployment` `success` for a deployed commit. The three are null without a recorded push, as for a
   push made without Delivery Kit or older than the [retention](state.md#retention), and `pushed`
   then rests on the remote-tracking branch. A cherry-picked or rebased commit has a new SHA; look up
-  the one on the delivered branch.
+  the one on the delivered branch. An unreadable push or CI record exits 1.
 - `delivery recheck APP` asks the app runner to re-read, once, the push runs of the last push whose
   recorded CI result is `failure`, as after GitHub reruns of its failed runs. With no recorded
   push, or a result other than `failure` (`pending`, `running`, `success`, `superseded`,
   `timeout` or `unauthenticated`), it is refused with `ci-not-failed`, plus `sha` when there is a
-  push, and records nothing.
+  push, and records nothing. An unreadable push or CI record exits 1.
   Otherwise it writes a pending request in `ci/recheck.json` ([State](state.md)), or joins the
   one already pending for that SHA, and waits up to 90 s for the runner's outcome
   ([CI recheck](runner.md#deliveries)). Stdout is the request as one JSON line with `state`
@@ -330,6 +330,7 @@ and missing deployment receipts are allowed.
 | `request_unreadable:STEM`                                                    | A request receipt, named by its file name stem, cannot be read.                                                                        |
 | `ci_watch:SHA`                                                               | A CI watch is pending or running.                                                                                                      |
 | `ci_watch_unrecorded:SHA`                                                    | The last push has no CI record.                                                                                                        |
+| `last_push_unreadable: PATH (REASON)`, `ci_status_unreadable: PATH (REASON)` | `last-push` or `last-push.sha`, or a `ci/<sha>.status`, exists but cannot be read.                                                     |
 | `deploy_retry_pending`                                                       | A valid `deploy-pending` receipt awaits its deployment.                                                                                |
 | `deploy_KIND_STATE: PATH (REASON)`                                           | `deploy/prepared.json` (`prepared`) or `deploy-pending` (`pending`) is `unreadable` or `invalid`. Also in `deploymentReceiptBlockers`. |
 | `identity_unreadable`                                                        | `runner.json` cannot be read; `identityStatus` is `unreadable`.                                                                        |

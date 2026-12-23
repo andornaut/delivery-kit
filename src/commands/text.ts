@@ -28,6 +28,16 @@ function count(total: number, noun: string): string {
   return `${total} ${noun}${total === 1 ? "" : "s"}`;
 }
 
+/** The time since the ISO time `since` in its largest whole unit, such as `3 h`. */
+function elapsed(since: string): string {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 60_000));
+  const hours = Math.floor(minutes / 60);
+  if (hours === 0) {
+    return `${minutes} min`;
+  }
+  return hours < 48 ? `${hours} h` : count(Math.floor(hours / 24), "day");
+}
+
 /** `label: text` with continuation lines indented under the label. */
 function item(indent: string, label: string, text: unknown): string {
   return `${indent}${label}: ${word(text).replaceAll("\n", `\n${indent}  `)}`;
@@ -121,9 +131,11 @@ function statusText(report: Fields, root: string): string[] {
     }
     const delivery = fields(app.delivery);
     if (typeof delivery.pushSha === "string") {
+      const since = delivery.deploymentPendingSince;
+      const waited = typeof since === "string" ? ` for ${elapsed(since)}` : "";
       lines.push(
         `  last push ${delivery.pushSha.slice(0, 12)}: CI ${word(delivery.ci)}, ` +
-          `deployment ${word(delivery.deployment, "none")}`,
+          `deployment ${word(delivery.deployment, "none")}${waited}`,
       );
     }
     if (typeof app.nextDelivery === "string") {

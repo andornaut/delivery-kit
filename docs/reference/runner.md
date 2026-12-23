@@ -196,14 +196,17 @@ no app pin: it runs only the package installed in the root.
 
 Each `apps[]` entry of the `status` response includes `delivery` for that app.
 
-| Field             | Recorded value                                                                                             |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- |
-| `pushSha`         | The last pushed commit.                                                                                    |
-| `ci`              | The watch state for `pushSha`: pending, running, success, failure, superseded, timeout or unauthenticated. |
-| `deployment`      | The outcome for `pushSha`: pending, success, failure, superseded or skipped.                               |
-| `lastDeployedSha` | The latest successful deployment stamp, which may precede `pushSha`.                                       |
+| Field                    | Recorded value                                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `pushSha`                | The last pushed commit.                                                                                    |
+| `ci`                     | The watch state for `pushSha`: pending, running, success, failure, superseded, timeout or unauthenticated. |
+| `deployment`             | The outcome for `pushSha`: pending, success, failure, superseded or skipped.                               |
+| `deploymentPendingSince` | When the runner recorded the push of `pushSha`, in UTC, while `deployment` is pending; otherwise null.     |
+| `lastDeployedSha`        | The latest successful deployment stamp, which may precede `pushSha`.                                       |
 
-Each value is null when its evidence is unavailable. CI and deployment for the
+Each value is null when its evidence is unavailable. An unreadable push or CI record is also an
+[idle blocker](commands.md#app-status). The text output states the time since
+`deploymentPendingSince`, such as `deployment pending for 3 h`. CI and deployment for the
 last push are independent. An older successful deployment can remain current
 while CI or deployment for a newer push is pending or failed.
 

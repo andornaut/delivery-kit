@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -78,6 +78,21 @@ describe("delivery show", () => {
     const deployed = { ci: "success", deployment: "success", push: second, state: "deployed" };
     expect(await show(first)).toMatchObject(deployed);
     expect(await show(third)).toMatchObject({ ci: "pending", deployment: null, state: "pushed" });
+  });
+
+  it("exits 1 for an unreadable push or CI record instead of reporting the commit as unpushed", async () => {
+    const { commits, paths, root } = fixture();
+    const [first, , third] = commits;
+    const status = ciStatusFile(paths, third);
+    mkdirSync(status);
+    writeLines(paths.lastPushSha, third);
+    const refused = { code: EXIT_INVALID, out: "" };
+    const show = () => run(root, "delivery", "show", APP, "--commit", first);
+    expect(await show()).toMatchObject({ ...refused, err: expect.stringContaining("EISDIR") });
+    rmSync(status, { recursive: true });
+    rmSync(paths.lastPushSha);
+    mkdirSync(paths.lastPushSha);
+    expect(await show()).toMatchObject({ ...refused, err: expect.stringContaining("EISDIR") });
   });
 
   it("refuses a revision that names no commit or could be an option", async () => {

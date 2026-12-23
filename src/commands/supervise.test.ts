@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { EXIT_INVALID, EXIT_REFUSED } from "../lib/cli.ts";
 import { holdLock } from "../lib/lock.ts";
-import { busPaths } from "../state/paths.ts";
+import { busPaths, ciStatusFile } from "../state/paths.ts";
 import { makeApp } from "../testing/app.ts";
 import { invokeWith, runAt } from "../testing/cli.ts";
 import { parseCommandArgs } from "./app.ts";
@@ -116,6 +116,29 @@ describe("runner stop failure", () => {
       err: `error: ${file}: ${message} ${reason} (deploy-receipt-invalid)\n`,
       out: "",
     });
+  });
+
+  it("names the idle blockers of each app after a timeout and leaves the runner running", async () => {
+    const test = makeApp();
+    const state = join(test.root, ".delivery-kit");
+    const other = busPaths(join(state, "apps", "chibis-way-home", "bus"));
+    const sha = "a".repeat(40);
+    writeFileSync(busPaths(test.app.busDir).activeDeparture, "1\n");
+    mkdirSync(other.ciDir, { recursive: true });
+    writeFileSync(ciStatusFile(other, sha), "running\n");
+    const holder = holdLock(busPaths(state).runnerLock);
+    try {
+      const stopped = await runAt(test.root, "runner", "stop", "--timeout", "1s");
+      expect(stopped).toMatchObject({
+        code: EXIT_INVALID,
+        err:
+          "delivery-kit: runner stop: not idle within 1 s (archies-dog-walks: active_delivery, " +
+          `chibis-way-home: ci_watch:${sha}); the runner was left running\n`,
+      });
+      expect(JSON.parse(stopped.out)).toMatchObject({ method: "none", stopped: false });
+    } finally {
+      holder.release();
+    }
   });
 
   it("keeps a cause no result holds on stderr in both formats", async () => {

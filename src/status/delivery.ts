@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 
-import { readTrimmed } from "../lib/files.ts";
-import { SHA_PATTERN } from "../lib/values.ts";
+import { readRecord, readTrimmed } from "../lib/files.ts";
+import { isoSeconds, SHA_PATTERN } from "../lib/values.ts";
 import {
   inspectDeploymentReceipt,
   outcomeFile,
@@ -19,15 +19,15 @@ const CI_STATES: ReadonlySet<string> = new Set([
   "unauthenticated",
 ]);
 
-/** The recorded CI state of one push, or null without a valid record. */
+/** The recorded CI state of one push, or null without a valid record. Throws when unreadable. */
 export function ciState(paths: BusPaths, pushed: string): string | null {
-  const recorded = readTrimmed(ciStatusFile(paths, pushed));
+  const recorded = readRecord(ciStatusFile(paths, pushed));
   return recorded !== undefined && CI_STATES.has(recorded) ? recorded : null;
 }
 
-/** A recorded SHA, or null when it is absent or invalid. */
+/** A recorded SHA, or null when it is absent or invalid. Throws when unreadable. */
 export function recordedSha(file: string): string | null {
-  const value = readTrimmed(file);
+  const value = readRecord(file);
   return value !== undefined && SHA_PATTERN.test(value) ? value : null;
 }
 
@@ -54,16 +54,42 @@ export function deploymentState(paths: BusPaths, pushed: string, lastDeployed: s
   return existsSync(outcomeFile(paths, pushed, "superseded")) ? "superseded" : null;
 }
 
-/** CI and deployment describe the exact last push. Prior successful deployment is separate. */
-export function deliverySummary(paths: BusPaths) {
-  const pushSha = recordedSha(paths.lastPushSha);
-  const lastDeployedSha = recordedSha(paths.lastDeploySha);
-  if (pushSha === null) {
-    return { ci: null, deployment: null, lastDeployedSha, pushSha: null };
+/** When the runner recorded the last push, or null without a valid record. */
+function pushedAt(paths: BusPaths): string | null {
+  const epoch = readRecord(paths.lastPush);
+  return epoch !== undefined && /^\d{1,11}$/u.test(epoch) ? isoSeconds(Number(epoch) * 1000) : null;
+}
+
+/** The result of `read`, or null when it throws. */
+function orNull<T>(read: () => T): T | null {
+  try {
+    return read();
+  } catch {
+    return null;
   }
+}
+
+/**
+ * CI and deployment describe the exact last push. Prior successful deployment is separate. An
+ * unreadable record gives null; the idle blockers name an unreadable push or CI record.
+ */
+export function deliverySummary(paths: BusPaths) {
+  const pushSha = orNull(() => recordedSha(paths.lastPushSha));
+  const lastDeployedSha = orNull(() => recordedSha(paths.lastDeploySha));
+  if (pushSha === null) {
+    return {
+      ci: null,
+      deployment: null,
+      deploymentPendingSince: null,
+      lastDeployedSha,
+      pushSha: null,
+    };
+  }
+  const deployment = deploymentState(paths, pushSha, lastDeployedSha);
   return {
-    ci: ciState(paths, pushSha),
-    deployment: deploymentState(paths, pushSha, lastDeployedSha),
+    ci: orNull(() => ciState(paths, pushSha)),
+    deployment,
+    deploymentPendingSince: deployment === "pending" ? orNull(() => pushedAt(paths)) : null,
     lastDeployedSha,
     pushSha,
   };

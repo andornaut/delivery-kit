@@ -3,7 +3,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { fileSha256, readText, readTrimmed } from "../lib/files.ts";
+import { fileSha256, readRecord, readText, readTrimmed } from "../lib/files.ts";
 import type { Problem } from "../lib/problems.ts";
 import { errnoCode } from "../lib/values.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
@@ -233,6 +233,41 @@ export function runnerReport(
   };
 }
 
+/** The idle blockers of the last push and the CI watches, and of each unreadable record of them. */
+function pushBlockers(paths: BusPaths): string[] {
+  const blockers: string[] = [];
+  /** The record's text, undefined when absent, null when unreadable. */
+  const read = (kind: "ci_status" | "last_push", file: string): string | null | undefined => {
+    try {
+      return readRecord(file);
+    } catch (error) {
+      blockers.push(`${kind}_unreadable: ${file} (${errnoCode(error) ?? "read failed"})`);
+      return null;
+    }
+  };
+  read("last_push", paths.lastPush);
+  const pushed = read("last_push", paths.lastPushSha);
+  const names = jsonFiles(paths.ciDir, ".status");
+  if (names === null) {
+    return [...blockers, "ci_dir_unreadable"];
+  }
+  const files = new Set(names.map((name) => join(paths.ciDir, name)));
+  if (pushed) {
+    files.add(ciStatusFile(paths, pushed));
+  }
+  const records = new Map([...files].map((file) => [file, read("ci_status", file)]));
+  for (const sha of unfinishedCiWatches(
+    (name) => records.get(join(paths.ciDir, name)) ?? undefined,
+    names,
+  )) {
+    blockers.push(`ci_watch:${sha}`);
+  }
+  if (pushed && records.get(ciStatusFile(paths, pushed)) === undefined) {
+    blockers.push(`ci_watch_unrecorded:${pushed}`);
+  }
+  return blockers;
+}
+
 /**
  * The app status report, read only from its bus. The last push needs a CI record, because every
  * app watches CI.
@@ -255,17 +290,7 @@ export function statusReport(paths: BusPaths): StatusReport {
     blockers.push("deploy_retry_pending");
   }
   blockers.push(...deployment.blockers);
-  const ci = jsonFiles(paths.ciDir, ".status");
-  if (ci === null) {
-    blockers.push("ci_dir_unreadable");
-  }
-  for (const sha of unfinishedCiWatches((name) => readTrimmed(join(paths.ciDir, name)), ci ?? [])) {
-    blockers.push(`ci_watch:${sha}`);
-  }
-  const pushed = readTrimmed(paths.lastPushSha);
-  if (pushed && readText(ciStatusFile(paths, pushed)) === undefined) {
-    blockers.push(`ci_watch_unrecorded:${pushed}`);
-  }
+  blockers.push(...pushBlockers(paths));
   const requests = jsonFiles(paths.requestsDir, ".json");
   if (requests === null) {
     blockers.push("requests_dir_unreadable");

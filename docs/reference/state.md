@@ -32,7 +32,8 @@ The app bus holds:
   when unchanged, `reason`. The command writes pending requests and the runner records outcomes,
   each holding the lock.
 - `last-push`, `last-push.sha`, `last-deploy`, `last-deploy.sha` and `last-deploy-skipped.sha`
-  (the last push that is never deployed).
+  (the last push that is never deployed). `last-push` and `last-deploy` hold the epoch second at which
+  the runner recorded the push or deployment.
 - `last-complete.sha`: the last commit whose delivery completed, deployed or skipped.
 - `push-intent.json`: the push a delivery is about to make (`schema` 1, `sha`, the delivery's
   event `key`, `gated` and `deploy`), written before the push and removed once its outcome is

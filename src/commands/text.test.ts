@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderText } from "./text.ts";
 
@@ -35,6 +35,34 @@ describe("renderText", () => {
       "  error: /c.json/gate: is required (config-invalid)",
       "",
     ]);
+  });
+
+  it("states how long a hosted deployment has been pending, in the largest whole unit", () => {
+    const now = Date.UTC(2027, 0, 15, 8);
+    const line = (seconds: number | null) => {
+      const since = seconds === null ? null : new Date(now - seconds * 1000).toISOString();
+      const delivery = {
+        ci: "success",
+        deployment: "pending",
+        deploymentPendingSince: since,
+        pushSha: "0123456789abcdef",
+      };
+      const report = { apps: [{ delivery }], runner: {} };
+      return renderText("status", "/root", JSON.stringify(report)).split("\n").at(-1);
+    };
+    const push = "  last push 0123456789ab: CI success, deployment pending";
+    vi.useFakeTimers({ now, toFake: ["Date"] });
+    try {
+      expect(line(null)).toBe(push);
+      // A clock that stepped back gives no negative time.
+      expect(line(-90)).toBe(`${push} for 0 min`);
+      expect(line(3599)).toBe(`${push} for 59 min`);
+      expect(line(3600)).toBe(`${push} for 1 h`);
+      expect(line(48 * 3600 - 1)).toBe(`${push} for 47 h`);
+      expect(line(48 * 3600)).toBe(`${push} for 2 days`);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("adds no line to a healthy status and one line per exception", () => {
