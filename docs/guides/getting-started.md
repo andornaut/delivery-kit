@@ -1,8 +1,9 @@
 # Getting started
 
-Delivery Kit runs at a Coordination Kit root and delivers each app that has a
-`delivery-kit.json` in its checkout. The examples run the installed CLI from the Coordination Kit
-root.
+Delivery Kit is an optional add-on to a project with Coordination Kit or to a workspace that also has
+Workspace Kit. It runs at the Coordination Kit root and delivers each app that has a
+`delivery-kit.json` in its checkout; other apps need nothing. The examples run the installed CLI from
+that root. To take it out again, see [Remove Delivery Kit](operations.md#remove-delivery-kit).
 
 ## Prerequisites
 
@@ -72,8 +73,7 @@ runner and each app's bus live there ([State](../reference/state.md)).
 
 ### A lone repository
 
-Install Delivery Kit and the supported Coordination Kit in the same checkout and run
-`coordination-kit init` there. The checkout becomes a one-app root, so its configuration is
+The checkout of a project with Coordination Kit is a one-app root, so its configuration is
 `<root>/delivery-kit.json`:
 
 ```json
@@ -90,7 +90,7 @@ the commit to pass. Without `deploy`, nothing is deployed. `loadLimit`, `ci.poll
 (see the
 [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)).
 
-### An existing Coordination Kit workspace
+### A workspace
 
 Each app that `crew list` reports with a path can have delivery. Commit `delivery-kit.json` in
 that app's checkout. Scheduled apps must have distinct scheduled minutes. Omit `cron` for
@@ -145,5 +145,7 @@ such as this to the app's agent instruction file:
 
 ## Next step
 
-To run agent sessions for the crews of these apps, continue with
+In a workspace, Workspace Kit can start and stop the runner with the sessions: see `delivery.managed`
+in its [configuration](https://github.com/andornaut/workspace-kit/blob/main/docs/reference/configuration.md).
+To run agent sessions for the crews of these apps, start with
 [Workspace Kit getting started](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/getting-started.md).
