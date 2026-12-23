@@ -22,17 +22,17 @@ root.
 
 The root runner uses the Delivery Kit installed at the Coordination Kit root; apps do not pin
 it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For
-[Delivery Kit 30.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v30.0.0), install
+[Delivery Kit 30.1.0](https://github.com/andornaut/delivery-kit/releases/tag/v30.1.0), install
 the release asset:
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v30.0.0/delivery-kit-30.0.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v30.1.0/delivery-kit-30.1.0.tgz
 ```
 
 ### Install without npm
 
 From the Coordination Kit root, keep `node_modules/` ignored. This example installs the
-[Delivery Kit 30.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v30.0.0) and
+[Delivery Kit 30.1.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v30.1.0) and
 replaces any existing package directory; stop the root runner first when one is running
 ([Replace the runner](operations.md#replace-the-runner)). Retain the version and the SHA-256 and
 source commit it prints as the install pin.
@@ -40,7 +40,7 @@ source commit it prints as the install pin.
 ```bash
 (
   set -eu
-  dk_version=30.0.0
+  dk_version=30.1.0
   dk_tmp=$(mktemp -d)
   trap 'rm -r -- "$dk_tmp"' EXIT
   dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
