@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Build the release archive of the exact commit COMMIT into the new directory OUT, offline in the Node
+# image that the commit pins. The npm cache volume is filled first from that commit's lockfile.
+set -euo pipefail
+if [[ $# -ne 2 || -z $1 || $2 != /* ]]; then
+    echo "usage: make pack COMMIT=SHA OUT=NEW_ABSOLUTE_DIRECTORY" >&2
+    exit 2
+fi
+commit=$(git rev-parse --verify "$1^{commit}")
+out=$2
+node_version=$(git show "${commit}:.nvmrc")
+image=node:${node_version#v}
+volume=delivery-kit-npm-check
+mkdir -- "${out}"
+work=$(mktemp -d)
+container=
+finish() {
+    if [[ -n ${container} ]]; then docker rm --force "${container}" >/dev/null; fi
+    rm -rf -- "${work}"
+    # A failed build leaves OUT empty; remove it so that the same command can run again.
+    rmdir -- "${out}" 2>/dev/null || true
+}
+trap finish EXIT
+chmod 0755 "${work}"
+git archive -o "${work}/source.tar" "${commit}"
+chmod 0644 "${work}/source.tar"
+limits=(--cpus 4 --memory 4g --env HOME=/tmp --workdir /tmp)
+release_user=(--user 19001:19001)
+source=(--mount "type=bind,src=${work}/source.tar,dst=/source.tar,readonly")
+docker run --rm "${limits[@]}" "${release_user[@]}" "${source[@]}" \
+    --mount "type=volume,src=${volume},dst=/var/tmp" "${image}" sh -ec \
+    'limit=/sys/fs/cgroup/memory.max
+      if [ ! -r "$limit" ]; then limit=/sys/fs/cgroup/memory/memory.limit_in_bytes; fi
+      bytes=$(cat "$limit")
+      printf "Release cache-seed memory limit: %s bytes\n" "$bytes"
+      test "$bytes" = 4294967296
+      tar -x -f /source.tar package.json package-lock.json
+      npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
+# The hosted commits come from the full history and tags, which only the host user may read.
+hosted=$(docker run --rm --network none "${limits[@]}" --user "$(id -u):$(id -g)" "${source[@]}" \
+    --mount "type=bind,src=$(git rev-parse --path-format=absolute --git-common-dir),dst=/repository,readonly" \
+    --env GIT_DIR=/repository --env GIT_CONFIG_COUNT=1 \
+    --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/repository \
+    "${image}" sh -ec \
+    'tar -x -f /source.tar scripts/hosted-commits.mjs
+      node scripts/hosted-commits.mjs "$1"' sh "${commit}")
+container=$(docker create --network none "${limits[@]}" "${release_user[@]}" "${source[@]}" \
+    --env npm_config_cache=/tmp/npm-cache \
+    --env SOURCE_DATE_EPOCH="$(git show -s --format=%ct "${commit}")" \
+    --env SOURCE_REVISION="${commit}" \
+    --env HOSTED_REVISIONS="${hosted}" \
+    --mount "type=volume,src=${volume},dst=/var/tmp,readonly" "${image}" sh -ec \
+    'umask 022
+      mkdir /tmp/package /tmp/out
+      tar -x -f /source.tar -C /tmp/package
+      cd /tmp/package
+      printf "%s\n" "$SOURCE_REVISION" >SOURCE_COMMIT
+      printf "%s\n" "$HOSTED_REVISIONS" >HOSTED_COMMITS
+      cp -R /var/tmp/npm /tmp/npm-cache
+      npm ci --offline --ignore-scripts --no-audit --no-fund
+      node scripts/build.mjs
+      node scripts/release-package.mjs /tmp/release /tmp/out')
+docker start --attach "${container}"
+docker cp --quiet "${container}:/tmp/out/." "${out}/"

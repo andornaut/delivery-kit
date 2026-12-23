@@ -1,103 +1,146 @@
 # Development
 
-The `@andornaut/delivery-kit` package provides the operator CLI,
-bundled into `dist/cli.js`. The bundle imports only
-`node:` builtins and has no dynamic `import()`, relative `require`, worker threads or source maps.
+## Set up
 
-| Target               | Does                                                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `make`, `make check` | Complete verification: root and contract types, lint, one build, contracts, unit tests and package inspection |
-| `make lint`          | Root and contract types, Prettier, ESLint, Markdown lint and packaged docs                                    |
-| `make test`          | Build once, then run the complete native contract suite, unit tests and workflow fixtures                     |
-| `make unit`          | Build, then unit tests and workflow fixtures                                                                  |
-| `make contract`      | The native contract suite, which builds first                                                                 |
-| `make build`         | Build, then package inspection                                                                                |
+Work from the source checkout with the Node.js version that `.nvmrc` names:
 
-`make lint` and `make check` also run `make shellcheck`, which checks `tests/container/admit`
-with the digest-pinned stock ShellCheck image.
+```sh
+npm ci --ignore-scripts && npm run prepare
+```
 
-Every target first runs `tests/container/admit`, which exits 75 without starting a container
-while the one-minute load is at or above twice the CPU count. Node checks run in the stock Node image pinned in `.nvmrc`. The container binds the checkout
-read-only and runs as the host user with four CPUs, 4 GiB memory (`CHECK_MEMORY`), a read-only
-root filesystem and no capabilities. It copies source into tmpfs, excluding `.git`, dependencies
-and build output. It installs the root and contract dependencies with `npm ci --ignore-scripts`
-and runs the native npm checks.
+`prepare` installs the pre-commit hook, which formats staged files with Prettier and fixes staged
+scripts with ESLint. The contract suite has its own lockfile: to run its npm scripts outside the
+`make` targets, also run `npm --prefix tests/contract ci --ignore-scripts`. The `make` targets need
+only Docker.
 
-Native npm commands run directly wherever they are invoked. Local prerequisites are the
-pinned Node version and the root and contract dependencies.
-Install dependencies with `npm ci` and `npm --prefix tests/contract ci`.
-Neither lockfile installs Coordination Kit. The Delivery Kit build and package
-checks use the root lockfile alone.
+`npm run contract -- --lock` regenerates the contract lockfile. Neither lockfile may contain
+Coordination Kit.
 
-WORKAROUND: the root override keeps `markdownlint-cli2` on patched KaTeX for
-[GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
-Remove it when upstream resolves the patched version without an override.
+## Checks
 
-| Command                 | Checks                                                                     |
-| ----------------------- | -------------------------------------------------------------------------- |
-| `npm run verify`        | Runs `make check`; no script runs the complete suite on the host.          |
-| `npm run check`         | Root and contract types.                                                   |
-| `npm run lint`          | Prettier, ESLint, Markdown lint and packaged docs.                         |
-| `npm run build`         | Build the CLI bundle.                                                      |
-| `npm test`              | Unit tests, using at most four workers by default; requires a prior build. |
-| `npm run contract`      | Build, contract types and the complete native contract suite.              |
-| `npm run package:check` | Inspect the extracted package and its CLI.                                 |
+The `make` targets run in containers: ShellCheck in its pinned image, and the rest in the Node image
+that `.nvmrc` names. Before each check container starts, `tests/container/admit` refuses with exit
+status 75 unless the one-minute load is below twice the CPU count.
 
-`make check` and `make test` also run the protected workflow fixtures. To run them on their own, use
-`npm run test:cloudflare-workflow` in the same isolated Node environment. The command installs the
-workflow's frozen tool dependencies with lifecycle scripts disabled and exercises the admission,
-provenance and Build Output contract with fixtures.
+| Target                         | Runs                                                                                                             |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `make check`                   | `lint`, `test` and the package inspection, with one build. The default target                                    |
+| `make lint`                    | Root and contract types, Prettier, ESLint, Markdown lint, the docs check and ShellCheck on the container scripts |
+| `make shellcheck`              | ShellCheck alone                                                                                                 |
+| `make test`                    | `contract` and `unit`, with one build                                                                            |
+| `make unit`                    | Builds, then runs the unit tests and the protected Cloudflare workflow fixtures                                  |
+| `make contract`                | Builds, then runs the contract suite against `dist/cli.js`                                                       |
+| `make build`                   | Builds `dist/cli.js` and runs the [package inspection](#package-inspection)                                      |
+| `make pack COMMIT=SHA OUT=DIR` | Builds the [release archive](#release-archive) of a commit into the new absolute directory DIR                   |
 
-Standalone `npm run contract -- --lock` regenerates the contract lockfile with native npm. Ordinary
-Git commits run serial local lint-staged, with Prettier fixes for supported staged files and ESLint
-fixes for staged JavaScript modules.
+The Node container receives the files that Git tracks or does not ignore, uncommitted changes
+included. It runs as the host user with four CPUs, 4 GiB memory (`CHECK_MEMORY`), a read-only root
+filesystem and no capabilities.
 
-The CI `lint`, `build`, `test` and `contract` jobs run `make lint`, `make build`, `make unit`
-and `make contract`; the `package` job runs after `build` passes and builds the release archive
-on the runner with the pinned Node version. The `changes` and `lint` jobs run on pushes to `main`
-and `release-*` branches and on pull requests, so a docs-only change still checks the packaged
-docs. The separate attribution workflow runs on branch pushes and pull requests.
-The `build`, `test`, `contract` and `package` jobs skip when the classifier finds a non-empty diff
-entirely under `docs/`. A change to the [root README](../../README.md), an empty diff, a forced
-push, a new branch or a base that cannot be verified as an ancestor runs the build, test, contract
-and package jobs. The hosted delivery self-test runs only on qualifying pushes to `main`.
+The npm scripts name each step, and the targets run them. `npm run verify` runs `make check`.
+`npm test` and `npm run contract` use at most four workers, and `npm test` needs a prior build.
+`npm run test:cloudflare-workflow` installs the hosted workflow's frozen dependencies without
+lifecycle scripts and tests its admission, provenance and Build Output contract with fixtures.
 
-The packaged-docs check (`npm run lint:docs`) verifies the `package.json` `files` list. Each
-Markdown file at the docs root and in `docs/guides/`, `docs/reference/` and `docs/design/` must be
-listed or excluded with a `!` entry. Packaged docs use relative links for files in the package and
-repository URLs for files it omits, such as work history under `docs/work/`.
+The docs check, `npm run lint:docs`, verifies the `package.json` `files` list. Each Markdown file at
+the docs root and in `docs/guides/`, `docs/reference/` and `docs/design/` must be listed or excluded
+with a `!` entry. A packaged doc links to files in the package by relative path, and to files outside
+it, such as `docs/work/`, by GitHub URL.
 
-Package inspection always reports `immutableCommitClaim: false` and invents no commit or
-source hash. Inspection writes its archive and `CHECK_CONTEXT.json` to a fresh temporary
-directory and prints that location.
+WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
+[GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), because
+`micromark-extension-math` requires `katex` ^0.16.0. Remove it when the advisory no longer applies
+without the override.
 
-The package job builds the release from `git archive` of the exact commit in an offline
-container with the pinned Node image and the read-only `delivery-kit-npm-check` cache volume,
-which it fills from the lockfile first; a missing dependency fails without fallback. The build
-keeps the commit's source epoch and writes the commit's `SOURCE_COMMIT` and `SHA256SUMS` beside
-the archive. No host command builds a release.
+### Package inspection
 
-## Compatibility and releases
+`npm run package:check` packs the build, extracts it and checks that:
+
+- its version is that of `VERSION` and of the CLI's `--version`;
+- it contains the listed docs and no work files;
+- it exports only `package.json` and declares no runtime dependencies;
+- `dist/cli.js` imports only `node:` builtins.
+
+It writes the archive and `CHECK_CONTEXT.json` to a new temporary directory, whose location it
+prints. The result always has `immutableCommitClaim: false` and names no commit.
+
+## CI
+
+The CI workflow runs on pushes to `main` and `release-*` branches and on pull requests. The `lint`,
+`build`, `test` and `contract` jobs run the same `make` targets as local checks, in the same
+containers and admission.
+
+| Job               | Runs                                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `lint`            | `make lint`                                                                                                                      |
+| `build`           | `make build`                                                                                                                     |
+| `test`            | `make unit`                                                                                                                      |
+| `contract`        | `make contract`                                                                                                                  |
+| `package`         | `make pack` for the exact commit, after `build` passes. On `main`, retains the three files as `delivery-kit-release-SHA-ATTEMPT` |
+| `hosted-producer` | The hosted delivery workflow without admission, on pushes to `main` that change more than `docs/`                                |
+
+A push or pull request that changes only `docs/` runs `lint` alone. An empty diff, a forced push, a
+new branch or a base that is not a verified ancestor runs `build`, `test`, `contract` and `package`
+too. The AI attributions workflow checks every push and pull request with
+[`andornaut/ai-attributions`](https://github.com/andornaut/ai-attributions).
+
+## Source layout
+
+`src/` is layered, lowest first. A shipped module imports only its own group and the groups of lower
+layers, type-only imports and re-exports included. A group is a folder or a module directly in
+`src/`, and groups in one layer do not import each other.
+
+| Layer | Groups                    | Hold                                                                                                                                             |
+| ----- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1     | `lib/`                    | Child processes, the Coordination Kit CLI, files, the clock, zoned time, the test clock and load overrides, and the forbidden tracked path names |
+| 2     | `compatibility.ts`        | The package name, the embedded version and the digest of the running bundle                                                                      |
+| 3     | `state/`                  | The bus directory's files                                                                                                                        |
+| 4     | `status/`, `gate/`        | The read-only report, and the gate commands                                                                                                      |
+| 5     | `runner/`, `supervision/` | The resident process, deliveries, CI and deployment; detached runner start and guarded stop                                                      |
+| 6     | `commands/`               | The commands                                                                                                                                     |
+| 7     | `cli.ts`                  | The dispatch                                                                                                                                     |
+| 8     | `bin.ts`                  | The executable                                                                                                                                   |
+
+`src/testing/` holds the fixtures. Shipped code never imports it, `scripts/` or `tests/`. The
+contract suite is in `tests/contract/`, and every other test is next to its module.
+
+Source imports only Node.js builtins and its own modules, and never Coordination Kit. ESLint enforces
+this, the layers, and no runtime import cycles in `src/`, `scripts/` and `tests/`. Imports of only
+types are written `import type`, so the cycle rule sees every runtime import.
+
+## Release
 
 `VERSION` and `package.json` carry the version, and the release build refuses a mismatch. The CLI and
-Delivery Kit's configuration and bus contracts follow semver. An incompatible
-change needs a major version. Delivery Kit owns `delivery-kit.json`.
+Delivery Kit's configuration and bus contracts follow semver: an incompatible change needs a major
+version.
 
-A release is three files from the package job:
+1. Set the new version in `VERSION`, `package.json` and `package-lock.json`.
+2. Update the Delivery Kit pins in [Install and pin](getting-started.md#install-and-pin).
+3. Push to `main` and wait for CI. The `package` job retains the release archive built from that
+   commit.
+4. After every required workflow passes on that commit, download the retained artifact and verify it:
 
-- `delivery-kit-VERSION.tgz`, the npm package (`dist/`, `README.md`, [guides, reference and design
-  docs](../README.md), `LICENSE`, `SOURCE_COMMIT` and `HOSTED_COMMITS`);
+   ```sh
+   gh run download RUN_ID -n delivery-kit-release-SHA-ATTEMPT -D DIR
+   cat DIR/SOURCE_COMMIT
+   (cd DIR && sha256sum -c SHA256SUMS)
+   ```
+
+5. Tag that commit `vVERSION` and attach the three files to its GitHub release. Tag every release,
+   because `HOSTED_COMMITS` is derived from the tags. A published tag is never moved.
+
+### Release archive
+
+`make pack` builds from `git archive` of the exact commit in an offline container with the Node image
+that the commit pins and the read-only `delivery-kit-npm-check` cache volume, which it first fills
+from that commit's lockfile. It needs the full Git history and tags. The build keeps the commit's
+source epoch and writes three files:
+
+- `delivery-kit-VERSION.tgz`, the npm package: `dist/`, `README.md`, the
+  [guides, reference and design docs](../README.md), `LICENSE`, `SOURCE_COMMIT` and `HOSTED_COMMITS`;
 - `SOURCE_COMMIT`, the exact commit it was built from, also inside the archive;
 - `SHA256SUMS`, covering the archive and `SOURCE_COMMIT`.
 
-`HOSTED_COMMITS` lists the release tags since the hosted workflows and actions last changed, then
-the commit itself. `scripts/hosted-commits.mjs` derives it from the full Git history, so tag every
-release.
-
-CI retains the three files from the exact `main` push as
-`delivery-kit-release-SHA-ATTEMPT`. The release owner verifies every required workflow
-succeeded for that commit, downloads the artifact from its successful package job and
-checks `SOURCE_COMMIT` and `SHA256SUMS`. Tag that commit `vVERSION` and attach the three
-verified CI files to the release. A published tag is never moved.
-
-Work items are available in the [repository work index](https://github.com/andornaut/delivery-kit/tree/main/docs/work).
+`HOSTED_COMMITS` lists the release tags since the hosted workflows and actions last changed, then the
+commit itself. `scripts/hosted-commits.mjs` derives it from the Git history. Releases use the archive
+that CI built.

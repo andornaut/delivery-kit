@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   # The lint, build, test and contract jobs run the same make targets as local checks, each in its
-  # check container; the package job builds the release archive on the runner.
+  # check container; the package job builds the release archive with make pack.
   # A push or pull request that changes only docs/ runs lint alone; build, test, contract and
   # package report as skipped. Anything it cannot classify runs every job.
   changes:
@@ -110,57 +110,16 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
       - uses: ./.github/actions/setup-delivery-docker
       - name: Verify build limits with the shared delivery toolchain
         run: |
           printf 'FROM node:%s\nRUN test "$(ulimit -n)" = 1024\n' "$(sed 's/^v//' .nvmrc)" |
             docker build --network none --resource memory=512m --resource cpu-period=100000 \
               --resource cpu-quota=100000 --ulimit nofile=1024:1024 -
-      # The release container builds the archived exact commit offline from the npm cache volume
-      # filled here from the lockfile; docker cp copies the three release files out.
+      # Fills the npm cache volume from the commit's lockfile, builds offline in the release container
+      # and copies the three release files out.
       - name: Build the npm release asset offline
-        run: |
-          image="node:$(sed 's/^v//' .nvmrc)"
-          docker run --rm --memory 4g --user 19001:19001 --env HOME=/tmp \
-            --mount type=volume,src=delivery-kit-npm-check,dst=/var/tmp \
-            --mount type=bind,src="$PWD",dst=/source,readonly \
-            "$image" sh -ec \
-            'limit=/sys/fs/cgroup/memory.max
-              if [ ! -r "$limit" ]; then limit=/sys/fs/cgroup/memory/memory.limit_in_bytes; fi
-              bytes=$(cat "$limit")
-              printf "Release cache-seed memory limit: %s bytes\n" "$bytes"
-              test "$bytes" = 4294967296
-              cp /source/package.json /source/package-lock.json /tmp
-              cd /tmp
-              npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
-          hosted=$(node scripts/hosted-commits.mjs "$GITHUB_SHA")
-          git archive -o "$RUNNER_TEMP/source.tar" "$GITHUB_SHA"
-          chmod 0644 "$RUNNER_TEMP/source.tar"
-          docker create --name delivery-kit-release --network none --cpus 4 --memory 4g \
-            --user 19001:19001 --env HOME=/tmp --env npm_config_cache=/tmp/npm-cache \
-            --env SOURCE_DATE_EPOCH="$(git show -s --format=%ct "$GITHUB_SHA")" \
-            --env SOURCE_REVISION="$GITHUB_SHA" \
-            --env HOSTED_REVISIONS="$hosted" \
-            --mount type=bind,src="$RUNNER_TEMP/source.tar",dst=/source.tar,readonly \
-            --mount type=volume,src=delivery-kit-npm-check,dst=/var/tmp,readonly \
-            --workdir /tmp "$image" sh -ec \
-            'umask 022
-              mkdir /tmp/package /tmp/out
-              tar -x -f /source.tar -C /tmp/package
-              cd /tmp/package
-              printf "%s\n" "$SOURCE_REVISION" >SOURCE_COMMIT
-              printf "%s\n" "$HOSTED_REVISIONS" >HOSTED_COMMITS
-              cp -R /var/tmp/npm /tmp/npm-cache
-              npm ci --offline --ignore-scripts --no-audit --no-fund
-              node scripts/build.mjs
-              node scripts/release-package.mjs /tmp/release /tmp/out'
-          docker start --attach delivery-kit-release
-          mkdir "$RUNNER_TEMP/release"
-          docker cp --quiet delivery-kit-release:/tmp/out/. "$RUNNER_TEMP/release/"
-          docker rm delivery-kit-release
+        run: make pack COMMIT="$GITHUB_SHA" OUT="$RUNNER_TEMP/release"
       - name: Retain the exact package for release
         if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

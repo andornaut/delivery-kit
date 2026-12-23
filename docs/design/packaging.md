@@ -11,18 +11,10 @@ enum; avoid `no`, `disable`, `skip` and `without` prefixes and double negatives.
 schemas are out of scope; stored records keep their names or ship with a migration.
 See [Development](../guides/development.md) for package contents, checks and release procedure.
 
-The source is layered, and each module imports only its own group and lower layers: `src/lib/`
-(child processes, the Coordination Kit CLI, files, clock, zoned time, the test clock and load
-overrides, and the forbidden tracked path names); then `src/compatibility.ts`; then `src/state/` (the bus
-directory's files); then `src/status/` (the read-only report) and `src/gate/` (the gate
-commands); then `src/runner/` (the resident process, deliveries, CI and deployment) and
-`src/supervision/` (detached runner start and guarded stop); then `src/commands/`; then
-`src/cli.ts`; then `src/bin.ts`. A group is a directory or a module directly in `src/`, and groups in one layer do not
-import each other. `src/testing/` holds test fixtures; shipped code never imports it, `scripts/` or
-`tests/`. ESLint resolves relative import and re-export paths to their top-level source groups,
-including from nested directories and type-only declarations. It rejects runtime import cycles
-in `src/`, `scripts/` and `tests/` with `import-x/no-cycle`. Imports
-of only types are written `import type`, so the cycle rule sees every runtime import.
+The source is layered, so that each module imports only its own group and lower layers
+([Source layout](../guides/development.md#source-layout)). ESLint resolves relative import and
+re-export paths to their top-level source groups, including from nested directories and type-only
+declarations.
 
 Reference: [install](../guides/getting-started.md#install-and-pin),
-[Development](../guides/development.md), [Compatibility and releases](../guides/development.md#compatibility-and-releases).
+[Development](../guides/development.md), [Release](../guides/development.md#release).

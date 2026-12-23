@@ -5,15 +5,15 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">=24.21.0"
+    "node": ">=24.24.0"
   },
   "scripts": {
     "check": "tsc",
     "test": "vitest run"
   },
   "devDependencies": {
-    "@types/node": "26.6.12",
-    "typescript": "7.0.2",
-    "vitest": "5.1.2"
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

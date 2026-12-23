@@ -1,14 +1,12 @@
 # Delivery Kit documentation
 
 Start with [Getting started](guides/getting-started.md) to install Delivery Kit and configure an
-app. [Architecture](design/architecture.md) describes the delivery model and the parts of it that
-Coordination Kit provides.
+app, then read the [architecture](design/architecture.md) for the delivery model and the parts of it
+that Coordination Kit provides.
 
-| Section                                                                         | Contents                                                                     |
-| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| [Guides](guides/README.md)                                                      | Getting started, operations, development and releases                        |
-| [Reference](reference/README.md)                                                | Commands, configuration, the runner, state and protected Cloudflare delivery |
-| [Design](design/README.md)                                                      | The current model and design areas                                           |
-| [Work](https://github.com/andornaut/delivery-kit/blob/main/docs/work/README.md) | The work-file convention and request records, in the source repository       |
-
-The npm package excludes the work records.
+| Section                                                                         | Covers                                                             |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| [Guides](guides/README.md)                                                      | Getting started, day-to-day operation and development              |
+| [Reference](reference/README.md)                                                | Commands, configuration, the runner, state and Cloudflare delivery |
+| [Design](design/README.md)                                                      | The delivery model, its Coordination Kit boundary and packaging    |
+| [Work](https://github.com/andornaut/delivery-kit/blob/main/docs/work/README.md) | Requests, decisions and outcomes, in the source repository         |
