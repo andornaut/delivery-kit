@@ -94,7 +94,7 @@ describe("cliSend", () => {
     writeFileSync(file, '{"type":"push"}\n');
     return { file, fyi: false, key, to };
   };
-  const sendArgs = (root: string, to: string, key: string, ...flags: string[]): string[] => [
+  const sendArgs = (root: string, to: string, key: string): string[] => [
     "--root",
     root,
     "msg",
@@ -103,7 +103,6 @@ describe("cliSend", () => {
     "delivery-kit",
     "--to",
     to,
-    ...flags,
     "--key",
     key,
     "--body-file",
@@ -132,8 +131,8 @@ describe("cliSend", () => {
     expect(await send(message(root, "k2", "games-workspace"), signal)).toBe("stored");
     expect(await send(message(root, "k3", "demo/art"), signal)).toBe("stored");
     expect(calls(root).map((call) => call.args)).toEqual([
-      sendArgs(root, "demo", "k1", "--default-crew"),
-      sendArgs(root, "games-workspace", "k2", "--default-crew"),
+      sendArgs(root, "demo", "k1"),
+      sendArgs(root, "games-workspace", "k2"),
       sendArgs(root, "demo/art", "k3"),
     ]);
   });
@@ -143,10 +142,7 @@ describe("cliSend", () => {
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
     const quiet = { ...message(root, "k1", "demo"), fyi: true };
     expect(await send(quiet, new AbortController().signal)).toBe("stored");
-    expect(calls(root)[0]?.args).toEqual([
-      ...sendArgs(root, "demo", "k1", "--default-crew"),
-      "--fyi",
-    ]);
+    expect(calls(root)[0]?.args).toEqual([...sendArgs(root, "demo", "k1"), "--fyi"]);
   });
 
   it("stops waiting for a send at shutdown and leaves the child to finish", async () => {

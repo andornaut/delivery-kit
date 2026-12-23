@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import { FIXTURE_CPUS, initCheckout, projectConfig } from "../testing/fixtures.ts";
 import { deliveryApps, kitStateDir, loadApp, namedApp } from "./app.ts";
-import { CoordinationRefusal } from "./coordination.ts";
+import { Refusal } from "./problems.ts";
 
 function scratch(): string {
   return realpathSync(mkdtempSync(join(tmpdir(), "delivery-kit-app-")));
@@ -83,7 +83,7 @@ describe("delivery apps", () => {
         namedApp(listed, app);
         return undefined;
       } catch (error) {
-        return error instanceof CoordinationRefusal ? error.code : String(error);
+        return error instanceof Refusal ? error.code : String(error);
       }
     };
     expect(code("unknown")).toBe("app-unknown");

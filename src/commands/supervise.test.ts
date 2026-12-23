@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -19,10 +19,15 @@ describe("run refusal", () => {
     mkdirSync(state, { recursive: true });
     const holder = holdLock(busPaths(state).runnerLock);
     try {
-      const result = await runAt(test.root, "runner", "run");
-      expect(result).toEqual({
+      const reason = "a runner is already active for this Coordination Kit root";
+      expect(await runAt(test.root, "runner", "run")).toEqual({
         code: EXIT_REFUSED,
-        err: '{"error":"runner-active","reason":"a runner is already active for this Coordination Kit root"}\n',
+        err: `{"error":"runner-active","reason":"${reason}"}\n`,
+        out: "",
+      });
+      expect(await runAt(test.root, "runner", "run", "--format=text")).toEqual({
+        code: EXIT_REFUSED,
+        err: `delivery-kit: ${reason} (runner-active)\n`,
         out: "",
       });
       expect(EXIT_REFUSED).not.toBe(EXIT_INVALID);
@@ -33,19 +38,26 @@ describe("run refusal", () => {
 });
 
 describe("start checks", () => {
-  it("refuses with the root check's problems and starts nothing", async () => {
+  it("prints every check problem on stderr in both formats and starts nothing", async () => {
     const test = makeApp();
-    rmSync(join(test.repo, "delivery-kit.json"));
-    rmSync(join(test.base, "chibis-way-home", "delivery-kit.json"));
-    expect(
-      await invokeWith({ entry: process.execPath }, "--root", test.root, "runner", "start"),
-    ).toEqual({
-      code: EXIT_INVALID,
-      err:
-        `delivery-kit: ${test.root}: lists no delivery apps: no listed app checkout holds ` +
-        "delivery-kit.json\ndelivery-kit: runner start: the root check reported problems; nothing started\n",
-      out: "",
-    });
+    const config = join(test.repo, "delivery-kit.json");
+    writeFileSync(config, '{"schema": 2, "gate": []}\n');
+    for (const format of ["json", "text"]) {
+      expect(
+        // eslint-disable-next-line no-await-in-loop
+        await invokeWith(
+          { entry: process.execPath },
+          ...["--root", test.root, "--format", format, "runner", "start"],
+        ),
+        format,
+      ).toEqual({
+        code: EXIT_INVALID,
+        err:
+          `error: ${config}/schema: must be 1 (config-invalid)\n` +
+          `error: ${config}/gate: must not be empty (config-invalid)\n`,
+        out: "",
+      });
+    }
     expect(existsSync(busPaths(join(test.root, ".delivery-kit")).runnerOut)).toBe(false);
   });
 });
@@ -66,7 +78,7 @@ describe("runner stop --timeout", () => {
 
 describe("runner stop failure", () => {
   it("names the cause of each failure and nothing for a stop that succeeded", () => {
-    const outcome = { failure: null, pid: 42, problems: [] } as const;
+    const outcome = { failure: null, pid: 42 } as const;
     expect(stopFailureText(outcome, 900, [])).toBeUndefined();
     expect(
       stopFailureText({ ...outcome, failure: "not-idle" }, 900, ["a: ci_watch:abc", "b: x"]),
@@ -84,10 +96,46 @@ describe("runner stop failure", () => {
     expect(stopFailureText({ ...outcome, failure: "locks" }, 900, [])).toBe(
       "PID 42 got SIGTERM but did not release the runner locks within 150 s",
     );
-    const problems = [{ code: "deploy-receipt-invalid", message: "is invalid", path: "/p" }];
-    expect(stopFailureText({ failure: "receipts", pid: null, problems }, 900, [])).toBe(
-      "cannot verify deployment receipts; /p: is invalid",
-    );
+  });
+
+  it("prints problems once: in the JSON result, or as text on stderr with nothing done", async () => {
+    const test = makeApp();
+    const file = busPaths(test.app.busDir).deployPending;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "{}\n");
+    const message = "the pending deployment receipt is invalid";
+    const reason = "(expected a supported deployment receipt)";
+    const json = await runAt(test.root, "runner", "stop");
+    expect(json).toMatchObject({ code: EXIT_INVALID, err: "" });
+    expect(JSON.parse(json.out)).toMatchObject({
+      problems: [{ code: "deploy-receipt-invalid", message: `${message} ${reason}`, path: file }],
+      stopped: false,
+    });
+    expect(await runAt(test.root, "runner", "stop", "--format=text")).toEqual({
+      code: EXIT_INVALID,
+      err: `error: ${file}: ${message} ${reason} (deploy-receipt-invalid)\n`,
+      out: "",
+    });
+  });
+
+  it("keeps a cause no result holds on stderr in both formats", async () => {
+    const test = makeApp();
+    const state = join(test.root, ".delivery-kit");
+    mkdirSync(state, { recursive: true });
+    const holder = holdLock(busPaths(state).runnerLock);
+    const err = "delivery-kit: runner stop: runner.json records no PID; nothing was signalled\n";
+    try {
+      const json = await runAt(test.root, "runner", "stop");
+      expect(json).toMatchObject({ code: EXIT_INVALID, err });
+      expect(JSON.parse(json.out)).toMatchObject({ problems: [], stopped: false });
+      expect(await runAt(test.root, "runner", "stop", "--format=text")).toEqual({
+        code: EXIT_INVALID,
+        err,
+        out: "",
+      });
+    } finally {
+      holder.release();
+    }
   });
 });
 

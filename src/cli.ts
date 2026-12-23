@@ -1,9 +1,9 @@
 // delivery-kit command dispatcher. `status` and `check` are top-level verbs that take APP
 // positionals, Coordination Kit app IDs; the per-app delivery actions are
 // `delivery ship|show|pause|resume|recheck APP`, and the runner commands are
-// `runner start|stop|run` and act on the root's one runner. The global options --root, --format,
-// -h and --help go anywhere before --. The Coordination Kit root is --root, else a nonempty
-// COORDINATION_KIT_ROOT, else the working directory, as the coordination-kit CLI resolves it.
+// `runner start|stop|run` and act on the root's one runner. The global options go anywhere before
+// --. Handlers write JSON results, printed here as text unless --format is json, and throw what
+// they cannot do: this module is the one owner of how a refusal or failure is printed.
 import { check } from "./commands/check.ts";
 import { recheck } from "./commands/ci.ts";
 import { pause, resume } from "./commands/control.ts";
@@ -15,9 +15,19 @@ import { status } from "./commands/status.ts";
 import { start, stop } from "./commands/supervise.ts";
 import { renderText } from "./commands/text.ts";
 import { distSha256, VERSION } from "./compatibility.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./lib/cli.ts";
+import {
+  EXIT_INVALID,
+  EXIT_OK,
+  EXIT_REFUSED,
+  EXIT_USAGE,
+  type Handler,
+  type Io,
+  type OutputFormat,
+  UsageError,
+} from "./lib/cli.ts";
 import { coordinationRoot } from "./lib/coordination.ts";
 import { sortedJson } from "./lib/json.ts";
+import { problemLine, ProblemsError, Refusal } from "./lib/problems.ts";
 import { errorMessage } from "./lib/values.ts";
 const APP_COMMANDS = ["status", "check"] as const;
 const DELIVERY_COMMANDS = [
@@ -47,7 +57,7 @@ function commandLines(commands: readonly Command[]): string[] {
 
 /** Help text, generated from each command's parser options. */
 export const USAGE = [
-  "usage: delivery-kit COMMAND [APP...] [options] [--root DIR] [--format json|text]",
+  "usage: delivery-kit [GLOBAL] COMMAND [APP...] [options]",
   "",
   "App operations:",
   ...commandLines(APP_COMMANDS),
@@ -58,19 +68,17 @@ export const USAGE = [
   "Runner:",
   ...commandLines(RUNNER_COMMANDS),
   "",
-  "  help [COMMAND]            print this text, or command help",
-  "  --version                 print the version",
-  "  --version --format json   print {schema, version, distSha256} as one JSON line",
-  "  --version --json          the same",
+  "  help [COMMAND]      print this text, or command help",
   "",
   "Global options, anywhere before --:",
-  "  --root DIR          the Coordination Kit root",
-  "  --format json|text  text (the default) or the documented JSON, for tools",
-  "  -h, --help          print help for the command given, or this text",
+  "  --root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory. A linked",
+  "                      worktree means its repository's primary checkout.",
+  "  --format text|json  Text by default; JSON for programs.",
+  "  -h, --help          The help of the command or topic the other words name.",
+  "  --version           The version; with --format json, {schema, version, distSha256}.",
   "",
   "APP is a Coordination Kit app ID whose checkout, from coordination-kit crew list,",
   "holds delivery-kit.json. One runner per Coordination Kit root runs every such app.",
-  "The default root is COORDINATION_KIT_ROOT, then the working directory.",
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
@@ -91,71 +99,59 @@ interface Globals {
   readonly format?: string;
   /** Whether `-h` or `--help` is given. */
   readonly help: boolean;
+  readonly version: boolean;
   /** The first problem with `--root` or `--format`. */
   readonly error?: string;
 }
 
-const VALUE_OPTIONS = { format: "json or text", root: "a directory" } as const;
-const FORMATS = ["json", "text"];
-
-/** The value option a token names, if any, and whether its value is the next token. */
-function valueOption(
-  token: string,
-): { name: keyof typeof VALUE_OPTIONS; separate: boolean } | undefined {
-  for (const name of Object.keys(VALUE_OPTIONS) as (keyof typeof VALUE_OPTIONS)[]) {
-    if (token === `--${name}` || token.startsWith(`--${name}=`)) {
-      return { name, separate: token === `--${name}` };
-    }
-  }
-  return undefined;
-}
+const VALUE_OPTIONS = ["root", "format"] as const;
 
 /** Remove the global options before the option terminator from `args` and return them. */
 function extractGlobals(args: string[]): Globals {
-  const values: Partial<Record<keyof typeof VALUE_OPTIONS, string>> = {};
+  const values: { root?: string; format?: string } = {};
   let help = false;
+  let version = false;
   let error: string | undefined;
   for (let at = 0; at < args.length; at++) {
     const token = args[at]!;
     if (token === "--") {
       break;
     }
-    if (token === "-h" || token === "--help") {
-      help = true;
+    if (token === "-h" || token === "--help" || token === "--version") {
+      help ||= token !== "--version";
+      version ||= token === "--version";
       args.splice(at--, 1);
       continue;
     }
-    const option = valueOption(token);
-    if (option === undefined) {
+    const name = VALUE_OPTIONS.find((option) => optionName(token) === `--${option}`);
+    if (name === undefined) {
       continue;
     }
-    const { name, separate } = option;
+    const separate = token === `--${name}`;
     const value = separate ? args[at + 1] : token.slice(`--${name}=`.length);
     const usable =
       value !== undefined &&
       value !== "" &&
       !(separate && (value.startsWith("--") || value === "-h"));
     args.splice(at--, separate && usable ? 2 : 1);
-    if (error !== undefined) {
-      continue;
-    }
     if (values[name] !== undefined) {
-      error = `--${name} is given more than once`;
+      error ??= `--${name} is given more than once`;
     } else if (!usable) {
-      error = `--${name} needs ${VALUE_OPTIONS[name]}`;
-    } else if (name === "format" && !FORMATS.includes(value)) {
-      error = `--format must be json or text, not ${value}`;
+      error ??= `--${name} needs a value`;
+    } else if (name === "format" && value !== "json" && value !== "text") {
+      error ??= "--format must be text or json";
     } else {
       values[name] = value;
     }
   }
-  return {
-    ...(values.root === undefined ? {} : { root: values.root }),
-    ...(values.format === undefined ? {} : { format: values.format }),
-    ...(error === undefined ? {} : { error }),
-    help,
-  };
+  return { ...values, ...(error === undefined ? {} : { error }), help, version };
 }
+
+/** The name of an option token: the text before `=`, or a dash and one letter; never a value. */
+function optionName(token: string): string {
+  return token.startsWith("--") ? token.split("=", 1)[0]! : token.slice(0, 2);
+}
+
 function isCommand(name: string): name is Command {
   return Object.hasOwn(HANDLERS, name);
 }
@@ -173,17 +169,20 @@ function commandOf(args: readonly string[]):
 }
 
 /** The problem with a line that names no command. */
-function unknownCommand(args: readonly string[], noun: string): string {
+function unknownCommand(args: readonly string[]): string {
   const [first, second] = args;
   if (first === undefined) {
-    return "a command is required";
+    return "COMMAND is required";
+  }
+  if (first.startsWith("-") && first !== "--") {
+    return `unknown option ${optionName(first)}`;
   }
   if (!isNoun(first)) {
-    return `unknown ${noun}: ${first}`;
+    return `unknown command ${JSON.stringify(first)}`;
   }
   return second === undefined || second.startsWith("-")
     ? `${first} requires a verb: ${NOUNS[first]?.verbs ?? ""}`
-    : `unknown ${noun}: ${first} ${second}`;
+    : `unknown command ${JSON.stringify(`${first} ${second}`)}`;
 }
 function commandHelp(command: Command): string {
   const spec = SPECS[command];
@@ -196,7 +195,9 @@ function hint(command: string | undefined): string {
   return `Hint: run delivery-kit ${command === undefined ? "" : `${command} `}--help\n`;
 }
 
-function usageError(io: Io, command: string | undefined, problem: string): number {
+type Output = Pick<Io, "err" | "out">;
+
+function usageError(io: Output, command: string | undefined, problem: string): number {
   io.err(`delivery-kit: ${problem}\n${hint(command)}`);
   return EXIT_USAGE;
 }
@@ -205,7 +206,7 @@ function usageError(io: Io, command: string | undefined, problem: string): numbe
  * Print help: `topic` names the command, or is empty for the general help. From the `help` verb
  * the topic is every word after it; from `-h` or `--help` it is the first word only.
  */
-function printHelp(io: Io, topic: readonly string[], verb: boolean): number {
+function printHelp(io: Output, topic: readonly string[], verb: boolean): number {
   if (topic.length === 0) {
     io.out(USAGE);
     return EXIT_OK;
@@ -214,28 +215,34 @@ function printHelp(io: Io, topic: readonly string[], verb: boolean): number {
   if (found === undefined) {
     const [noun] = topic;
     if (isNoun(noun) && (topic.length === 1 || !verb)) {
-      io.out(`${commandLines(NOUNS[noun]?.commands ?? []).join("\n")}\n`);
+      const lines = commandLines(NOUNS[noun]?.commands ?? []);
+      io.out(`usage: delivery-kit ${noun} VERB [options]\n\n${lines.join("\n")}\n`);
       return EXIT_OK;
     }
-    return usageError(io, undefined, unknownCommand(topic, verb ? "help topic" : "command"));
+    return usageError(io, undefined, unknownCommand(topic));
   }
   if (verb && found.rest.length > 0) {
-    return usageError(io, undefined, `help takes one COMMAND, not: ${topic.join(" ")}`);
+    return usageError(io, undefined, "help takes one COMMAND");
   }
   io.out(commandHelp(found.command));
   return EXIT_OK;
 }
 
-/** Print the version: as JSON with `--json` or `--format json`, otherwise as plain text. */
-function printVersion(io: Io, args: readonly string[], format: string | undefined): number {
-  const unexpected = args.find((arg, index) => arg !== "--json" || index > 0);
-  if (unexpected !== undefined) {
-    return usageError(io, undefined, `unexpected argument: ${unexpected}`);
+/** Print the version, as JSON with `--format json`. Words that name a command are ignored. */
+function printVersion(
+  io: Output & Pick<Io, "entry">,
+  args: readonly string[],
+  format: OutputFormat,
+): number {
+  const option = args.find((arg) => arg.startsWith("-"));
+  if (option !== undefined) {
+    return usageError(io, undefined, `unknown option ${optionName(option)}`);
   }
-  if (args[0] === "--json" && format === "text") {
-    return usageError(io, undefined, "--json conflicts with --format text");
+  const noun = args.length === 1 && isNoun(args[0]);
+  if (args.length > 0 && !noun && commandOf(args) === undefined) {
+    return usageError(io, undefined, unknownCommand(args));
   }
-  if (args[0] === undefined && format !== "json") {
+  if (format === "text") {
     io.out(`${VERSION}\n`);
     return EXIT_OK;
   }
@@ -250,7 +257,30 @@ function printVersion(io: Io, args: readonly string[], format: string | undefine
   return EXIT_OK;
 }
 
-export async function main(io: Io, argv: readonly string[]): Promise<number> {
+/**
+ * Print what a command threw and return its exit code. A refusal is text, or the last stderr line
+ * as JSON with `--format json`; everything else is text in both formats.
+ */
+function failure(io: Io, command: Command, root: string, error: unknown): number {
+  if (error instanceof UsageError) {
+    return usageError(io, command, error.message);
+  }
+  if (error instanceof Refusal) {
+    const { code, reason, subject } = error;
+    const json = { ...subject, error: code, ...(reason === undefined ? {} : { reason }) };
+    const text = `delivery-kit: ${reason === undefined ? code : `${reason} (${code})`}`;
+    io.err(`${io.format === "json" ? sortedJson(json) : text}\n`);
+    return EXIT_REFUSED;
+  }
+  io.err(
+    error instanceof ProblemsError
+      ? error.problems.map((problem) => `${problemLine("error", root, problem)}\n`).join("")
+      : `delivery-kit: ${errorMessage(error)}\n`,
+  );
+  return EXIT_INVALID;
+}
+
+export async function main(io: Omit<Io, "format">, argv: readonly string[]): Promise<number> {
   const args = [...argv];
   const globals = extractGlobals(args);
   const [word] = args;
@@ -263,27 +293,22 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   if (globals.error !== undefined) {
     return usageError(io, commandOf(args)?.command, globals.error);
   }
-  if (word === "--version") {
-    return printVersion(io, args.slice(1), globals.format);
+  const format = globals.format === "json" ? "json" : "text";
+  if (globals.version) {
+    return printVersion(io, args, format);
   }
   const found = commandOf(args);
   if (found === undefined) {
-    return usageError(io, isNoun(word) ? word : undefined, unknownCommand(args, "command"));
+    return usageError(io, isNoun(word) ? word : undefined, unknownCommand(args));
   }
   const { command, rest } = found;
   const root = coordinationRoot(io.env, io.cwd, globals.root);
   const out =
-    globals.format === "json" ? io.out : (text: string) => io.out(renderText(command, text));
-  let code: number;
+    format === "json" ? io.out : (text: string) => io.out(renderText(command, root, text));
+  const context: Io = { ...io, format, out };
   try {
-    code = await HANDLERS[command]({ ...io, out }, root, rest);
+    return await HANDLERS[command](context, root, rest);
   } catch (error) {
-    // Handlers report usage errors themselves; anything thrown is a runtime error.
-    io.err(`delivery-kit: ${errorMessage(error)}\n`);
-    return EXIT_INVALID;
+    return failure(context, command, root, error);
   }
-  if (code === EXIT_USAGE) {
-    io.err(hint(command));
-  }
-  return code;
 }

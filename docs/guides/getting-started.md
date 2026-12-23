@@ -6,11 +6,11 @@ root.
 
 ## Prerequisites
 
-- A Coordination Kit root with Coordination Kit 29.0.0 or later whose `--version --json` reports
-  `interface` 2, installed in `node_modules/@andornaut/coordination-kit/`. See [Coordination Kit
+- A Coordination Kit root with Coordination Kit 30.0.0 or later whose `--version --format json`
+  reports `interface` 3, installed in `node_modules/@andornaut/coordination-kit/`. See [Coordination Kit
   getting
   started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
-  Commands that read the apps exit 1 with any other version or interface.
+  Commands that read the apps refuse any other version or interface with `kit-unsupported`.
 - Node.js 24.24.0 or later, Git and `flock`.
 - An app checkout with exactly one remote, whose URL is a GitHub repository, and a remote HEAD
   (`git remote set-head origin --auto`). See
@@ -112,7 +112,8 @@ node node_modules/@andornaut/delivery-kit/dist/cli.js runner start --notify game
 node node_modules/@andornaut/delivery-kit/dist/cli.js check example
 ```
 
-Without the app ID, `check` validates every delivery app of the root and reports scheduled
+It prints one `error:` line per problem, then the count, such as `No problems in 1 app`. Without the
+app ID, `check` validates every delivery app of the root and reports scheduled
 minutes of the week that apps share ([Commands](../reference/commands.md)).
 
 ## Start

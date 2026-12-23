@@ -11,7 +11,8 @@ write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`
 anything: for each app its state, last pushed commit, CI, deployment, next delivery, blockers and
 problems. A line is added only for an exception: a runner identity that is not current, one lock
 of a pair held without the other, a runner that runs another build than the installed one, a
-changed configuration, an invalid control record, an unreadable outbox or parked messages.
+changed configuration, an invalid control record, an unreadable outbox or parked messages. It exits 1
+when a source of the report could not be read.
 `--format json` prints the full report as one JSON line, with these fields:
 
 | Field                                                     | Shows                                                                                                         |

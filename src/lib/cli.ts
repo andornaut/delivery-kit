@@ -2,21 +2,28 @@
 export const EXIT_OK = 0;
 export const EXIT_INVALID = 1;
 export const EXIT_USAGE = 2;
-/**
- * A refusal: `runner run` or `runner start` while a runner holds runner.lock or loop.lock, or an
- * APP that Coordination Kit does not resolve to a checkout.
- */
+/** A refusal, thrown as a Refusal. */
 export const EXIT_REFUSED = 3;
+
+export type OutputFormat = "json" | "text";
+
+/** A usage error: exit 2 with a hint. Its message never holds an option's value. */
+export class UsageError extends Error {}
 
 export interface Io {
   /** Inherited by children. Read for COORDINATION_KIT_ROOT and test overrides. */
   readonly env: NodeJS.ProcessEnv;
   readonly cwd: string;
+  readonly format: OutputFormat;
+  /** Write a JSON result; the dispatcher prints it as text unless `format` is `json`. */
   readonly out: (text: string) => void;
   readonly err: (text: string) => void;
   /** The running entry file (dist/cli.js in a build); absent for in-process callers. */
   readonly entry?: string;
 }
 
-/** A command: its I/O, the resolved Coordination Kit root and its arguments. */
+/**
+ * A command: its I/O, the resolved Coordination Kit root and its arguments. It returns its exit
+ * code. The dispatcher prints a thrown UsageError, Refusal, ProblemsError or other failure.
+ */
 export type Handler = (io: Io, root: string, args: string[]) => number | Promise<number>;

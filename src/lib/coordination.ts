@@ -3,17 +3,19 @@
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { join, resolve } from "node:path";
 
+import { primaryPath } from "./checkout.ts";
 import { isFile } from "./files.ts";
+import { Refusal } from "./problems.ts";
 import { errorMessage, isRecord } from "./values.ts";
 
 export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
 /** The first release with this interface. */
-const FIRST_MAJOR = 29;
+const FIRST_MAJOR = 30;
 /**
  * The Coordination Kit interface Delivery Kit uses. Coordination Kit changes the number when a
  * command, option, output field or exit code used here changes incompatibly.
  */
-const COORDINATION_INTERFACE = 2;
+const COORDINATION_INTERFACE = 3;
 const TIMEOUT_MS = 30_000;
 /** The Coordination Kit CLI exit for a refusal, with a JSON `{"error": CODE}` stderr line. */
 export const EXIT_REFUSED = 3;
@@ -44,15 +46,15 @@ export function unsupported(version: string, contract: unknown): string | undefi
 }
 
 /**
- * The Coordination Kit root, as the coordination-kit CLI resolves it: `--root`, else a nonempty
- * `COORDINATION_KIT_ROOT`, else the working directory.
+ * The Coordination Kit root: `--root`, else a nonempty `COORDINATION_KIT_ROOT`, else the working
+ * directory. A directory in a linked worktree means the same directory of the primary checkout.
  */
 export function coordinationRoot(
   env: NodeJS.ProcessEnv,
   cwd: string,
   explicit: string | undefined,
 ): string {
-  return resolve(cwd, explicit ?? (env.COORDINATION_KIT_ROOT || "."));
+  return primaryPath(resolve(cwd, explicit ?? (env.COORDINATION_KIT_ROOT || ".")));
 }
 
 /** A usable Coordination Kit installation. */
@@ -60,21 +62,6 @@ export interface CoordinationKit {
   readonly root: string;
   readonly cli: string;
   readonly version: string;
-}
-
-/**
- * A refusal with a kebab-case error code, such as `app-unknown`, and its `reason`. A Coordination
- * Kit refusal passes its code through, and its reason when it gives one.
- */
-export class CoordinationRefusal extends Error {
-  readonly code: string;
-  readonly reason: string | undefined;
-
-  constructor(code: string, message: string, reason?: string) {
-    super(message);
-    this.code = code;
-    this.reason = reason;
-  }
 }
 
 /** The first line of trimmed `text`, bounded to 200 characters. */
@@ -101,13 +88,17 @@ function failure(command: string, result: SpawnSyncReturns<string>): Error {
   return new Error(`Coordination Kit ${command} exited ${String(result.status)}: ${cause}`);
 }
 
-/** The installed CLI at `root`, checked with `--version --json`. Throws when it is unusable. */
+/**
+ * The installed CLI at `root`, checked with `--version --format json`. A missing CLI
+ * (`kit-missing`) and an unsupported version or interface (`kit-unsupported`) throw a Refusal; a
+ * CLI that does not run throws an Error.
+ */
 export function openCoordinationKit(env: NodeJS.ProcessEnv, root: string): CoordinationKit {
   const cli = join(root, COORDINATION_KIT_CLI);
   if (!isFile(cli)) {
-    throw new Error(`Coordination Kit is not installed: ${cli} is missing`);
+    throw new Refusal("kit-missing", `Coordination Kit is not installed: ${cli} is missing`);
   }
-  const result = runCli(env, { cli, root }, ["--version", "--json"]);
+  const result = runCli(env, { cli, root }, ["--version", "--format", "json"]);
   if (result.status !== 0) {
     throw failure("version check", result);
   }
@@ -119,11 +110,11 @@ export function openCoordinationKit(env: NodeJS.ProcessEnv, root: string): Coord
   }
   const version = report?.version;
   if (typeof version !== "string") {
-    throw new Error("Coordination Kit version check reported no version");
+    throw new Refusal("kit-unsupported", `Coordination Kit at ${cli} reports no version as JSON`);
   }
-  const refusal = unsupported(version, report?.interface);
-  if (refusal !== undefined) {
-    throw new Error(refusal);
+  const reason = unsupported(version, report?.interface);
+  if (reason !== undefined) {
+    throw new Refusal("kit-unsupported", reason);
   }
   return { cli, root, version };
 }
@@ -165,14 +156,17 @@ export interface AppListing {
 
 /**
  * The root's `crew list`, with each app path resolved against the reported `root` when relative.
- * A Coordination Kit refusal such as `config-missing` throws a CoordinationRefusal; any other
- * failure throws an Error.
+ * A Coordination Kit refusal such as `config-missing` throws a Refusal with its code and reason;
+ * any other failure throws an Error.
  */
 export function listApps(env: NodeJS.ProcessEnv, kit: CoordinationKit): AppListing {
   const result = runCli(env, kit, ["crew", "list", "--format", "json"]);
   if (result.status === EXIT_REFUSED) {
-    const { code, reason } = refusalOf(result.stderr) ?? { code: "refused", reason: undefined };
-    throw new CoordinationRefusal(code, `Coordination Kit crew list refused: ${code}`, reason);
+    const refused = refusalOf(result.stderr);
+    throw new Refusal(
+      refused?.code ?? "kit-refused",
+      refused === undefined ? "Coordination Kit crew list refused without a code" : refused.reason,
+    );
   }
   if (result.status !== 0) {
     throw failure("crew list", result);

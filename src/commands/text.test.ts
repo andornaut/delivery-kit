@@ -17,14 +17,14 @@ describe("renderText", () => {
           loadLimitSource: null,
           outboxParked: 1,
           nextDelivery: "2027-01-15T08:00:00Z",
-          problems: [{ code: "config-invalid", message: "first\nsecond", path: "/c.json" }],
+          problems: [{ code: "config-invalid", message: "/gate: is required", path: "/c.json" }],
           status: "running",
         },
       ],
       runner: { idle: false, status: "running" },
       schema: 1,
     };
-    expect(renderText("status", `${JSON.stringify(report)}\n`).split("\n")).toEqual([
+    expect(renderText("status", "/root", `${JSON.stringify(report)}\n`).split("\n")).toEqual([
       "runner: running, not idle",
       "a: running, delivery paused, mode unknown, not idle, load limit unknown",
       "  paused: hold",
@@ -32,8 +32,7 @@ describe("renderText", () => {
       expect.stringMatching(/^ {2}next delivery 2027-01-1[45] \d\d:\d\d \S+$/u),
       "  1 message refused and parked in outbox/parked/",
       "  blocker: ci_watch:0123",
-      "  problem: /c.json: first",
-      "    second",
+      "  error: /c.json/gate: is required (config-invalid)",
       "",
     ]);
   });
@@ -75,7 +74,8 @@ describe("renderText", () => {
       },
       status: "running",
     };
-    const text = (report: object) => renderText("status", JSON.stringify(report)).split("\n");
+    const text = (report: object) =>
+      renderText("status", "/root", JSON.stringify(report)).split("\n");
     expect(text({ apps: [app], runner, schema: 1 })).toEqual([
       "runner: running, idle, notify ops, b/lead",
       "a: running, delivery enabled, mode one-off, idle, load limit 8 (default)",
@@ -131,67 +131,61 @@ describe("renderText", () => {
       sha: "a",
       state: "pushed",
     };
-    expect(renderText("delivery show", JSON.stringify(report))).toBe(
+    expect(renderText("delivery show", "/root", JSON.stringify(report))).toBe(
       `a: pushed\n  push ${"b".repeat(12)}: CI success, deployment none`,
     );
     const local = { ...report, ci: null, push: null, state: "merged" };
-    expect(renderText("delivery show", JSON.stringify(local))).toBe("a: merged");
+    expect(renderText("delivery show", "/root", JSON.stringify(local))).toBe("a: merged");
   });
 
-  it("counts check problems at the root and per app", () => {
-    const result = {
-      apps: [
-        { appId: "a", loadLimit: 8, loadLimitSource: "default", problems: [] },
-        {
-          appId: "b",
-          loadLimit: null,
-          loadLimitSource: null,
-          problems: [
-            { code: "x", message: "x" },
-            { code: "y", message: "y" },
-          ],
-        },
+  it("prints each check problem with its subject, then one count line", () => {
+    const passing = { appId: "a", problems: [], warnings: [] };
+    const failing = {
+      appId: "b",
+      problems: [
+        { code: "x", message: "x" },
+        { code: "y", message: "y", path: "/b" },
       ],
-      ok: false,
-      problems: [{ code: "schedule-shared", message: "shared" }],
-      schema: 1,
+      warnings: [{ code: "z", message: "z" }],
     };
-    expect(renderText("check", JSON.stringify(result))).toBe(
+    const shared = { code: "schedule-shared", message: "shared" };
+    const text = (result: object) => renderText("check", "/root", JSON.stringify(result));
+    expect(text({ apps: [passing, failing], problems: [shared], warnings: [] })).toBe(
       [
-        "check: 3 problems",
-        "root: 1 problem",
-        "a: ok, mode unknown, initial unknown, load limit 8 (default)",
-        "b: 2 problems, mode unknown, initial unknown, load limit unknown",
+        "error: /root: shared (schedule-shared)",
+        "error: b: x (x)",
+        "error: /b: y (y)",
+        "warning: b: z (z)",
+        "3 problems, 1 warning",
       ].join("\n"),
     );
+    expect(text({ apps: [passing], problems: [], warnings: [] })).toBe("No problems in 1 app");
+    expect(text({ apps: [{ ...failing, problems: [] }], problems: [], warnings: [] })).toBe(
+      "warning: b: z (z)\nNo problems, 1 warning",
+    );
   });
 
-  it("states the stop outcome and its problems", () => {
-    const result = {
-      locksFree: true,
-      method: "signal",
-      pid: 42,
-      problems: [{ code: "deploy-receipt-invalid", message: "invalid", path: "/p", subject: "a" }],
-      schema: 1,
-      stopped: false,
-    };
-    expect(renderText("runner stop", JSON.stringify(result))).toBe(
-      "not stopped, method signal, pid 42, locks free, 1 problem",
-    );
+  it("states a stop, and of a failed stop only the signal it sent", () => {
+    const result = { locksFree: true, method: "signal", pid: 42, problems: [], stopped: true };
+    const text = (fields: object) =>
+      renderText("runner stop", "/root", `${JSON.stringify({ ...result, ...fields })}\n`);
+    expect(text({})).toBe("stopped, method signal, pid 42, locks free\n");
+    expect(text({ locksFree: false, stopped: false })).toBe("sent SIGTERM to PID 42\n");
+    expect(text({ method: "none", stopped: false })).toBe("");
   });
 
   it("prints other objects as key: value lines and passes other text through", () => {
     const other = { empty: [], list: ["a", "b"], nested: { n: 1, z: null }, objects: [{}] };
-    expect(renderText("delivery ship", JSON.stringify(other)).split("\n")).toEqual([
+    expect(renderText("delivery ship", "/root", JSON.stringify(other)).split("\n")).toEqual([
       "empty: none",
       "list: a, b",
       "nested.n: 1",
       "nested.z: null",
       "objects: [{}]",
     ]);
-    expect(renderText("delivery ship", '{"schema": 1, "head": "abc", "state": "pending"}\n')).toBe(
-      "head: abc\nstate: pending\n",
-    );
-    expect(renderText("delivery ship", "not json\n[1]\n")).toBe("not json\n[1]\n");
+    expect(
+      renderText("delivery ship", "/root", '{"schema": 1, "head": "abc", "state": "pending"}\n'),
+    ).toBe("head: abc\nstate: pending\n");
+    expect(renderText("delivery ship", "/root", "not json\n[1]\n")).toBe("not json\n[1]\n");
   });
 });

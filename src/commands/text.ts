@@ -1,6 +1,8 @@
-// The default text rendering of a command's JSON stdout: a short summary for status, check,
-// delivery show and runner stop, and `key: value` lines for the other commands' objects.
-// Lines that are not a JSON object pass through unchanged.
+// The default text rendering of a command's JSON stdout: a short report for status, check,
+// delivery show and runner stop, and `key: value` lines for the other commands' objects. The text
+// of a failed action holds only what was done; its cause is on stderr. Lines that are not a JSON
+// object pass through unchanged.
+import { type Problem, problemLine } from "../lib/problems.ts";
 import { stamp, systemTimeZone } from "../lib/time.ts";
 import type { Command } from "./spec.ts";
 
@@ -31,13 +33,13 @@ function item(indent: string, label: string, text: unknown): string {
   return `${indent}${label}: ${word(text).replaceAll("\n", `\n${indent}  `)}`;
 }
 
-/** A problem object as its subject, path and message. */
-function problem(value: unknown): string {
-  const { message, path, subject } = fields(value);
-  return [subject, path, message]
-    .filter((part) => typeof part === "string")
-    .map((part) => word(part))
-    .join(": ");
+/** One line per problem, each app's own naming the app when it has no path. */
+function problemLines(root: string, report: Fields, app?: string): string[] {
+  return (["error", "warning"] as const).flatMap((level) =>
+    list(level === "error" ? report.problems : report.warnings).map((found) =>
+      problemLine(level, app ?? root, found as Problem),
+    ),
+  );
 }
 
 function loadLimit(limit: unknown, source: unknown): string {
@@ -91,7 +93,7 @@ function runnerText(runner: Fields): string[] {
   return lines;
 }
 
-function statusText(report: Fields): string[] {
+function statusText(report: Fields, root: string): string[] {
   const lines = runnerText(fields(report.runner));
   const apps = list(report.apps).map(fields);
   if (apps.length === 0) {
@@ -136,47 +138,40 @@ function statusText(report: Fields): string[] {
     }
     lines.push(
       ...list(app.idleBlockers).map((blocker) => item("  ", "blocker", blocker)),
-      ...list(app.problems).map((found) => item("  ", "problem", problem(found))),
+      ...problemLines(root, app, word(app.appId)).map((line) => `  ${line}`),
     );
   }
   return lines;
 }
 
-function checkText(result: Fields): string[] {
+function checkText(result: Fields, root: string): string[] {
   const apps = list(result.apps).map(fields);
-  const total =
-    list(result.problems).length + apps.reduce((sum, app) => sum + list(app.problems).length, 0);
-  const lines = [`check: ${result.ok === true ? "ok" : count(total, "problem")}`];
-  // The problems themselves are on stderr.
-  const root = list(result.problems).length;
-  if (root > 0) {
-    lines.push(`root: ${count(root, "problem")}`);
-  }
-  for (const app of apps) {
-    const problems = list(app.problems);
-    const outcome = problems.length === 0 ? "ok" : count(problems.length, "problem");
-    const limit = loadLimit(app.loadLimit, app.loadLimitSource);
-    const initial =
-      typeof app.initialEnabled === "boolean"
-        ? app.initialEnabled
-          ? "enabled"
-          : "paused"
-        : "unknown";
-    lines.push(
-      `${word(app.appId)}: ${outcome}, mode ${word(app.deliveryMode)}, initial ${initial}, ${limit}`,
-    );
-  }
-  return lines;
+  const total = (key: "problems" | "warnings") =>
+    [result, ...apps].reduce((sum, holder) => sum + list(holder[key]).length, 0);
+  const problems = total("problems");
+  const warnings = total("warnings");
+  return [
+    ...problemLines(root, result),
+    ...apps.flatMap((app) => problemLines(root, app, word(app.appId))),
+    (problems === 0 ? "No problems" : count(problems, "problem")) +
+      (warnings === 0 ? "" : `, ${count(warnings, "warning")}`) +
+      (problems + warnings === 0 ? ` in ${count(apps.length, "app")}` : ""),
+  ];
 }
 
 function stopText(result: Fields): string[] {
-  // The cause of a failed stop, with any problems, is on stderr.
-  const found = list(result.problems).length;
-  const problems = found === 0 ? "" : `, ${count(found, "problem")}`;
-  return [
-    `${result.stopped === true ? "stopped" : "not stopped"}, method ${word(result.method)}, ` +
-      `pid ${word(result.pid, "none")}, locks ${result.locksFree === true ? "free" : "held"}${problems}`,
-  ];
+  const pid = word(result.pid, "none");
+  if (result.stopped === true) {
+    return [`stopped, method ${word(result.method)}, pid ${pid}, locks free`];
+  }
+  return result.method === "signal" ? [`sent SIGTERM to PID ${pid}`] : [];
+}
+
+/** The recheck request; a reason, which only a failure has, is on stderr. */
+function recheckText(record: Fields): string[] {
+  return keyValueText(
+    Object.fromEntries(Object.entries(record).filter(([key]) => key !== "reason")),
+  );
 }
 
 function showText(report: Fields): string[] {
@@ -217,8 +212,9 @@ function keyValueText(object: Fields): string[] {
   return flattened("", Object.fromEntries(rest));
 }
 
-const RENDERERS: Partial<Record<Command, (object: Fields) => string[]>> = {
+const RENDERERS: Partial<Record<Command, (object: Fields, root: string) => string[]>> = {
   check: checkText,
+  "delivery recheck": recheckText,
   "delivery show": showText,
   "runner stop": stopText,
   status: statusText,
@@ -233,16 +229,13 @@ function parsedObject(line: string): Fields | undefined {
   }
 }
 
-/** Render each JSON object line of a command's stdout as text. */
-export function renderText(command: Command, text: string): string {
+/** Render each JSON object line of the stdout of a command on `root` as text. */
+export function renderText(command: Command, root: string, text: string): string {
   return text
     .split("\n")
-    .map((line) => {
+    .flatMap((line) => {
       const object = parsedObject(line);
-      if (object === undefined) {
-        return line;
-      }
-      return (RENDERERS[command] ?? keyValueText)(object).join("\n");
+      return object === undefined ? [line] : (RENDERERS[command] ?? keyValueText)(object, root);
     })
     .join("\n");
 }

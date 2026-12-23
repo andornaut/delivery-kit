@@ -98,7 +98,7 @@ suite("apps", () => {
     });
     const missing = await cli(ws, ["delivery", "pause"]);
     expect(missing).toMatchObject({ code: 2, stdout: "" });
-    expect(missing.stderr).toContain("delivery pause requires --reason");
+    expect(missing.stderr).toContain("--reason is required");
     await enable(ws, "publisher window");
     expect(await status(ws)).toMatchObject({
       appId: "catalog",

@@ -13,19 +13,22 @@ import { KIT_ROOT } from "../lib/workspace.ts";
 suite("cli", () => {
   const workspace = workspaces();
 
-  contract("--version --json names the schema, version and running bundle digest", async () => {
-    const ws = workspace();
-    const result = await execute(bareCommand(ws, ["--version", "--json"]));
-    expect(result).toMatchObject({ code: 0, stderr: "" });
-    const { version } = JSON.parse(readFileSync(join(KIT_ROOT, "package.json"), "utf8")) as {
-      version: string;
-    };
-    const digest = createHash("sha256")
-      .update(readFileSync(join(KIT_ROOT, "dist", "cli.js")))
-      .digest("hex");
-    expect(result.stdout).toBe(`{"schema":1,"distSha256":"${digest}","version":"${version}"}\n`);
-    expect((await execute(bareCommand(ws, ["--version"]))).stdout).toBe(`${version}\n`);
-  });
+  contract(
+    "--version --format json names the schema, version and running bundle digest",
+    async () => {
+      const ws = workspace();
+      const result = await execute(bareCommand(ws, ["--version", "--format", "json"]));
+      expect(result).toMatchObject({ code: 0, stderr: "" });
+      const { version } = JSON.parse(readFileSync(join(KIT_ROOT, "package.json"), "utf8")) as {
+        version: string;
+      };
+      const digest = createHash("sha256")
+        .update(readFileSync(join(KIT_ROOT, "dist", "cli.js")))
+        .digest("hex");
+      expect(result.stdout).toBe(`{"schema":1,"distSha256":"${digest}","version":"${version}"}\n`);
+      expect((await execute(bareCommand(ws, ["--version"]))).stdout).toBe(`${version}\n`);
+    },
+  );
 
   contract("check reads only Git settings and the app list, nothing remote", async () => {
     const ws = workspace();

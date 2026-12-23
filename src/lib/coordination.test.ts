@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,12 +8,12 @@ import { installFakeCoordinationKit } from "../testing/coordination.ts";
 import {
   childEnv,
   COORDINATION_KIT_CLI,
-  CoordinationRefusal,
   coordinationRoot,
   listApps,
   openCoordinationKit,
   unsupported,
 } from "./coordination.ts";
+import { Refusal } from "./problems.ts";
 
 function scratch(): string {
   return realpathSync(mkdtempSync(join(tmpdir(), "delivery-kit-ck-")));
@@ -23,7 +23,7 @@ function refusal(action: () => unknown): string | undefined {
   try {
     action();
   } catch (error) {
-    return error instanceof CoordinationRefusal ? error.code : `not a refusal: ${String(error)}`;
+    return error instanceof Refusal ? error.code : `not a refusal: ${String(error)}`;
   }
   return undefined;
 }
@@ -50,21 +50,21 @@ describe("openCoordinationKit", () => {
   });
 
   it("accepts every release from the first major on with the supported interface", () => {
-    for (const version of ["29.0.0", "29.10.1", "31.0.0", "128.0.0"]) {
-      expect(unsupported(version, 2)).toBeUndefined();
+    for (const version of ["30.0.0", "30.10.1", "31.0.0", "128.0.0"]) {
+      expect(unsupported(version, 3)).toBeUndefined();
     }
-    for (const version of ["28.1.0", "29.0.0-rc.1", "29.0", "v29.0.0"]) {
-      expect(unsupported(version, 2)).toBe(
-        `Coordination Kit ${version} is not a release from 29.0.0 on`,
+    for (const version of ["29.0.0", "30.0.0-rc.1", "30.0", "v30.0.0"]) {
+      expect(unsupported(version, 3)).toBe(
+        `Coordination Kit ${version} is not a release from 30.0.0 on`,
       );
     }
     for (const [reported, named] of [
-      [1, "1"],
-      ["2", '"2"'],
+      [2, "2"],
+      ["3", '"3"'],
       [undefined, "none"],
     ] as const) {
-      expect(unsupported("29.0.0", reported)).toBe(
-        `Coordination Kit 29.0.0 has interface ${named}, not 2; ` +
+      expect(unsupported("30.0.0", reported)).toBe(
+        `Coordination Kit 30.0.0 has interface ${named}, not 3; ` +
           "install a Delivery Kit release that supports it",
       );
     }
@@ -73,15 +73,19 @@ describe("openCoordinationKit", () => {
   it("requires the installed CLI with a supported version and interface", () => {
     const root = scratch();
     expect(() => openCoordinationKit({}, root)).toThrow("Coordination Kit is not installed");
+    expect(refusal(() => openCoordinationKit({}, root))).toBe("kit-missing");
     installFakeCoordinationKit(root, {}, { version: "27.2.0" });
-    expect(() => openCoordinationKit({}, root)).toThrow("27.2.0 is not a release from 29.0.0 on");
+    expect(() => openCoordinationKit({}, root)).toThrow("27.2.0 is not a release from 30.0.0 on");
+    expect(refusal(() => openCoordinationKit({}, root))).toBe("kit-unsupported");
     installFakeCoordinationKit(root, {}, { interface: null });
-    expect(() => openCoordinationKit({}, root)).toThrow("has interface none, not 2");
+    expect(() => openCoordinationKit({}, root)).toThrow("has interface none, not 3");
+    writeFileSync(join(root, COORDINATION_KIT_CLI), 'console.log("20.0.0");\n');
+    expect(refusal(() => openCoordinationKit({}, root))).toBe("kit-unsupported");
     installFakeCoordinationKit(root, {});
     expect(openCoordinationKit({}, root)).toEqual({
       cli: join(root, COORDINATION_KIT_CLI),
       root,
-      version: "29.0.0",
+      version: "30.0.0",
     });
   });
 });

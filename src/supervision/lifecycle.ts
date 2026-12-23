@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 
 import { sleepMs } from "../lib/clock.ts";
 import { ensureDir } from "../lib/files.ts";
-import { type Problem, problemText } from "../lib/problems.ts";
+import { type Problem, ProblemsError, Refusal } from "../lib/problems.ts";
 import type { BusPaths } from "../state/paths.ts";
 
 /** Default `runner stop --timeout`, in seconds. */
@@ -196,21 +196,9 @@ interface StartResult {
   };
 }
 
-export class StartRefused extends Error {
-  /** True when the root runner is already running. */
-  readonly running: boolean;
-  /** The root check problems that refused startup, if any. */
-  readonly problems: readonly Problem[];
-  constructor(message: string, running = false, problems: readonly Problem[] = []) {
-    super(message);
-    this.running = running;
-    this.problems = problems;
-  }
-}
-
 /**
- * Refuse startup while either root lock is held, when a deployment receipt is unreadable or
- * invalid, or when the root check reports a problem. Spawn the given CLI detached. Resolve once
+ * Throw a Refusal while either root lock is held, and a ProblemsError when a deployment receipt is
+ * unreadable or invalid or the root check reports a problem. Otherwise spawn the given CLI detached. Resolve once
  * both locks and a current runner.json record attest startup, within START_WAIT_SECONDS.
  */
 export async function startRunner(
@@ -224,20 +212,18 @@ export async function startRunner(
   const { paths } = target;
   const report = lifecycle.status();
   if (running(report)) {
-    throw new StartRefused("the root runner is already running; nothing started", true);
+    throw new Refusal("runner-active", "the root runner is already running; nothing started");
   }
   const blockers = report.deploymentReceiptBlockers;
   if (blockers.length > 0) {
-    throw new StartRefused(
-      `cannot verify deployment receipts; ${blockers.map(problemText).join("; ")}`,
-    );
+    throw new ProblemsError(blockers);
   }
   const problems = target.check();
   if (problems.length > 0) {
-    throw new StartRefused("the root check reported problems; nothing started", false, problems);
+    throw new ProblemsError(problems);
   }
   if (!lifecycle.fileExists(target.spawn.cliPath)) {
-    throw new StartRefused(`${target.spawn.cliPath} is missing`);
+    throw new Error(`${target.spawn.cliPath} is missing`);
   }
   const child = lifecycle.spawnRunner({ ...target.spawn, output: paths.runnerOut });
   const deadline = lifecycle.now() + START_WAIT_SECONDS * 1000;
@@ -260,10 +246,10 @@ export async function startRunner(
       };
     }
     if (child.exited()) {
-      throw new StartRefused(`the runner exited during startup; see ${paths.runnerOut}`);
+      throw new Error(`the runner exited during startup; see ${paths.runnerOut}`);
     }
     if (lifecycle.now() >= deadline) {
-      throw new StartRefused(
+      throw new Error(
         `the runner did not come up within ${START_WAIT_SECONDS} s; see ${paths.runnerOut}`,
       );
     }

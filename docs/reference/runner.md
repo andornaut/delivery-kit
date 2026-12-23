@@ -35,21 +35,20 @@ an argument array, without a shell:
 
 ```sh
 node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
-  msg send --from delivery-kit --to APP --default-crew --key KEY --body-file FILE --format json [--fyi]
+  msg send --from delivery-kit --to APP --key KEY --body-file FILE --format json [--fyi]
 ```
 
-`--default-crew` goes only with a bare app address
-([Message recipients](commands.md#message-recipients)). Without it, Coordination Kit refuses an app
-that has several crews.
+A bare app address reaches the app's default crew
+([Message recipients](commands.md#message-recipients)).
 
 The child inherits the runner's environment without the agent session variables
 `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `PI_ROAM_SESSION_ID` and `PI_SESSION_ID`, so the store
 attributes each message to the `delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
-  CLI file exists and that `--root <root> --version --json` reports a
-  [supported release](../guides/getting-started.md#prerequisites): a `version` from 29.0.0 on
-  whose `interface` is 2. It then reads the apps with `crew list`; otherwise it exits without
+  CLI file exists and that `--root <root> --version --format json` reports a
+  [supported release](../guides/getting-started.md#prerequisites): a `version` from 30.0.0 on
+  whose `interface` is 3. It then reads the apps with `crew list`; otherwise it exits without
   starting ([Commands](commands.md)). Each app runner logs
   `bus: Coordination Kit VERSION messaging on; failures go to ...`.
 - **Recipients:** the app for a result, and the app and each `--notify` address for a failure

@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { initCheckout } from "../testing/fixtures.ts";
-import { checkoutGit, githubRepository } from "./checkout.ts";
+import { checkoutGit, githubRepository, primaryPath } from "./checkout.ts";
 
 function scratch(): string {
   return realpathSync(mkdtempSync(join(tmpdir(), "delivery-kit-checkout-")));
@@ -137,5 +137,39 @@ describe("checkoutGit", () => {
         path: repo,
       },
     ]);
+  });
+});
+
+describe("primaryPath", () => {
+  it("maps a directory of a linked worktree to the same directory of the primary checkout", () => {
+    const base = scratch();
+    const [primary, linked] = [join(base, "primary"), join(base, "linked")];
+    mkdirSync(primary);
+    initCheckout(primary);
+    const identity = ["-c", "user.name=T", "-c", "user.email=t@example.invalid"];
+    git(primary, ...identity, "commit", "--allow-empty", "-qm", "first");
+    git(primary, "worktree", "add", "-q", "-b", "work", linked);
+    expect(primaryPath(linked)).toBe(primary);
+    expect(primaryPath(join(linked, "a", "b"))).toBe(join(primary, "a", "b"));
+  });
+
+  it("leaves a directory outside Git, in a checkout, a submodule or a bare worktree", () => {
+    const base = scratch();
+    const checkout = join(base, "checkout");
+    mkdirSync(checkout);
+    initCheckout(checkout);
+    const submodule = join(checkout, "module");
+    mkdirSync(submodule);
+    mkdirSync(join(checkout, ".git", "modules", "module"), { recursive: true });
+    writeFileSync(join(submodule, ".git"), "gitdir: ../.git/modules/module\n");
+    const bare = join(base, "bare");
+    const admin = join(base, "bare.git", "worktrees", "bare");
+    mkdirSync(bare);
+    mkdirSync(admin, { recursive: true });
+    writeFileSync(join(bare, ".git"), `gitdir: ${admin}\n`);
+    writeFileSync(join(admin, "commondir"), "../..\n");
+    for (const path of [base, join(base, "none"), checkout, join(checkout, "a"), submodule, bare]) {
+      expect(primaryPath(path), path).toBe(path);
+    }
   });
 });

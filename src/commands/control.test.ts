@@ -40,7 +40,7 @@ describe("delivery pause and resume", () => {
     const test = fixture();
     const missing = await run(test.root, "delivery", "pause", APP);
     expect(missing).toMatchObject({ code: 2, out: "" });
-    expect(missing.err).toContain("delivery pause requires --reason");
+    expect(missing.err).toContain("--reason is required");
     expect((await run(test.root, "delivery", "pause", APP, "--reason", " ")).code).toBe(2);
     expect((await run(test.root, "delivery", "pause", "--reason", "no app")).code).toBe(2);
     expect(existsSync(test.file)).toBe(false);

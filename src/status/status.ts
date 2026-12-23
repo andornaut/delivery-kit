@@ -49,6 +49,9 @@ interface StatusReport {
   readonly control: ControlReport;
   readonly idle: boolean;
   readonly idleBlockers: string[];
+  /** The message counts; null when the outbox cannot be read. */
+  readonly outboxParked: number | null;
+  readonly outboxPending: number | null;
   readonly status: "not running" | "running";
   readonly [key: string]: unknown;
 }

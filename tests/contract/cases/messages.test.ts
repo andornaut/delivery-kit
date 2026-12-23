@@ -1,6 +1,5 @@
 // Delivery events as Coordination Kit messages: the logged runner.started identity, failures sent
-// to the app and `--notify` recipients with `--default-crew` on each bare `APP` and per-recipient
-// keys, retries without duplicates, resumption of pending messages, a stop that never waits for a
+// to the app and `--notify` recipients with per-recipient keys, retries without duplicates, resumption of pending messages, a stop that never waits for a
 // send, options that `start` passes to the detached runner and no session environment in the
 // child. The fake Coordination Kit CLI sits at the coordination root's node_modules path.
 import { createHash } from "node:crypto";
@@ -121,7 +120,13 @@ suite("messages", () => {
       });
     }
     const calls = ws.coordinationKitCalls();
-    expect(calls[0]!.args).toEqual(["--root", ws.coordinationRoot, "--version", "--json"]);
+    expect(calls[0]!.args).toEqual([
+      "--root",
+      ws.coordinationRoot,
+      "--version",
+      "--format",
+      "json",
+    ]);
     expect(calls[1]!.args).toEqual([
       "--root",
       ws.coordinationRoot,
@@ -147,16 +152,11 @@ suite("messages", () => {
     expect(failureSends.map((call) => option(call.args, "--key")).sort()).toEqual(
       recipients.map((address) => key(failureId, address)).sort(),
     );
-    const defaultCrew = failureSends.filter((call) => call.args.includes("--default-crew"));
-    expect(defaultCrew.map((call) => option(call.args, "--to")).sort()).toEqual(
-      [ws.app, "games-workspace"].sort(),
-    );
     for (const call of failureSends) {
       const to = option(call.args, "--to")!;
       expect(call.args.slice(6)).toEqual([
         "--to",
         to,
-        ...(to.includes("/") ? [] : ["--default-crew"]),
         "--key",
         option(call.args, "--key"),
         "--body-file",
@@ -169,7 +169,7 @@ suite("messages", () => {
       );
     }
     expect(runner.output().stdout).toContain(
-      `bus: Coordination Kit 29.0.0 messaging on; failures go to ${recipients.join(", ")}`,
+      `bus: Coordination Kit 30.0.0 messaging on; failures go to ${recipients.join(", ")}`,
     );
     expect(ws.list("outbox")).toEqual([]);
     expect(await status(ws)).toMatchObject({ idle: true, outboxPending: 0 });

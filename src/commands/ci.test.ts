@@ -32,7 +32,7 @@ describe("delivery recheck", () => {
     const none = fixture();
     expect(await run(none.root, "delivery", "recheck", APP)).toEqual({
       code: EXIT_REFUSED,
-      err: `{"app":"${APP}","error":"ci-not-failed","reason":"the app has no recorded push"}\n`,
+      err: `{"app":"${APP}","error":"ci-not-failed","reason":"${APP} has no recorded push"}\n`,
       out: "",
     });
     for (const recorded of ["success", "superseded", "timeout", "running"]) {
@@ -59,28 +59,29 @@ describe("delivery recheck", () => {
     expect(readRecheck(paths)).toEqual({ schema: 1, sha: SHA, state: "pending" });
   });
 
-  it("prints the outcome the runner records: exit 0 on success, 1 with the reason otherwise", async () => {
-    for (const [outcome, code, err] of [
-      [{ state: "success" }, EXIT_OK, ""],
+  it("prints the outcome the runner records and its reason once, in the format's stream", async () => {
+    const unchanged = { reason: "push runs failed: Test (failure)", state: "unchanged" } as const;
+    const json = (outcome: object) => `${sortedJson({ schema: 1, sha: SHA, ...outcome })}\n`;
+    for (const [outcome, format, code, out, err] of [
+      [{ state: "success" }, "json", EXIT_OK, json({ state: "success" }), ""],
+      [unchanged, "json", EXIT_INVALID, json(unchanged), ""],
       [
-        { reason: "push runs failed: Test (failure)", state: "unchanged" },
+        unchanged,
+        "text",
         EXIT_INVALID,
+        `sha: ${SHA}\nstate: unchanged\n`,
         "delivery-kit: push runs failed: Test (failure)\n",
       ],
     ] as const) {
       const { paths, root } = fixture("failure");
       const runner = holdLock(paths.runnerLock);
       try {
-        const result = run(root, "delivery", "recheck", APP);
+        const result = run(root, "delivery", "recheck", APP, "--format", format);
         // eslint-disable-next-line no-await-in-loop
         await until(() => readRecheck(paths)?.state === "pending");
         writeRecheck(paths, { schema: 1, sha: SHA, ...outcome });
         // eslint-disable-next-line no-await-in-loop
-        expect(await result, outcome.state).toEqual({
-          code,
-          err,
-          out: `${sortedJson({ schema: 1, sha: SHA, ...outcome })}\n`,
-        });
+        expect(await result, `${outcome.state} ${format}`).toEqual({ code, err, out });
       } finally {
         runner.release();
       }

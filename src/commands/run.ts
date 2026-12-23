@@ -1,20 +1,17 @@
 // runner run: the root runner for every delivery app of the Coordination Kit root, in the
 // foreground.
 import { deliveryApps, kitStateDir } from "../lib/app.ts";
-import { EXIT_INVALID, EXIT_OK, type Handler } from "../lib/cli.ts";
+import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { cpuCount, testOptions } from "../lib/overrides.ts";
+import { Refusal } from "../lib/problems.ts";
 import { busContext } from "../runner/context.ts";
 import { RootStopped, runRoot } from "../runner/root.ts";
 import { RunnerRefused } from "../runner/run.ts";
 import { busPaths } from "../state/paths.ts";
-import { notifyAddresses, parseAndOpen, refuse } from "./app.ts";
+import { notifyAddresses, parseAndOpen } from "./app.ts";
 
 export const run: Handler = async (io, root, args) => {
-  const opened = parseAndOpen(io, root, "runner run", args);
-  if (typeof opened === "number") {
-    return opened;
-  }
-  const { kit, listing, values } = opened;
+  const { kit, listing, values } = parseAndOpen(io, root, "runner run", args);
   const routing = { kit, notify: notifyAddresses(values) };
   const controller = new AbortController();
   let exit = EXIT_OK;
@@ -36,14 +33,10 @@ export const run: Handler = async (io, root, args) => {
     );
   } catch (error) {
     if (error instanceof RunnerRefused) {
-      return refuse(io, "runner-active", error.message);
+      throw new Refusal("runner-active", error.message);
     }
-    if (error instanceof RootStopped) {
-      if (error.refused) {
-        return refuse(io, "app-runners-active", error.message);
-      }
-      io.err(`delivery-kit: ${error.message}\n`);
-      return EXIT_INVALID;
+    if (error instanceof RootStopped && error.refused) {
+      throw new Refusal("app-runners-active", error.message);
     }
     throw error;
   } finally {

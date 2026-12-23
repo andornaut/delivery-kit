@@ -84,3 +84,26 @@ export function rootRunnerReport(
     state: paths.dir,
   };
 }
+
+/**
+ * Whether a source of the report could not be read or parsed, so that a part of the report is
+ * unknown. A source that does not exist yet, and a configuration that fails validation, do not
+ * count.
+ */
+export function sourceUnreadable(
+  runner: Pick<ReturnType<typeof rootRunnerReport>, "identityStatus">,
+  apps: readonly AppReport[],
+): boolean {
+  return (
+    runner.identityStatus === "unreadable" ||
+    apps.some(
+      (app) =>
+        app.control.mismatchReason === "control_invalid" ||
+        app.outboxPending === null ||
+        app.outboxParked === null ||
+        app.deploymentReceiptBlockers.length > 0 ||
+        app.idleBlockers.some((blocker) => /^[a-z_]+_unreadable(?::|$)/u.test(blocker)) ||
+        app.problems.some(({ code }) => code.endsWith("-unreadable")),
+    )
+  );
+}

@@ -7,7 +7,7 @@ import type { AppListing } from "../lib/coordination.ts";
 import { cronOf, sharedWeekMinutes } from "../lib/cron.ts";
 import { sortedJson } from "../lib/json.ts";
 import { cpuCount } from "../lib/overrides.ts";
-import { type Problem, problemText } from "../lib/problems.ts";
+import type { Problem } from "../lib/problems.ts";
 import {
   type DeliveryMode,
   deliveryMode,
@@ -16,7 +16,7 @@ import {
 } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { hostedCommits } from "../state/pin.ts";
-import { parseAndOpen, resolutionFailure, runningToolRoot, selectedApps } from "./app.ts";
+import { parseAndOpen, runningToolRoot, selectedApps } from "./app.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
 
 interface Checked {
@@ -51,14 +51,14 @@ export interface RootCheck {
     readonly warnings: readonly Problem[];
   }[];
   readonly problems: readonly Problem[];
-  /** Every root and app problem, root problems first. */
+  /** Every root and app problem, root problems first, each app problem with its app as subject. */
   readonly every: readonly Problem[];
 }
 
 /**
  * Check the named apps, or every delivery app without a name, and the schedule across the root's
- * apps. A root that lists no delivery apps is a root problem. Throws a resolution failure for an
- * unknown app. Reads files and the local Git configuration only; nothing reaches the network.
+ * apps. A root that lists no delivery apps is a root problem. Throws for a named app that does not
+ * resolve. Reads files and the local Git configuration only; nothing reaches the network.
  */
 export function checkRoot(io: Io, listing: AppListing, named: readonly string[]): RootCheck {
   const selected = selectedApps(listing, named);
@@ -98,31 +98,24 @@ export function checkRoot(io: Io, listing: AppListing, named: readonly string[])
       problems: found,
       warnings: [],
     }));
-  return { apps, every: [...problems, ...apps.flatMap((entry) => entry.problems)], problems };
+  const every = [
+    ...problems,
+    ...apps.flatMap(({ appId, problems: found }) =>
+      found.map((problem) => ({ ...problem, subject: appId })),
+    ),
+  ];
+  return { apps, every, problems };
 }
 
 /**
  * Write `{schema, apps: [{appId, config, deliveryMode, initialEnabled, loadLimit,
- * loadLimitSource, problems, warnings}], ok, problems, warnings}` as one JSON line and repeat each
- * problem on stderr. Top-level problems concern the root, such as a scheduled minute two apps
- * share or a root without delivery apps. Any problem exits 1.
+ * loadLimitSource, problems, warnings}], ok, problems, warnings}` as one JSON line. Top-level
+ * problems concern the root, such as a scheduled minute two apps share or a root without delivery
+ * apps. Any problem exits 1.
  */
 export const check: Handler = (io, root, args) => {
-  const opened = parseAndOpen(io, root, "check", args);
-  if (typeof opened === "number") {
-    return opened;
-  }
-  const { app, apps: named, listing } = opened;
-  let result: RootCheck;
-  try {
-    result = checkRoot(io, listing, named);
-  } catch (error) {
-    return resolutionFailure(io, app, error);
-  }
-  const { apps, every, problems } = result;
-  if (every.length > 0) {
-    io.err(every.map((problem) => `delivery-kit: ${problemText(problem)}\n`).join(""));
-  }
+  const { apps: named, listing } = parseAndOpen(io, root, "check", args);
+  const { apps, every, problems } = checkRoot(io, listing, named);
   const ok = every.length === 0;
   io.out(`${sortedJson({ apps, ok, problems, schema: 1, warnings: [] })}\n`);
   return ok ? EXIT_OK : EXIT_INVALID;

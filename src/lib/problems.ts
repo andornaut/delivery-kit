@@ -1,5 +1,10 @@
-// The problems that check, status and runner stop report: a stable kebab-case code, a message for
-// people, and the file or directory (`path`) and app ID (`subject`) they concern.
+// The problems that check, status and runner stop report, and the errors a command ends with: a
+// refusal by code, or a failure whose causes are problems.
+
+/**
+ * A stable kebab-case code, a message for people, and the file or directory (`path`) and app ID
+ * (`subject`) it concerns.
+ */
 export interface Problem {
   readonly code: string;
   readonly message: string;
@@ -7,7 +12,46 @@ export interface Problem {
   readonly subject?: string;
 }
 
-/** A problem as one line of text: the path, when it has one, then the message. */
-export function problemText(problem: Problem): string {
+/** A problem inside another message, as in the runner log: its path, if any, and its message. */
+function problemText(problem: Problem): string {
   return problem.path === undefined ? problem.message : `${problem.path}: ${problem.message}`;
+}
+
+/** The JSON pointer that leads the message of one `config-invalid` issue. */
+const POINTER = /^\/(.*?): (?=\S)/u;
+
+/**
+ * A problem as one line, `error: SUBJECT: MESSAGE (CODE)`. SUBJECT is the path, with the JSON
+ * pointer in a configuration file, else the app, else `root`.
+ */
+export function problemLine(level: "error" | "warning", root: string, problem: Problem): string {
+  const { code, message, path, subject } = problem;
+  const pointer = code === "config-invalid" ? POINTER.exec(message) : null;
+  const at = `${path ?? subject ?? root}${pointer?.[1] ? `/${pointer[1]}` : ""}`;
+  const text = message.slice(pointer?.[0].length ?? 0).replace(/\s*\n\s*/gu, " ");
+  return `${level}: ${at}: ${text} (${code})`;
+}
+
+/** A refusal (exit 3): a kebab-case code, its reason and the app or commit it concerns. */
+export class Refusal extends Error {
+  readonly code: string;
+  readonly reason: string | undefined;
+  readonly subject: Readonly<Record<string, string>>;
+
+  constructor(code: string, reason?: string, subject: Readonly<Record<string, string>> = {}) {
+    super(reason ?? code);
+    this.code = code;
+    this.reason = reason;
+    this.subject = subject;
+  }
+}
+
+/** A failure with one or more problems as its causes. */
+export class ProblemsError extends Error {
+  readonly problems: readonly Problem[];
+
+  constructor(problems: readonly Problem[]) {
+    super(problems.map(problemText).join("; "));
+    this.problems = problems;
+  }
 }

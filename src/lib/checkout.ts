@@ -1,7 +1,11 @@
 // The Git settings of an app checkout: its only remote, the branch that remote's HEAD names and the
-// GitHub repository the remote's URL names. The checkout is their one source.
+// GitHub repository the remote's URL names. The checkout is their one source. Also the primary
+// checkout of a linked worktree.
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
+import { readTrimmed } from "./files.ts";
 import type { Problem } from "./problems.ts";
 
 const GIT_TIMEOUT_MS = 10_000;
@@ -129,4 +133,29 @@ export function checkoutGit(repo: string): DerivedGit {
     };
   }
   return { git: { github: url.github, main: head.main, remote }, problems: [] };
+}
+
+/**
+ * The same directory of the repository's primary checkout when `path` is in a linked worktree,
+ * else `path`. It reads the `.git` files, so a caller's GIT_DIR cannot redirect it.
+ */
+export function primaryPath(path: string): string {
+  let top = path;
+  while (!existsSync(join(top, ".git"))) {
+    const parent = dirname(top);
+    if (parent === top) {
+      return path;
+    }
+    top = parent;
+  }
+  // `.git` is a file in a linked worktree, and also in a submodule, which has no `commondir`.
+  const link = /^gitdir: (.+)$/u.exec(readTrimmed(join(top, ".git")) ?? "")?.[1];
+  if (link === undefined) {
+    return path;
+  }
+  const gitDir = resolve(top, link);
+  const common = readTrimmed(join(gitDir, "commondir"));
+  const shared = common === undefined ? "" : resolve(gitDir, common);
+  // The shared directory of a bare repository or a submodule is not the `.git` of a checkout.
+  return basename(shared) === ".git" ? join(dirname(shared), relative(top, path)) : path;
 }

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { Problem } from "../lib/problems.ts";
+import { type Problem, ProblemsError } from "../lib/problems.ts";
 import { deploymentReceipts, preparedFile } from "../state/deployment-receipts.ts";
 import { busPaths } from "../state/paths.ts";
 import { statusReport } from "../status/status.ts";
@@ -13,7 +13,6 @@ import {
   type Lifecycle,
   type RunnerStatus,
   START_WAIT_SECONDS,
-  StartRefused,
   startRunner,
   stopRunner,
   type Target,
@@ -318,7 +317,7 @@ describe("runner start", () => {
       const lifecycle = fake({ files: [t.spawn.cliPath] });
       lifecycle.current = status;
       // eslint-disable-next-line no-await-in-loop
-      await expect(startRunner(lifecycle, t)).rejects.toThrow(StartRefused);
+      await expect(startRunner(lifecycle, t)).rejects.toMatchObject({ code: "runner-active" });
       expect(lifecycle.calls).toEqual([]);
     }
   });
@@ -328,15 +327,14 @@ describe("runner start", () => {
     const t = startTarget(target(), [shared]);
     const lifecycle = fake({ files: [t.spawn.cliPath] });
     const refused = await startRunner(lifecycle, t).catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(StartRefused);
-    expect(refused).toMatchObject({
-      problems: [shared],
-      running: false,
-    });
+    expect(refused).toBeInstanceOf(ProblemsError);
+    expect(refused).toMatchObject({ problems: [shared] });
     expect(lifecycle.calls).toEqual([]);
     // A running runner is still refused as running.
     lifecycle.current = runningStatus();
-    await expect(startRunner(lifecycle, t)).rejects.toMatchObject({ running: true });
+    await expect(startRunner(lifecycle, t)).rejects.toMatchObject({
+      code: "runner-active",
+    });
   });
 
   it("spawns the installed CLI detached and reports the runner's PID", async () => {

@@ -1,5 +1,5 @@
-// A fake Coordination Kit installation for unit tests: `--version --json` and `crew list` answer
-// from fake-coordination-kit.json at the root, as Coordination Kit prints them.
+// A fake Coordination Kit installation for unit tests: `--version --format json` and `crew list`
+// answer from fake-coordination-kit.json at the root, as Coordination Kit prints them.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -10,7 +10,7 @@ const FAKE_CLI = [
   'const root = new URL("../../../../", import.meta.url);',
   'const fake = JSON.parse(readFileSync(new URL("fake-coordination-kit.json", root), "utf8"));',
   "const args = process.argv.slice(4);",
-  'if (args[0] === "--version") {',
+  'if (args.join(" ") === "--version --format json") {',
   '  console.log(JSON.stringify({ schema: 1, version: fake.version, interface: fake.interface, distSha256: "0" }));',
   '} else if (args[0] === "crew" && args[1] === "list") {',
   '  if (!existsSync(new URL("coordination-kit.json", root))) {',
@@ -27,7 +27,7 @@ const FAKE_CLI = [
   "",
 ].join("\n");
 
-export const TEST_KIT_VERSION = "29.0.0";
+export const TEST_KIT_VERSION = "30.0.0";
 
 /**
  * Install a fake Coordination Kit at `root` that reports `version` and lists `apps` (app ID to
@@ -39,7 +39,7 @@ export function installFakeCoordinationKit(
   apps: Readonly<Record<string, string | null>>,
   options: {
     readonly version?: string;
-    /** The reported interface; 2 by default, null for none. */
+    /** The reported interface; 3 by default, null for none. */
     readonly interface?: number | null;
     /** Leave out coordination-kit.json. */
     readonly bare?: boolean;
@@ -59,7 +59,7 @@ export function installFakeCoordinationKit(
         const name = options.names?.[app] === undefined ? app : options.names[app];
         return name === null ? { app, path } : { app, name, path };
       }),
-      interface: options.interface === null ? undefined : (options.interface ?? 2),
+      interface: options.interface === null ? undefined : (options.interface ?? 3),
       version: options.version ?? TEST_KIT_VERSION,
     }),
   );

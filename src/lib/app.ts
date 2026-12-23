@@ -6,8 +6,8 @@ import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { checkoutGit } from "./checkout.ts";
-import { type AppListing, CoordinationRefusal, type ListedApp } from "./coordination.ts";
-import { type Problem, problemText } from "./problems.ts";
+import type { AppListing, ListedApp } from "./coordination.ts";
+import { type Problem, ProblemsError, Refusal } from "./problems.ts";
 import {
   APP_ID,
   loadProjectConfig,
@@ -82,17 +82,15 @@ export function deliveryApps(listing: AppListing): AppLocation[] {
 
 /**
  * The named app. An unlisted app (`app-unknown`) and one without a path (`app-path-missing`)
- * throw a CoordinationRefusal; a checkout without delivery-kit.json throws an Error.
+ * throw a Refusal; a checkout without delivery-kit.json throws an Error.
  */
 export function namedApp(listing: AppListing, app: string): AppLocation {
   const entry = listing.apps.find((listed) => listed.app === app);
   if (entry === undefined) {
-    const reason = "Coordination Kit does not list the app";
-    throw new CoordinationRefusal("app-unknown", `unknown app: ${app}`, reason);
+    throw new Refusal("app-unknown", `Coordination Kit does not list ${app}`, { app });
   }
   if (entry.path === null) {
-    const reason = "Coordination Kit lists the app without a path";
-    throw new CoordinationRefusal("app-path-missing", `app ${app} has no path`, reason);
+    throw new Refusal("app-path-missing", `Coordination Kit lists ${app} without a path`, { app });
   }
   const found = location(listing, entry, entry.path);
   if (!exists(found.config)) {
@@ -147,7 +145,7 @@ export function appProblems(
 
 /**
  * Load the app's delivery-kit.json, with an omitted loadLimit derived from `cpuCount`, and derive
- * its checkout's Git settings; throws with every problem when any is found.
+ * its checkout's Git settings; throws a ProblemsError with every problem when any is found.
  */
 export function loadApp(
   cpuCount: number,
@@ -158,7 +156,7 @@ export function loadApp(
 } {
   const { config, problems } = appProblems(cpuCount, location);
   if (config === undefined) {
-    throw new Error(problems.map(problemText).join("; "));
+    throw new ProblemsError(problems);
   }
   return {
     app: {

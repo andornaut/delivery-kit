@@ -409,7 +409,7 @@ export class Workspace {
     writeJson(join(pkg, "package.json"), {
       name: "@andornaut/coordination-kit",
       type: "module",
-      version: "29.0.0",
+      version: "30.0.0",
     });
     mkdirSync(join(pkg, "dist"), { recursive: true });
     writeFileSync(

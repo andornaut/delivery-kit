@@ -4,7 +4,8 @@
 // before storing). `crew list` reports the apps in DK_FAKE_DIR/coordination-kit-apps.json (app ID
 // to absolute path or null), each named by DK_FAKE_DIR/coordination-kit-names.json or its app ID.
 // Each invocation appends its argv, body, PID and any agent
-// session variables to coordination-kit-calls.jsonl. Sends store each key once in
+// session variables to coordination-kit-calls.jsonl. Like Coordination Kit 30, it refuses
+// `--version --json` and `--default-crew` as unknown options. Sends store each key once in
 // coordination-kit-store.json and report a repeated key as a duplicate.
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -43,9 +44,20 @@ appendFileSync(
   })}\n`,
 );
 
-if (args.includes("--version")) {
+const removed = ["--json", "--default-crew"].find((name) => args.includes(name));
+if (removed !== undefined) {
+  process.stderr.write(
+    `coordination-kit: unknown option ${removed}\nHint: run coordination-kit --help\n`,
+  );
+  process.exit(2);
+}
+if (args[2] === "--version") {
+  if (option("--format") !== "json") {
+    process.stdout.write("30.0.0\n");
+    process.exit(0);
+  }
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), interface: 2, version: "29.0.0" })}\n`,
+    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), interface: 3, version: "30.0.0" })}\n`,
   );
   process.exit(0);
 }

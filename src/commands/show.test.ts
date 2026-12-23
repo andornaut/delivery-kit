@@ -84,7 +84,7 @@ describe("delivery show", () => {
     const { repo, root } = fixture();
     expect(await run(root, "delivery", "show", APP, "--commit", "missing")).toEqual({
       code: EXIT_INVALID,
-      err: `delivery-kit: missing names no commit in ${repo}\n`,
+      err: `delivery-kit: --commit names no commit in ${repo}\n`,
       out: "",
     });
     for (const argv of [["--commit=-x"], ["--commit="], []]) {
