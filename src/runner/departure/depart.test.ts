@@ -789,6 +789,45 @@ describe("push intent", () => {
     expect(existsSync(intent(test))).toBe(false);
   });
 
+  it("reports a timed-out push that landed, then records it without gating again", async () => {
+    const { context, events, exec, gates, started, test } = setup();
+    const head = mergeFastForward(test, "feature");
+    const shutdown = new AbortController();
+    const pushes: ExecSpec[] = [];
+    const timedOut: Exec = async (spec) => {
+      const result = await exec(spec);
+      if (spec.command !== "git" || !spec.args.includes("push")) {
+        return result;
+      }
+      pushes.push(spec);
+      return { signal: "SIGKILL", status: null, stderr: "", stdout: "", timedOut: true };
+    };
+    expect(await depart({ ...context, exec: timedOut }, { signal: shutdown.signal })).toBe(1);
+    expect(pushes).toEqual([
+      expect.objectContaining({ processGroup: true, signal: shutdown.signal, timeoutMs: 600_000 }),
+    ]);
+    expect(originMain(test)).toBe(head);
+    expect(events.list.filter(([kind]) => kind === "blocked-push")).toEqual([
+      [
+        "blocked-push",
+        expect.any(String),
+        expect.stringContaining(
+          `push of main ${head} timed out after 10 minutes and was stopped; the next delivery ` +
+            "records it if it landed; otherwise the next delivery retries it",
+        ),
+      ],
+    ]);
+    expect(existsSync(context.paths.lastPushSha)).toBe(false);
+    expect(existsSync(intent(test))).toBe(true);
+
+    expect(await depart(context)).toBe(0);
+    expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
+    expect(events.list.filter(([kind]) => kind === "push")).toHaveLength(1);
+    expect(started).toEqual([head]);
+    expect(gates()).toBe(1);
+    expect(existsSync(intent(test))).toBe(false);
+  });
+
   it("discards an intent whose SHA the remote main does not hold", async () => {
     const { context, kinds, started, test } = setup();
     writeFileSync(

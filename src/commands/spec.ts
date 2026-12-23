@@ -44,7 +44,7 @@ const REASON_CHECK: OptionCheck = (value) =>
  * are verbs of the `delivery` and `runner` nouns. APP is a Coordination Kit app ID; the runner
  * commands act on the one root runner and take no APP. The parser rejects a missing required
  * option or a value that fails its check as a usage error, before the Coordination Kit root is
- * resolved.
+ * opened.
  */
 export const SPECS = {
   check: {

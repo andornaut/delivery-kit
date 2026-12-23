@@ -48,8 +48,8 @@ export interface BusContext {
 }
 
 /**
- * Events sent as Coordination Kit messages. A failure is logged
- * and never stops a departure. The detail keeps the operator-facing `<app name> bus: ` prefix.
+ * Events logged and, by audience, sent as Coordination Kit messages. A failure is logged and never
+ * stops a departure. The detail keeps the operator-facing `<app name> bus: ` prefix.
  */
 function busEvents(messages: DeliveryMessages, appName: string): Events {
   return {

@@ -17,6 +17,7 @@ if (!dir) {
 const control = readJson(join(dir, "control.json"), {});
 const identity = readJson(join(dir, "identity.json"), {});
 const sha = control.sha ?? identity.sha;
+const BASE = "b".repeat(40);
 const remoteHeadFile = join(dir, "remote-head");
 const remoteAdmissionFile = join(dir, "remote-admission.json");
 
@@ -36,9 +37,7 @@ function log(extra = {}) {
 }
 
 function remoteHead() {
-  return existsSync(remoteHeadFile)
-    ? readFileSync(remoteHeadFile, "utf8").trim()
-    : (control.base ?? "b".repeat(40));
+  return existsSync(remoteHeadFile) ? readFileSync(remoteHeadFile, "utf8").trim() : BASE;
 }
 
 function realBinary(name) {
@@ -92,13 +91,10 @@ function git() {
       return matching.length === 0 && rest.includes("--exit-code") ? 2 : 0;
     }
     case "merge-base":
-      out(`${control.base ?? "b".repeat(40)}\n`);
+      out(`${BASE}\n`);
       return 0;
     case "diff":
       out(`${behaviour.files ?? "src/example.ts"}\n`);
-      return 0;
-    case "status":
-      out(behaviour.status ?? "");
       return 0;
     case "log":
       out(`${sha} fixture\n`);
@@ -163,7 +159,6 @@ function ciResponse(behaviour, path, query) {
 function gh() {
   const behaviour = control.gh ?? {};
   log();
-  if (behaviour.exitCode) return behaviour.exitCode;
   const endpoint = args.find((arg) => /^\/?repos\//u.test(arg)) ?? "";
   const [path, search] = endpoint.replace(/^\//u, "").split("?");
   const response =

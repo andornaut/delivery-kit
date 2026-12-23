@@ -1,13 +1,13 @@
-// Final results and failures as Coordination Kit messages: a result that needs no action goes to the
-// event's app without a wake, a failure that does also to every `--notify` address and with a wake,
-// and any other event only to the log. Each is sent through the installed Coordination Kit CLI of
-// the resolved root, once per address: `msg send --from delivery-kit --to ADDRESS [--default-crew]
-// --key KEY --body-file FILE --format json [--fyi]`. A bare
-// `APP` address carries `--default-crew` and reaches the app's default crew, since Coordination
-// Kit refuses a bare address to an app with several crews; an `APP/CREW` address reaches that crew
-// and goes as written. The runner records each message in the bus outbox first and a background
-// loop sends it, retrying with bounded backoff.
-// A usage error (exit 2) or refusal (exit 3) is permanent: the runner parks that message instead.
+// Final results and failures as Coordination Kit messages: a result that needs no action goes to
+// the event's app without a wake, a failure that does also to every `--notify` address and with a
+// wake, and any other event only to the log. Each is sent through the installed Coordination Kit
+// CLI of the resolved root, once per address: `msg send --from delivery-kit --to ADDRESS
+// [--default-crew] --key KEY --body-file FILE --format json [--fyi]`. A bare `APP` address carries
+// `--default-crew` and reaches the app's default crew, since Coordination Kit refuses a bare
+// address to an app with several crews; an `APP/CREW` address reaches that crew and goes as
+// written. The runner records each message in the bus outbox first and a background loop sends it,
+// retrying with bounded backoff. A usage error (exit 2) or refusal (exit 3) is permanent: the
+// runner parks that message instead.
 // Departures never wait for a send, and shutdown leaves pending messages for the next start.
 import { spawn } from "node:child_process";
 
@@ -42,7 +42,7 @@ import {
 import type { BusPaths } from "../state/paths.ts";
 
 /** The sender address of every delivery message. */
-export const SENDER = "delivery-kit";
+const SENDER = "delivery-kit";
 export const RETRY_MIN_SECONDS = 5;
 export const RETRY_MAX_SECONDS = 300;
 const SEND_TIMEOUT_MS = 60_000;
@@ -113,8 +113,8 @@ function refusalLabel(refusal: Refusal): string {
 
 /**
  * Send one message with the running Node binary and the installed CLI, classified by
- * `sendOutcome`. A spawn failure is transient. A shutdown stops waiting and leaves the child to finish
- * on its own.
+ * `sendOutcome`. A spawn failure is transient. A shutdown stops waiting and leaves the child to
+ * finish on its own.
  */
 export function cliSend(context: {
   readonly cli: string;

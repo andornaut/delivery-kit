@@ -10,7 +10,7 @@ import { makeApp } from "../testing/app.ts";
 import { invokeWith, runAt } from "../testing/cli.ts";
 import { parseCommandArgs } from "./app.ts";
 import { durationSeconds } from "./spec.ts";
-import { runArguments } from "./supervise.ts";
+import { runArguments, stopFailureText } from "./supervise.ts";
 
 describe("run refusal", () => {
   it("exits with the distinct refusal status while another runner holds the lock", async () => {
@@ -61,6 +61,33 @@ describe("runner stop --timeout", () => {
         "--timeout must be a positive whole number followed by s, m or h, such as 15m",
       );
     }
+  });
+});
+
+describe("runner stop failure", () => {
+  it("names the cause of each failure and nothing for a stop that succeeded", () => {
+    const outcome = { failure: null, pid: 42, problems: [] } as const;
+    expect(stopFailureText(outcome, 900, [])).toBeUndefined();
+    expect(
+      stopFailureText({ ...outcome, failure: "not-idle" }, 900, ["a: ci_watch:abc", "b: x"]),
+    ).toBe("not idle within 900 s (a: ci_watch:abc, b: x); the runner was left running");
+    const long = stopFailureText({ ...outcome, failure: "not-idle" }, 60, ["a".repeat(400)]);
+    expect(long).toBe(
+      `not idle within 60 s (${"a".repeat(300)} [truncated]); the runner was left running`,
+    );
+    expect(stopFailureText({ ...outcome, failure: "identity" }, 900, [])).toBe(
+      "PID 42 does not hold the runner identity; nothing was signalled",
+    );
+    expect(stopFailureText({ ...outcome, failure: "identity", pid: null }, 900, [])).toBe(
+      "runner.json records no PID; nothing was signalled",
+    );
+    expect(stopFailureText({ ...outcome, failure: "locks" }, 900, [])).toBe(
+      "PID 42 got SIGTERM but did not release the runner locks within 150 s",
+    );
+    const problems = [{ code: "deploy-receipt-invalid", message: "is invalid", path: "/p" }];
+    expect(stopFailureText({ failure: "receipts", pid: null, problems }, 900, [])).toBe(
+      "cannot verify deployment receipts; /p: is invalid",
+    );
   });
 });
 

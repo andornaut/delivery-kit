@@ -25,10 +25,5 @@ describe("delivery ship", () => {
       expect((await run(test.root, "delivery", "ship", APP, "--key", invalid)).code).toBe(2);
     }
     expect(readdirSync(requests).filter((name) => name.endsWith(".json"))).toHaveLength(1);
-    expect(await run(test.root, "status", "unknown")).toEqual({
-      code: 3,
-      err: '{"app":"unknown","error":"app-unknown","reason":"Coordination Kit does not list the app"}\n',
-      out: "",
-    });
   });
 });

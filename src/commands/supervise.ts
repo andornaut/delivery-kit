@@ -8,13 +8,16 @@ import type { AppListing } from "../lib/coordination.ts";
 import { sortedJson } from "../lib/json.ts";
 import { problemText } from "../lib/problems.ts";
 import { errorMessage } from "../lib/values.ts";
+import { TRUNCATED } from "../state/events.ts";
 import { busPaths } from "../state/paths.ts";
-import { appReport, rootRunnerReport } from "../status/root.ts";
+import { type AppReport, appReport, rootRunnerReport } from "../status/root.ts";
 import {
+  EXIT_WAIT_SECONDS,
   type RunnerStatus,
   StartRefused,
   startRunner,
   STOP_TIMEOUT_SECONDS,
+  type StopOutcome,
   stopRunner,
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
@@ -22,17 +25,53 @@ import { notifyAddresses, option, parseAndOpen, refuse, runningToolRoot } from "
 import { checkRoot } from "./check.ts";
 import { durationSeconds } from "./spec.ts";
 
+/** The status reports of the delivery apps listed when the command started. */
+function appReports(listing: AppListing): () => AppReport[] {
+  const apps = deliveryApps(listing);
+  return () => apps.map((location) => appReport({ location, problems: [], settings: undefined }));
+}
+
 /** The root runner status poll over the delivery apps listed when the command started. */
 function rootStatus(io: Io, listing: AppListing): () => RunnerStatus {
   const paths = busPaths(kitStateDir(listing));
-  const apps = deliveryApps(listing);
+  const reports = appReports(listing);
   const toolRoot = runningToolRoot(io);
-  return () =>
-    rootRunnerReport(
-      paths,
-      toolRoot,
-      apps.map((location) => appReport({ location, problems: [], settings: undefined })),
-    );
+  return () => rootRunnerReport(paths, toolRoot, reports());
+}
+
+/** The most characters of idle blockers a stop failure names. */
+const BLOCKERS_LIMIT = 300;
+
+/**
+ * Why a stop failed, for stderr. `blockers` are the idle blockers, each with its app, of a runner
+ * that was not idle within `timeoutSeconds`.
+ */
+export function stopFailureText(
+  outcome: Pick<StopOutcome, "failure" | "pid" | "problems">,
+  timeoutSeconds: number,
+  blockers: readonly string[],
+): string | undefined {
+  const { failure, pid, problems } = outcome;
+  if (failure === "receipts") {
+    return `cannot verify deployment receipts; ${problems.map(problemText).join("; ")}`;
+  }
+  if (failure === "not-idle") {
+    const all = blockers.join(", ");
+    const named = all.length > BLOCKERS_LIMIT ? `${all.slice(0, BLOCKERS_LIMIT)}${TRUNCATED}` : all;
+    const waiting = named === "" ? "" : ` (${named})`;
+    return `not idle within ${String(timeoutSeconds)} s${waiting}; the runner was left running`;
+  }
+  if (failure === "identity") {
+    const cause =
+      pid === null
+        ? "runner.json records no PID"
+        : `PID ${String(pid)} does not hold the runner identity`;
+    return `${cause}; nothing was signalled`;
+  }
+  return failure === "locks"
+    ? `PID ${String(pid)} got SIGTERM but did not release the runner locks within ` +
+        `${String(EXIT_WAIT_SECONDS)} s`
+    : undefined;
 }
 
 export const stop: Handler = async (io, root, args) => {
@@ -44,12 +83,23 @@ export const stop: Handler = async (io, root, args) => {
   const given = option(opened.values, "timeout");
   const timeout = given === undefined ? STOP_TIMEOUT_SECONDS : (durationSeconds(given) ?? 0);
   const paths = busPaths(kitStateDir(opened.listing));
-  const result = await stopRunner(
+  const outcome = await stopRunner(
     systemLifecycle(rootStatus(io, opened.listing)),
     { paths },
     timeout,
   );
+  const { failure, ...result } = outcome;
   io.out(`${sortedJson(result)}\n`);
+  const blockers =
+    failure === "not-idle"
+      ? appReports(opened.listing)().flatMap((app) =>
+          app.idleBlockers.map((blocker) => `${app.appId}: ${blocker}`),
+        )
+      : [];
+  const problem = stopFailureText(outcome, timeout, blockers);
+  if (problem !== undefined) {
+    io.err(`delivery-kit: runner stop: ${problem}\n`);
+  }
   return result.stopped && result.locksFree ? EXIT_OK : EXIT_INVALID;
 };
 

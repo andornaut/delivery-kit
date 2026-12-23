@@ -131,7 +131,7 @@ async function gateWorktree(
     await prepareDeploy(context, { sha: head, work }, needed, attempt.key);
   } catch (error) {
     rethrowInterrupted(error);
-    // The check logs are durable and no push was attempted for this checkout.
+    // No push was attempted for this checkout.
     await removeWorktree(context, work);
     return blocked(
       context,

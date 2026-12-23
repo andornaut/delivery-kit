@@ -1,6 +1,6 @@
-// check [APP...]: validate each delivery app's delivery-kit.json, the Git settings of its checkout and
-// its hosted workflow pins, and the schedule across the root's apps, and print the outcome as one
-// JSON line.
+// check [APP...]: validate each delivery app's delivery-kit.json, the Git settings of its
+// checkout and its hosted workflow pins, and the schedule across the root's apps. The handler
+// writes the outcome as one JSON line; the CLI prints it as text unless --format json is given.
 import { type AppLocation, appProblems } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import type { AppListing } from "../lib/coordination.ts";
@@ -102,9 +102,10 @@ export function checkRoot(io: Io, listing: AppListing, named: readonly string[])
 }
 
 /**
- * Print `{schema, apps: [{appId, config, loadLimit, loadLimitSource, problems, warnings}], ok,
- * problems, warnings}` and repeat each problem on stderr. Top-level problems concern the root,
- * such as a scheduled minute two apps share or a root without delivery apps. Any problem exits 1.
+ * Write `{schema, apps: [{appId, config, deliveryMode, initialEnabled, loadLimit,
+ * loadLimitSource, problems, warnings}], ok, problems, warnings}` as one JSON line and repeat each
+ * problem on stderr. Top-level problems concern the root, such as a scheduled minute two apps
+ * share or a root without delivery apps. Any problem exits 1.
  */
 export const check: Handler = (io, root, args) => {
   const opened = parseAndOpen(io, root, "check", args);

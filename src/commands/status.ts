@@ -1,4 +1,5 @@
-// status [APP...]: the root runner's and the delivery apps' read-only status as one JSON line.
+// status [APP...]: the root runner's and the delivery apps' read-only status. The handler writes
+// one JSON line; the CLI prints it as text unless --format json is given.
 import { appProblems, kitStateDir } from "../lib/app.ts";
 import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { sortedJson } from "../lib/json.ts";

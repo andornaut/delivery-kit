@@ -55,7 +55,7 @@ function parseRemote(value: unknown): RemoteDeploymentReceipt {
 }
 
 /** Parse a prepared or pending deployment record. */
-export function parseDeploy(text: string): CiDeploy {
+function parseDeploy(text: string): CiDeploy {
   const value: unknown = JSON.parse(text);
   if (!isRecord(value)) {
     throw new Error("invalid deployment record");

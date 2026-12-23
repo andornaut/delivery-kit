@@ -22,7 +22,10 @@ import {
   mergeWithCommit,
   testContext,
 } from "../testing/app.ts";
-import { commandLabel, noVerification, runGate } from "./gate.ts";
+import { runGate } from "./gate.ts";
+
+/** A verification that keeps every passing gate. */
+const noVerification = (): Promise<undefined> => Promise.resolve(undefined);
 
 /** An app whose detached worktree of HEAD gates with `gate`, its sh calls recorded. */
 function setup(gate: string[], step?: (spec: ExecSpec) => ExecResult | undefined) {
@@ -107,7 +110,7 @@ describe("runGate", () => {
     const { context, input } = setup([command]);
     const outcome = await runGate(context, noVerification, input);
     const label = `${command.slice(0, 117)}...`;
-    expect(commandLabel(command)).toHaveLength(120);
+    expect(label).toHaveLength(120);
     expect(outcome).toMatchObject({ reason: `step 1 (${label}) exited 1` });
   });
 
@@ -179,7 +182,6 @@ describe("runGate", () => {
     expect(outcome).toEqual({
       failure: "refused",
       ok: false,
-      path: ".env",
       reason: "forbidden tracked path: .env",
     });
     expect(steps(exec)).toEqual([]);

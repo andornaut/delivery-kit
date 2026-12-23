@@ -41,7 +41,7 @@ export const SHA = objectId(
 );
 const BASE = "b".repeat(40);
 
-/** The committed app `delivery-kit.json` (plan schema 1). Values are passed through as given. */
+/** The committed app `delivery-kit.json` (schema 1). Values are passed through as given. */
 export interface AppConfig {
   schema?: unknown;
   /** The 5-field cron expression of scheduled deliveries. */
@@ -78,16 +78,13 @@ function defaultConfig(): AppConfig {
 
 export interface Control {
   sha?: string;
-  base?: string;
-  maxRealSleep?: number;
   git?: {
     real?: boolean;
-    /** Local main HEAD for `rev-parse main` (1.0 trunk-based departures). */
+    /** Local main HEAD for `rev-parse main`. */
     localMain?: string;
     files?: string;
-    status?: string;
   };
-  gh?: { exitCode?: number; default?: unknown[]; checks?: Record<string, unknown[]> };
+  gh?: { default?: unknown[]; checks?: Record<string, unknown[]> };
 }
 
 export interface CoordinationKitControl {
@@ -115,7 +112,7 @@ export class Workspace {
   readonly root: string;
   readonly home: string;
   readonly xdgState: string;
-  /** The Coordination Kit root: every command runs here, with the fake Coordination Kit installed. */
+  /** The Coordination Kit root: every command runs here, with the fake Coordination Kit. */
   readonly coordinationRoot: string;
   readonly fakeDir: string;
   readonly fakeBin: string;
@@ -207,12 +204,6 @@ export class Workspace {
     const control = this.control();
     change(control);
     this.setControl(control);
-    // Keep an existing clock's sleep cap in step with the control value.
-    if (existsSync(this.clockFile)) {
-      const clock = JSON.parse(readFileSync(this.clockFile, "utf8")) as Record<string, unknown>;
-      delete clock.maxRealSleep;
-      writeJson(this.clockFile, { ...clock, ...this.realSleepCap() });
-    }
   }
 
   control(): Control {
@@ -222,11 +213,7 @@ export class Workspace {
   /** The fake remote's main head; pushes write it. */
   get remoteHead(): string {
     const path = join(this.fakeDir, "remote-head");
-    return existsSync(path) ? readFileSync(path, "utf8").trim() : (this.control().base ?? BASE);
-  }
-
-  set remoteHead(value: string) {
-    writeFileSync(join(this.fakeDir, "remote-head"), value);
+    return existsSync(path) ? readFileSync(path, "utf8").trim() : BASE;
   }
 
   calls(tool?: FakeTool): Call[] {
@@ -259,12 +246,7 @@ export class Workspace {
    */
   setClock(epoch: number, speed = 60): void {
     rmSync(join(this.fakeDir, "clock-offsets"), { force: true });
-    writeJson(join(this.fakeDir, "clock.json"), {
-      epoch,
-      realStartMs: Date.now(),
-      speed,
-      ...this.realSleepCap(),
-    });
+    writeJson(join(this.fakeDir, "clock.json"), { epoch, realStartMs: Date.now(), speed });
   }
 
   /**
@@ -282,36 +264,8 @@ export class Workspace {
     });
   }
 
-  /**
-   * The real-time cap on one runner sleep: control.maxRealSleep (seconds), written into
-   * clock.json's optional maxRealSleep.
-   */
-  private realSleepCap(): { maxRealSleep?: number } {
-    const cap = this.control().maxRealSleep;
-    return cap !== undefined && cap > 0 ? { maxRealSleep: cap } : {};
-  }
-
   get clockFile(): string {
     return join(this.fakeDir, "clock.json");
-  }
-
-  /** Current virtual time, as fake `date +%s` reports it. */
-  virtualNow(): number {
-    const clock = JSON.parse(readFileSync(this.clockFile, "utf8")) as {
-      epoch: number;
-      realStartMs: number;
-      speed: number;
-    };
-    const offsetsPath = join(this.fakeDir, "clock-offsets");
-    const offsets = existsSync(offsetsPath)
-      ? readFileSync(offsetsPath, "utf8")
-          .split("\n")
-          .filter(Boolean)
-          .reduce((sum, line) => sum + Number(line), 0)
-      : 0;
-    return Math.floor(
-      clock.epoch + offsets + ((Date.now() - clock.realStartMs) * clock.speed) / 1000,
-    );
   }
 
   advanceClock(seconds: number): void {

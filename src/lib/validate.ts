@@ -14,8 +14,6 @@ export class ValidationError extends Error {
 
 export type Json = Record<string, unknown>;
 
-const SECRET_KEY_PATTERN = /secret|token|passw|api[-_]?key|credential|private[-_]?key|auth/i;
-
 export class Issues {
   readonly list: string[] = [];
 
@@ -43,9 +41,7 @@ export function checkObject(
   }
   const allowed = new Set([...shape.required, ...(shape.optional ?? [])]);
   for (const key of Object.keys(value)) {
-    if (SECRET_KEY_PATTERN.test(key)) {
-      issues.add(`${at}/${key}`, "secret-like keys are not allowed; use a credential reference");
-    } else if (!allowed.has(key)) {
+    if (!allowed.has(key)) {
       issues.add(`${at}/${key}`, "unknown key");
     }
   }

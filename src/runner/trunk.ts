@@ -3,12 +3,23 @@
 // worktree updates the repository's worktree metadata.
 import { existsSync } from "node:fs";
 
-import { assertNotInterrupted, type Exec, git, gitOk } from "../lib/exec.ts";
+import { assertNotInterrupted, type Exec, type ExecSpec, git } from "../lib/exec.ts";
 import { readTrimmed, writeLines } from "../lib/files.ts";
 import { type BusPaths, gateFailedFile } from "../state/paths.ts";
 import type { BusContext } from "./context.ts";
 
-const REMOTE_HEAD_TIMEOUT_MS = 25_000;
+const REMOTE_READ_TIMEOUT_MS = 25_000;
+
+/** One bounded read of the app remote, in its own process group, cancelled by `signal`. */
+export function remoteRead(
+  signal: AbortSignal | undefined,
+): Pick<ExecSpec, "processGroup" | "signal" | "timeoutMs"> {
+  return {
+    processGroup: true,
+    ...(signal === undefined ? {} : { signal }),
+    timeoutMs: REMOTE_READ_TIMEOUT_MS,
+  };
+}
 
 /** The exact commit local main points at. */
 export function mainHead(exec: Exec, repo: string, main: string): Promise<string> {
@@ -31,11 +42,7 @@ export async function remoteMain(
     context.exec,
     context.app.repo,
     ["ls-remote", remote, `refs/heads/${main}`],
-    {
-      processGroup: true,
-      ...(signal === undefined ? {} : { signal }),
-      timeoutMs: REMOTE_HEAD_TIMEOUT_MS,
-    },
+    remoteRead(signal),
   );
   const sha = line.split(/\s+/)[0];
   return sha === undefined || sha === "" ? undefined : sha;
@@ -90,9 +97,17 @@ export function skipReason(paths: BusPaths, head: string): Skip | undefined {
   return existsSync(gateFailedFile(paths, head)) ? "gate-failed" : undefined;
 }
 
+/** Remove the gate worktree `work`. An absent one is fine; one that stays is logged. */
 export async function removeWorktree(
-  context: Pick<BusContext, "app" | "exec">,
+  context: Pick<BusContext, "app" | "exec" | "log">,
   work: string,
 ): Promise<void> {
-  await gitOk(context.exec, context.app.repo, ["worktree", "remove", "--force", work]);
+  const removed = await context.exec({
+    args: ["-C", context.app.repo, "worktree", "remove", "--force", work],
+    command: "git",
+  });
+  if (removed.status !== 0 && existsSync(work)) {
+    const cause = removed.stderr.trim() || `exit ${String(removed.status)}`;
+    context.log(`bus: gate worktree ${work} not removed (${cause})`);
+  }
 }

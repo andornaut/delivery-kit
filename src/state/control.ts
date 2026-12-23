@@ -1,7 +1,7 @@
 // Desired control and token-bound runner activities share one short atomic update lock.
 import { readJsonIfExists, writeJsonDurable } from "../lib/durable.ts";
 import { withLock } from "../lib/lock.ts";
-import { errorMessage, isRecord } from "../lib/values.ts";
+import { errorMessage, isRecord, SHA_PATTERN } from "../lib/values.ts";
 import { busPaths } from "./paths.ts";
 
 type DesiredDeliveryState = "enabled" | "paused";
@@ -107,7 +107,7 @@ function activity(value: unknown, observed = false): boolean {
   return (
     isRecord(value) &&
     keys(value, observed ? OBSERVATION_KEYS : ACTIVITY_KEYS) &&
-    (value.sha === null || (typeof value.sha === "string" && /^[0-9a-f]{40}$/.test(value.sha))) &&
+    (value.sha === null || (typeof value.sha === "string" && SHA_PATTERN.test(value.sha))) &&
     timestamp(value.updatedAt) &&
     (value.state === "checking" ||
       value.state === "deploying" ||
@@ -207,6 +207,18 @@ export function readDeliveryControl(store: ControlStore): DeliveryControl {
   return validateDeliveryControl(store, value);
 }
 
+/** The record, or undefined when there is none. An invalid or unreadable one throws. */
+function readIfPresent(store: ControlStore): DeliveryControl | undefined {
+  try {
+    return readDeliveryControl(store);
+  } catch (error) {
+    if (error instanceof ControlMissing) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 function now(store: ControlStore): string {
   return store.now?.() ?? new Date().toISOString();
 }
@@ -227,14 +239,7 @@ export function setDesiredDelivery(
   input: DesiredDeliveryInput,
 ): DeliveryControl {
   return locked(store, () => {
-    let current: DeliveryControl | undefined;
-    try {
-      current = readDeliveryControl(store);
-    } catch (error) {
-      if (!(error instanceof ControlMissing)) {
-        throw error;
-      }
-    }
+    const current = readIfPresent(store);
     const nextRevision = (current?.revision ?? 0) + 1;
     return persist(store, {
       activities: current?.activities ?? {},
@@ -254,12 +259,9 @@ export function setDesiredDelivery(
 
 /** The current record, or the configured initial desired state. Invalid state is preserved. */
 function readOrInitialize(store: ControlStore, initiallyEnabled: boolean): DeliveryControl {
-  try {
-    return readDeliveryControl(store);
-  } catch (error) {
-    if (!(error instanceof ControlMissing)) {
-      throw error;
-    }
+  const current = readIfPresent(store);
+  if (current !== undefined) {
+    return current;
   }
   return {
     activities: {},
@@ -423,14 +425,10 @@ export function endDeliveryActivity(store: ControlStore, runnerToken: string, id
 export function setObservedDelivery(
   store: ControlStore,
   runnerToken: string,
-  input: { readonly state: "idle" | "stopped" | "failed"; readonly sha: string | null },
+  input: { readonly state: "stopped" | "failed"; readonly sha: string | null },
 ): boolean {
   return mutateRunner(store, runnerToken, (current) => {
-    if (
-      Object.keys(current.activities).length > 0 ||
-      (input.state === "idle" &&
-        (current.observed?.state === "failed" || current.lastFailure != null))
-    ) {
+    if (Object.keys(current.activities).length > 0) {
       return undefined;
     }
     return {

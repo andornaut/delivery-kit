@@ -1,4 +1,5 @@
-// runner run: the root runner for every delivery app of the Coordination Kit root, in the foreground.
+// runner run: the root runner for every delivery app of the Coordination Kit root, in the
+// foreground.
 import { deliveryApps, kitStateDir } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../lib/cli.ts";
 import { cpuCount, testOptions } from "../lib/overrides.ts";

@@ -96,10 +96,7 @@ export function offer(ws: Workspace, branches: string[]): void {
   });
 }
 
-export function execute(
-  command: Command,
-  options: { input?: string; timeoutMs?: number } = {},
-): Promise<Result> {
+export function execute(command: Command, options: { timeoutMs?: number } = {}): Promise<Result> {
   return new Promise((resolve, reject) => {
     const child = spawn(command.argv[0]!, command.argv.slice(1), {
       cwd: command.cwd,
@@ -119,19 +116,13 @@ export function execute(
       clearTimeout(timer);
       resolve({ code, signal, stdout, stderr });
     });
-    // A command may exit before reading its input.
-    child.stdin.on("error", () => undefined);
-    child.stdin.end(options.input ?? "");
+    child.stdin.end();
   });
 }
 
 /** Run an app command. */
-export function cli(
-  ws: Workspace,
-  words: string[],
-  options?: { input?: string; timeoutMs?: number },
-): Promise<Result> {
-  return execute(appCommand(ws, words), options);
+export function cli(ws: Workspace, words: string[]): Promise<Result> {
+  return execute(appCommand(ws, words));
 }
 
 export interface Resident {
@@ -141,7 +132,7 @@ export interface Resident {
   until(predicate: () => boolean, timeoutMs?: number): Promise<void>;
   /** SIGTERM the runner's process group, then SIGKILL stragglers. */
   stop(): Promise<Result>;
-  /** Signal only the group leader, leaving detached children (CI watchers, flushers) running. */
+  /** Signal only the group leader, leaving children in other process groups running. */
   terminateLeader(): Promise<Result>;
   /** Output captured so far. */
   output(): { stdout: string; stderr: string };
@@ -215,7 +206,7 @@ export function start(command: Command): Resident {
       const timer = setTimeout(() => signalGroup("SIGKILL"), 5_000);
       const result = await done;
       clearTimeout(timer);
-      // Detached reporters share the group; never leave them running after a case.
+      // Children may share the group; never leave them running after a case.
       signalGroup("SIGKILL");
       return result;
     },
@@ -233,8 +224,8 @@ export interface Runner extends Resident {
 /**
  * Start the resident runner. It re-reads its clock file on every clock reading. The app runner
  * starts its observer, whose first pass reads the clock and begins its sleep, before the
- * departure loop; the loop logs its schedule or one-off mode after its own first clock reading. That line,
- * replayed from this run's runner.log, is the armed signal.
+ * departure loop; the loop logs its schedule or one-off mode after its own first clock reading.
+ * That line, replayed from this run's runner.log, is the armed signal.
  */
 export function startRunner(ws: Workspace): Runner {
   const runner = start(runCommand(ws));

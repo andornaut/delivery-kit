@@ -1,6 +1,6 @@
 // The delivery event schema 1: the table that maps every event type the runner emits to its family,
-// status and audience, the event ID, the JSON line the runner logs and the text each Coordination Kit
-// message carries. Every schema detail lives here so a contract change touches one module.
+// status and audience, the event ID, the JSON line the runner logs and the text each Coordination
+// Kit message carries. Every schema detail lives here so a contract change touches one module.
 import { createHash } from "node:crypto";
 
 import { MESSAGE_ADDRESS, SHA_PATTERN } from "../lib/values.ts";
@@ -30,8 +30,8 @@ interface EventFamily {
 export type BlockedStage = "departure" | "fetch" | "full-gate" | "gate" | "load" | "main" | "push";
 
 /**
- * Every event type the runner logs, with its family, status and audience. `blocked-full-gate` is a failed
- * gate (the SHA is never gated again); `blocked-gate` is a gate that could not run;
+ * Every event type the runner logs, with its family, status and audience. `blocked-full-gate` is a
+ * failed gate (the SHA is never gated again); `blocked-gate` is a gate that could not run;
  * `blocked-departure` is an unexpected error that ended one departure. A null status is progress or
  * a notice, not an outcome.
  */

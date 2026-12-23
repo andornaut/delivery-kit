@@ -43,7 +43,7 @@ const FIELDS: readonly Field[] = [
 const ITEM = /^(?:(\*)|(\d{1,2})(?:-(\d{1,2}))?)(?:\/(\d{1,2}))?$/u;
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
-export class CronError extends Error {
+class CronError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "CronError";

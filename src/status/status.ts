@@ -96,6 +96,13 @@ export function identityStatus(
     : "unattested";
 }
 
+/** What status reports of runner.json: only its PID, or null without a readable record. */
+function reportedIdentity(
+  identity: Record<string, unknown> | null,
+): { readonly pid: number | null } | null {
+  return identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null };
+}
+
 /** What the control report compares the control record with. */
 interface ControlAttestation {
   readonly identity: Record<string, unknown> | null;
@@ -213,8 +220,7 @@ export function runnerReport(
   const status = identityStatus(running, readTrimmed(paths.runnerLock), read);
   const loopHeld = lockHeld(paths.loopLock);
   return {
-    identity:
-      identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null },
+    identity: reportedIdentity(identity),
     identityStatus: status,
     loopLockHeld: loopHeld,
     notify: status === "current" && identity !== null ? recordedNotify(identity) : null,
@@ -291,8 +297,7 @@ export function statusReport(paths: BusPaths): StatusReport {
     ),
     deploymentReceiptBlockers: deployment.problems,
     gateFailed: gateFailed ?? [],
-    identity:
-      identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null },
+    identity: reportedIdentity(identity),
     identityStatus: status,
     idle: blockers.length === 0,
     idleBlockers: blockers,

@@ -31,7 +31,7 @@ export const TEST_KIT_VERSION = "29.0.0";
 
 /**
  * Install a fake Coordination Kit at `root` that reports `version` and lists `apps` (app ID to
- * absolute checkout path, or null), with coordination-kit.json unless `config` is false. Each app
+ * absolute checkout path, or null), with coordination-kit.json unless `bare` is true. Each app
  * reports its `names` entry as its display name, the app ID by default; null omits the name.
  */
 export function installFakeCoordinationKit(

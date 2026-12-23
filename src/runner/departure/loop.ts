@@ -16,8 +16,8 @@ import {
 } from "./requests.ts";
 
 /**
- * Where the departure loop stands against the next scheduled delivery: `early` before it, `due` within
- * its first minute, `missed` once that minute has passed. A missed slot is never replayed.
+ * Where the departure loop stands against the next scheduled delivery: `early` before it, `due`
+ * within its first minute, `missed` once that minute has passed. A missed slot is never replayed.
  */
 export function scheduledStep(now: number, next: number): "due" | "early" | "missed" {
   if (now < next) {
@@ -74,8 +74,8 @@ async function serveRequest(
 
 /**
  * Serialized scheduled and requested departures until `signal` aborts. An unexpected error in one
- * departure is reported for it and the schedule continues. Requests wait for the next slot or
- * 60 seconds in one-off-only mode.
+ * departure is reported for it and the schedule continues. After an unexpected request error,
+ * requests wait for the next slot, or 60 seconds in one-off-only mode.
  */
 export async function departureLoop(context: BusContext, signal: AbortSignal): Promise<void> {
   const { config, paths } = context;

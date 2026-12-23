@@ -110,7 +110,6 @@ describe("validateProjectConfig", () => {
 
   it("rejects each invalid field at its JSON pointer", () => {
     const rows: [string, (c: Json) => unknown, string][] = [
-      ["secret-like keys", (c: Json) => (section(c, "deploy").apiToken = "x"), "/deploy/apiToken"],
       ["inline secrets", (c: Json) => (c.gate = ["make test", "NPM_TOKEN=x npm ci"]), "/gate/1"],
       ["an empty gate", (c: Json) => (c.gate = []), "/gate"],
       ["a missing gate", (c: Json) => delete c.gate, "/gate"],

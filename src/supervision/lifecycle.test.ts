@@ -49,7 +49,7 @@ interface Fake extends Lifecycle {
   elapsed(): number;
 }
 
-/** A fake lifecycle: `script` decides each status reading from the calls so far. */
+/** A fake lifecycle: `status` decides each status reading from the calls so far. */
 function fake(
   options: {
     readonly status?: (fake: Fake) => RunnerStatus;
@@ -98,6 +98,7 @@ describe("runner stop", () => {
   it("exits with method none when no runner runs", async () => {
     const lifecycle = fake();
     expect(await stopRunner(lifecycle, target())).toEqual({
+      failure: null,
       locksFree: true,
       method: "none",
       pid: null,
@@ -129,6 +130,7 @@ describe("runner stop", () => {
     });
     const result = await stopRunner(lifecycle, target());
     expect(result).toEqual({
+      failure: null,
       locksFree: true,
       method: "signal",
       pid: PID,
@@ -145,6 +147,7 @@ describe("runner stop", () => {
     const lifecycle = fake();
     lifecycle.current = runningStatus({ idle: false });
     expect(await stopRunner(lifecycle, target(), 60)).toEqual({
+      failure: "not-idle",
       locksFree: false,
       method: "none",
       pid: PID,
@@ -167,8 +170,9 @@ describe("runner stop", () => {
       lifecycle.current = status;
       // eslint-disable-next-line no-await-in-loop
       expect(await stopRunner(lifecycle, target())).toMatchObject({
+        failure: "identity",
         locksFree: false,
-        method: "signal",
+        method: "none",
         pid: PID,
         stopped: false,
       });
@@ -176,7 +180,12 @@ describe("runner stop", () => {
     }
     const missing = fake();
     missing.current = runningStatus();
-    expect(await stopRunner(missing, target(null))).toMatchObject({ pid: null, stopped: false });
+    expect(await stopRunner(missing, target(null))).toMatchObject({
+      failure: "identity",
+      method: "none",
+      pid: null,
+      stopped: false,
+    });
     expect(missing.calls).toEqual([]);
   });
 
@@ -184,6 +193,7 @@ describe("runner stop", () => {
     const lifecycle = fake();
     lifecycle.current = runningStatus();
     expect(await stopRunner(lifecycle, target())).toMatchObject({
+      failure: "locks",
       locksFree: false,
       method: "signal",
       stopped: false,
@@ -256,6 +266,7 @@ describe("deployment receipt drain", () => {
       });
       lifecycle.current = runningStatus();
       expect(await stopRunner(lifecycle, t)).toMatchObject({
+        failure: "receipts",
         locksFree: false,
         method: "none",
         problems: [problem],

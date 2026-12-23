@@ -1,8 +1,8 @@
-// Delivery events as Coordination Kit messages: the runner.started identity, failures sent to the app and
-// `--notify` recipients with `--default-crew` on each bare `APP` and per-recipient keys, retries
-// without duplicates, resumption of pending messages, a stop that never waits for a send, options
-// that `start` passes to the detached runner and no session environment in the child. The fake
-// Coordination Kit CLI sits at the coordination root's node_modules path.
+// Delivery events as Coordination Kit messages: the logged runner.started identity, failures sent
+// to the app and `--notify` recipients with `--default-crew` on each bare `APP` and per-recipient
+// keys, retries without duplicates, resumption of pending messages, a stop that never waits for a
+// send, options that `start` passes to the detached runner and no session environment in the
+// child. The fake Coordination Kit CLI sits at the coordination root's node_modules path.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

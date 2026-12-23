@@ -32,7 +32,7 @@ export interface ParsedArgs {
 }
 
 /** A failure to resolve one named app, with that app. */
-export class NamedAppFailure extends Error {
+class NamedAppFailure extends Error {
   readonly app: string;
   readonly failure: unknown;
 
@@ -112,7 +112,7 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
 }
 
 /** Parse the arguments, or print the problem and return EXIT_USAGE; the dispatcher adds a hint. */
-export function parseOrUsage(io: Io, command: Command, args: string[]): ParsedArgs | number {
+function parseOrUsage(io: Io, command: Command, args: string[]): ParsedArgs | number {
   try {
     return parseCommandArgs(command, args);
   } catch (error) {
@@ -156,7 +156,7 @@ export interface OpenRoot {
 }
 
 /** Open the Coordination Kit at `root` and read its apps. Throws on a problem. */
-export function openRoot(io: Io, root: string): OpenRoot {
+function openRoot(io: Io, root: string): OpenRoot {
   const kit = openCoordinationKit(io.env, root);
   return { kit, listing: listApps(io.env, kit) };
 }
@@ -212,7 +212,9 @@ export function locateApp(
   }
 }
 
-/** Parse a command with a required APP and load that app, or print the problem and return a code. */
+/**
+ * Parse a command with a required APP and load that app, or print the problem and return a code.
+ */
 export function resolveApp(
   io: Io,
   root: string,

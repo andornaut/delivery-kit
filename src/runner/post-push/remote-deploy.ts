@@ -4,7 +4,7 @@ import { isRecord, positiveInteger, SHA_PATTERN } from "../../lib/values.ts";
 import type { RemoteDeploymentReceipt } from "../../state/deployment-receipts.ts";
 import type { BusContext } from "../context.ts";
 
-export const DELIVERY_WORKFLOW = "delivery-artifact.yml";
+const DELIVERY_WORKFLOW = "delivery-artifact.yml";
 export const DELIVERY_WORKFLOW_PATH = `.github/workflows/${DELIVERY_WORKFLOW}`;
 export const DELIVERY_JOB = "Protected delivery / Deploy to Cloudflare";
 /** The credential-bearing step of the protected job, skipped when a later push superseded it. */

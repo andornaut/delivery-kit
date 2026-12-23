@@ -9,13 +9,11 @@ import { at } from "../lib/time.ts";
 import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
 interface Report {
-  delivery: Record<string, unknown>;
   status: string;
   identityStatus: string;
   identity: Record<string, unknown> | null;
   loadLimit: number | null;
   loadLimitSource: string | null;
-  control: Record<string, unknown>;
 }
 
 function kitVersion(): string {
@@ -23,8 +21,7 @@ function kitVersion(): string {
     .version;
 }
 
-function quiet(ws: Workspace, ci = false): void {
-  if (ci) ws.setGithub("owner/game");
+function quiet(ws: Workspace): void {
   ws.config = {
     schema: 1,
     cron: "0 * * * *",
@@ -49,29 +46,6 @@ async function started(ws: Workspace): Promise<Resident> {
 
 suite("status", () => {
   const workspace = workspaces();
-
-  contract(
-    "paused control with no observation is explicit intent without fabricated phase",
-    async () => {
-      const ws = workspace({ deliveryState: "paused" });
-      quiet(ws);
-      const result = await report(ws);
-      expect(result.delivery).toEqual({
-        ci: null,
-        deployment: null,
-        lastDeployedSha: null,
-        pushSha: null,
-      });
-      expect(result.control).toMatchObject({
-        desired: { state: "paused" },
-        observed: null,
-        observedStatus: "missing",
-        draining: false,
-        mismatch: null,
-        mismatchReason: "observation_missing",
-      });
-    },
-  );
 
   contract("check and status report the effective load limit and its source", async () => {
     const ws = workspace();

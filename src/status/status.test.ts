@@ -33,6 +33,15 @@ describe("recent delivery", () => {
   const current = "a".repeat(40);
   const previous = "b".repeat(40);
 
+  it("reports no delivery for a bus without a push", () => {
+    expect(deliverySummary(paths())).toEqual({
+      ci: null,
+      deployment: null,
+      lastDeployedSha: null,
+      pushSha: null,
+    });
+  });
+
   it("associates CI and skip receipts with the latest push", () => {
     const bus = paths();
     mkdirSync(bus.ciDir, { recursive: true });
@@ -417,6 +426,17 @@ describe("controlReport", () => {
       observedStatus: "unattested",
     });
     expect(controlReport(stopped, control(null)).observedStatus).toBe("missing");
+  });
+
+  it("reports a pause no runner has observed as intent without a mismatch", () => {
+    expect(controlReport(stopped, control(null, "paused"))).toMatchObject({
+      desired: { state: "paused" },
+      draining: false,
+      mismatch: null,
+      mismatchReason: "observation_missing",
+      observed: null,
+      observedStatus: "missing",
+    });
   });
 
   it("proves a stopped observation after shutdown only with the lock's retained token", () => {

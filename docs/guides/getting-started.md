@@ -34,8 +34,8 @@ npm install --save-dev https://github.com/andornaut/delivery-kit/releases/downlo
 From the Coordination Kit root, keep `node_modules/` ignored. This example installs the
 [Delivery Kit 29.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v29.0.0) and
 replaces any existing package directory; stop the root runner first when one is running
-([Replace the runner](operations.md#replace-the-runner)). Retain the version, SHA-256 and source
-commit as the install pin.
+([Replace the runner](operations.md#replace-the-runner)). Retain the version and the SHA-256 and
+source commit it prints as the install pin.
 
 ```bash
 (
@@ -57,6 +57,7 @@ commit as the install pin.
   mkdir -p "$(dirname "$dk_package")"
   rm -rf -- "$dk_package"
   mv "$dk_tmp/package" "$dk_package"
+  cat "$dk_tmp/SHA256SUMS" "$dk_package/SOURCE_COMMIT"
   node "$dk_package/dist/cli.js" --version
 )
 ```
@@ -124,6 +125,11 @@ The runner starts every configured app. On first claim it initializes missing co
 `enabled` (default true). Use [`delivery pause APP` or `delivery resume APP`](operations.md#pause-and-resume)
 to override the default at runtime. Restart the root runner to change a cron schedule
 ([Replace the runner](operations.md#replace-the-runner)).
+
+`status` then reports the runner and each app as `running`
+([Read the state](operations.md#read-the-state)). The logs are `runner.log` and `runner.out` in
+`<root>/.delivery-kit/` and each app's `runner.log` ([State](../reference/state.md)). The runner
+does not start again after a reboot: run `runner start` again.
 
 ## Tell the agents
 

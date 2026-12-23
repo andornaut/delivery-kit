@@ -99,9 +99,10 @@ jobs:
       admission_actor_id: ${{ github.actor_id == '1' && 2 || 1 }}
       build_command: exit 1
       worker_name: delivery-kit-self-test
+  # The build job has installed, built and inspected the package in its check container.
   package:
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -118,10 +119,6 @@ jobs:
           printf 'FROM node:%s\nRUN test "$(ulimit -n)" = 1024\n' "$(sed 's/^v//' .nvmrc)" |
             docker build --network none --resource memory=512m --resource cpu-period=100000 \
               --resource cpu-quota=100000 --ulimit nofile=1024:1024 -
-      - name: Install locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Inspect the package
-        run: npm run build && npm run package:check
       # The release container builds the archived exact commit offline from the npm cache volume
       # filled here from the lockfile; docker cp copies the three release files out.
       - name: Build the npm release asset offline

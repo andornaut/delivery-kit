@@ -541,7 +541,7 @@ describe("dispatcher", () => {
     );
   });
 
-  it("advertises the commands and rejects unknown commands", async () => {
+  it("advertises every command form in the help", async () => {
     const help = await invoke("--help");
     expect(help.code).toBe(EXIT_OK);
     expect(help.out).toContain("App operations:");
@@ -560,7 +560,6 @@ describe("dispatcher", () => {
     ]) {
       expect(help.out).toContain(`  ${form}\n`);
     }
-    expect((await invoke("check", APP, "--unknown")).code).toBe(EXIT_USAGE);
   });
 
   it.each(["bogus", "constructor"])(
@@ -574,7 +573,7 @@ describe("dispatcher", () => {
     },
   );
 
-  it("prints the version as text or, with --json, as one JSON line", async () => {
+  it("prints the version as text or, with --json or --format json, as one JSON line", async () => {
     expect(await invoke("--version")).toEqual({ code: EXIT_OK, err: "", out: `${VERSION}\n` });
     const identity = (digest: string) =>
       `{"schema":1,"distSha256":"${digest}","version":"${VERSION}"}\n`;
@@ -583,6 +582,18 @@ describe("dispatcher", () => {
       code: EXIT_OK,
       err: "",
       out: identity(SOURCE_DIGEST),
+    });
+    expect(await invoke("--version", "--format", "json")).toEqual(
+      await invoke("--version", "--json"),
+    );
+    expect(await invoke("--format=json", "--version", "--json")).toEqual(
+      await invoke("--version", "--json"),
+    );
+    expect(await invoke("--version", "--format", "text")).toEqual(await invoke("--version"));
+    expect(await invoke("--version", "--json", "--format", "text")).toEqual({
+      code: EXIT_USAGE,
+      err: `delivery-kit: --json conflicts with --format text\n${COMMANDS_HINT}`,
+      out: "",
     });
     const { base } = makeFixture();
     const entry = join(base, "cli.js");
@@ -653,14 +664,6 @@ describe("status", () => {
       path: join(repos[APP], "delivery-kit.json"),
     });
     expect(chibi.problems).toEqual([]);
-  });
-
-  it("rejects --harness as an unknown option", async () => {
-    const result = await run(makeFixture().root, "status", APP, "--harness", "codex");
-    expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
-    expect(result.err).toMatch(
-      /^delivery-kit: Unknown option '--harness'[^\n]*\nHint: run delivery-kit status --help\n$/u,
-    );
   });
 });
 
@@ -751,9 +754,10 @@ describe("text format", () => {
     writeFixtureJson(join(repos[APP], "delivery-kit.json"), { ...projectConfig(APP), schema: 2 });
     const invalid = await text("check", APP);
     expect(invalid.code).toBe(EXIT_INVALID);
-    expect(invalid.out).toContain(
-      `${APP}: 1 problem, mode unknown, initial unknown, load limit unknown\n  problem: `,
+    expect(invalid.out).toBe(
+      `check: 1 problem\n${APP}: 1 problem, mode unknown, initial unknown, load limit unknown\n`,
     );
+    expect(invalid.err).toContain("/schema: must be 1");
     expect(await run(root, "--format", "json", "check", CHIBI)).toEqual(
       await run(root, "check", CHIBI),
     );

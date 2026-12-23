@@ -52,10 +52,11 @@ Standalone `npm run contract -- --lock` regenerates the contract lockfile with n
 Git commits run serial local lint-staged, with Prettier fixes for supported staged files and ESLint
 fixes for staged JavaScript modules.
 
-CI runs the same native npm commands directly on the runner with the pinned Node version. Its
-`changes` and `lint` jobs run on pushes to `main` and `release-*` branches and on pull requests.
-`lint` checks types, Prettier, ESLint, Markdown and packaged docs, so a docs-only change still
-checks the packaged docs. The separate attribution workflow runs on branch pushes and pull requests.
+The CI `lint`, `build`, `test` and `contract` jobs run `make lint`, `make build`, `make unit`
+and `make contract`; the `package` job runs after `build` passes and builds the release archive
+on the runner with the pinned Node version. The `changes` and `lint` jobs run on pushes to `main`
+and `release-*` branches and on pull requests, so a docs-only change still checks the packaged
+docs. The separate attribution workflow runs on branch pushes and pull requests.
 The `build`, `test`, `contract` and `package` jobs skip when the classifier finds a non-empty diff
 entirely under `docs/`. A change to the [root README](../../README.md), an empty diff, a forced
 push, a new branch or a base that cannot be verified as an ancestor runs the build, test, contract

@@ -1,6 +1,6 @@
 // Child processes for the bus. Only git, gh and sh (the gate commands) may be spawned; locks
 // spawn flock in lock.ts.
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
 
 import { errnoCode } from "./values.ts";
@@ -43,10 +43,6 @@ class ExecRefused extends Error {
     super(`refusing to spawn ${command}: not an allowed bus child process`);
     this.name = "ExecRefused";
   }
-}
-
-function allowed(spec: ExecSpec): boolean {
-  return ALLOWED.has(spec.command);
 }
 
 /** How often a stopped group is checked for remaining processes during its grace period. */
@@ -102,17 +98,32 @@ function reapGroup(pid: number, graceMs: number): Promise<void> {
   });
 }
 
+/**
+ * Signal the whole group the child leads: stopping only git can leave its SSH transport holding
+ * the output pipes open, and a gate step's own children must stop too. A group that cannot be
+ * signalled leaves the child alone to signal.
+ */
+function signalChildGroup(child: ChildProcess, pid: number, signal: NodeJS.Signals): void {
+  try {
+    signalGroup(pid, signal);
+  } catch {
+    child.kill(signal);
+  }
+}
+
+/** The descriptor that appends to `logFile`, created 0600 when missing. */
+function openLog(logFile: string): number {
+  return openSync(logFile, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND, 0o600);
+}
+
 export const spawnExec: Exec = (spec) => {
-  if (!allowed(spec)) {
+  if (!ALLOWED.has(spec.command)) {
     return Promise.reject(new ExecRefused(spec.command));
   }
   if (spec.processGroup === true && spec.signal?.aborted === true) {
     return Promise.resolve({ signal: "SIGTERM", status: null, stderr: "", stdout: "" });
   }
-  const logFd =
-    spec.logFile === undefined
-      ? undefined
-      : openSync(spec.logFile, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND, 0o600);
+  const logFd = spec.logFile === undefined ? undefined : openLog(spec.logFile);
   const output = logFd ?? "pipe";
   return new Promise((resolve) => {
     const group = spec.processGroup === true;
@@ -141,14 +152,7 @@ export const spawnExec: Exec = (spec) => {
         return;
       }
       stopped = { detail, signal, timedOut };
-      const graceful = spec.killGraceMs !== undefined;
-      try {
-        // Signal the whole group: stopping only git can leave its SSH transport holding the
-        // output pipes open, and a gate step's own children must stop too.
-        signalGroup(child.pid, graceful ? "SIGTERM" : "SIGKILL");
-      } catch {
-        child.kill(graceful ? "SIGTERM" : "SIGKILL");
-      }
+      signalChildGroup(child, child.pid, spec.killGraceMs === undefined ? "SIGKILL" : "SIGTERM");
       if (spec.killGraceMs !== undefined) {
         reaped = reapGroup(child.pid, spec.killGraceMs);
       }
@@ -261,9 +265,4 @@ class GitError extends Error {
     super(`git ${args.join(" ")} failed: ${detail}`);
     this.name = "GitError";
   }
-}
-
-/** Run git and report only success. */
-export async function gitOk(exec: Exec, cwd: string, args: readonly string[]): Promise<boolean> {
-  return (await exec({ args: ["-C", cwd, ...args], command: "git" })).status === 0;
 }

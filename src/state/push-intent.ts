@@ -2,7 +2,7 @@
 // removed once the push and its outcome are recorded. A leftover intent is reconciled by the next
 // departure against the remote main.
 import { readJsonIfExists, removeDurable, writeJsonDurable } from "../lib/durable.ts";
-import { isRecord } from "../lib/values.ts";
+import { isRecord, SHA_PATTERN } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
 
 export interface PushIntent {
@@ -34,7 +34,7 @@ export function readPushIntent(paths: BusPaths): PushIntent | "invalid" | undefi
   return isRecord(value) &&
     value.schema === 1 &&
     typeof value.sha === "string" &&
-    /^[0-9a-f]{40}$/u.test(value.sha) &&
+    SHA_PATTERN.test(value.sha) &&
     typeof value.key === "string" &&
     typeof value.gated === "boolean" &&
     typeof value.deploy === "boolean"

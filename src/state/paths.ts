@@ -22,7 +22,6 @@ export interface BusPaths {
   readonly lastDeploy: string;
   readonly lastDeploySha: string;
   readonly lastDeploySkippedSha: string;
-  /** The last pushed SHA whose deployment an absent `deploy` disabled. */
   readonly deployPending: string;
   readonly deployDir: string;
   readonly ciDir: string;
@@ -38,7 +37,7 @@ export interface BusPaths {
   /** The runner record: identity, token and loaded package. */
   readonly runnerJson: string;
   readonly runnerLog: string;
-  /** The stdout and stderr of a runner that `start` spawned. */
+  /** The stdout and stderr of a runner that `runner start` spawned. */
   readonly runnerOut: string;
 }
 

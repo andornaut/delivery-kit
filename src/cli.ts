@@ -1,10 +1,9 @@
 // delivery-kit command dispatcher. `status` and `check` are top-level verbs that take APP
 // positionals, Coordination Kit app IDs; the per-app delivery actions are
-// `delivery ship|show|pause|resume|recheck APP`, and the runner commands are `runner start|stop|run`
-// and act on the root's one runner. The global
-// options --root, --format, -h and --help go anywhere before --. The Coordination Kit root is
-// --root, else a nonempty COORDINATION_KIT_ROOT, else the working directory, as the
-// coordination-kit CLI resolves it.
+// `delivery ship|show|pause|resume|recheck APP`, and the runner commands are
+// `runner start|stop|run` and act on the root's one runner. The global options --root, --format,
+// -h and --help go anywhere before --. The Coordination Kit root is --root, else a nonempty
+// COORDINATION_KIT_ROOT, else the working directory, as the coordination-kit CLI resolves it.
 import { check } from "./commands/check.ts";
 import { recheck } from "./commands/ci.ts";
 import { pause, resume } from "./commands/control.ts";
@@ -59,9 +58,10 @@ export const USAGE = [
   "Runner:",
   ...commandLines(RUNNER_COMMANDS),
   "",
-  "  help [COMMAND]    print this text, or command help",
-  "  --version         print the version",
-  "  --version --json  print {schema, version, distSha256} as one JSON line",
+  "  help [COMMAND]            print this text, or command help",
+  "  --version                 print the version",
+  "  --version --format json   print {schema, version, distSha256} as one JSON line",
+  "  --version --json          the same",
   "",
   "Global options, anywhere before --:",
   "  --root DIR          the Coordination Kit root",
@@ -226,15 +226,18 @@ function printHelp(io: Io, topic: readonly string[], verb: boolean): number {
   return EXIT_OK;
 }
 
-function printVersion(io: Io, args: readonly string[]): number {
-  const [format, extra] = args;
-  if (format === undefined) {
+/** Print the version: as JSON with `--json` or `--format json`, otherwise as plain text. */
+function printVersion(io: Io, args: readonly string[], format: string | undefined): number {
+  const unexpected = args.find((arg, index) => arg !== "--json" || index > 0);
+  if (unexpected !== undefined) {
+    return usageError(io, undefined, `unexpected argument: ${unexpected}`);
+  }
+  if (args[0] === "--json" && format === "text") {
+    return usageError(io, undefined, "--json conflicts with --format text");
+  }
+  if (args[0] === undefined && format !== "json") {
     io.out(`${VERSION}\n`);
     return EXIT_OK;
-  }
-  if (format !== "--json" || extra !== undefined) {
-    const unexpected = (format === "--json" ? extra : format) ?? "";
-    return usageError(io, undefined, `unexpected argument: ${unexpected}`);
   }
   let digest: string;
   try {
@@ -261,7 +264,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     return usageError(io, commandOf(args)?.command, globals.error);
   }
   if (word === "--version") {
-    return printVersion(io, args.slice(1));
+    return printVersion(io, args.slice(1), globals.format);
   }
   const found = commandOf(args);
   if (found === undefined) {

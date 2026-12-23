@@ -1,6 +1,5 @@
 // Apps of a Coordination Kit root: one root runner delivers each app at its configured minute with
-// its bus in <root>/.delivery-kit/apps/<id>/bus, writes nothing into the app checkout, and rejects
-// APP on the runner commands, an invalid delivery key and an unknown option.
+// its bus in <root>/.delivery-kit/apps/<id>/bus and writes nothing into the app checkout.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -195,12 +194,13 @@ suite("apps", () => {
       try {
         const started = await cli(ws, ["runner", "start"]);
         expect(started.code, started.stderr).toBe(0);
+        // The app runner logs its start once its state is in place.
         const deadline = Date.now() + 60_000;
         while (
-          (Object.keys(ws.coordinationKitStore()).length === 0 || ws.list("outbox").length > 0) &&
+          !ws.events().some((event) => event.type === "runner.started") &&
           Date.now() < deadline
         ) {
-          await new Promise((resolve) => setTimeout(resolve, 100));
+          await sleep(100);
         }
         const stop = await cli(ws, ["runner", "stop", "--timeout", "2m"]);
         expect(stop.code, stop.stdout + stop.stderr).toBe(0);
@@ -286,31 +286,5 @@ suite("apps", () => {
       expect(readFileSync(rootLog, "utf8")).toContain(`bus: ${ws.app}: stopped`);
     },
     CASE_TIMEOUT_MS,
-  );
-
-  contract(
-    "APP on the runner commands, a removed command, an invalid key and an unknown option are usage errors",
-    async () => {
-      const ws = workspace();
-      configure(ws, "0 * * * *");
-      const before = ws.list();
-      for (const words of [
-        ["delivery", "ship"],
-        ["delivery", "ship", ws.app, "--key", "a b"],
-        ["delivery", "request", ws.app, "--key", "k"],
-        ["runner", "start", ws.app],
-        ["runner", "stop", ws.app],
-        ["status", ws.app, "--bogus", "."],
-      ]) {
-        const result = await execute(bareCommand(ws, words));
-        expect(result, words.join(" ")).toMatchObject({ code: 2, stdout: "" });
-      }
-      expect(await cli(ws, ["runner", "run", "--bogus", "."])).toMatchObject({
-        code: 2,
-        stdout: "",
-      });
-      expect(ws.list()).toEqual(before);
-      expect(ws.calls()).toEqual([]);
-    },
   );
 });

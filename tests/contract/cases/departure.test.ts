@@ -31,7 +31,7 @@ function gated(ws: Workspace): boolean {
   return ws.exists("gate-logs");
 }
 
-/** Keep reports local and default to a delivery every virtual minute. */
+/** A delivery every virtual minute by default, from the named GitHub repository. */
 function bus(ws: Workspace, options: { cron?: string; github?: string } = {}): void {
   ws.config.cron = options.cron ?? "* * * * *";
   ws.setGithub(options.github ?? "fixture/project");
@@ -359,7 +359,7 @@ suite("departure", () => {
     }
   });
 
-  contract("a detached CI watch does not hold the runner, loop or merge locks", async () => {
+  contract("a runner stopped during a CI watch frees its locks", async () => {
     const ws = workspace();
     bus(ws, { github: "fixture/project" });
     delete ws.config.deploy;
@@ -373,7 +373,7 @@ suite("departure", () => {
       ws,
       () => ws.exists("ci", `${SHA}.status`) && ws.read("ci", `${SHA}.status`).trim() === "running",
     );
-    // Let the departure itself finish; only the detached watcher should remain.
+    // Let the departure itself finish; only the in-runner watch remains.
     await runner.until(
       () => runner.output().stdout.includes(`pushed ${SHA}`) && ws.read("active-departure") === "",
     );

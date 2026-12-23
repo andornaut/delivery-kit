@@ -32,14 +32,14 @@ interface GateContext {
 const STEP_TIMEOUT_SECONDS = 4 * 3600;
 /**
  * Seconds between SIGTERM and SIGKILL when a step's process group is stopped by its timeout or
- * the runner's shutdown; well within the 150 seconds `stop` waits for the runner.
+ * the runner's shutdown; well within the 150 seconds `runner stop` waits for the runner.
  */
 const STOP_GRACE_SECONDS = 30;
 /** The most characters of a command that a failure names. */
 const COMMAND_LABEL_LIMIT = 120;
 
 /** A command as a failure names it: at most COMMAND_LABEL_LIMIT characters. */
-export function commandLabel(command: string): string {
+function commandLabel(command: string): string {
   return command.length <= COMMAND_LABEL_LIMIT
     ? command
     : `${command.slice(0, COMMAND_LABEL_LIMIT - 3)}...`;
@@ -120,12 +120,7 @@ type GateOutcome =
       readonly log: string;
     }
   | { readonly ok: false; readonly failure: "infrastructure"; readonly reason: string }
-  | {
-      readonly ok: false;
-      readonly failure: "refused";
-      readonly path: string;
-      readonly reason: string;
-    };
+  | { readonly ok: false; readonly failure: "refused"; readonly reason: string };
 
 function blockedGate(reason: string): GateOutcome {
   return { failure: "infrastructure", ok: false, reason };
@@ -184,9 +179,6 @@ async function runSteps(context: GateContext, input: GateInput): Promise<GateOut
 /** A check after a passing gate: the reason to discard it, or undefined to keep it. */
 type GateVerify = () => Promise<string | undefined>;
 
-/** The verification that keeps every passing gate. */
-export const noVerification: GateVerify = () => Promise.resolve(undefined);
-
 /**
  * Admit the worktree's source, then run the gate commands in it. `verify` runs after a passing
  * gate and returns a reason to discard it.
@@ -211,7 +203,7 @@ export async function runGate(
   } catch (error) {
     rethrowInterrupted(error);
     if (error instanceof ForbiddenTrackedPath) {
-      return { failure: "refused", ok: false, path: error.path, reason: error.message };
+      return { failure: "refused", ok: false, reason: error.message };
     }
     return blockedGate(errorMessage(error));
   }

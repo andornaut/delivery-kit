@@ -11,7 +11,7 @@ apply a change.
 
 ## App `delivery-kit.json`
 
-Each app uses schema 1. See the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)
+See the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)
 or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/blob/main/examples/delivery-kit.json).
 
 The file names no app. Its app is the one that Coordination Kit `crew list` reports with the
@@ -19,6 +19,7 @@ directory holding the file as its `path`; each app path holds at most one app, a
 reports apps that share a path. A `delivery-kit.json` outside every listed app path belongs to no
 app and is ignored.
 
+- `schema` (required): `1`.
 - `enabled` (optional, default `true`): initializes the desired control record on first claim.
   Set to `false` to start paused. The app runner still observes CI and deployment, and
   `delivery resume APP` can enable it without a runner replacement. Existing desired control
@@ -36,7 +37,7 @@ app and is ignored.
   one root with schedules must not share a minute of the week on any date, including initially
   paused apps; `check` reports the first shared
   minute. Omit `cron` for one-off-only delivery via `delivery ship APP --key KEY`; the runner still observes CI and deployment.
-- `gate`: a non-empty list of shell commands, such as `["make lint", "make test"]`. Each runs in
+- `gate` (required): a non-empty list of shell commands, such as `["make lint", "make test"]`. Each runs in
   list order with `sh -c` on the host in a detached worktree of the exact commit, after source
   admission, and the first failure stops the gate ([Gate](runner.md#gate)). Delivery Kit runs no
   container: build the commands from the app's existing targets, which provide any isolation

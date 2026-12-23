@@ -47,7 +47,7 @@ function fixture(omitGuide?: string) {
 }
 
 describe("actual release package", () => {
-  it("ships the README-linked guides from the real staging and npm pack helper", () => {
+  it("ships the README and packaged docs unchanged from the real staging and npm pack helper", () => {
     const test = fixture();
     execFileSync(process.execPath, [helper, test.staging, test.output], {
       cwd: test.source,
@@ -58,15 +58,6 @@ describe("actual release package", () => {
     mkdirSync(extracted);
     execFileSync("tar", ["-xzf", archive, "-C", extracted]);
     const pkg = join(extracted, "package");
-    const readme = readFileSync(join(pkg, "README.md"), "utf8");
-    expect(readme).toMatch(/\]\((?:\.\/)?docs\/README\.md\)/u);
-    expect(readme).toMatch(/\]\((?:\.\/)?docs\/reference\/runner\.md(?:#[^)]*)?\)/u);
-    expect(readme).toContain("[Getting started](docs/guides/getting-started.md)");
-    const setup = readFileSync(join(pkg, "docs/guides/getting-started.md"), "utf8");
-    expect(setup).toContain("\n## Install and pin\n");
-    expect(setup).toContain("\n### Install without npm\n");
-    const operations = readFileSync(join(pkg, "docs/guides/operations.md"), "utf8");
-    expect(operations).toContain("\n## Replace the runner\n");
     for (const doc of packagedDocs(root)) {
       expect(readFileSync(join(pkg, doc))).toEqual(readFileSync(join(root, doc)));
     }

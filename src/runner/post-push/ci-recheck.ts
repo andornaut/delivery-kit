@@ -84,8 +84,8 @@ async function recheckOutcome(
 }
 
 /**
- * Perform a pending `delivery recheck` request and record its outcome in the request. CI state changes
- * only when every push run of the last push, whose recorded result is failure, now passes.
+ * Perform a pending `delivery recheck` request and record its outcome in the request. CI state
+ * changes only when every push run of the last push, whose recorded result is failure, now passes.
  */
 export async function recheckCi(context: BusContext, options: WatchOptions = {}): Promise<void> {
   const request = readRecheck(context.paths);

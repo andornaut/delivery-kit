@@ -3,8 +3,8 @@ export const EXIT_OK = 0;
 export const EXIT_INVALID = 1;
 export const EXIT_USAGE = 2;
 /**
- * A refusal: `runner run` or `runner start` while a runner holds runner.lock or loop.lock, or an APP that
- * Coordination Kit does not resolve to a checkout.
+ * A refusal: `runner run` or `runner start` while a runner holds runner.lock or loop.lock, or an
+ * APP that Coordination Kit does not resolve to a checkout.
  */
 export const EXIT_REFUSED = 3;
 

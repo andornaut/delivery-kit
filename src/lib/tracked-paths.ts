@@ -16,19 +16,16 @@ const SKILL_TREES = [".claude/skills", ".codex/skills"];
 
 /** The gate refuses a tracked path with a forbidden name. */
 export class ForbiddenTrackedPath extends Error {
-  readonly path: string;
-
   constructor(path: string) {
     super(`forbidden tracked path: ${path}`);
     this.name = "ForbiddenTrackedPath";
-    this.path = path;
   }
 }
 
 /**
  * The first tracked path the gate refuses, or undefined when every path is admitted. A path is
- * refused when a component has a forbidden name; a `.gitmodules` file and the entries of the root
- * `.claude/skills` and `.codex/skills` trees are checked below the tree.
+ * refused when a component has a forbidden name. `.gitmodules` is not one, and a path in the root
+ * `.claude/skills` or `.codex/skills` tree is checked only below that tree.
  */
 export function forbiddenPath(paths: Iterable<string>): string | undefined {
   for (const path of paths) {

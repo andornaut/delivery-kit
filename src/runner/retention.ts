@@ -26,7 +26,9 @@ function namesIn(directory: string): string[] {
   }
 }
 
-/** The commits whose records stay whatever their age: the latest of each kind and unfinished work. */
+/**
+ * The commits whose records stay whatever their age: the latest of each kind and unfinished work.
+ */
 function retained(paths: BusPaths): string[] {
   const intent = readPushIntent(paths);
   return [

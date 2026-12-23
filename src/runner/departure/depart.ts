@@ -1,5 +1,5 @@
-// One trunk-based departure under departure.lock: its admission, the checks before anything runs, the
-// load wait and the choice of a gated or docs-only push. See "Deliveries" in
+// One trunk-based departure under departure.lock: its admission, the checks before anything runs,
+// the load wait and the choice of a gated or docs-only push. See "Deliveries" in
 // docs/reference/runner.md.
 import { cronOf } from "../../lib/cron.ts";
 import { assertNotInterrupted, Interrupted, rethrowInterrupted } from "../../lib/exec.ts";

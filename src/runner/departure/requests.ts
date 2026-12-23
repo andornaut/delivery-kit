@@ -1,5 +1,5 @@
 // Durable user-authorized one-off delivery request receipts. A request delivers the local main
-// HEAD it captured, under the same rules as a scheduled delivery; it never admits queue entries.
+// HEAD it captured, under the same rules as a scheduled delivery.
 // Mutations hold requests/requests.lock.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -82,15 +82,16 @@ async function withRequests<T>(store: RequestStore, fn: () => Promise<T> | T): P
   }
 }
 
-/** A receipt as `delivery ship` prints it, with camelCase keys. */
+/** A receipt as `delivery ship --format json` prints it, with camelCase keys. */
 function printed(record: RequestRecord): string {
   const { delivery_exit: deliveryExit, ...rest } = record;
   return `${sortedJson(deliveryExit === undefined ? rest : { ...rest, deliveryExit })}\n`;
 }
 
 /**
- * Capture the delivered branch's local HEAD and print its receipt. Repeating a key prints its existing
- * receipt. A HEAD with nothing new (already pushed) or whose gate already failed is refused.
+ * Capture the delivered branch's local HEAD and return its printed receipt. Repeating a key
+ * returns its existing receipt. A HEAD with nothing new (already pushed) or whose gate already
+ * failed is refused.
  */
 export function captureRequest(store: RequestStore, key: string): Promise<string> {
   ensureDir(store.paths.dir);
@@ -115,7 +116,9 @@ export function captureRequest(store: RequestStore, key: string): Promise<string
   });
 }
 
-/** Whether a request receipt is pending; read without the lock, since claiming re-reads under it. */
+/**
+ * Whether a request receipt is pending; read without the lock, since claiming re-reads under it.
+ */
 export function hasPendingRequest(paths: BusPaths): boolean {
   try {
     return recordFiles(paths).some((path) => readReceipt(path).state === "pending");

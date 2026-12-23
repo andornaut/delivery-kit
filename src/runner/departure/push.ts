@@ -37,9 +37,13 @@ export function nonFastForward(
   );
 }
 
+/** The longest a push may run; its process group is stopped after it. */
+const PUSH_TIMEOUT_MINUTES = 10;
+
 /**
  * Push `head` to the remote main without force; undefined once pushed and recorded. The push intent
- * written first stays until the caller has recorded the push outcome.
+ * written first stays until the caller has recorded the push outcome, so a push that a timeout or
+ * a shutdown stopped is recorded by the next delivery if it landed.
  */
 export async function pushHead(
   context: BusContext,
@@ -49,6 +53,7 @@ export async function pushHead(
 ): Promise<number | undefined> {
   const { app, config } = context;
   const head = intent.sha;
+  const signal = attempt.signal ?? context.signal;
   writePushIntent(context.paths, { ...intent, key: attempt.key });
   const push = assertNotInterrupted(
     "git push",
@@ -64,8 +69,21 @@ export async function pushHead(
         ...(admit ? [`${head}:${admissionRef(head)}`] : []),
       ],
       command: "git",
+      processGroup: true,
+      ...(signal === undefined ? {} : { signal }),
+      timeoutMs: PUSH_TIMEOUT_MINUTES * 60_000,
     }),
   );
+  if (push.timedOut === true) {
+    return blocked(
+      context,
+      attempt,
+      "push",
+      `push of main ${head} timed out after ${PUSH_TIMEOUT_MINUTES} minutes and was stopped; ` +
+        "the next delivery records it if it landed",
+      `otherwise ${REMEDY.retry}; an operator fix is required if the push keeps timing out`,
+    );
+  }
   if (push.status !== 0) {
     const output = `${push.stdout}\n${push.stderr}`;
     if (/non-fast-forward|fetch first/.test(output)) {

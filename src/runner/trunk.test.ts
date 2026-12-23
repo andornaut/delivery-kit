@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { spawnExec } from "../lib/exec.ts";
 import { commitFile, gitSync, makeApp } from "../testing/app.ts";
-import { changedPaths, docsOnly } from "./trunk.ts";
+import { changedPaths, docsOnly, removeWorktree } from "./trunk.ts";
 
 describe("docsOnly", () => {
   it("accepts only a known, non-empty range under docs/", () => {
@@ -31,5 +31,22 @@ describe("changedPaths", () => {
     expect(docsOnly(paths)).toBe(false);
     expect(await changedPaths(spawnExec, app.repo, undefined, to)).toBeUndefined();
     expect(await changedPaths(spawnExec, app.repo, "f".repeat(40), to)).toBeUndefined();
+  });
+});
+
+describe("removeWorktree", () => {
+  it("logs a directory that stays and says nothing for an absent path", async () => {
+    const { app } = makeApp();
+    const lines: string[] = [];
+    const context = { app, exec: spawnExec, log: (line: string) => lines.push(line) };
+    const work = join(app.repo, "..", "gate-left");
+    await removeWorktree(context, work);
+    expect(lines).toEqual([]);
+    // A directory Git does not know as a worktree cannot be removed.
+    mkdirSync(work);
+    await removeWorktree(context, work);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(`bus: gate worktree ${work} not removed (`);
+    expect(lines[0]).toContain("is not a working tree");
   });
 });

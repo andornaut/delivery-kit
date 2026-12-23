@@ -65,7 +65,7 @@ function deliveredPush(
 }
 
 /**
- * The newest run of each push workflow on `sha` in `repository`'s delivered branch, sorted by
+ * The newest run of each push workflow on `sha` in the `delivered` branch, sorted by
  * name then path. The hosted delivery workflow is left out, since it waits on this result.
  */
 export function pushRuns(

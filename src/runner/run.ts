@@ -1,9 +1,8 @@
 // The delivery runner for one app, hosted in the root runner (runner/root.ts): the app's bus locks,
 // identity, the serialized scheduled and requested departure loop, the 60 s observer and the
-// in-runner CI watches. Events become Coordination Kit messages
-// (runner/messages.ts), whose send loop shutdown never waits for. No timer outlives the process.
-import { realpathSync } from "node:fs";
-
+// in-runner CI watches. Events are logged, and final results and failures become Coordination Kit
+// messages (runner/messages.ts), whose send loop shutdown never waits for. No timer outlives the
+// process.
 import { VERSION } from "../compatibility.ts";
 import { ensureDir } from "../lib/files.ts";
 import { holdLock, LockBusy, type LockHandle } from "../lib/lock.ts";
@@ -21,8 +20,8 @@ import { bindDeliveryRunner, settleDeliveryRunner, unbindDeliveryRunner } from "
 export class RunnerRefused extends Error {}
 
 interface RunnerOptions {
-  /** The loaded bundle, recorded in runner.json; defaults to the running script. */
-  readonly cliPath?: string;
+  /** The loaded bundle, recorded in runner.json. */
+  readonly cliPath: string;
   readonly signal: AbortSignal;
 }
 
@@ -61,14 +60,14 @@ export async function runRunner(
   const signal = AbortSignal.any([options.signal, stop.signal]);
   const tasks = new CiTasks(signal);
   const context: BusContext = makeContext((sha) => tasks.start(context, sha), signal);
-  const cliPath = options.cliPath ?? realpathSync(process.argv[1] ?? "");
+  const { cliPath } = options;
   const toolRoot = toolRootOf(cliPath);
   const loaded = loadedIdentity(VERSION, cliPath);
   ensureDir(context.paths.dir);
   const locks = holdSingleton(context.paths, "a runner is already active");
   let failed = false;
   try {
-    // Before any event: check Coordination Kit once and resume pending messages.
+    // Before any event: start the send loop, which resumes pending messages.
     context.events.open();
     let runnerToken: string | undefined;
     try {

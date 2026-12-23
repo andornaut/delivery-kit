@@ -3,8 +3,8 @@
 // writes a file durably before it sends, and removes it once Coordination Kit has stored the
 // message, so a send interrupted at any point is retried with the same key. Coordination Kit stores
 // each key once, so a retry never duplicates a message. A message Coordination Kit refuses for good
-// moves to `bus/outbox/parked/` unchanged, beside a `<key>.cause` JSON record of the refusal, and is
-// never sent again automatically.
+// moves to `bus/outbox/parked/` unchanged, beside a `<key>.cause` JSON record of the refusal, and
+// is never sent again automatically.
 import { readdirSync, renameSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 

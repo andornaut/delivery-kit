@@ -6,7 +6,7 @@ import type { Problem } from "./problems.ts";
 
 const GIT_TIMEOUT_MS = 10_000;
 /** A remote or branch name Delivery Kit passes to Git as an argument. */
-export const BRANCH_PATTERN = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/u;
+const BRANCH_PATTERN = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/u;
 const GITHUB_PREFIX = String.raw`(?:git@github\.com:|ssh://git@github\.com/|https://github\.com/)`;
 const GITHUB_URL = new RegExp(
   `^${GITHUB_PREFIX}([A-Za-z0-9-]{1,39})/([A-Za-z0-9._-]{1,100}?)(?:\\.git)?$`,

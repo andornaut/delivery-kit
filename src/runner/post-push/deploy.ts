@@ -16,7 +16,7 @@ import {
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
 import { type DeploymentAttempt, type PendingLifecycle, withPendingLifecycle } from "../session.ts";
-import { recordPush, remoteMain, removeWorktree } from "../trunk.ts";
+import { recordPush, remoteMain, remoteRead, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
 import { recordSkipped } from "./final.ts";
 import { admissionRef, DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
@@ -322,12 +322,12 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
       return undefined;
     }
     const ref = admissionRef(prepared.sha);
-    const actual = await git(context.exec, context.app.repo, [
-      "ls-remote",
-      "--refs",
-      config.git.remote,
-      ref,
-    ]);
+    const actual = await git(
+      context.exec,
+      context.app.repo,
+      ["ls-remote", "--refs", config.git.remote, ref],
+      remoteRead(context.signal),
+    );
     if (actual !== `${prepared.sha}\t${ref}`) {
       context.log(
         `bus: deployment recovery for ${prepared.sha} is missing its exact admission ref`,

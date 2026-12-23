@@ -8,8 +8,11 @@ write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`
 ## Read the state
 
 `delivery-kit status [APP...]` prints the root runner and each app's report without changing
-anything: for each app its state, last pushed commit, CI, deployment, next delivery and blockers.
-`--format json` prints the full report, as one JSON line. Check these fields before an operation:
+anything: for each app its state, last pushed commit, CI, deployment, next delivery, blockers and
+problems. A line is added only for an exception: a runner identity that is not current, one lock
+of a pair held without the other, a runner that runs another build than the installed one, a
+changed configuration, an invalid control record, an unreadable outbox or parked messages.
+`--format json` prints the full report as one JSON line, with these fields:
 
 | Field                                                     | Shows                                                                                                         |
 | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -70,16 +73,16 @@ remove an app, or to change the installed release. The runner reads `crew list` 
 configuration once, at startup. Each app's bus and control state stay in place.
 
 1. `delivery-kit runner stop` waits until every app is idle (`--timeout 15m` by default), then
-   stops the root runner.
+   stops the root runner. When it fails, stderr gives the cause, such as the blockers of a
+   runner that did not become idle.
 2. To change the release, change the root's pin and lockfile and run `npm ci`, or repeat the
    [install without npm](getting-started.md#install-without-npm) with the new version. Change
    Coordination Kit in the same step when the release requires another [Coordination Kit
    release](getting-started.md#prerequisites), and apply any configuration changes its release
    notes list.
 3. `delivery-kit check`, then `delivery-kit runner start` with the same `--notify` addresses.
-4. Verify with `status` that one root runner holds both root locks (`runner.runnerLockHeld`,
-   `runner.loopLockHeld`, `runner.identityStatus` `current`), that each app's locks are held
-   and that each app reports `configStatus` `loaded`. Observe the next scheduled delivery where configured.
+4. Verify with `status` that the runner and each app are `running`, with no exception line
+   ([Read the state](#read-the-state)). Observe the next scheduled delivery where configured.
 
 ## Remove an app
 
@@ -96,6 +99,17 @@ the app's `delivery-kit.json` is deleted.
 The app's state stays in `<root>/.delivery-kit/apps/APP/`. Its paused control applies again if the app
 returns, until `delivery resume APP`. The root's owner can delete that directory once the app is gone
 for good.
+
+## Remove Delivery Kit
+
+1. `delivery-kit runner stop`.
+2. Delete `delivery-kit.json` from each app's checkout, with any call of the
+   [protected delivery workflow](../reference/cloudflare-delivery.md), and commit.
+3. Remove the package and its pin from the root.
+4. Delete `<root>/.delivery-kit/`. This removes every record Delivery Kit keeps
+   ([State](../reference/state.md)): delivery control with its pauses, request receipts, the push,
+   CI, deployment and gate failure records that `delivery show` reads, a pending deployment,
+   unsent and parked messages, and the logs.
 
 ## Respond to a blocked delivery
 

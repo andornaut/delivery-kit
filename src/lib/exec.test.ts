@@ -156,7 +156,8 @@ describe("spawnExec grace periods", () => {
     }
   }, 10_000);
 
-  // The group reports processes for `lingerMs` after SIGKILL, as one in uninterruptible sleep would.
+  // The group reports processes for `lingerMs` after SIGKILL, as one in uninterruptible sleep
+  // would.
   async function killedGroupLingers(lingerMs: number): Promise<{ elapsed: number; polls: number }> {
     const kill = process.kill.bind(process);
     let killedAt: number | undefined;

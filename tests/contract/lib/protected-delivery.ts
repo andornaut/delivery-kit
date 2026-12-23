@@ -35,13 +35,13 @@ export function commitWorkflow(ws: Workspace): string {
 export function serveDeployment(
   ws: Workspace,
   sha: string,
-  state: "absent" | "waiting" | "failure" | "success" = "success",
+  state: "absent" | "success" = "success",
   attempt = 2,
 ) {
   const slug = ws.github;
   const repository = { full_name: slug, id: 42 };
   const run = {
-    conclusion: state === "waiting" ? null : state,
+    conclusion: state,
     event: "push",
     head_branch: "main",
     head_repository: repository,
@@ -51,7 +51,7 @@ export function serveDeployment(
     repository,
     run_attempt: attempt,
     run_number: 71,
-    status: state === "waiting" ? "in_progress" : "completed",
+    status: "completed",
   };
   const build = {
     conclusion: "success",

@@ -1,4 +1,5 @@
 // Compare the root runner's token-attested startup evidence with the Delivery Kit package on disk.
+import { SHA_PATTERN } from "../lib/values.ts";
 import { packageIdentity } from "../state/pin.ts";
 
 interface Evidence {
@@ -23,7 +24,7 @@ function evidence(cliSha256: unknown, sourceCommit: unknown, version: unknown): 
   return {
     cliSha256: typeof cliSha256 === "string" && /^[a-f0-9]{64}$/.test(cliSha256) ? cliSha256 : null,
     sourceCommit:
-      typeof sourceCommit === "string" && /^[a-f0-9]{40}$/.test(sourceCommit) ? sourceCommit : null,
+      typeof sourceCommit === "string" && SHA_PATTERN.test(sourceCommit) ? sourceCommit : null,
     version: typeof version === "string" && version.trim() !== "" ? version : null,
   };
 }

@@ -261,7 +261,9 @@ fast-forward, and never pushes. There is no queue, batch merge, cherry-pick, rew
    records `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
 7. Pushes the checked SHA to the remote branch by fast-forward, after durably recording it in
    `push-intent.json`. A deployable Cloudflare delivery also pushes its exact admission ref in the
-   same atomic operation. A rejected push advances neither ref.
+   same atomic operation. A rejected push advances neither ref. The push runs in its own process
+   group and is stopped after 10 minutes with `blocked-push`, or by a runner shutdown without a
+   report.
 8. Stages observation, then watches CI and any protected GitHub deployment for that exact SHA.
    An eligible docs-only push writes no admission ref.
 
@@ -270,8 +272,9 @@ metadata when adding or removing a gate worktree and can update the remote-track
 
 - **Push intent:** the runner removes `push-intent.json` once the push, its events, deployment
   staging and CI watch are recorded. A delivery that stops after pushing, or whose push reports a
-  failure, leaves it. The next delivery, after reading the remote branch in step 2 and before step
-  3, records a push whose SHA the remote branch holds as if it had just completed: it updates
+  failure, times out or is stopped by a shutdown, leaves it. The next delivery, after reading the
+  remote branch in step 2 and before step 3, records a push whose SHA the remote branch holds as
+  if it had just completed: it updates
   `last-push.sha`, reports `push` (and `gate_skipped` for a docs-only range), stages the
   deployment or records that it is skipped, and watches CI. Otherwise it discards the intent. A
   hosted Cloudflare deployment is recovered by its prepared deployment record, which verifies the

@@ -38,8 +38,8 @@ function controlStore(context: BusContext) {
 }
 
 /**
- * The first claim initializes missing control from the configured default. Invalid or unreadable control blocks
- * admission while the existing runner continues observing.
+ * The first claim initializes missing control from the configured default. Invalid or unreadable
+ * control blocks admission while the existing runner continues observing.
  */
 export function deliveryRunnerReady(context: BusContext): boolean {
   const session = sessions.get(context.paths.dir);
@@ -104,10 +104,7 @@ export function endDeliveryWork(context: BusContext, id: string): void {
   }
 }
 
-export function settleDeliveryRunner(
-  context: BusContext,
-  state: "idle" | "stopped" | "failed",
-): void {
+export function settleDeliveryRunner(context: BusContext, state: "stopped" | "failed"): void {
   const session = sessions.get(context.paths.dir);
   if (session?.claimed === true) {
     try {
@@ -134,7 +131,9 @@ export interface PendingLifecycle {
   lastAttempt?: DeploymentAttempt;
 }
 
-/** The bound runner singleton excludes other processes. Queue only pending deployment operations. */
+/**
+ * The bound runner singleton excludes other processes. Queue only pending deployment operations.
+ */
 export function withPendingLifecycle<T>(
   context: BusContext,
   run: (lifecycle: PendingLifecycle, prior: DeploymentAttempt | undefined) => Promise<T>,

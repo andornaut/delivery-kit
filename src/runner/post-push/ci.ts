@@ -162,7 +162,7 @@ async function poll(
   // before the first query.
   let polled = false;
   const source = options.source ?? githubSource;
-  while ((!polled || context.clock.now() < deadline) && options.signal?.aborted !== true) {
+  while ((!polled || context.clock.now() < deadline) && !stopping(options.signal)) {
     polled = true;
     try {
       // Sequential polling is the mechanism.
@@ -201,7 +201,7 @@ async function poll(
     // eslint-disable-next-line no-await-in-loop
     await context.clock.sleep(ci.pollSeconds, options.signal);
   }
-  if (options.signal?.aborted === true) {
+  if (stopping(options.signal)) {
     return { result: "busy", state };
   }
   say(`CI watch timed out; ${timeoutDetail(state)}`);

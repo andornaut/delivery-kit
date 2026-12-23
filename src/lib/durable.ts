@@ -23,7 +23,7 @@ interface DurableOptions {
 
 const DEFAULT_MODE = 0o600;
 
-/** The temp-file name prefix writeDurable uses for `path`, for cleanup by a lock holder. */
+/** The temp-file name prefix writeDurable uses for `path`. */
 function tempPrefix(path: string): string {
   return `.${basename(path)}.`;
 }

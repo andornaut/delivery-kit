@@ -75,7 +75,10 @@ export function makeFixture(): Fixture {
   return { base, repos, root };
 }
 
-/** A fixture app of the Coordination Kit `root`, with its bus in `<root>/.delivery-kit`. */
+/**
+ * A fixture app of the Coordination Kit `root`, with its bus in
+ * `<root>/.delivery-kit/apps/<app>/bus`.
+ */
 export function fixtureApp(
   root: string,
   repo: string,

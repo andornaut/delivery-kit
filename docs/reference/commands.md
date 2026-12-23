@@ -68,13 +68,13 @@ codes below, and stdout stays empty unless noted.
 | `runner start`                              | JSON: `{schema, method, pid, started, status}`.                                        |
 | `runner stop`                               | JSON: `{schema, locksFree, method, pid, problems, stopped, warnings}`, also on exit 1. |
 | `runner run`                                | Nothing: the root runner writes text log lines to `<root>/.delivery-kit/runner.log`.   |
-| `--version --json`                          | JSON: `{schema, distSha256, version}`.                                                 |
+| `--version --format json`                   | JSON: `{schema, distSha256, version}`. `--version --json` is the same.                 |
 | `--version`, `help`, `--help`               | Text, for people.                                                                      |
 
-`--version --json` prints `{"schema":1,"distSha256":HEX,"version":VERSION}`, where `HEX` is
+`--version --format json` prints `{"schema":1,"distSha256":HEX,"version":VERSION}`, where `HEX` is
 the sha256 of the bytes of the running `dist/cli.js`, the same digest `status` reports as the
 runner's `provenance.resident.cliSha256`. Run from source, `version` is `0.0.0-source` and
-`distSha256` is 64 zeros.
+`distSha256` is 64 zeros. `--version --json` with `--format text` exits 2.
 
 Each app entry in `check` and `status` reports `deliveryMode` (`scheduled` or `one-off`) and
 `initialEnabled` (the configured default). Both are null when configuration is invalid.
@@ -111,17 +111,18 @@ including that no other listed app shares its path and that the checkout supplie
 settings](configuration.md#git-settings). It also compares Delivery Kit reusable workflow and
 action calls within each checkout's `.github/workflows/` to the running package's
 `HOSTED_COMMITS`: the full commit SHAs of the installed release and of each earlier release with
-the same hosted code. A pin therefore changes only when the hosted code does. It prints
-`{schema, apps, ok, problems, warnings}`. Each `apps[]` entry is
-`{appId, config, loadLimit, loadLimitSource, problems, warnings}` with the absolute `config` path,
+the same hosted code. A pin therefore changes only when the hosted code does. Each `apps[]` entry is
+`{appId, config, deliveryMode, initialEnabled, loadLimit, loadLimitSource, problems, warnings}`
+with the absolute `config` path, `deliveryMode` and `initialEnabled` ([Output](#output)),
 the effective [`loadLimit`](configuration.md#app-delivery-kitjson) and its source, `configured` or
-`default`; both are null when the configuration does not load. The top-level `problems` holds root
+`default`; all four are null when the configuration does not load. The top-level `problems` holds root
 problems: a `schedule-shared` problem for each set of apps whose schedules share a minute of the
 week on some date, naming the first shared minute and the count, such as
 `schedule minute Mon 09:00 of the week is used by A, B (5 shared minutes of the week)`, and
 `apps-none` when the root lists no delivery apps. With `APP`, it holds only those involving a
 named app. Each problem is repeated on stderr as `delivery-kit: PATH: MESSAGE`, or
-`delivery-kit: MESSAGE` without a path. It exits 0 with no problems, 1 with any problem and 2 for
+`delivery-kit: MESSAGE` without a path; the text output gives only the count for the root and
+for each app. It exits 0 with no problems, 1 with any problem and 2 for
 a usage error. A configuration that cannot be read or fails validation is reported as a problem.
 `check` reads files, the checkout's local Git configuration and `crew list`; it makes no network
 call.
@@ -166,9 +167,6 @@ command, after the problem. No error prints the usage.
 | `app-runners-active`                             | Other runners hold the locks of every app.              |
 | `ci-not-failed`                                  | The last push has no recorded CI `failure`.             |
 | Coordination Kit codes, such as `config-missing` | `crew list` refused; the code passes through unchanged. |
-
-The main help groups app operations, the delivery commands and the runner commands. Use `help runner stop` for the stop
-syntax and default timeout.
 
 ## Message recipients
 
@@ -240,13 +238,16 @@ in the caller's own records.
   idle, then sends `SIGTERM` to the root `runner.json` PID while that PID holds the root
   runner identity token. After the stop action it waits up to another 150 s for the root
   `runner.lock` and `loop.lock` to be free. The result is one JSON line
-  `{schema, locksFree, method, pid, problems, stopped, warnings}` with `method` `signal` or
-  `none`. Exit 0 when stopped with the locks free or when no root runner runs; 1 on a timeout, a
-  PID that does not hold the identity or a runner that does not exit, leaving the runner
-  untouched in the first two cases. An unreadable or invalid deployment receipt of any app also
-  exits 1 before signalling, with its `deploy-receipt-*` problem and the app ID as `subject` in
-  `problems`, even if both locks are free. `DURATION` is a whole number from 1 to 9999999
-  without leading zeros followed by `s`, `m` or `h`, such as `90s` or `15m`; a bare number exits 2. See [Supervision](runner.md#supervision).
+  `{schema, locksFree, method, pid, problems, stopped, warnings}` with `method` `signal` when
+  the signal was sent, otherwise `none`. Exit 0 when stopped with the locks free or when no root
+  runner runs; 1 on a timeout, a missing PID or one that does not hold the identity, or a runner
+  that does not exit, leaving the runner untouched in the first two cases. An unreadable or
+  invalid deployment receipt of any app also exits 1 before signalling, with its
+  `deploy-receipt-*` problem and the app ID as `subject` in `problems`, even if both locks are
+  free. Each failure prints its cause as one stderr line, `delivery-kit: runner stop: CAUSE`; a
+  timeout names the idle blockers of each app, cut after 300 characters. `DURATION` is a whole
+  number from 1 to 9999999 without leading zeros followed by `s`, `m` or `h`, such as `90s` or
+  `15m`; a bare number exits 2. See [Supervision](runner.md#supervision).
 - `runner run [--notify ADDRESS]...`: holds the root locks, then starts one app runner per
   delivery app. An app whose configuration fails to load or whose locks are held is logged and
   left untouched while the other apps run.
