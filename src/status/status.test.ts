@@ -284,7 +284,7 @@ describe("status report", () => {
     const missing = pendingMessages(bus).find(({ to }) => to === "missing") as PendingMessage;
     parkMessage(bus, missing, {
       at: "2026-12-17T00:00:00Z",
-      error: "recipient-unregistered",
+      error: "recipient-unknown",
       exit: 3,
       stderr: null,
     });

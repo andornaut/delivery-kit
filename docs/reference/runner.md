@@ -66,8 +66,8 @@ attributes each message to the `delivery-kit` sender alone.
   never wait for pending messages. `status` reports the count as `outboxPending`.
 - **Exit codes:** `msg send` exit 0 means stored, or a duplicate when stdout reports
   `"duplicate": true`. Exit 2 (usage error) and exit 3 (refused, with one stderr line
-  `{"error": CODE}` such as `recipient-unregistered`, `id-conflict`, `body-too-large` or
-  `secret-shaped-body`) are permanent, whatever the code. Exit 1, any other exit, a signal, a
+  `{"error": CODE}` such as `recipient-unknown`, `id-conflict`, `body-too-large` or
+  `body-secret`) are permanent, whatever the code. Exit 1, any other exit, a signal, a
   timeout or a spawn failure is transient and retried.
 - **Parking:** the runner never retries a permanent failure. It durably writes
   `bus/outbox/parked/<key>.cause`, a JSON record with `schema`, `key`, `to`, `exit`, `error` (the

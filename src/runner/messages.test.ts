@@ -168,11 +168,11 @@ describe("cliSend", () => {
   });
 
   it("reports a refusal with its error code", async () => {
-    const stderr = '{"error":"recipient-unregistered"}\n';
+    const stderr = '{"error":"recipient-unknown"}\n';
     const root = fakeRoot({ exit: 3, stderr });
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
     expect(await send(message(root, "k1"), new AbortController().signal)).toEqual({
-      refused: { error: "recipient-unregistered", exit: 3, stderr: null },
+      refused: { error: "recipient-unknown", exit: 3, stderr: null },
     });
   });
 });
@@ -209,12 +209,7 @@ describe("sendOutcome", () => {
   });
 
   it("treats a refusal as permanent with its JSON error code", () => {
-    for (const error of [
-      "recipient-unregistered",
-      "id-conflict",
-      "body-too-large",
-      "secret-shaped-body",
-    ]) {
+    for (const error of ["recipient-unknown", "id-conflict", "body-too-large", "body-secret"]) {
       expect(ended(3, `${JSON.stringify({ error })}\n`)).toEqual({
         refused: { error, exit: 3, stderr: null },
       });
@@ -355,7 +350,7 @@ describe("DeliveryMessages", () => {
     });
     h.outcomes.push(
       "stored",
-      { refused: { error: "recipient-unregistered", exit: 3, stderr: null } },
+      { refused: { error: "recipient-unknown", exit: 3, stderr: null } },
       { refused: { error: null, exit: 2, stderr: "usage: msg send" } },
     );
     const stop = new AbortController();
@@ -374,7 +369,7 @@ describe("DeliveryMessages", () => {
       '{"type":"ci_failure"}\n',
     );
     expect(JSON.parse(readFileSync(parkedCauseFile(h.paths, refused), "utf8"))).toEqual({
-      error: "recipient-unregistered",
+      error: "recipient-unknown",
       exit: 3,
       key: refused,
       parkedAt: "2027-01-15T08:00:00Z",
@@ -385,7 +380,7 @@ describe("DeliveryMessages", () => {
     expect(h.lines).toEqual(
       expect.arrayContaining([
         `bus: message ${delivered} to ${APP} sent`,
-        `bus: message ${refused} to games-workspace/missing parked: recipient-unregistered`,
+        `bus: message ${refused} to games-workspace/missing parked: recipient-unknown`,
         `bus: message ${usage} to games-workspace parked: exit 2`,
       ]),
     );

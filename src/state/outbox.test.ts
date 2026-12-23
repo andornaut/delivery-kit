@@ -64,7 +64,7 @@ describe("the message outbox", () => {
       pendingMessages(paths).find((message) => message.key === key) as PendingMessage;
     parkMessage(paths, pending(refused), {
       at,
-      error: "recipient-unregistered",
+      error: "recipient-unknown",
       exit: 3,
       stderr: null,
     });
@@ -73,7 +73,7 @@ describe("the message outbox", () => {
       '{"type":"push"}\n',
     );
     expect(JSON.parse(readFileSync(parkedCauseFile(paths, refused), "utf8"))).toEqual({
-      error: "recipient-unregistered",
+      error: "recipient-unknown",
       exit: 3,
       key: refused,
       parkedAt: at,
