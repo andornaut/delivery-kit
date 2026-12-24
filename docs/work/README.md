@@ -28,7 +28,8 @@ decided or delivered, and why, in a line or two each.
 - Work files are public: no session IDs, hostnames, local home-directory paths or quoted
   conversation, only short approval references.
 - A non-empty diff confined to `docs/` runs CI classification, lint and the separate attribution
-  workflow, with build, test, contract and package skipped ([dk-0014](dk-0014.md)).
+  workflow, with build, test, contract and package skipped
+  ([checks](../summaries/package-source-structure-and-checks.md)).
 - Work files are not part of the npm package.
-- [dk-0029](dk-0029.md) to [dk-0033](dk-0033.md) record requests approved before this convention, filed
-  after delivery, so their IDs do not follow approval order.
+- Old closed work files are deleted once the [summaries](../summaries/README.md) state what still
+  holds of them. Git history keeps the files.
