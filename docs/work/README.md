@@ -31,5 +31,5 @@ decided or delivered, and why, in a line or two each.
   workflow, with build, test, contract and package skipped
   ([checks](../summaries/package-source-structure-and-checks.md)).
 - Work files are not part of the npm package.
-- Old closed work files are deleted once the [summaries](../summaries/README.md) state what still
-  holds of them. Git history keeps the files.
+- The [summaries](../summaries/README.md) replace the oldest closed work files, which Git history
+  keeps. Read them first. Where a summary and a remaining work file differ, the work file wins.

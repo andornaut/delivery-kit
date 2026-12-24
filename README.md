@@ -34,7 +34,9 @@ To have an agent add Delivery Kit, give it this README. To have it set up a work
 | [Reference](docs/reference/README.md) | Commands, configuration, the runner, state and Cloudflare delivery |
 | [Design](docs/design/README.md)       | The delivery model, its Coordination Kit boundary and packaging    |
 
-The [documentation map](docs/README.md) links every page.
+The [documentation map](docs/README.md) links every page. The
+[summaries](https://github.com/andornaut/delivery-kit/blob/main/docs/summaries/README.md) hold the decisions
+behind the current behaviour, their reasons and the known gaps, by topic.
 
 ## Contribute
 

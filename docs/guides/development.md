@@ -106,7 +106,9 @@ contract suite is in `tests/contract/`, and every other test is next to its modu
 
 Source imports only Node.js builtins and its own modules, and never Coordination Kit. ESLint enforces
 this, the layers, and no runtime import cycles in `src/`, `scripts/` and `tests/`. Imports of only
-types are written `import type`, so the cycle rule sees every runtime import.
+types are written `import type`, so the cycle rule sees every runtime import. The
+[package, source structure and checks summary](https://github.com/andornaut/delivery-kit/blob/main/docs/summaries/package-source-structure-and-checks.md)
+has the reasons.
 
 ## Release
 

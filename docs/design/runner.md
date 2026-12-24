@@ -17,6 +17,9 @@ The gate lives in `src/gate/gate.ts`, which runs the app's gate commands on the 
 `src/state/events.ts` owns the event schema and message keys, `src/state/outbox.ts` the pending
 and parked message files and `src/runner/messages.ts` sending, retries and parking.
 
+Decisions and known gaps: [runner schedule and lifecycle](https://github.com/andornaut/delivery-kit/blob/main/docs/summaries/runner-schedule-and-lifecycle.md),
+[deliveries, CI and deployment](https://github.com/andornaut/delivery-kit/blob/main/docs/summaries/deliveries-ci-and-deployment.md).
+
 Reference: [runner](../reference/runner.md), [configuration](../reference/configuration.md), [state](../reference/state.md).
 
 ## Source layout

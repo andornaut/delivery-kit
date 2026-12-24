@@ -16,5 +16,7 @@ The source is layered, so that each module imports only its own group and lower 
 re-export paths to their top-level source groups, including from nested directories and type-only
 declarations.
 
+Decisions and known gaps: [package, source structure and checks](https://github.com/andornaut/delivery-kit/blob/main/docs/summaries/package-source-structure-and-checks.md).
+
 Reference: [install](../guides/getting-started.md#install-and-pin),
 [Development](../guides/development.md), [Release](../guides/development.md#release).
