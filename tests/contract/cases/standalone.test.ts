@@ -108,7 +108,8 @@ suite("apps", () => {
     try {
       await runner.armed();
       expect(pushes(ws)).toEqual([]);
-      ws.advanceClock(2);
+      // A running clock also ends a sleep that begins after this change.
+      ws.setClock(at(16, 59), 60);
       await runner.until(() => ws.events().some((event) => event.type === "deploy_success"));
       await drained(ws, runner);
     } finally {
@@ -143,7 +144,7 @@ suite("apps", () => {
         await sleep(100);
         expect(pushes(ws)).toEqual([]);
         await enable(ws, "operator override");
-        ws.advanceClock(10);
+        ws.setClock(at(1, 10, 1), 60);
         await runner.until(() => ws.events().some((event) => event.type === "ci_success"));
         await drained(ws, runner);
         const observed = await status(ws);
