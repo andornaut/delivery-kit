@@ -11,9 +11,9 @@ import { installFakeCoordinationKit } from "./coordination.ts";
 /** The CPU count fixtures load configurations with, in place of the host's. */
 export const FIXTURE_CPUS = 4;
 
-/** The fixture apps by ID, with the display names their Coordination Kit reports. */
-export const FIXTURE_APPS = { "archies-dog-walks": "Archie", "chibis-way-home": "Chibi" } as const;
-export type FixtureApp = keyof typeof FIXTURE_APPS;
+/** The IDs of the fixture apps. */
+const FIXTURE_APPS = ["archies-dog-walks", "chibis-way-home"] as const;
+export type FixtureApp = (typeof FIXTURE_APPS)[number];
 
 export function projectConfig(app: FixtureApp = "archies-dog-walks"): Record<string, unknown> {
   return {
@@ -65,13 +65,13 @@ export function makeFixture(): Fixture {
   const root = join(base, "workspace");
   mkdirSync(root);
   const repos = {} as Record<FixtureApp, string>;
-  for (const app of Object.keys(FIXTURE_APPS) as FixtureApp[]) {
+  for (const app of FIXTURE_APPS) {
     repos[app] = join(base, app);
     mkdirSync(repos[app]);
     initCheckout(repos[app]);
     writeJson(join(repos[app], "delivery-kit.json"), projectConfig(app));
   }
-  installFakeCoordinationKit(root, repos, { names: FIXTURE_APPS });
+  installFakeCoordinationKit(root, repos);
   return { base, repos, root };
 }
 
@@ -88,7 +88,6 @@ export function fixtureApp(
   return loadApp(FIXTURE_CPUS, {
     config: join(repo, CONFIG_FILE),
     id: app,
-    name: FIXTURE_APPS[app],
     repo,
     sharedWith: [],
     state,

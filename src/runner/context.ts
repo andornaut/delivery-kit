@@ -9,15 +9,24 @@ import type { CoordinationKit } from "../lib/coordination.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
 import { systemTimeZone } from "../lib/time.ts";
-import { type EventType, type RunnerStarted, startedDetail } from "../state/events.ts";
+import { errorMessage } from "../lib/values.ts";
+import {
+  type Audience,
+  type EventType,
+  type RunnerStarted,
+  startedDetail,
+} from "../state/events.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";
 import { DeliveryMessages } from "./messages.ts";
 
 export interface Events {
   /** Start sending pending messages at runner start. */
   open(): void;
-  /** Record one event at most once per (type, key) for this runner. */
-  emit(type: EventType, key: string, message: string, sha?: string): void;
+  /**
+   * Record one event at most once per (type, key) for this runner, for the audience of its type
+   * unless `audience` is given; false when it was not recorded.
+   */
+  emit(type: EventType, key: string, detail: string, sha?: string, audience?: Audience): boolean;
   /** Record `runner.started` for this start, keyed by the runner token. */
   started(key: string, started: RunnerStarted): void;
 }
@@ -49,12 +58,12 @@ export interface BusContext {
 
 /**
  * Events logged and, by audience, sent as Coordination Kit messages. A failure is logged and never
- * stops a departure. The detail keeps the operator-facing `<app name> bus: ` prefix.
+ * stops a departure.
  */
-function busEvents(messages: DeliveryMessages, appName: string): Events {
+function busEvents(messages: DeliveryMessages): Events {
   return {
-    emit(type, key, message, sha) {
-      messages.emit(type, key, `${appName} bus: ${message}`, sha);
+    emit(type, key, detail, sha, audience) {
+      return messages.emit(type, key, detail, sha, audience);
     },
     open() {
       messages.open();
@@ -65,8 +74,19 @@ function busEvents(messages: DeliveryMessages, appName: string): Events {
   };
 }
 
+/**
+ * Append each line to the log at `path`. A line that cannot be written, as on a full disk, goes to
+ * stderr instead of stopping the runner.
+ */
 export function fileLog(path: string): (line: string) => void {
-  return (line) => appendFileSync(path, `${line}\n`, { mode: 0o600 });
+  return (line) => {
+    try {
+      appendFileSync(path, `${line}\n`, { mode: 0o600 });
+    } catch (error) {
+      // console.error, unlike process.stderr.write, ignores a failed write.
+      console.error(`bus: ${path} not written (${errorMessage(error)}): ${line}`);
+    }
+  };
 }
 
 interface ContextOptions {
@@ -109,7 +129,6 @@ export function busContext(
           repo: app.repo,
           ...(options.signal === undefined ? {} : { signal: options.signal }),
         }),
-        app.name,
       ),
     exec: options.exec ?? spawnExec,
     loadAverage: options.loadAverage ?? defaultLoad,

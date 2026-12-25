@@ -12,8 +12,9 @@ import {
   preparedFile,
   readPending,
   readPrepared,
+  type RemoteDeploymentReceipt,
 } from "../../state/deployment-receipts.ts";
-import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
+import { type BusPaths, ciStatusFile, gateWorktreeDir } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
 import { type DeploymentAttempt, type PendingLifecycle, withPendingLifecycle } from "../session.ts";
 import { recordPush, remoteMain, remoteRead, removeWorktree } from "../trunk.ts";
@@ -66,13 +67,13 @@ function retire(context: BusContext, pending: CiDeploy, why: string): void {
 
 const CANCELLED = ": a later push cancelled its push runs";
 
-/** Observe the hosted deployment of `pending` while it is the remote main; true once deployed. */
-async function finishPending(context: BusContext, pending: CiDeploy): Promise<boolean> {
+/** Observe the hosted deployment of `pending` while it is the remote main. */
+async function finishPending(context: BusContext, pending: CiDeploy): Promise<void> {
   const { config, paths } = context;
   const { sha } = pending;
   if (config.deploy === undefined) {
     context.log(`deployment pending for ${sha}; deploy must be set before retrying`);
-    return false;
+    return;
   }
   let current: string | undefined;
   try {
@@ -82,13 +83,13 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<bo
     context.log(
       `deployment pending ${sha}; remote main lookup failed (${String(error)}); retained`,
     );
-    return false;
+    return;
   }
   if (current !== sha) {
     context.log(
       `deployment pending ${sha} differs from the remote main (${current ?? "absent"}); retained`,
     );
-    return false;
+    return;
   }
   let result: Awaited<ReturnType<typeof observeRemoteDeployment>>;
   try {
@@ -96,10 +97,10 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<bo
   } catch (error) {
     rethrowInterrupted(error);
     context.log(`bus: hosted deployment observation deferred for ${sha}: ${String(error)}`);
-    return false;
+    return;
   }
-  if (result === undefined || result.state === "waiting") {
-    return false;
+  if (result === undefined) {
+    return;
   }
   if (result.state === "superseded") {
     retire(
@@ -108,14 +109,22 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<bo
       `: GitHub delivery run ${result.runId} attempt ${result.attempt} ended without ` +
         "deploying after a later push cancelled its push runs",
     );
-    return false;
+    return;
   }
-  const { failure, ...remote } = result;
+  const { attempt, failedPhase, failure, jobId, runId, state } = result;
+  // The record holds the receipt alone; its reader refuses any other key.
+  const remote: RemoteDeploymentReceipt = { attempt, jobId, runId, state };
   const observed = { ...pending, remote };
   const detail = `GitHub delivery for ${sha}, run ${remote.runId} attempt ${remote.attempt} job ${remote.jobId}`;
   if (remote.state === "failure") {
+    const ci = readTrimmed(ciStatusFile(paths, sha));
+    // The protected job fails when another push run fails, often before the CI watch polls that
+    // run. The end of the watch tells such a refusal from a failed deployment.
+    if (failedPhase === "deployment" && ci === "running") {
+      return;
+    }
     // Hosted delivery refuses a commit whose CI failed, which that watch already reported.
-    if (readTrimmed(ciStatusFile(paths, sha)) !== "failure") {
+    if (ci !== "failure") {
       const key = `${sha}:${remote.runId}:${remote.attempt}:${remote.jobId}`;
       context.events.emit(
         "deploy_failure",
@@ -126,14 +135,13 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<bo
     }
     writeLines(paths.deployPending, JSON.stringify(observed));
     context.log(`${detail}: ${failure ?? "failed"}; retained for exact retry or supersession`);
-    return false;
+    return;
   }
   if (readTrimmed(ciStatusFile(paths, sha)) !== "success") {
-    return false;
+    return;
   }
   writeLines(paths.deployPending, JSON.stringify(observed));
   completePending(context, observed, `${detail} succeeded; CI passed.`);
-  return true;
 }
 
 function completePending(context: BusContext, pending: CiDeploy, detail: string): void {
@@ -147,13 +155,13 @@ function completePending(context: BusContext, pending: CiDeploy, detail: string)
   context.log(`deployed ${sha}`);
 }
 
-/** Deploy `pending`, reporting a failure; true once deployed. */
+/** Observe the deployment of `pending` once, sharing an attempt that finished meanwhile. */
 function attemptOnce(
   context: BusContext,
   lifecycle: PendingLifecycle,
   prior: DeploymentAttempt | undefined,
   pending: CiDeploy,
-): Promise<boolean> {
+): Promise<void> {
   const last = lifecycle.lastAttempt;
   // A trigger queued behind `prior` takes the outcome of an attempt at the same pending
   // deployment that finished while it waited.
@@ -173,17 +181,16 @@ function attemptOnce(
   });
 }
 
-/** After CI passes for `sha`: deploy it when it is the pending deployment. */
-export async function deployAfterCi(context: BusContext, sha: string): Promise<boolean> {
-  return withPendingLifecycle(context, async (lifecycle, prior) => {
+/** After CI passes for `sha`: observe its hosted deployment when it is the pending one. */
+export async function deployAfterCi(context: BusContext, sha: string): Promise<void> {
+  await withPendingLifecycle(context, async (lifecycle, prior) => {
     if (readPrepared(context.paths)?.sha === sha) {
       await recoverPrepared(context);
     }
     const pending = readPending(context.paths);
-    if (pending?.sha !== sha) {
-      return false;
+    if (pending?.sha === sha) {
+      await attemptOnce(context, lifecycle, prior, pending);
     }
-    return attemptOnce(context, lifecycle, prior, pending);
   });
 }
 
@@ -212,20 +219,19 @@ export async function observeHostedDeployment(context: BusContext, sha: string):
 }
 
 /**
- * At a departure: retry a pending deployment whose CI has passed. True when nothing is pending,
- * CI has not passed yet, CI was superseded, or the retry deployed. A red CI waits for a fix
- * merged on main.
+ * At a departure: retry a pending deployment whose CI has passed, or retire one whose CI was
+ * superseded. A red CI waits for a fix merged on main.
  */
-export async function retryDeploy(context: BusContext): Promise<boolean> {
-  return withPendingLifecycle(context, async (lifecycle, prior) => {
+export async function retryDeploy(context: BusContext): Promise<void> {
+  await withPendingLifecycle(context, async (lifecycle, prior) => {
     const pending = readPending(context.paths);
     if (pending === undefined) {
-      return true;
+      return;
     }
     const ci = readTrimmed(ciStatusFile(context.paths, pending.sha));
     if (ci === "superseded") {
       retire(context, pending, CANCELLED);
-      return true;
+      return;
     }
     if (ci !== "success") {
       if (ci === "failure") {
@@ -233,9 +239,9 @@ export async function retryDeploy(context: BusContext): Promise<boolean> {
           `deployment pending ${pending.sha} has failing CI; it waits for a fix merged on main`,
         );
       }
-      return true;
+      return;
     }
-    return attemptOnce(context, lifecycle, prior, pending);
+    await attemptOnce(context, lifecycle, prior, pending);
   });
 }
 
@@ -343,7 +349,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
       `Recovered exact pushed SHA ${prepared.sha}; CI pending.`,
     );
     promotePrepared(context, prepared);
-    await removeWorktree(context, join(paths.dir, `gate-${prepared.sha}`));
+    await removeWorktree(context, gateWorktreeDir(paths, prepared.sha));
     return prepared.sha;
   } catch (error) {
     rethrowInterrupted(error);

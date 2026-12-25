@@ -13,9 +13,9 @@ export interface GatedWorktree {
 
 export interface RemoteDeploymentReceipt {
   readonly attempt: number;
-  readonly jobId: number | null;
+  readonly jobId: number;
   readonly runId: number;
-  readonly state: "waiting" | "failure" | "success";
+  readonly state: "failure" | "success";
 }
 
 export interface CiDeploy {
@@ -44,9 +44,8 @@ function parseRemote(value: unknown): RemoteDeploymentReceipt {
   if (
     !positiveInteger(attempt) ||
     !positiveInteger(runId) ||
-    (jobId !== null && !positiveInteger(jobId)) ||
-    (state !== "waiting" && state !== "failure" && state !== "success") ||
-    (state === "success" && jobId === null) ||
+    !positiveInteger(jobId) ||
+    (state !== "failure" && state !== "success") ||
     Object.keys(value).length !== 4
   ) {
     throw new Error("invalid remote deployment receipt");

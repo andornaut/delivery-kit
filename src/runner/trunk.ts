@@ -7,6 +7,7 @@ import { assertNotInterrupted, type Exec, type ExecSpec, git } from "../lib/exec
 import { readTrimmed, writeLines } from "../lib/files.ts";
 import { type BusPaths, gateFailedFile } from "../state/paths.ts";
 import type { BusContext } from "./context.ts";
+import { endAlerts } from "./session.ts";
 
 const REMOTE_READ_TIMEOUT_MS = 25_000;
 
@@ -26,13 +27,17 @@ export function mainHead(exec: Exec, repo: string, main: string): Promise<string
   return git(exec, repo, ["rev-parse", "--verify", `refs/heads/${main}^{commit}`]);
 }
 
-/** Record `sha` as the last push, now. */
+/** Record `sha` as the last push, now. It ends a reported push failure or unexpected error. */
 export function recordPush(context: BusContext, sha: string): void {
   writeLines(context.paths.lastPush, String(context.clock.now()));
   writeLines(context.paths.lastPushSha, sha);
+  endAlerts(context, "departure", "push");
 }
 
-/** The app remote's main SHA, or undefined when the remote has no such branch. */
+/**
+ * The app remote's main SHA, or undefined when the remote has no such branch. A successful
+ * read, a deployment's included, ends a reported remote outage.
+ */
 export async function remoteMain(
   context: BusContext,
   signal = context.signal,
@@ -44,6 +49,7 @@ export async function remoteMain(
     ["ls-remote", remote, `refs/heads/${main}`],
     remoteRead(signal),
   );
+  endAlerts(context, "fetch");
   const sha = line.split(/\s+/)[0];
   return sha === undefined || sha === "" ? undefined : sha;
 }
@@ -87,9 +93,9 @@ export function docsOnly(paths: readonly string[] | undefined): boolean {
   );
 }
 
-type Skip = "gate-failed" | "pushed";
+export type Skip = "gate-failed" | "pushed";
 
-/** Why `head` must not depart: it is the last pushed SHA, or its gate already failed. */
+/** Why `head` must not depart, from local records: it was pushed last, or its gate failed. */
 export function skipReason(paths: BusPaths, head: string): Skip | undefined {
   if (readTrimmed(paths.lastPushSha) === head) {
     return "pushed";

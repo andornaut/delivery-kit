@@ -24,6 +24,7 @@ import {
 
 const APP = "archies-dog-walks";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
+const FIELDS = { appId: APP, at: "x", sha: null, work: null };
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 
 function sources(directory: string): string[] {
@@ -110,9 +111,9 @@ describe("message bodies", () => {
     expect(eventId(APP, "push", SHA)).not.toBe(eventId(APP, "ci_success", SHA));
   });
 
-  it("writes every field and sets sha only for a commit key", () => {
+  it("writes every field in the documented order", () => {
     const event = makeEvent(
-      { appId: APP, at: "2026-11-18T21:30:00Z", detail: "pushed" },
+      { appId: APP, at: "2026-11-18T21:30:00Z", detail: "pushed", sha: SHA, work: null },
       "push",
       SHA,
     );
@@ -129,8 +130,6 @@ describe("message bodies", () => {
       type: "push",
       work: null,
     });
-    const started = makeEvent({ appId: APP, at: "x", detail: "" }, "runner.started", "token");
-    expect(started.sha).toBeNull();
     expect(Object.keys(event)).toEqual([
       "schema",
       "id",
@@ -147,7 +146,7 @@ describe("message bodies", () => {
   });
 
   it("keeps a short line whole and newline-terminated", () => {
-    const event = makeEvent({ appId: APP, at: "x", detail: "short" }, "attempt", "k");
+    const event = makeEvent({ ...FIELDS, detail: "short" }, "attempt", "k");
     const line = formatLine(event);
     expect(line.endsWith("\n")).toBe(true);
     expect(line.slice(0, -1)).not.toContain("\n");
@@ -156,7 +155,7 @@ describe("message bodies", () => {
 
   it("cuts a long detail below the line limit", () => {
     const detail = `${"é".repeat(3000)}${"\u{1F600}".repeat(500)}`;
-    const line = formatLine(makeEvent({ appId: APP, at: "x", detail }, "attempt", "k"));
+    const line = formatLine(makeEvent({ ...FIELDS, detail }, "attempt", "k"));
     expect(Buffer.byteLength(line, "utf8")).toBeLessThan(LINE_LIMIT);
     expect(Buffer.byteLength(line, "utf8")).toBeGreaterThan(LINE_LIMIT - 16);
     const parsed = parse(line);
@@ -165,18 +164,14 @@ describe("message bodies", () => {
   });
 
   it("refuses a line that cannot fit even without its detail", () => {
-    const event = makeEvent(
-      { appId: APP, at: "x", detail: "d" },
-      "attempt",
-      "k".repeat(LINE_LIMIT),
-    );
+    const event = makeEvent({ ...FIELDS, detail: "d" }, "attempt", "k".repeat(LINE_LIMIT));
     expect(() => formatLine(event)).toThrow(/exceeds 4096 bytes/u);
   });
 });
 
 describe("message text", () => {
   const event = (type: EventType, key: string, detail: string, work?: string[]) =>
-    makeEvent({ appId: APP, at: "x", detail, work: work ?? null }, type, key);
+    makeEvent({ ...FIELDS, detail, sha: key === SHA ? SHA : null, work: work ?? null }, type, key);
 
   it("states a result, the work it completes and that it needs no action", () => {
     const done = event("deploy_success", SHA, "Run 1 succeeded.", ["at-0001", "at-0002"]);

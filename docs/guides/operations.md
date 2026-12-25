@@ -10,9 +10,9 @@ write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`
 `delivery-kit status [APP...]` prints the root runner and each app's report without changing
 anything: for each app its state, last pushed commit, CI, deployment and how long it has
 been pending, next delivery, blockers and problems. A line is added only for an exception: a
-runner identity that is not current, one lock of a pair held without the other, a runner that runs another build than the installed one, a
-changed configuration, an invalid control record, an unreadable outbox or parked messages. It exits 1
-when a source of the report could not be read.
+runner identity that is not current, one lock of a pair held without the other, a runner that runs
+another build than the installed one, a changed configuration, an invalid control record, an
+unreadable outbox or parked messages. It exits 1 when a source of the report could not be read.
 `--format json` prints the full report as one JSON line, with these fields:
 
 | Field                                                     | Shows                                                                                                         |
@@ -106,8 +106,7 @@ for good.
 1. `delivery-kit runner stop`.
 2. Delete `delivery-kit.json` from each app's checkout, with any call of the
    [protected delivery workflow](../reference/cloudflare-delivery.md), and commit.
-3. In a workspace with Workspace Kit, delete `delivery` from `workspace-kit.json`. Workspace Kit 10.1
-   and earlier require Delivery Kit, so keep the package until a later release is installed.
+3. In a workspace with Workspace Kit, delete `delivery` from `workspace-kit.json`.
 4. Remove the package and its pin from the root, such as with `npm uninstall @andornaut/delivery-kit`,
    and any line about Delivery Kit from the agents' instructions.
 5. Delete `<root>/.delivery-kit/`. This removes every record Delivery Kit keeps
@@ -119,11 +118,13 @@ for good.
 
 Delivery fixes forward: a commit whose gate or CI fails is not delivered again, so the next
 commit carries the fix.
-[Delivery messages](../reference/runner.md#delivery-messages) lists every event.
+[Delivery messages](../reference/runner.md#delivery-messages) lists every event. A
+[repeated `blocked-*` failure](../reference/runner.md#repeated-failures) wakes nobody: read
+`runner.log` to see whether it goes on.
 
 | Event                           | Meaning                                                            | Action                                                                |
 | ------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `blocked-full-gate`             | A gate command failed; the SHA is not gated again                  | Commit a fix to the delivered branch                                  |
+| `blocked-full-gate`             | A gate command failed; the SHA is not gated again for 30 days      | Commit a fix to the delivered branch                                  |
 | `blocked-gate`                  | The gate could not run, or source admission refused a tracked path | Fix the named cause; a refused path needs a new commit                |
 | `blocked-push`                  | The remote branch's head is not an ancestor of the local HEAD      | Merge the remote branch into the local delivered branch               |
 | `blocked-main`, `blocked-fetch` | The local branch or the remote branch could not be read            | Repair the checkout or remote access; the next delivery retries       |

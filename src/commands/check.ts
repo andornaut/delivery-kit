@@ -14,7 +14,6 @@ import {
   type LoadLimitSource,
   type ProjectSettings,
 } from "../lib/project-config.ts";
-import { errorMessage } from "../lib/values.ts";
 import { hostedCommits } from "../state/pin.ts";
 import { parseAndOpen, runningToolRoot, selectedApps } from "./app.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
@@ -28,11 +27,7 @@ interface Checked {
 function checkApp(cpus: number, hosted: ReadonlySet<string>, location: AppLocation): Checked {
   const { problems, settings } = appProblems(cpus, location);
   if (settings !== undefined) {
-    try {
-      problems.push(...hostedPinProblems(hosted, location.repo));
-    } catch (error) {
-      problems.push({ code: "workflow-unreadable", message: errorMessage(error) });
-    }
+    problems.push(...hostedPinProblems(hosted, location.repo));
   }
   return { config: settings, location, problems };
 }

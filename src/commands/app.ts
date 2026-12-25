@@ -14,7 +14,7 @@ import {
 import { cpuCount } from "../lib/overrides.ts";
 import { Refusal } from "../lib/problems.ts";
 import { APP_ID, type ProjectConfig } from "../lib/project-config.ts";
-import { MESSAGE_ADDRESS } from "../lib/values.ts";
+import { compareText, MESSAGE_ADDRESS } from "../lib/values.ts";
 import { toolRootOf } from "../state/pin.ts";
 import { type Command, type OptionCheck, SPECS } from "./spec.ts";
 
@@ -178,7 +178,5 @@ export function selectedApps(listing: AppListing, apps: readonly string[]): AppL
   if (apps.length === 0) {
     return deliveryApps(listing);
   }
-  return apps
-    .map((app) => namedApp(listing, app))
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return apps.map((app) => namedApp(listing, app)).sort((a, b) => compareText(a.id, b.id));
 }

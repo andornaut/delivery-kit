@@ -6,10 +6,11 @@ import { assertNotInterrupted, Interrupted, rethrowInterrupted } from "../../lib
 import { holdLockAsync } from "../../lib/lock.ts";
 import { latestScheduledSlot, stamp } from "../../lib/time.ts";
 import { deployPendingExists } from "../../state/deployment-receipts.ts";
+import { readPushIntent } from "../../state/push-intent.ts";
 import type { BusContext } from "../context.ts";
 import { retryPendingDelivery } from "../post-push/deploy.ts";
-import { beginDeliveryWork, endDeliveryWork, updateDeliveryWork } from "../session.ts";
-import { changedPaths, docsOnly, mainHead, remoteMain, skipReason } from "../trunk.ts";
+import { beginDeliveryWork, endAlerts, endDeliveryWork, updateDeliveryWork } from "../session.ts";
+import { changedPaths, docsOnly, mainHead, remoteMain, type Skip, skipReason } from "../trunk.ts";
 import { type Attempt, blocked, REMEDY, unexpected } from "./attempt.ts";
 import { gateAndPush } from "./gated-push.ts";
 import { nonFastForward, pushDocs, reconcilePushIntent } from "./push.ts";
@@ -93,6 +94,16 @@ export async function depart(context: BusContext, options: DepartOptions = {}): 
   }
 }
 
+/** Log why `head` does not depart; not a failure. */
+function skipped(context: BusContext, attempt: Attempt, head: string, skip: Skip): number {
+  const detail =
+    skip === "gate-failed"
+      ? `the gate already failed for main ${head}; waiting for a fix merged on main.`
+      : "nothing new on main; no delivery.";
+  context.log(`${attempt.when} bus: ${detail}`);
+  return 0;
+}
+
 async function departLocked(context: BusContext, attempt: Attempt): Promise<number> {
   const { config, paths } = context;
   const { requestKey } = attempt;
@@ -113,6 +124,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
       REMEDY.operator,
     );
   }
+  endAlerts(context, "main");
   if (requestKey !== undefined) {
     // This same SHA is gated and pushed even if main advances during the retry below.
     if (!(await validateRequest(requestStore(context), requestKey, head))) {
@@ -128,6 +140,12 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
   // eslint-disable-next-line require-atomic-updates
   attempt.sha = head;
   updateDeliveryWork(context, attempt.activity, "checking", head);
+  // Nothing new needs no remote read, so an unreachable remote is reported only when it holds back
+  // a commit. An interrupted push is settled against the remote first.
+  const known = readPushIntent(paths) === undefined ? skipReason(paths, head) : undefined;
+  if (known !== undefined) {
+    return skipped(context, attempt, head, known);
+  }
   try {
     remote = await remoteMain(context, attempt.signal ?? context.signal);
   } catch (error) {
@@ -141,14 +159,9 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
     );
   }
   await reconcilePushIntent(context, attempt, remote);
-  const skip = remote === head ? "remote" : skipReason(paths, head);
+  const skip = remote === head ? "pushed" : skipReason(paths, head);
   if (skip !== undefined) {
-    const detail =
-      skip === "gate-failed"
-        ? `the gate already failed for main ${head}; waiting for a fix merged on main.`
-        : "nothing new on main; no delivery.";
-    context.log(`${attempt.when} bus: ${detail}`);
-    return 0;
+    return skipped(context, attempt, head, skip);
   }
   context.events.emit(
     "attempt",
@@ -180,6 +193,9 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
     // (an unknown remote commit) leave the decision to the push itself.
     if (ancestor.status === 1) {
       return nonFastForward(context, attempt, head, remote);
+    }
+    if (ancestor.status === 0) {
+      endAlerts(context, "non-fast-forward");
     }
   }
   const changed = await changedPaths(context.exec, context.app.repo, remote, head);

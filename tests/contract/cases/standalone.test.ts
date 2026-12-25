@@ -71,7 +71,7 @@ suite("apps", () => {
   contract("an operator resumes delivery at the configured minute", async () => {
     const ws = workspace({ deliveryState: null, app: "catalog" });
     expect(ws.state).toBe(join(ws.coordinationRoot, ".delivery-kit", "apps", "catalog", "bus"));
-    ws.listApps({ catalog: ws.repo }, { catalog: "Catalog Game" });
+    ws.listApps({ catalog: ws.repo });
     configure(ws, "17 * * * *");
     ws.config.deploy = { mode: "cloudflare" };
     const head = commitWorkflow(ws);
@@ -119,9 +119,6 @@ suite("apps", () => {
       await runner.stop();
     }
     expectDelivery(ws, head, true);
-    // Event details carry the display name Coordination Kit reports.
-    const push = ws.events().find((event) => event.type === "push");
-    expect(String(push?.detail)).toMatch(/^Catalog Game bus: /u);
   });
 
   contract(
@@ -257,9 +254,12 @@ suite("apps", () => {
       const runner = startRunner(ws);
       try {
         await runner.armed();
-        expect(readFileSync(rootLog, "utf8")).toMatch(
-          new RegExp(`delivery apps: ${ws.app}, second\n.*bus: second: not started: `, "su"),
+        // The first app can be armed before the root runner loads the second.
+        const failed = new RegExp(
+          `delivery apps: ${ws.app}, second\n.*bus: second: not started: `,
+          "su",
         );
+        await runner.until(() => failed.test(readFileSync(rootLog, "utf8")));
         const report = await execute(bareCommand(ws, ["status", "--format", "json"]));
         expect(report.code, report.stderr).toBe(0);
         const { apps, runner: root } = JSON.parse(report.stdout) as {

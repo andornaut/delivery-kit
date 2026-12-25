@@ -31,8 +31,7 @@ export const TEST_KIT_VERSION = "30.0.0";
 
 /**
  * Install a fake Coordination Kit at `root` that reports `version` and lists `apps` (app ID to
- * absolute checkout path, or null), with coordination-kit.json unless `bare` is true. Each app
- * reports its `names` entry as its display name, the app ID by default; null omits the name.
+ * absolute checkout path, or null), with coordination-kit.json unless `bare` is true.
  */
 export function installFakeCoordinationKit(
   root: string,
@@ -43,7 +42,6 @@ export function installFakeCoordinationKit(
     readonly interface?: number | null;
     /** Leave out coordination-kit.json. */
     readonly bare?: boolean;
-    readonly names?: Readonly<Record<string, string | null>>;
   } = {},
 ): void {
   const cli = join(root, COORDINATION_KIT_CLI);
@@ -55,10 +53,7 @@ export function installFakeCoordinationKit(
   writeFileSync(
     join(root, "fake-coordination-kit.json"),
     JSON.stringify({
-      apps: Object.entries(apps).map(([app, path]) => {
-        const name = options.names?.[app] === undefined ? app : options.names[app];
-        return name === null ? { app, path } : { app, name, path };
-      }),
+      apps: Object.entries(apps).map(([app, path]) => ({ app, name: app, path })),
       interface: options.interface === null ? undefined : (options.interface ?? 3),
       version: options.version ?? TEST_KIT_VERSION,
     }),

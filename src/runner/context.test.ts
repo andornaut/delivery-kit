@@ -1,10 +1,22 @@
 import { readdirSync } from "node:fs";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { makeApp, TEST_KIT, testContext } from "../testing/app.ts";
+import { fileLog } from "./context.ts";
 
-it("labels runner events with the Coordination Kit app name and app identity", () => {
+it("prints a log line to stderr when the log cannot be written", () => {
+  const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    // Every write to /dev/full fails as on a full disk.
+    fileLog("/dev/full")("bus: a line");
+    expect(stderr.mock.calls).toEqual([[expect.stringMatching(/ENOSPC.*: bus: a line$/u)]]);
+  } finally {
+    stderr.mockRestore();
+  }
+});
+
+it("logs an event with its app ID and exact detail, and queues its message", () => {
   const test = makeApp();
   const context = testContext(test, { events: "log" });
   context.events.open();
@@ -16,7 +28,7 @@ it("labels runner events with the Coordination Kit app name and app identity", (
   const line = context.lines.at(-1) ?? "";
   expect(line.startsWith("bus: event {")).toBe(true);
   const event = JSON.parse(line.slice("bus: event ".length)) as Record<string, unknown>;
-  expect(event).toMatchObject({ appId: test.app.id, detail: "Archie bus: attempt detail" });
+  expect(event).toMatchObject({ appId: test.app.id, detail: "attempt detail" });
   // A context without a shutdown signal queues the message and starts no send loop.
   expect(readdirSync(context.paths.outboxDir)).toHaveLength(1);
 });

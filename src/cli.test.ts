@@ -329,7 +329,7 @@ describe("app resolution", () => {
     expect(await run(root, "status", "--format=text")).toEqual({
       code: EXIT_REFUSED,
       err:
-        "delivery-kit: Coordination Kit 30.0.0 has interface 1, not 3; " +
+        "delivery-kit: Coordination Kit 30.0.0 has interface 1, not 3 or 4; " +
         "install a Delivery Kit release that supports it (kit-unsupported)\n",
       out: "",
     });

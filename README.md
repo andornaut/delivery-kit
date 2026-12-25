@@ -24,7 +24,9 @@ start the [root runner](docs/reference/runner.md).
 [Getting started](docs/guides/getting-started.md) walks through each step, and
 [Remove Delivery Kit](docs/guides/operations.md#remove-delivery-kit) takes it out again.
 
-To have an agent add Delivery Kit, give it this README. To have it set up a workspace first, use the [workspace-kit-setup skill](https://github.com/andornaut/workspace-kit/blob/main/skills/workspace-kit-setup/SKILL.md).
+To have an agent add Delivery Kit, give it this README. To have it set up a workspace first, use the
+[workspace-kit-setup
+skill](https://github.com/andornaut/workspace-kit/blob/main/skills/workspace-kit-setup/SKILL.md).
 
 ## Documentation
 

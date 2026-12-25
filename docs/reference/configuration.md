@@ -36,7 +36,8 @@ app and is ignored.
   saving change skips does not run, and a matching minute of a repeated hour runs once. Apps of
   one root with schedules must not share a minute of the week on any date, including initially
   paused apps; `check` reports the first shared
-  minute. Omit `cron` for one-off-only delivery via `delivery ship APP --key KEY`; the runner still observes CI and deployment.
+  minute. Omit `cron` for one-off-only delivery via `delivery ship APP --key KEY`; the runner still
+  observes CI and deployment.
 - `gate` (required): a non-empty list of shell commands, such as `["make lint", "make test"]`. Each runs in
   list order with `sh -c` on the host in a detached worktree of the exact commit, after source
   admission, and the first failure stops the gate ([Gate](runner.md#gate)). Delivery Kit runs no
@@ -57,17 +58,15 @@ app and is ignored.
   only. `mode` is `cloudflare`, the
   [protected GitHub delivery workflow](cloudflare-delivery.md) on the delivered branch. The
   optional `skipPattern` is a regular expression over the paths changed in the pushed range (the
-  previous remote head of the delivered branch to the pushed SHA, both sides of a rename). A push whose every changed path
-  matches it skips deployment; an unknown range always deploys. Independently of `skipPattern`, a
-  range that changes only `docs/` paths skips the gate and deployment when no deployment is
-  pending ([Deliveries](runner.md#deliveries)).
+  previous remote head of the delivered branch to the pushed SHA, both sides of a rename). A push
+  whose every changed path matches it skips deployment; an unknown range always deploys.
+  Independently of `skipPattern`, a range that changes only `docs/` paths skips the gate and
+  deployment when no deployment is pending ([Deliveries](runner.md#deliveries)).
 
 Any other key is unknown, and `check` reports it as a problem.
 
 Message recipients are `--notify` options of `runner run` and `runner start`
-([Message recipients](commands.md#message-recipients)). Event details use the display name that
-Coordination Kit `crew list` reports for the app (`apps.<id>.name` in `coordination-kit.json`,
-the app ID by default).
+([Message recipients](commands.md#message-recipients)).
 
 ### Git settings
 

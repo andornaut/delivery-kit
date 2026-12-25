@@ -32,6 +32,7 @@ import {
 } from "../state/events.ts";
 import {
   enqueueMessage,
+  type ParkCause,
   parkMessage,
   type PendingMessage,
   pendingMessages,
@@ -48,13 +49,7 @@ const SEND_TIMEOUT_MS = 60_000;
 const EXIT_USAGE = 2;
 
 /** A send Coordination Kit refused for good: retrying the same key cannot succeed. */
-export interface Refusal {
-  readonly exit: number;
-  /** The refusal's `error` code, or null when stderr carried none. */
-  readonly error: string | null;
-  /** A bounded first line of stderr when there is no `error` code, otherwise null. */
-  readonly stderr: string | null;
-}
+type Refusal = Omit<ParkCause, "at">;
 
 /**
  * How one send ended: stored, already stored under its key, stopped by shutdown, failed for now
@@ -232,8 +227,17 @@ export class DeliveryMessages {
     }
   }
 
-  /** Record one event at most once per (type, key) for this runner; false when it was not. */
-  emit(type: EventType, key: string, detail: string, sha?: string | null): boolean {
+  /**
+   * Record one event at most once per (type, key) for this runner, sent to `audience`; false when
+   * it was not.
+   */
+  emit(
+    type: EventType,
+    key: string,
+    detail: string,
+    sha?: string | null,
+    audience: Audience = EVENT_TYPES[type].to,
+  ): boolean {
     const { appId, clock, log, paths } = this.#options;
     try {
       this.open();
@@ -256,7 +260,6 @@ export class DeliveryMessages {
       log(`bus: event ${formatLine(event).trimEnd()}`);
       const body = messageText(type, event);
       if (body !== undefined) {
-        const audience = EVENT_TYPES[type].to;
         for (const to of this.recipients(audience)) {
           enqueueMessage(paths, messageKey(id, to), body, audience === "app");
         }
@@ -309,6 +312,43 @@ export class DeliveryMessages {
       retries.set(key, { at: clock.now() + delay, delay });
       return delay;
     };
+    /** Remove, park or back off one message, as its send ended. */
+    const settle = (
+      message: PendingMessage,
+      outcome: Exclude<SendOutcome, "interrupted">,
+    ): void => {
+      const head = `bus: message ${message.key} to ${message.to}`;
+      if (typeof outcome === "object" && "failed" in outcome) {
+        const delay = backoff(message.key);
+        log(`${head} not sent (${outcome.failed}); retrying in ${String(delay)} s`);
+        return;
+      }
+      if (typeof outcome === "object") {
+        const label = refusalLabel(outcome.refused);
+        try {
+          parkMessage(paths, message, {
+            ...outcome.refused,
+            at: isoSeconds(clock.now() * 1000),
+          });
+        } catch (error) {
+          const delay = backoff(message.key);
+          log(
+            `${head} refused (${label}) but not parked (${errorMessage(error)}); retrying in ${String(delay)} s`,
+          );
+          return;
+        }
+        retries.delete(message.key);
+        log(`${head} parked: ${label}`);
+        return;
+      }
+      retries.delete(message.key);
+      try {
+        removeMessage(message);
+      } catch (error) {
+        log(`bus: stored message ${message.key} not removed (${errorMessage(error)})`);
+      }
+      log(`${head} ${outcome === "duplicate" ? "already stored" : "sent"}`);
+    };
     while (!signal.aborted) {
       this.#dirty = false;
       let pending: PendingMessage[];
@@ -330,37 +370,7 @@ export class DeliveryMessages {
         if (outcome === "interrupted" || signal.aborted) {
           return;
         }
-        const head = `bus: message ${message.key} to ${message.to}`;
-        if (typeof outcome === "object" && "failed" in outcome) {
-          const delay = backoff(message.key);
-          log(`${head} not sent (${outcome.failed}); retrying in ${String(delay)} s`);
-          continue;
-        }
-        if (typeof outcome === "object") {
-          const label = refusalLabel(outcome.refused);
-          try {
-            parkMessage(paths, message, {
-              ...outcome.refused,
-              at: isoSeconds(clock.now() * 1000),
-            });
-          } catch (error) {
-            const delay = backoff(message.key);
-            log(
-              `${head} refused (${label}) but not parked (${errorMessage(error)}); retrying in ${String(delay)} s`,
-            );
-            continue;
-          }
-          retries.delete(message.key);
-          log(`${head} parked: ${label}`);
-          continue;
-        }
-        retries.delete(message.key);
-        try {
-          removeMessage(message);
-        } catch (error) {
-          log(`bus: stored message ${message.key} not removed (${errorMessage(error)})`);
-        }
-        log(`${head} ${outcome === "duplicate" ? "already stored" : "sent"}`);
+        settle(message, outcome);
       }
       const keys = new Set(pending.map((message) => message.key));
       let next: number | undefined;

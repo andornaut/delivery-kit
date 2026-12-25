@@ -49,9 +49,10 @@ describe("openCoordinationKit", () => {
     expect(childEnv({ ...session, HOME: "/h" })).toEqual({ HOME: "/h" });
   });
 
-  it("accepts every release from the first major on with the supported interface", () => {
+  it("accepts every release from the first major on with a supported interface", () => {
     for (const version of ["30.0.0", "30.10.1", "31.0.0", "128.0.0"]) {
       expect(unsupported(version, 3)).toBeUndefined();
+      expect(unsupported(version, 4)).toBeUndefined();
     }
     for (const version of ["29.0.0", "30.0.0-rc.1", "30.0", "v30.0.0"]) {
       expect(unsupported(version, 3)).toBe(
@@ -60,11 +61,12 @@ describe("openCoordinationKit", () => {
     }
     for (const [reported, named] of [
       [2, "2"],
+      [5, "5"],
       ["3", '"3"'],
       [undefined, "none"],
     ] as const) {
       expect(unsupported("30.0.0", reported)).toBe(
-        `Coordination Kit 30.0.0 has interface ${named}, not 3; ` +
+        `Coordination Kit 30.0.0 has interface ${named}, not 3 or 4; ` +
           "install a Delivery Kit release that supports it",
       );
     }
@@ -78,33 +80,34 @@ describe("openCoordinationKit", () => {
     expect(() => openCoordinationKit({}, root)).toThrow("27.2.0 is not a release from 30.0.0 on");
     expect(refusal(() => openCoordinationKit({}, root))).toBe("kit-unsupported");
     installFakeCoordinationKit(root, {}, { interface: null });
-    expect(() => openCoordinationKit({}, root)).toThrow("has interface none, not 3");
+    expect(() => openCoordinationKit({}, root)).toThrow("has interface none, not 3 or 4");
     writeFileSync(join(root, COORDINATION_KIT_CLI), 'console.log("20.0.0");\n');
     expect(refusal(() => openCoordinationKit({}, root))).toBe("kit-unsupported");
-    installFakeCoordinationKit(root, {});
-    expect(openCoordinationKit({}, root)).toEqual({
-      cli: join(root, COORDINATION_KIT_CLI),
-      root,
-      version: "30.0.0",
-    });
+    for (const supported of [3, 4]) {
+      installFakeCoordinationKit(root, {}, { interface: supported });
+      expect(openCoordinationKit({}, root)).toEqual({
+        cli: join(root, COORDINATION_KIT_CLI),
+        root,
+        version: "30.0.0",
+      });
+    }
   });
 });
 
 describe("listApps", () => {
-  it("reads the root and each app's name and path, resolving relative paths against the root", () => {
+  it("reads the root and each app's ID and path, resolving relative paths against the root", () => {
     const root = scratch();
-    installFakeCoordinationKit(
-      root,
-      { empty: "/e", "no-path": null, relative: "games/relative", solo: "/s" },
-      { names: { empty: "", relative: null, solo: "Solo Game" } },
-    );
+    installFakeCoordinationKit(root, {
+      "no-path": null,
+      relative: "games/relative",
+      solo: "/s",
+    });
     const kit = openCoordinationKit({}, root);
     expect(listApps({}, kit)).toEqual({
       apps: [
-        { app: "empty", name: "empty", path: "/e" },
-        { app: "no-path", name: "no-path", path: null },
-        { app: "relative", name: "relative", path: join(root, "games", "relative") },
-        { app: "solo", name: "Solo Game", path: "/s" },
+        { app: "no-path", path: null },
+        { app: "relative", path: join(root, "games", "relative") },
+        { app: "solo", path: "/s" },
       ],
       root,
     });

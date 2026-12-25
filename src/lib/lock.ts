@@ -143,19 +143,12 @@ export function holdLockAsync(path: string, options: LockOptions = {}): Promise<
   });
 }
 
-/** Run `fn` while holding the lock. A returned promise keeps the lock until it settles. */
+/** Run the synchronous `fn` while holding the lock. */
 export function withLock<T>(path: string, fn: () => T, options: LockOptions = {}): T {
   const lock = holdLock(path, options);
-  let result: T;
   try {
-    result = fn();
-  } catch (error) {
+    return fn();
+  } finally {
     lock.release();
-    throw error;
   }
-  if (result instanceof Promise) {
-    return result.finally(() => lock.release()) as T;
-  }
-  lock.release();
-  return result;
 }

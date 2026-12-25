@@ -24,7 +24,7 @@ describe("commit completion", () => {
     const completion = new Completion({ log: () => undefined, paths, repo: test.repo });
     const record = (type: EventType, sha: string): string[] | null => {
       const work = completion.work(type, sha);
-      completion.record(makeEvent({ appId: APP, at: "x", detail: "", work }, type, sha));
+      completion.record(makeEvent({ appId: APP, at: "x", detail: "", sha, work }, type, sha));
       return work;
     };
     workFile(test, "dk-0001", "approved");

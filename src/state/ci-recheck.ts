@@ -50,11 +50,9 @@ export function readRecheck(paths: BusPaths): RecheckRecord | undefined {
   };
 }
 
-/** Durably replace the request; returns its JSON line. */
-export function writeRecheck(paths: BusPaths, record: RecheckRecord): string {
-  const text = `${sortedJson(record)}\n`;
-  writeDurable(recheckFile(paths), text, { mode: 0o644 });
-  return text;
+/** Durably replace the request. */
+export function writeRecheck(paths: BusPaths, record: RecheckRecord): void {
+  writeDurable(recheckFile(paths), `${sortedJson(record)}\n`, { mode: 0o644 });
 }
 
 /** Run `fn` holding ci/recheck.lock. */

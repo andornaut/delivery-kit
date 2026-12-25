@@ -183,7 +183,7 @@ suite("messages", () => {
     // stored before the runner could remove it, and one it never sent.
     const stored = key(eventId(ws, "ci_failure", "a".repeat(40)), ws.app);
     const unsent = key(eventId(ws, "deploy_success", "a".repeat(40)), ws.app);
-    ws.write(`outbox/${stored}.json`, '{"type":"ci_failure"}\n');
+    ws.write(`outbox/${stored}.txt`, "CI failed\n");
     ws.write(`outbox/${unsent}.fyi`, "delivered\n");
     writeJson(join(ws.fakeDir, "coordination-kit-store.json"), {
       [stored]: { from: "delivery-kit", to: ws.app },

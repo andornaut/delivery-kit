@@ -15,15 +15,13 @@ import {
   type ProjectSettings,
 } from "./project-config.ts";
 import { ValidationError } from "./validate.ts";
-import { errorMessage } from "./values.ts";
+import { compareText, errorMessage } from "./values.ts";
 
 export const CONFIG_FILE = "delivery-kit.json";
 
 export interface DeliveryApp {
   /** The Coordination Kit app ID. */
   readonly id: string;
-  /** The display name Coordination Kit reports, or the app ID. */
-  readonly name: string;
   /** The real path of the app checkout. */
   readonly repo: string;
   readonly configFile: string;
@@ -31,10 +29,9 @@ export interface DeliveryApp {
   readonly busDir: string;
 }
 
-/** An app's ID, display name and absolute checkout, configuration and state paths. */
+/** An app's ID and absolute checkout, configuration and state paths. */
 export interface AppLocation {
   readonly id: string;
-  readonly name: string;
   readonly repo: string;
   readonly config: string;
   readonly state: string;
@@ -60,7 +57,6 @@ function location(listing: AppListing, listed: ListedApp, checkout: string): App
   return {
     config: join(repo, CONFIG_FILE),
     id: listed.app,
-    name: listed.name,
     repo,
     sharedWith: listing.apps
       .filter(({ app, path }) => app !== listed.app && path !== null && realPath(path) === repo)
@@ -77,7 +73,7 @@ export function deliveryApps(listing: AppListing): AppLocation[] {
   return listing.apps
     .filter(({ app, path }) => APP_ID.test(app) && path !== null && exists(join(path, CONFIG_FILE)))
     .map((listed) => location(listing, listed, listed.path as string))
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort((a, b) => compareText(a.id, b.id));
 }
 
 /**
@@ -163,7 +159,6 @@ export function loadApp(
       busDir: location.state,
       configFile: location.config,
       id: location.id,
-      name: location.name,
       repo: location.repo,
     },
     config,

@@ -1,13 +1,11 @@
 // The push of an exact SHA to the remote main and what follows it: the push report, the staged or
 // skipped deployment and the CI watch. A push intent, written first, lets the next departure record
 // a push that an interrupted one did not.
-import { join } from "node:path";
-
 import { assertNotInterrupted, rethrowInterrupted } from "../../lib/exec.ts";
 import { readTrimmed } from "../../lib/files.ts";
 import { stamp } from "../../lib/time.ts";
 import { errorMessage } from "../../lib/values.ts";
-import { ciStatusFile } from "../../state/paths.ts";
+import { ciStatusFile, gateWorktreeDir } from "../../state/paths.ts";
 import {
   clearPushIntent,
   type PushIntent,
@@ -34,6 +32,7 @@ export function nonFastForward(
     `non-fast-forward: the remote main${remote === undefined ? "" : ` ${remote}`} is not in ` +
       `local main ${head}; nothing pushed`,
     REMEDY.merge,
+    "non-fast-forward",
   );
 }
 
@@ -161,14 +160,14 @@ export async function finishGatedPush(
   recovered: boolean,
 ): Promise<void> {
   const head = gated.sha;
+  const hosted = needed && context.config.deploy !== undefined;
   reportPush(
     context,
     attempt,
     head,
     recovered,
-    "full gate passed; CI pending; deployment pending.",
+    `full gate passed; CI pending; ${hosted ? "deployment pending" : "no deployment"}.`,
   );
-  const hosted = needed && context.config.deploy !== undefined;
   try {
     if (!recovered || !hosted) {
       await stageDeploy(context, gated, needed);
@@ -217,7 +216,7 @@ export async function reconcilePushIntent(
     recordPush(context, intent.sha);
   }
   if (intent.gated) {
-    const work = join(paths.dir, `gate-${intent.sha}`);
+    const work = gateWorktreeDir(paths, intent.sha);
     await finishGatedPush(context, attempt, { sha: intent.sha, work }, intent.deploy, true);
   } else {
     finishDocsPush(context, attempt, intent.sha, true);

@@ -17,7 +17,7 @@ import { lockHeld } from "./locks.ts";
 import { type ProvenanceReport, provenanceReport } from "./provenance.ts";
 
 /** The directory's names ending in `suffix`; [] when it does not exist, null when unreadable. */
-function jsonFiles(directory: string, suffix: string): string[] | null {
+function namesEnding(directory: string, suffix: string): string[] | null {
   try {
     return readdirSync(directory)
       .filter((name) => name.endsWith(suffix))
@@ -106,14 +106,28 @@ function reportedIdentity(
   return identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null };
 }
 
-/** What the control report compares the control record with. */
-interface ControlAttestation {
+/** A runner's locks and identity record, as the reports compare them. */
+interface Attestation {
   readonly identity: Record<string, unknown> | null;
   readonly identityStatus: IdentityStatus;
   readonly loopHeld: boolean;
   readonly running: boolean;
   /** The token runner.lock holds. */
   readonly lockToken: string | undefined;
+}
+
+/** Read the locks and runner.json of the runner whose state is in `paths`. */
+function readAttestation(paths: BusPaths): Attestation {
+  const running = lockHeld(paths.runnerLock);
+  const read = readIdentity(paths);
+  const lockToken = readTrimmed(paths.runnerLock);
+  return {
+    identity: read === "unreadable" ? null : read,
+    identityStatus: identityStatus(running, lockToken, read),
+    lockToken,
+    loopHeld: lockHeld(paths.loopLock),
+    running,
+  };
 }
 
 /** delivery-control.json, or which way it is unusable. */
@@ -133,7 +147,7 @@ function readControl(paths: BusPaths): ControlRecord | "invalid" | "missing" {
 
 /** Compare persisted intent with an observation attested by the singleton's identity token. */
 export function controlReport(
-  attestation: ControlAttestation,
+  attestation: Attestation,
   control: ControlRecord | "invalid" | "missing",
 ): ControlReport {
   const { identity, identityStatus: status, lockToken, loopHeld, running } = attestation;
@@ -217,17 +231,14 @@ export function runnerReport(
   readonly runnerLockHeld: boolean;
   readonly status: "not running" | "running";
 } {
-  const running = lockHeld(paths.runnerLock);
-  const read = readIdentity(paths);
-  const identity = read === "unreadable" ? null : read;
-  const status = identityStatus(running, readTrimmed(paths.runnerLock), read);
-  const loopHeld = lockHeld(paths.loopLock);
+  const attestation = readAttestation(paths);
+  const { identity, identityStatus: status, loopHeld, running } = attestation;
   return {
     identity: reportedIdentity(identity),
     identityStatus: status,
     loopLockHeld: loopHeld,
     notify: status === "current" && identity !== null ? recordedNotify(identity) : null,
-    provenance: provenanceReport(toolRoot, { identity, identityStatus: status, loopHeld }),
+    provenance: provenanceReport(toolRoot, attestation),
     runnerLockHeld: running,
     status: running ? "running" : "not running",
   };
@@ -247,7 +258,7 @@ function pushBlockers(paths: BusPaths): string[] {
   };
   read("last_push", paths.lastPush);
   const pushed = read("last_push", paths.lastPushSha);
-  const names = jsonFiles(paths.ciDir, ".status");
+  const names = namesEnding(paths.ciDir, ".status");
   if (names === null) {
     return [...blockers, "ci_dir_unreadable"];
   }
@@ -273,13 +284,10 @@ function pushBlockers(paths: BusPaths): string[] {
  * app watches CI.
  */
 export function statusReport(paths: BusPaths): StatusReport {
-  const running = lockHeld(paths.runnerLock);
-  const read = readIdentity(paths);
-  const identity = read === "unreadable" ? null : read;
-  const lockToken = readTrimmed(paths.runnerLock);
-  const status = identityStatus(running, lockToken, read);
+  const attestation = readAttestation(paths);
+  const { identity, identityStatus: status, loopHeld, running } = attestation;
   const blockers: string[] = [];
-  if (read === "unreadable") {
+  if (status === "unreadable") {
     blockers.push("identity_unreadable");
   }
   if (readTrimmed(paths.activeDeparture)) {
@@ -291,7 +299,7 @@ export function statusReport(paths: BusPaths): StatusReport {
   }
   blockers.push(...deployment.blockers);
   blockers.push(...pushBlockers(paths));
-  const requests = jsonFiles(paths.requestsDir, ".json");
+  const requests = namesEnding(paths.requestsDir, ".json");
   if (requests === null) {
     blockers.push("requests_dir_unreadable");
   }
@@ -311,18 +319,14 @@ export function statusReport(paths: BusPaths): StatusReport {
       blockers.push(`request_${value}:${label}`);
     }
   }
-  const gateFailed = jsonFiles(paths.gateFailedDir, "");
+  const gateFailed = namesEnding(paths.gateFailedDir, "");
   if (gateFailed === null) {
     blockers.push("gate_failed_dir_unreadable");
   }
   const config = status === "current" && identity !== null ? configStatus(identity) : null;
-  const loopHeld = lockHeld(paths.loopLock);
   return {
     configStatus: config,
-    control: controlReport(
-      { identity, identityStatus: status, lockToken, loopHeld, running },
-      readControl(paths),
-    ),
+    control: controlReport(attestation, readControl(paths)),
     deploymentReceiptBlockers: deployment.problems,
     gateFailed: gateFailed ?? [],
     identity: reportedIdentity(identity),

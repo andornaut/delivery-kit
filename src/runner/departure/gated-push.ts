@@ -1,17 +1,18 @@
 // The gated push: the gate runs in a detached worktree of the exact commit, which is pushed only
-// after a pass. Every path removes the worktree, and a failed gate is recorded so that its SHA is
-// not gated again.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+// after a pass. Every path removes the worktree. A failed gate is recorded, and its SHA is not
+// gated again while the record exists.
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { runGate, treeFingerprint } from "../../gate/gate.ts";
 import { git, rethrowInterrupted } from "../../lib/exec.ts";
 import { ensureDir, writeLines } from "../../lib/files.ts";
 import { errorMessage } from "../../lib/values.ts";
-import { gateFailedFile } from "../../state/paths.ts";
+import { GATE_WORKTREE_NAME, gateFailedFile, gateWorktreeDir } from "../../state/paths.ts";
 import { clearPushIntent } from "../../state/push-intent.ts";
 import type { BusContext } from "../context.ts";
 import { deployNeeded, prepareDeploy } from "../post-push/deploy.ts";
+import { endAlerts } from "../session.ts";
 import { removeWorktree } from "../trunk.ts";
 import { type Attempt, blocked, REMEDY } from "./attempt.ts";
 import { finishGatedPush, pushHead } from "./push.ts";
@@ -27,9 +28,14 @@ export async function gateAndPush(
 ): Promise<number> {
   const { app, config, paths } = context;
   const needed = deployNeeded(config.deploy?.skipPattern, changed);
-  const work = join(paths.dir, `gate-${head}`);
-  // A worktree left by an interrupted departure is replaced.
-  await removeWorktree(context, work);
+  const work = gateWorktreeDir(paths, head);
+  // Departures are serialized, so an earlier one, such as one a crash ended, left any found here.
+  const left = readdirSync(paths.dir).filter((name) => GATE_WORKTREE_NAME.test(name));
+  for (const stale of new Set([work, ...left.map((name) => join(paths.dir, name))])) {
+    // Git locks the repository's worktree metadata.
+    // eslint-disable-next-line no-await-in-loop
+    await removeWorktree(context, stale);
+  }
   try {
     await git(context.exec, app.repo, ["worktree", "add", "-q", "--detach", work, head]);
     return await gateWorktree(context, attempt, { needed, sha: head, work });
@@ -120,6 +126,7 @@ async function gateWorktree(
   if (!outcome.ok) {
     return gateFailed(context, attempt, { sha: head, work }, outcome);
   }
+  endAlerts(context, "gate");
   for (const line of outcome.output.split("\n").filter((row) => row !== "")) {
     context.log(`${attempt.when}  ${line}`);
   }
@@ -139,8 +146,10 @@ async function gateWorktree(
       "gate",
       `CI deployment for ${head} could not be prepared (${errorMessage(error)}); nothing pushed`,
       REMEDY.operator,
+      "prepare",
     );
   }
+  endAlerts(context, "prepare");
   const failed = await pushHead(
     context,
     attempt,

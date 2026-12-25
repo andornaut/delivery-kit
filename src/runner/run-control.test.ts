@@ -1,8 +1,9 @@
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { readTrimmed } from "../lib/files.ts";
 import { readDeliveryControl, setDesiredDelivery } from "../state/control.ts";
 import { ciStatusFile } from "../state/paths.ts";
 import { receiptStem } from "../state/request-receipts.ts";
@@ -39,6 +40,14 @@ afterEach(() => vi.clearAllMocks());
 
 function desired(dir: string, state: "enabled" | "paused"): void {
   setDesiredDelivery({ dir }, { reason: "operator test", state });
+}
+
+/**
+ * A clock that starts before the files a test writes. The observer moves it on while children run, and
+ * a clock 30 days past those files would let retention remove the logs of the gate in progress.
+ */
+function pastClock() {
+  return manualClock(Date.UTC(2026, 10, 4, 3, 50) / 1000);
 }
 
 function runnerFile(base: string): string {
@@ -115,8 +124,8 @@ describe("paused resident runner", () => {
   it("records a fatal loop failure and stops backgrounds before releasing singleton locks", async () => {
     const test = makeApp();
     const context = testContext(test);
-    mkdirSync(context.paths.requestsDir, { recursive: true });
-    writeFileSync(join(context.paths.requestsDir, "broken.json"), "invalid\n");
+    // The loop cannot replace a directory with its state file.
+    mkdirSync(context.paths.activeDeparture);
     await expect(
       runRunner(
         {
@@ -125,7 +134,7 @@ describe("paused resident runner", () => {
         },
         () => context,
       ),
-    ).rejects.toThrow(SyntaxError);
+    ).rejects.toThrow("EISDIR");
     expect(readDeliveryControl({ dir: test.app.busDir }).observed?.state).toBe("failed");
     expect(lockHeld(context.paths.runnerLock)).toBe(false);
     expect(lockHeld(context.paths.loopLock)).toBe(false);
@@ -136,7 +145,7 @@ describe("paused resident runner", () => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
-    const context = testContext(test, { exec: fakeExec(hostGate()) });
+    const context = testContext(test, { clock: pastClock(), exec: fakeExec(hostGate()) });
     await captureRequest(requestStore(context), "race");
     vi.mocked(claimRequest).mockImplementationOnce(async (store) => {
       const record = readDeliveryControl({ dir: test.app.busDir });
@@ -300,20 +309,103 @@ describe("paused resident runner", () => {
     desired(test.app.busDir, "paused");
     mkdirSync(context.paths.ciDir, { recursive: true });
     writeFileSync(ciStatusFile(context.paths, head), "success\n");
-    expect(await deployAfterCi(context, head)).toBe(true);
+    await deployAfterCi(context, head);
     expect(readFileSync(context.paths.lastDeploySha, "utf8")).toBe(`${head}\n`);
     expect(readDeliveryControl({ dir: test.app.busDir }).observed?.state).toBe("idle");
   });
 });
 
 describe("departure errors", () => {
+  it("reports an unreadable request receipt found at startup once and keeps the schedule", async () => {
+    const test = makeApp((config) => {
+      delete config.deploy;
+    });
+    const head = mergeFastForward(test, "feature");
+    const events = recordingEvents();
+    const clock = pastClock();
+    const start = clock.time;
+    const reports = () => events.list.filter(([type]) => type === "blocked-departure").length;
+    // The observer's sleeps would pass the slot while the loop waits for the request lock.
+    const sleep = clock.sleep;
+    clock.sleep = async (seconds, signal) => {
+      const slept = sleep(seconds, signal);
+      if (reports() === 0) {
+        clock.time = start;
+      }
+      await slept;
+    };
+    const exec = fakeExec(hostGate());
+    // Requests are retried, and reported again, after the slot: count the reports at its push.
+    let atPush: number | undefined;
+    const context = testContext(test, {
+      clock,
+      events,
+      exec: (spec) => {
+        if (spec.command === "git" && spec.args.includes("push")) {
+          atPush ??= reports();
+        }
+        return exec(spec);
+      },
+    });
+    mkdirSync(context.paths.requestsDir, { recursive: true });
+    writeFileSync(join(context.paths.requestsDir, "broken.json"), "invalid\n");
+    const stop = new AbortController();
+    const running = runRunner(
+      { cliPath: runnerFile(test.base), signal: stop.signal },
+      () => context,
+    );
+    try {
+      await until(() => gitSync(test.origin, "rev-parse", "main") === head);
+      expect(atPush).toBe(1);
+    } finally {
+      stop.abort();
+      await running;
+    }
+  });
+
+  it("reports a scheduled delivery whose state cannot be written and keeps the schedule", async () => {
+    const test = makeApp((config) => {
+      delete config.deploy;
+    });
+    const head = mergeFastForward(test, "feature");
+    const events = recordingEvents();
+    const clock = manualClock(Date.UTC(2026, 10, 4, 3, 59, 55) / 1000);
+    const context = testContext(test, { clock, events, exec: fakeExec(hostGate()) });
+    const sleep = clock.sleep;
+    let blocked = false;
+    clock.sleep = async (seconds, signal) => {
+      await sleep(seconds, signal);
+      if (!blocked && readTrimmed(context.paths.activeDeparture) === "") {
+        blocked = true;
+        rmSync(context.paths.activeDeparture);
+        mkdirSync(context.paths.activeDeparture);
+      } else if (events.list.some(([type]) => type === "blocked-departure")) {
+        rmSync(context.paths.activeDeparture, { force: true, recursive: true });
+      }
+    };
+    const stop = new AbortController();
+    const running = runRunner(
+      { cliPath: runnerFile(test.base), signal: stop.signal },
+      () => context,
+    );
+    try {
+      await until(() => gitSync(test.origin, "rev-parse", "main") === head);
+      expect(events.list.filter(([type]) => type === "blocked-departure")).toEqual([
+        ["blocked-departure", expect.any(String), expect.stringContaining("EISDIR")],
+      ]);
+    } finally {
+      stop.abort();
+      await running;
+    }
+  });
+
   it("reports an unexpected request failure as blocked-departure and keeps the runner", async () => {
     const test = makeApp((config) => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
     const events = recordingEvents();
-    const context = testContext(test, { events, exec: fakeExec(hostGate()) });
+    const context = testContext(test, { clock: pastClock(), events, exec: fakeExec(hostGate()) });
     await captureRequest(requestStore(context), "r1");
     vi.mocked(claimRequest).mockRejectedValueOnce(new Error("receipt store unavailable"));
     const receipt = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);

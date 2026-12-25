@@ -16,12 +16,7 @@ import type { BusPaths } from "./paths.ts";
 
 const FYI_SUFFIX = ".fyi";
 const WAKE_SUFFIX = ".txt";
-/**
- * CLEANUP (added 2026-12-22): a message of Delivery Kit 28.0.0, sent with a wake. Remove once every
- * root runs 28.1.0 or later and no `outbox/` or `outbox/parked/` holds a `.json` file.
- */
-const LEGACY_SUFFIX = ".json";
-const SUFFIXES = [WAKE_SUFFIX, FYI_SUFFIX, LEGACY_SUFFIX];
+const SUFFIXES = [WAKE_SUFFIX, FYI_SUFFIX];
 /** The refusal record beside a parked body; no message key file name ends in it. */
 const CAUSE_SUFFIX = ".cause";
 

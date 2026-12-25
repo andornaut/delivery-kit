@@ -7,9 +7,10 @@ fake CLI at that path. Public interfaces follow semver. Every Boolean that can b
 parameters, option-object keys, optional fields, configuration, CLI options and environment)
 defaults to false, so omitting it means false. Where true is wanted, keep the name and pass true
 explicitly, name the other state with a positive word (`bare` instead of `config: true`) or use an
-enum; avoid `no`, `disable`, `skip` and `without` prefixes and double negatives. Required Booleans, computed values and external
-schemas are out of scope; stored records keep their names or ship with a migration.
-See [Development](../guides/development.md) for package contents, checks and release procedure.
+enum; avoid `no`, `disable`, `skip` and `without` prefixes and double negatives. Required Booleans,
+computed values and external schemas are out of scope; stored records keep their names or ship with
+a migration. See [Development](../guides/development.md) for package contents, checks and release
+procedure.
 
 The source is layered, so that each module imports only its own group and lower layers
 ([Source layout](../guides/development.md#source-layout)). ESLint resolves relative import and

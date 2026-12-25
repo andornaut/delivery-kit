@@ -2,7 +2,7 @@
 // node_modules/@andornaut/coordination-kit/dist/cli.js. It reads DK_FAKE_DIR/coordination-kit.json
 // on every invocation: `fail` (sends left to fail with exit 1) and `hang` (seconds a send waits
 // before storing). `crew list` reports the apps in DK_FAKE_DIR/coordination-kit-apps.json (app ID
-// to absolute path or null), each named by DK_FAKE_DIR/coordination-kit-names.json or its app ID.
+// to absolute path or null).
 // Each invocation appends its argv, body, PID and any agent
 // session variables to coordination-kit-calls.jsonl. Like Coordination Kit 30, it refuses
 // `--version --json` and `--default-crew` as unknown options. Sends store each key once in
@@ -63,10 +63,9 @@ if (args[2] === "--version") {
 }
 if (args[2] === "crew" && args[3] === "list") {
   const root = args[1];
-  const names = readJson(join(dir, "coordination-kit-names.json"), {});
   const apps = Object.entries(readJson(join(dir, "coordination-kit-apps.json"), {}))
     .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([app, path]) => ({ app, name: names[app] ?? app, path }));
+    .map(([app, path]) => ({ app, name: app, path }));
   process.stdout.write(
     `${JSON.stringify({ schema: 1, revision: 1, root, stateDir: join(root, "var"), codexControlSocket: null, apps, crews: [] })}\n`,
   );

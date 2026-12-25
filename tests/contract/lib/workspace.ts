@@ -420,13 +420,9 @@ export class Workspace {
     this.coordinationKit(control);
   }
 
-  /**
-   * The apps `crew list` reports: app ID to checkout path, or null for an app without one, with
-   * each app's display name from `names`, the app ID by default.
-   */
-  listApps(apps: Record<string, string | null>, names: Record<string, string> = {}): void {
+  /** The apps `crew list` reports: app ID to checkout path, or null for an app without one. */
+  listApps(apps: Record<string, string | null>): void {
     writeJson(join(this.fakeDir, "coordination-kit-apps.json"), apps);
-    writeJson(join(this.fakeDir, "coordination-kit-names.json"), names);
   }
 
   /** Pass each address to every later `run` and `start` as `--notify`. */

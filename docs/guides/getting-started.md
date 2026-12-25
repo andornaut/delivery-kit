@@ -8,9 +8,8 @@ that root. To take it out again, see [Remove Delivery Kit](operations.md#remove-
 ## Prerequisites
 
 - A Coordination Kit root with Coordination Kit 30.0.0 or later whose `--version --format json`
-  reports `interface` 3, installed in `node_modules/@andornaut/coordination-kit/`. See [Coordination Kit
-  getting
-  started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
+  reports `interface` 3 or 4, installed in `node_modules/@andornaut/coordination-kit/`. See
+  [Coordination Kit getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
   Commands that read the apps refuse any other version or interface with `kit-unsupported`.
 - Node.js 24.24.0 or later, Git and `flock`.
 - An app checkout with exactly one remote, whose URL is a GitHub repository, and a remote HEAD
@@ -94,8 +93,8 @@ the commit to pass. Without `deploy`, nothing is deployed. `loadLimit`, `ci.poll
 
 Each app that `crew list` reports with a path can have delivery. Commit `delivery-kit.json` in
 that app's checkout. Scheduled apps must have distinct scheduled minutes. Omit `cron` for
-one-off-only delivery, or set `enabled: false` to initialize delivery paused. Delivery Kit writes nothing into the app checkout
-except gate and Git metadata.
+one-off-only delivery, or set `enabled: false` to initialize delivery paused. Delivery Kit writes
+nothing into the app checkout except gate and Git metadata.
 
 Each app runner sends each delivery's final result and every failure to its app's default crew;
 only a failure that needs action wakes it.

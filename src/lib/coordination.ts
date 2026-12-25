@@ -9,13 +9,13 @@ import { Refusal } from "./problems.ts";
 import { errorMessage, isRecord } from "./values.ts";
 
 export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
-/** The first release with this interface. */
+/** The first supported major version. */
 const FIRST_MAJOR = 30;
 /**
- * The Coordination Kit interface Delivery Kit uses. Coordination Kit changes the number when a
- * command, option, output field or exit code used here changes incompatibly.
+ * The Coordination Kit interfaces Delivery Kit works with. Coordination Kit changes the number when
+ * its interface changes incompatibly; 4 renames a harness value, which Delivery Kit does not read.
  */
-const COORDINATION_INTERFACE = 3;
+const COORDINATION_INTERFACES: readonly unknown[] = [3, 4];
 const TIMEOUT_MS = 30_000;
 /** The Coordination Kit CLI exit for a refusal, with a JSON `{"error": CODE}` stderr line. */
 export const EXIT_REFUSED = 3;
@@ -39,10 +39,10 @@ export function unsupported(version: string, contract: unknown): string | undefi
   if (match === null || Number(match[1]) < FIRST_MAJOR) {
     return `Coordination Kit ${version} is not a release from ${String(FIRST_MAJOR)}.0.0 on`;
   }
-  return contract === COORDINATION_INTERFACE
+  return COORDINATION_INTERFACES.includes(contract)
     ? undefined
     : `Coordination Kit ${version} has interface ${JSON.stringify(contract) ?? "none"}, ` +
-        `not ${String(COORDINATION_INTERFACE)}; install a Delivery Kit release that supports it`;
+        `not ${COORDINATION_INTERFACES.join(" or ")}; install a Delivery Kit release that supports it`;
 }
 
 /**
@@ -140,11 +140,9 @@ export function refusalOf(
   return undefined;
 }
 
-/** One app `crew list` reports: its ID, display name and checkout, or null without one. */
+/** One app `crew list` reports: its ID and checkout, or null without one. */
 export interface ListedApp {
   readonly app: string;
-  /** The display name in operator-facing event details; the app ID when none is reported. */
-  readonly name: string;
   readonly path: string | null;
 }
 
@@ -193,8 +191,7 @@ export function listApps(env: NodeJS.ProcessEnv, kit: CoordinationKit): AppListi
       return [];
     }
     const path = typeof entry.path === "string" && entry.path !== "" ? entry.path : null;
-    const name = typeof entry.name === "string" && entry.name !== "" ? entry.name : entry.app;
-    return [{ app: entry.app, name, path: path === null ? null : resolve(root, path) }];
+    return [{ app: entry.app, path: path === null ? null : resolve(root, path) }];
   });
   return { apps, root: resolve(root) };
 }

@@ -1,7 +1,6 @@
 // An app's committed delivery-kit.json: its delivery settings. It holds project values only: no
-// app ID, conversation IDs, absolute paths or secret material. The app ID and display name come
-// from Coordination Kit, by the app path that holds the file, and the Git settings from the
-// checkout.
+// app ID, conversation IDs, absolute paths or secret material. The app ID comes from
+// Coordination Kit, by the app path that holds the file, and the Git settings from the checkout.
 import type { GitSettings } from "./checkout.ts";
 import { parseCron } from "./cron.ts";
 import { readJson } from "./durable.ts";
@@ -72,7 +71,7 @@ const INLINE_SECRET_PATTERN =
   /(^|\s)[A-Za-z_]*(SECRET|TOKEN|PASSW|API_?KEY|CREDENTIAL)[A-Za-z_]*=/i;
 
 function checkCommand(issues: Issues, at: string, value: unknown): void {
-  if (checkString(issues, at, null, value) && INLINE_SECRET_PATTERN.test(value)) {
+  if (checkString(issues, at, value) && INLINE_SECRET_PATTERN.test(value)) {
     issues.add(
       at,
       "must not assign secret-like values; use the operator's existing authentication",
@@ -81,7 +80,7 @@ function checkCommand(issues: Issues, at: string, value: unknown): void {
 }
 
 function checkCron(issues: Issues, value: unknown): void {
-  if (checkString(issues, "/cron", null, value)) {
+  if (checkString(issues, "/cron", value)) {
     try {
       parseCron(value);
     } catch (error) {
@@ -128,7 +127,7 @@ function checkDeploy(issues: Issues, value: unknown): void {
   checkEnum(issues, "/deploy/mode", ["cloudflare"], value.mode);
   if (
     value.skipPattern !== undefined &&
-    checkString(issues, "/deploy/skipPattern", null, value.skipPattern)
+    checkString(issues, "/deploy/skipPattern", value.skipPattern)
   ) {
     try {
       new RegExp(value.skipPattern);

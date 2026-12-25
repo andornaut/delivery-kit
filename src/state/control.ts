@@ -1,7 +1,7 @@
 // Desired control and token-bound runner activities share one short atomic update lock.
 import { readJsonIfExists, writeJsonDurable } from "../lib/durable.ts";
 import { withLock } from "../lib/lock.ts";
-import { errorMessage, isRecord, SHA_PATTERN } from "../lib/values.ts";
+import { compareText, errorMessage, isRecord, SHA_PATTERN } from "../lib/values.ts";
 import { busPaths } from "./paths.ts";
 
 type DesiredDeliveryState = "enabled" | "paused";
@@ -125,8 +125,7 @@ function selected(
 ): DeliveryActivity | undefined {
   const priority = { checking: 1, deploying: 0, failed: 2 };
   const first = Object.entries(activities).sort(
-    ([a, left], [b, right]) =>
-      priority[left.state] - priority[right.state] || (a < b ? -1 : a > b ? 1 : 0),
+    ([a, left], [b, right]) => priority[left.state] - priority[right.state] || compareText(a, b),
   )[0];
   return first?.[1];
 }

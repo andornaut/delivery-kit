@@ -79,11 +79,11 @@ describe("pending deployment lifecycle", () => {
       const second = retryFirst ? ci() : scheduled();
       observed.resolve(NO_RUN);
 
-      await expect(Promise.all([first, second])).resolves.toEqual([false, false]);
+      await Promise.all([first, second]);
       expect(observations).toHaveLength(1);
       expect(readPending(context.paths)).toEqual(pending);
 
-      await expect(scheduled()).resolves.toBe(false);
+      await scheduled();
       expect(observations).toHaveLength(2);
     },
   );
@@ -102,7 +102,7 @@ describe("pending deployment lifecycle", () => {
     expect(existsSync(join(context.paths.deployDir, `${pending.sha}.superseded`))).toBe(true);
     // A retry finds a superseded watch's deployment still pending after a restart and retires it.
     writePending(context, pending);
-    await expect(retryDeploy(context)).resolves.toBe(true);
+    await retryDeploy(context);
     expect(readPending(context.paths)).toBeUndefined();
     expect(observations).toEqual([]);
     expect(events.list).toEqual([]);
@@ -113,7 +113,7 @@ describe("pending deployment lifecycle", () => {
     writePending(context, pending);
     const departure = holdLock(context.paths.departureLock, { nonBlocking: true });
     try {
-      await expect(deployAfterCi(context, pending.sha)).resolves.toBe(false);
+      await deployAfterCi(context, pending.sha);
       expect(observations).toHaveLength(1);
       expect(readPending(context.paths)).toEqual(pending);
     } finally {
@@ -127,15 +127,25 @@ describe("pending deployment lifecycle", () => {
     const healthy = remote.result;
     remote.result = failed;
 
-    await expect(retryDeploy(context)).resolves.toBe(false);
+    await retryDeploy(context);
     expect(readPending(context.paths)).toEqual(pending);
     expect(observations).toEqual([]);
     expect(context.lines).toContainEqual(expect.stringContaining("remote main lookup failed"));
     expect(events.list).toEqual([]);
 
     remote.result = healthy;
-    await expect(retryDeploy(context)).resolves.toBe(false);
+    await retryDeploy(context);
     expect(observations).toHaveLength(1);
+  });
+
+  it("retains a deployment unobserved once the remote main names another commit", async () => {
+    const { context, events, observations, pending, remote } = setup();
+    writePending(context, pending);
+    remote.result = ok(`${"e".repeat(40)}\trefs/heads/main\n`);
+    await retryDeploy(context);
+    expect(observations).toEqual([]);
+    expect(readPending(context.paths)).toEqual(pending);
+    expect(events.list).toEqual([]);
   });
 
   it("propagates an interrupted remote lookup and releases the lifecycle lock", async () => {
@@ -151,7 +161,7 @@ describe("pending deployment lifecycle", () => {
     expect(readDeliveryControl({ dir: context.paths.dir }).lastFailure).toBeNull();
 
     remote.result = healthy;
-    await expect(retryDeploy(context)).resolves.toBe(false);
+    await retryDeploy(context);
     expect(observations).toHaveLength(1);
   });
 });

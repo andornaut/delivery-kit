@@ -19,7 +19,6 @@ import { setDesiredDelivery } from "../state/control.ts";
 import type { RunnerStarted } from "../state/events.ts";
 import { TEST_KIT_VERSION } from "./coordination.ts";
 import {
-  FIXTURE_APPS,
   FIXTURE_CPUS,
   FIXTURE_GITHUB_URL,
   fixtureApp,
@@ -77,6 +76,7 @@ export function recordingEvents(): RecordedEvents {
   const events = {
     emit(type: string, key: string, message: string, sha?: string) {
       list.push(sha === undefined ? [type, key, message] : [type, key, message, sha]);
+      return true;
     },
     list,
     open() {
@@ -230,7 +230,6 @@ export function makeApp(
   const loaded = loadApp(FIXTURE_CPUS, {
     config: join(app.repo, CONFIG_FILE),
     id: app.id,
-    name: FIXTURE_APPS[APP],
     repo: app.repo,
     sharedWith: [],
     state: app.busDir,

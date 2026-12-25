@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { readTrimmed, writeLines } from "../lib/files.ts";
+import { pendingMessages } from "../state/outbox.ts";
 import { ciStatusFile } from "../state/paths.ts";
 import { receiptStem } from "../state/request-receipts.ts";
 import {
@@ -193,6 +194,48 @@ describe("one-off delivery", () => {
     expect(gitSync(test.origin, "rev-parse", "main")).not.toBe(
       gitSync(test.repo, "rev-parse", "main"),
     );
+  });
+
+  it.each([
+    ["at each scheduled delivery, one of which pushes", true, 3 * 3600],
+    ["every 60 seconds without a schedule", false, 200],
+  ])("wakes once for an unreadable receipt retried %s", async (_case, scheduled, seconds) => {
+    const test = makeApp((config) => {
+      delete config.deploy;
+      if (!scheduled) {
+        delete config.cron;
+      }
+    });
+    const head = mergeFastForward(test, "feature");
+    const controller = new AbortController();
+    const start = Date.UTC(2026, 10, 4, 3, 50) / 1000;
+    const clock = manualClock(start);
+    const context = testContext(test, { clock, events: "log", exec: fakeExec(hostGate()) });
+    const broken = join(context.paths.requestsDir, "broken.json");
+    mkdirSync(context.paths.requestsDir, { recursive: true });
+    writeFileSync(broken, "!\n");
+    const wakes = () => pendingMessages(context.paths).filter(({ fyi }) => !fyi).length;
+    const seen: number[] = [];
+    const sleep = clock.sleep;
+    clock.sleep = async (duration, signal) => {
+      await sleep(duration, signal);
+      const phase = Math.floor((clock.time - start) / seconds);
+      if (phase > seen.length) {
+        seen.push(wakes());
+        // Readable for the second phase, then broken again.
+        if (seen.length === 1) {
+          rmSync(broken);
+        } else if (seen.length === 2) {
+          writeFileSync(broken, "!\n");
+        } else {
+          controller.abort();
+        }
+      }
+    };
+    await departureLoop(context, controller.signal);
+    expect(seen).toEqual([1, 1, 2]);
+    expect(pendingMessages(context.paths).filter(({ fyi }) => fyi).length).toBeGreaterThan(2);
+    expect(gitSync(test.origin, "rev-parse", "main") === head).toBe(scheduled);
   });
 
   it("resumes existing CI and reconciles a hosted deployment while paused without a schedule", async () => {

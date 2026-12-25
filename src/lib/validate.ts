@@ -33,13 +33,13 @@ export class Issues {
 export function checkObject(
   issues: Issues,
   at: string,
-  shape: { readonly required: readonly string[]; readonly optional?: readonly string[] },
+  shape: { readonly required: readonly string[]; readonly optional: readonly string[] },
   value: unknown,
 ): value is Json {
   if (!isRecord(value)) {
     return issues.add(at, "must be an object");
   }
-  const allowed = new Set([...shape.required, ...(shape.optional ?? [])]);
+  const allowed = new Set([...shape.required, ...shape.optional]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) {
       issues.add(`${at}/${key}`, "unknown key");
@@ -55,20 +55,12 @@ export function checkObject(
   return complete;
 }
 
-export function checkString(
-  issues: Issues,
-  at: string,
-  pattern: RegExp | null,
-  value: unknown,
-): value is string {
+export function checkString(issues: Issues, at: string, value: unknown): value is string {
   if (typeof value !== "string" || value.length === 0) {
     return issues.add(at, "must be a non-empty string");
   }
   if (/[\0\n\r]/.test(value)) {
     return issues.add(at, "must not contain NUL or line breaks");
-  }
-  if (pattern !== null && !pattern.test(value)) {
-    return issues.add(at, `must match ${String(pattern)}`);
   }
   return true;
 }
@@ -76,17 +68,14 @@ export function checkString(
 export function checkInteger(
   issues: Issues,
   at: string,
-  range: { readonly min: number; readonly max?: number },
+  range: { readonly min: number; readonly max: number },
   value: unknown,
 ): value is number {
   if (typeof value !== "number" || !Number.isInteger(value)) {
     return issues.add(at, "must be an integer");
   }
-  if (value < range.min || (range.max !== undefined && value > range.max)) {
-    return issues.add(
-      at,
-      `must be from ${range.min}${range.max === undefined ? "" : ` through ${range.max}`}`,
-    );
+  if (value < range.min || value > range.max) {
+    return issues.add(at, `must be from ${range.min} through ${range.max}`);
   }
   return true;
 }

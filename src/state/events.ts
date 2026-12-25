@@ -3,7 +3,7 @@
 // Kit message carries. Every schema detail lives here so a contract change touches one module.
 import { createHash } from "node:crypto";
 
-import { MESSAGE_ADDRESS, SHA_PATTERN } from "../lib/values.ts";
+import { MESSAGE_ADDRESS } from "../lib/values.ts";
 
 const EVENT_SCHEMA = 1;
 /** Each log line and message body, its newline included, is fewer than this many bytes. */
@@ -30,8 +30,9 @@ interface EventFamily {
 export type BlockedStage = "departure" | "fetch" | "full-gate" | "gate" | "load" | "main" | "push";
 
 /**
- * Every event type the runner logs, with its family, status and audience. `blocked-full-gate` is a
- * failed gate (the SHA is never gated again); `blocked-gate` is a gate that could not run;
+ * Every event type the runner logs, with its family, status and default audience.
+ * `blocked-full-gate` is a failed gate (the SHA is not gated again while its gate-failed record
+ * exists); `blocked-gate` is a gate that could not run or finish, or that refused the commit;
  * `blocked-departure` is an unexpected error that ended one departure. A null status is progress or
  * a notice, not an outcome.
  */
@@ -132,14 +133,13 @@ export function messageAddress(key: string): string | undefined {
   return address !== undefined && MESSAGE_ADDRESS.test(address) ? address : undefined;
 }
 
-/** Build an event, deriving `sha` from a commit key when omitted. */
 export function makeEvent(
   fields: {
     readonly appId: string;
     readonly at: string;
     readonly detail: string;
-    readonly sha?: string | null;
-    readonly work?: readonly string[] | null;
+    readonly sha: string | null;
+    readonly work: readonly string[] | null;
   },
   type: EventType,
   key: string,
@@ -155,10 +155,10 @@ export function makeEvent(
     type,
     key,
     at: fields.at,
-    sha: fields.sha === undefined ? (SHA_PATTERN.test(key) ? key : null) : fields.sha,
+    sha: fields.sha,
     status: family.status,
     detail: fields.detail,
-    work: fields.work ?? null,
+    work: fields.work,
   };
   /* eslint-enable sort-keys */
 }

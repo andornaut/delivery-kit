@@ -9,7 +9,7 @@ import type { Exec } from "../../lib/exec.ts";
 import { ensureDir } from "../../lib/files.ts";
 import { sortedJson } from "../../lib/json.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
-import { errnoCode } from "../../lib/values.ts";
+import { compareText, errnoCode } from "../../lib/values.ts";
 import type { BusPaths } from "../../state/paths.ts";
 import {
   parseRequestReceipt,
@@ -134,7 +134,7 @@ export function hasPendingRequest(paths: BusPaths): boolean {
 function receiptsByKey(paths: BusPaths): { path: string; record: RequestRecord }[] {
   return recordFiles(paths)
     .map((path) => ({ path, record: readReceipt(path) }))
-    .sort((a, b) => (a.record.key < b.record.key ? -1 : a.record.key > b.record.key ? 1 : 0));
+    .sort((a, b) => compareText(a.record.key, b.record.key));
 }
 
 /** Mark the first pending request by key started and return its key. */

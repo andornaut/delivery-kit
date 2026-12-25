@@ -1,7 +1,7 @@
 ---
 title: Deliveries, CI and deployment
 read-when: You change which commit is delivered, the gate, the push, the CI watch, a pending deployment or what a delivery event reports
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 ## Current state
@@ -9,8 +9,9 @@ updated: 2026-12-24
 At a scheduled minute, or for a `delivery ship` request, an app runner reads the local HEAD of the
 delivered branch, gates that exact commit in a detached worktree and pushes it by fast-forward. It
 then watches the other push workflow runs of the commit and observes its hosted deployment, if it has
-one. A failed gate is recorded, so the commit is not gated again and the next commit fixes forward.
-The [runner reference](../reference/runner.md#deliveries) has each step and
+one. A failed gate is recorded, and the commit is not gated again while that record is kept, for
+[30 days](../reference/state.md#retention); the next commit fixes forward. The
+[runner reference](../reference/runner.md#deliveries) has each step and
 [Cloudflare delivery](../reference/cloudflare-delivery.md) the hosted part.
 
 ## Decisions

@@ -29,6 +29,8 @@ export function admissionRef(sha: string): string {
   return `refs/tags/delivery-kit-admitted/${sha}`;
 }
 
+type Phase = "admission" | "build" | "deployment";
+
 interface Run {
   readonly id: number;
   readonly attempt: number;
@@ -38,11 +40,15 @@ interface Run {
 }
 
 /**
- * A completed or waiting delivery run, or one that ended without deploying because a later push
+ * A completed delivery run, or one that ended without deploying because a later push
  * to the delivered branch superseded its commit.
  */
 type RemoteObservation =
-  | (RemoteDeploymentReceipt & { readonly failure?: string })
+  | (RemoteDeploymentReceipt & {
+      readonly failure?: string;
+      /** The job that failed; `deployment` is the protected job. */
+      readonly failedPhase?: Phase;
+    })
   | {
       readonly attempt: number;
       readonly jobId: number;
@@ -296,6 +302,7 @@ function completedDeployment(
       const [phase, job] = failed;
       return {
         ...binding,
+        failedPhase: phase,
         failure: `${phase} ended with ${String(job.conclusion)}`,
         jobId: job.id,
         state: "failure",
@@ -357,9 +364,8 @@ export async function observeRemoteDeployment(
   ) {
     return undefined;
   }
-  const binding = { attempt: run.attempt, runId: run.id };
   if (run.status !== "completed") {
-    return { ...binding, jobId: null, state: "waiting" };
+    return undefined;
   }
   const cached = state.success;
   if (

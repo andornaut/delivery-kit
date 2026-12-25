@@ -145,7 +145,7 @@ describe("watchCi", () => {
       const emit: typeof events.emit = (type, ...rest) => {
         const current = readTrimmed(ciStatusFile(context.paths, SHA)) ?? "unrecorded";
         recorded.push(`${type} while ${current}`);
-        events.emit(type, ...rest);
+        return events.emit(type, ...rest);
       };
       // eslint-disable-next-line no-await-in-loop
       await watchCi({ ...context, events: { ...events, emit } }, SHA, { source: passing });
@@ -270,7 +270,10 @@ describe("watchCi", () => {
     const failing = testContext(makeApp(), { events, exec: offline });
     // The delivery workflow's own run is left out, so it does not hold the watch.
     expect(await watchCi(context, SHA)).toBe("success");
-    const api = (path: string) => ["api", "--method", "GET", `repos/${FIXTURE_GITHUB}/${path}`];
+    const api = (path: string) => [
+      ...["api", "--hostname", "github.com", "--method", "GET"],
+      `repos/${FIXTURE_GITHUB}/${path}`,
+    ];
     expect(exec.calls.map((call) => call.args)).toEqual([
       api(`actions/runs?event=push&head_sha=${SHA}&per_page=100&page=1`),
       api("actions/runs/7/attempts/1/jobs?per_page=100&page=1"),

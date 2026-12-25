@@ -192,13 +192,15 @@ the problem. No error prints the usage.
 ## Message recipients
 
 Each app runner sends the final result of each delivery, and every failure, to its app, as a bare
-app address, which reaches that app's default crew. A result that needs no
-action wakes nobody. Other events are only logged. `runner run` and `runner start` accept repeatable `--notify ADDRESS` for other recipients
-of every app's failures, such as `--notify games-workspace`. Each `runner start` takes the
-complete set; without `--notify` there are no other recipients. The `APP/CREW` form names one
-crew. Each name is a lowercase letter or digit followed by up to 63 lowercase letters, digits or hyphens; another form exits 2.
-Repeated addresses send once, and an address equal to the event's app adds no second send.
-Messaging cannot be turned off. See [Delivery messages](runner.md#delivery-messages).
+app address, which reaches that app's default crew. A result that needs no action wakes nobody, nor
+does a [repeated `blocked-*` failure](runner.md#repeated-failures), which goes to the app alone.
+Other events are only logged. `runner run` and `runner start` accept repeatable `--notify ADDRESS`
+for other recipients of every app's failures, such as `--notify games-workspace`. Each `runner
+start` takes the complete set; without `--notify` there are no other recipients. The `APP/CREW` form
+names one crew. Each name is a lowercase letter or digit followed by up to 63 lowercase letters,
+digits or hyphens; another form exits 2. Repeated addresses send once, and an address equal to the
+event's app adds no second send. Messaging cannot be turned off. See
+[Delivery messages](runner.md#delivery-messages).
 
 ## App-mode authorization
 
@@ -213,12 +215,13 @@ in the caller's own records.
   when a source of it could not be read or parsed: `runner.json`, the control record, the outbox, a
   bus directory, the last push, a CI record, a request or deployment receipt, or an app's
   `delivery-kit.json` or Git remotes. A stopped runner, state that does not exist yet and any
-  other configuration problem exit 0. `apps` holds the report of each `APP`, or of every delivery app ([App status](#app-status)). `runner` is the root runner report: `status`,
-  `identity` (null or only the PID), `identityStatus`, `runnerLockHeld`, `loopLockHeld`,
-  `notify` (the `--notify` addresses of a `current` runner, otherwise null), `provenance`
-  ([Status provenance](runner.md#status-provenance)) and `state` (`<root>/.delivery-kit`),
-  plus `idle` and `deploymentReceiptBlockers` (deployment receipt problems with the app ID as
-  `subject`) over every delivery app, also with `APP`.
+  other configuration problem exit 0. `apps` holds the report of each `APP`, or of every delivery
+  app ([App status](#app-status)). `runner` is the root runner report: `status`, `identity` (null or
+  only the PID), `identityStatus`, `runnerLockHeld`, `loopLockHeld`, `notify` (the `--notify`
+  addresses of a `current` runner, otherwise null), `provenance` ([Status
+  provenance](runner.md#status-provenance)) and `state` (`<root>/.delivery-kit`), plus `idle` and
+  `deploymentReceiptBlockers` (deployment receipt problems with the app ID as `subject`) over every
+  delivery app, also with `APP`.
 - `delivery ship APP --key KEY` takes a `KEY` of 1 to 256 characters from `A-Z`, `a-z`, `0-9`, `.`, `_`, `:` and
   `-`. Reusing a key returns its existing receipt, `{head, key, state}` plus `completion`,
   `deliveryExit` and `reason` once the runner finishes it
@@ -268,8 +271,9 @@ in the caller's own records.
   `deploy-receipt-*` problem and the app ID as `subject` in `problems`, even if both locks are
   free. Any other failure prints its cause as one stderr line in both formats,
   `delivery-kit: runner stop: CAUSE`; a timeout names the idle blockers of each app, cut after 300
-  characters. `DURATION` is a whole number from 1 to 9999999 without leading zeros followed by `s`, `m` or `h`, such as `90s` or
-  `15m`; a bare number exits 2. See [Supervision](runner.md#supervision).
+  characters. `DURATION` is a whole number from 1 to 9999999 without leading zeros followed by `s`,
+  `m` or `h`, such as `90s` or `15m`; a bare number exits 2. See
+  [Supervision](runner.md#supervision).
 - `runner run [--notify ADDRESS]...`: holds the root locks, then starts one app runner per
   delivery app. An app whose configuration fails to load or whose locks are held is logged and
   left untouched while the other apps run.

@@ -1,7 +1,7 @@
 ---
 title: Runner schedule and lifecycle
 read-when: You change the runner's clock, observer, locks, identity, start or stop, or how it calls Coordination Kit
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 ## Current state
@@ -44,9 +44,9 @@ app is idle, signals the runner and waits for the locks. See the
 - The runner starts the CLI installed at the root with its own Node binary, never through `npx`. A
   send has a time limit, does not hold `departure.lock` and never delays a delivery (dk-0022,
   dk-0120).
-- Display names come from Coordination Kit, so they have one source (dk-0039, dk-0122).
 - Delivery Kit assumes no crew or role names: messages go to the app, and failures that need action
-  also to the `--notify` addresses (dk-0054, dk-0151, dk-0152).
+  also to the `--notify` addresses, except a repeated `blocked-*` failure (dk-0054, dk-0151, dk-0152,
+  [delivery messages](../reference/runner.md#delivery-messages)).
 
 ## Limits
 

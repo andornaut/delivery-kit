@@ -43,7 +43,7 @@ export interface CiSource {
 /** One GitHub REST response from the existing gh login. */
 async function githubGet(context: BusContext, path: string): Promise<unknown> {
   const result = await context.exec({
-    args: ["api", "--method", "GET", path],
+    args: ["api", "--hostname", "github.com", "--method", "GET", path],
     command: "gh",
     timeoutMs: 25_000,
   });

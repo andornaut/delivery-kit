@@ -1,6 +1,6 @@
 // The push workflow runs of one commit as pure data: which rows count, whether they passed, failed
 // or were cancelled, the decision that follows and the text that reports it.
-import { isRecord, positiveInteger, SHA_PATTERN } from "../../lib/values.ts";
+import { compareText, isRecord, positiveInteger, SHA_PATTERN } from "../../lib/values.ts";
 import { DELIVERY_WORKFLOW_PATH } from "./remote-deploy.ts";
 
 /** How a finished watch ended. */
@@ -103,10 +103,6 @@ export function pushRuns(
   return [...newest.values()].sort(
     (a, b) => compareText(a.name, b.name) || compareText(a.path, b.path),
   );
-}
-
-function compareText(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /** The jobs of one run attempt; a malformed job throws. */

@@ -25,11 +25,11 @@ function listing() {
   };
   return {
     apps: [
-      { app: "zeta", name: "zeta", path: app("zeta", true) },
-      { app: "archies-dog-walks", name: "Archie Listed", path: app("archie", true) },
-      { app: "plain", name: "plain", path: app("plain", false) },
-      { app: "no-path", name: "no-path", path: null },
-      { app: "Bad_ID", name: "Bad_ID", path: app("bad", true) },
+      { app: "zeta", path: app("zeta", true) },
+      { app: "archies-dog-walks", path: app("archie", true) },
+      { app: "plain", path: app("plain", false) },
+      { app: "no-path", path: null },
+      { app: "Bad_ID", path: app("bad", true) },
     ],
     root,
   };
@@ -44,8 +44,8 @@ function sharedListing() {
   writeFileSync(join(path, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
   return {
     apps: [
-      { app: "one", name: "one", path },
-      { app: "two", name: "two", path: join(root, ".", "shared") },
+      { app: "one", path },
+      { app: "two", path: join(root, ".", "shared") },
     ],
     root,
   };
@@ -60,7 +60,6 @@ describe("delivery apps", () => {
       {
         config: join(listed.root, "archie", "delivery-kit.json"),
         id: "archies-dog-walks",
-        name: "Archie Listed",
         repo: join(listed.root, "archie"),
         sharedWith: [],
         state: state("archies-dog-walks"),
@@ -68,7 +67,6 @@ describe("delivery apps", () => {
       {
         config: join(listed.root, "zeta", "delivery-kit.json"),
         id: "zeta",
-        name: "zeta",
         repo: join(listed.root, "zeta"),
         sharedWith: [],
         state: state("zeta"),
@@ -95,7 +93,7 @@ describe("delivery apps", () => {
   it("take the app of a delivery-kit.json from the listed app whose path holds it", () => {
     const listed = listing();
     expect(loadApp(FIXTURE_CPUS, namedApp(listed, "archies-dog-walks"))).toMatchObject({
-      app: { id: "archies-dog-walks", name: "Archie Listed" },
+      app: { id: "archies-dog-walks", repo: join(listed.root, "archie") },
       config: { git: { github: "owner/game", main: "main", remote: "origin" } },
     });
     // The same file content belongs to whichever listed app holds it.

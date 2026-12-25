@@ -38,9 +38,9 @@ superseded at admission skips the Deploy to Cloudflare job; a deploy superseded 
 admission or during the wait skips its deploy step, which runs only when the wait reports
 `passed`. An admission check that finds the branch moved past the admitted commit consults the
 same rule: superseded ends the delivery, still incomplete runs keep the wait polling but fail an
-admission step outside the wait, and anything else fails the delivery. A cancelled run without such a newer run, a newer run on an
-unrelated commit or another branch, or a failed lookup fails the delivery. Delivery Kit never
-reruns a run; the later commit's delivery decides.
+admission step outside the wait, and anything else fails the delivery. A cancelled run without such
+a newer run, a newer run on an unrelated commit or another branch, or a failed lookup fails the
+delivery. Delivery Kit never reruns a run; the later commit's delivery decides.
 
 The caller grants contents, actions and checks read access. Supply
 DELIVERY_ADMISSION_ACTOR_ID as a repository variable. Store
@@ -95,10 +95,10 @@ fails. A rerun that includes the build produces a new attempt's artifact.
 GitHub serializes production jobs within the caller repository. After the
 environment wait, the deploy job checks admission and polls every 30 seconds until those
 runs pass. A queued or running run is waited for. Any other run or job conclusion fails the
-deploy, except a cancellation that a later push superseded. It binds each job to its GitHub Actions check in that run's check suite and lists the
-runs again to confirm that none changed meanwhile. A failed-jobs-only rerun keeps the jobs it
-did not rerun from earlier attempts of the same run. The runner should admit only commits for
-which deployment is needed.
+deploy, except a cancellation that a later push superseded. It binds each job to its GitHub Actions
+check in that run's check suite and lists the runs again to confirm that none changed meanwhile. A
+failed-jobs-only rerun keeps the jobs it did not rerun from earlier attempts of the same run. The
+runner should admit only commits for which deployment is needed.
 
 The final branch and marker reads happen immediately before the credential-bearing
 step. GitHub and Cloudflare cannot make those reads and the upload one atomic

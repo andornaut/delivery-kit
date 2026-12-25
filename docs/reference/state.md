@@ -22,7 +22,8 @@ The app bus holds:
   `runner.json`. The app runner runs in the root runner's process, so it names the root runner's
   PID.
 - `active-departure`: the running delivery's start epoch, empty when none.
-- `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`.
+- `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`. The next gated
+  delivery removes a worktree that a crash left.
 - `ci/` (`<sha>.status` and `<sha>.json` per watched commit), `deploy/` and `deploy-pending`.
   A status is `running` while the watch runs, then `success`, `failure`,
   `superseded`, `timeout` or `unauthenticated`. A [CI recheck](runner.md#deliveries) can change
@@ -45,7 +46,9 @@ The app bus holds:
 - `delivery-control.json` and `control.lock`
   ([delivery control](#desired-and-observed-delivery-control)).
 - `runner.log`: the app runner's log. At startup its `bus: scheduled` line names the cron
-  expression, the time zone, the deployment route and the next scheduled delivery. For one-off-only delivery it logs `bus: one-off only` and the deployment route.
+  expression, the time zone, the deployment route and the next scheduled delivery. For one-off-only
+  delivery it logs `bus: one-off only` and the deployment route. A line that cannot be written, as
+  on a full disk, goes to stderr.
 
 For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and attempt. The
 runner records the observed hosted deployment by workflow run, attempt and job. Terminal
@@ -65,7 +68,8 @@ of them is 30 days old: `ci/<sha>.*`, the terminal `deploy/<sha>.*` records, `ga
 and the commit's `gate-logs/` directory. It keeps, whatever their age, the records of the last
 push, deployment, skipped deployment and complete commit, and of every pending deployment, push
 intent, CI recheck and running CI watch. A commit whose `gate-failed` record is deleted can be
-gated again. An unreadable record stops that day's deletion with a log line.
+gated again. An unreadable record stops that day's deletion with a log line. Logs, request receipts
+and parked messages have no limit: the operator deletes them.
 
 ## Durability
 

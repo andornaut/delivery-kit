@@ -8,7 +8,7 @@ export interface BusPaths {
   readonly runnerLock: string;
   /** Serializes scheduled and requested departures: gate, push and deploy staging. */
   readonly departureLock: string;
-  /** One file per main SHA whose gate failed; that SHA is never gated again. */
+  /** One file per main SHA whose gate failed; that SHA is not gated again while its file exists. */
   readonly gateFailedDir: string;
   readonly activeDeparture: string;
   /** Desired delivery state and token-bound runner activities. */
@@ -72,6 +72,14 @@ export function busPaths(dir: string): BusPaths {
     runnerOut: at("runner.out"),
   };
 }
+
+/** The detached worktree in which the gate runs on `sha`. */
+export function gateWorktreeDir(paths: BusPaths, sha: string): string {
+  return join(paths.dir, `gate-${sha}`);
+}
+
+/** The name of a gate worktree in the bus directory. */
+export const GATE_WORKTREE_NAME = /^gate-[0-9a-f]{40}$/u;
 
 export function gateFailedFile(paths: BusPaths, sha: string): string {
   return join(paths.gateFailedDir, sha);

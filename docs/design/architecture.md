@@ -24,7 +24,7 @@ Delivery Kit adds scheduled, gated delivery for each app whose checkout holds a
    pushes.
 2. At a scheduled minute, or for a `delivery ship` request, the app runner gates the exact local HEAD.
 3. A passing commit is pushed by fast-forward. A commit whose gate fails is recorded and not gated
-   again; the next commit fixes forward.
+   again while the [record](../reference/state.md#retention) exists; the next commit fixes forward.
 4. The runner watches every push workflow run of the pushed commit and, for Cloudflare apps,
    observes the [protected GitHub deployment](../reference/cloudflare-delivery.md), which builds
    and deploys the admitted commit in GitHub Actions.
@@ -36,10 +36,10 @@ Delivery Kit adds scheduled, gated delivery for each app whose checkout holds a
 Delivery Kit never imports Coordination Kit. It runs the root's installed Coordination Kit CLI as
 a child process:
 
-| Call        | Use                                                               |
-| ----------- | ----------------------------------------------------------------- |
-| `crew list` | Resolve the root, each app ID, its display name and its checkout. |
-| `msg send`  | Send final results and failures as messages from `delivery-kit`.  |
+| Call        | Use                                                              |
+| ----------- | ---------------------------------------------------------------- |
+| `crew list` | Resolve the root, each app ID and its checkout.                  |
+| `msg send`  | Send final results and failures as messages from `delivery-kit`. |
 
 Coordination Kit owns the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/design/registry.md),
 [messages and wakes](https://github.com/andornaut/coordination-kit/blob/main/docs/design/messages.md)

@@ -3,7 +3,7 @@ import { Interrupted } from "../../lib/exec.ts";
 import { ensureDir, truncate, writeLines } from "../../lib/files.ts";
 import { stamp, untilNext } from "../../lib/time.ts";
 import type { BusContext } from "../context.ts";
-import { beginDeliveryWork, endDeliveryWork } from "../session.ts";
+import { beginDeliveryWork, endAlerts, endDeliveryWork } from "../session.ts";
 import { reportDepartureError } from "./attempt.ts";
 import { depart } from "./depart.ts";
 import {
@@ -72,6 +72,21 @@ async function serveRequest(
   return true;
 }
 
+/** Depart for the scheduled slot at `now`; an error that escapes the departure is reported. */
+async function serveSlot(context: BusContext, now: number, signal: AbortSignal): Promise<void> {
+  const { activeDeparture } = context.paths;
+  try {
+    writeLines(activeDeparture, String(now));
+    try {
+      await depart(context, { signal });
+    } finally {
+      truncate(activeDeparture);
+    }
+  } catch (error) {
+    reportDepartureError(context, String(now), error);
+  }
+}
+
 /**
  * Serialized scheduled and requested departures until `signal` aborts. An unexpected error in one
  * departure is reported for it and the schedule continues. After an unexpected request error,
@@ -85,7 +100,6 @@ export async function departureLoop(context: BusContext, signal: AbortSignal): P
   ensureDir(paths.dir);
   truncate(paths.activeDeparture);
   try {
-    await recoverRequests(store);
     const nextSlot = (now: number) =>
       cron === undefined ? Infinity : now + untilNext(timezone, cron, now);
     let next = nextSlot(context.clock.now());
@@ -98,6 +112,7 @@ export async function departureLoop(context: BusContext, signal: AbortSignal): P
     );
     // Back off after unexpected request errors.
     let requestsFrom = 0;
+    let recovered = false;
     while (!signal.aborted) {
       let now = context.clock.now();
       const step = scheduledStep(now, next);
@@ -105,13 +120,19 @@ export async function departureLoop(context: BusContext, signal: AbortSignal): P
         let served = false;
         if (now >= requestsFrom) {
           try {
+            if (!recovered) {
+              // eslint-disable-next-line no-await-in-loop
+              await recoverRequests(store);
+              recovered = true;
+            }
             served =
               hasPendingRequest(paths) &&
               !signal.aborted &&
               // eslint-disable-next-line no-await-in-loop
               (await serveRequest(context, store, now, signal));
+            endAlerts(context, "requests");
           } catch (error) {
-            reportDepartureError(context, String(now), error);
+            reportDepartureError(context, String(now), error, "requests");
             requestsFrom = cron === undefined ? context.clock.now() + 60 : next;
           }
         }
@@ -131,19 +152,9 @@ export async function departureLoop(context: BusContext, signal: AbortSignal): P
         next = nextSlot(now);
         continue;
       }
-      if (!signal.aborted) {
-        writeLines(paths.activeDeparture, String(now));
-        try {
-          // eslint-disable-next-line no-await-in-loop
-          await depart(context, { signal });
-        } catch (error) {
-          reportDepartureError(context, String(now), error);
-        } finally {
-          truncate(paths.activeDeparture);
-        }
-      }
-      now = context.clock.now();
-      next = nextSlot(now);
+      // eslint-disable-next-line no-await-in-loop
+      await serveSlot(context, now, signal);
+      next = nextSlot(context.clock.now());
     }
   } finally {
     truncate(paths.activeDeparture);

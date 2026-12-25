@@ -269,6 +269,24 @@ describe("hosted deployment observer", () => {
     expect(readPending(context.paths)).toMatchObject({ remote: { state: "failure" } });
   });
 
+  it.each([
+    { ci: "failure", reported: [] },
+    { ci: "success", reported: ["deploy_failure"] },
+  ])("holds a failed protected job until the CI watch ends with $ci", async ({ ci, reported }) => {
+    const { context, events, github, pass, setCi } = setup();
+    setCi("running");
+    github.jobs = [job(DELIVERY_JOB, "failure", 13)];
+    await pass();
+    expect(events.list).toEqual([]);
+    expect(readPending(context.paths)).not.toHaveProperty("remote");
+
+    setCi(ci);
+    await pass();
+    expect(events.list.map(([kind]) => kind)).toEqual(reported);
+    expect(readPending(context.paths)).toMatchObject({ remote: { state: "failure" } });
+    expect(readPending(context.paths)?.remote).not.toHaveProperty("failedPhase");
+  });
+
   it("does not report success while the deploy step is missing", async () => {
     const { context, events, github, pass } = setup();
     github.conclusion = "success";

@@ -106,14 +106,4 @@ describe("the message outbox", () => {
     expect(readFileSync(`${paths.outboxParkedDir}/${key}.fyi`, "utf8")).toBe("quiet\n");
     expect(enqueueMessage(paths, key, "loud\n")).toBe(false);
   });
-
-  it("still sends a message that Delivery Kit 28.0.0 left pending", () => {
-    const paths = busPaths(makeApp().app.busDir);
-    const key = messageKey(ID, "app");
-    enqueueMessage(paths, messageKey(ID, "other"), "x\n");
-    const file = `${paths.outboxDir}/${key}.json`;
-    writeFileSync(file, "{}\n");
-    expect(pendingMessages(paths)).toContainEqual({ file, fyi: false, key, to: "app" });
-    expect(enqueueMessage(paths, key, "again\n")).toBe(false);
-  });
 });

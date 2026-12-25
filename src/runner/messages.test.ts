@@ -316,6 +316,12 @@ describe("DeliveryMessages", () => {
     ).toEqual([APP, "games-workspace"].sort());
   });
 
+  it("sends a failure given the app audience to the app alone, without a wake", () => {
+    const h = harness(["games-workspace"]);
+    h.messages().emit("blocked-fetch", "1", "unreadable", undefined, "app");
+    expect(pendingMessages(h.paths).map(({ fyi, to }) => [fyi, to])).toEqual([[true, APP]]);
+  });
+
   it("retries a failed send with bounded backoff and treats a duplicate as stored", async () => {
     const h = harness([]);
     h.outcomes.push({ failed: "exit 1: busy" }, { failed: "exit 1: busy" }, "duplicate");

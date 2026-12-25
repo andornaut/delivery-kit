@@ -5,6 +5,7 @@ import { stamp } from "../../lib/time.ts";
 import { errorMessage } from "../../lib/values.ts";
 import type { BlockedStage } from "../../state/events.ts";
 import type { BusContext } from "../context.ts";
+import { alerted, type FailurePoint, recordAlert } from "../session.ts";
 
 export interface Attempt {
   readonly activity: string;
@@ -25,19 +26,32 @@ export const REMEDY = {
   retry: "the next delivery retries it",
 } as const;
 
+/**
+ * Report a block; returns the exit code 1. The first failure at `point` goes to the audience of its
+ * event type, and each repeat to the app alone, until the point succeeds. A gate failure is about
+ * its commit, so one for another commit is not a repeat.
+ */
 export function blocked(
   context: BusContext,
-  attempt: Pick<Attempt, "key" | "when">,
+  attempt: Pick<Attempt, "key" | "sha" | "when">,
   stage: BlockedStage,
   message: string,
   remedy: string,
+  point: FailurePoint = stage,
 ): number {
+  const commit = stage === "gate" || stage === "full-gate" ? attempt.sha : undefined;
   context.log(`${attempt.when} bus: blocked at ${stage}: ${message}`);
-  context.events.emit(
+  const recorded = context.events.emit(
     `blocked-${stage}`,
     attempt.key,
     `${attempt.when} blocked at ${stage}: ${message}; ${remedy}.`,
+    undefined,
+    alerted(context, point, commit) ? "app" : undefined,
   );
+  // A message that was not queued woke nobody.
+  if (recorded) {
+    recordAlert(context, point, commit);
+  }
   return 1;
 }
 
@@ -46,6 +60,7 @@ export function unexpected(
   context: BusContext,
   attempt: Pick<Attempt, "key" | "when">,
   error: unknown,
+  point: FailurePoint = "departure",
 ): number {
   const trace = error instanceof Error ? (error.stack ?? error.message) : String(error);
   context.log(`${attempt.when} bus: unexpected departure error: ${trace}`);
@@ -55,6 +70,7 @@ export function unexpected(
     "departure",
     `unexpected error (${errorMessage(error)})`,
     `${REMEDY.retry}; an operator fix is required if it recurs`,
+    point,
   );
 }
 
@@ -62,10 +78,15 @@ export function unexpected(
  * Report an error that escaped a departure before or around its attempt, keyed by `key`. A
  * shutdown is logged without a report.
  */
-export function reportDepartureError(context: BusContext, key: string, error: unknown): void {
+export function reportDepartureError(
+  context: BusContext,
+  key: string,
+  error: unknown,
+  point?: FailurePoint,
+): void {
   if (error instanceof Interrupted) {
     context.log(`bus: delivery stopped by shutdown (${error.message})`);
     return;
   }
-  unexpected(context, { key, when: stamp(context.timezone, context.clock.now()) }, error);
+  unexpected(context, { key, when: stamp(context.timezone, context.clock.now()) }, error, point);
 }

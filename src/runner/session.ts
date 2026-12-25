@@ -1,5 +1,6 @@
-// The runner's delivery-control session: the runner incarnation's token bound to
-// delivery-control.json, admission of delivery work under it and the observed state it reports.
+// The in-memory session of one bound app runner: its token in delivery-control.json, admission of
+// delivery work under it, the observed state it reports, the failures that already woke their
+// recipients and the queue of pending-deployment operations.
 import { randomUUID } from "node:crypto";
 
 import {
@@ -12,12 +13,22 @@ import {
   updateDeliveryActivity,
 } from "../state/control.ts";
 import type { CiDeploy } from "../state/deployment-receipts.ts";
+import type { BlockedStage } from "../state/events.ts";
 import type { BusContext } from "./context.ts";
+
+/**
+ * What a failure stops: its stage, or a narrower part of one that fails and recovers on its own.
+ * `prepare` is the deployment intent within `gate`, `non-fast-forward` a diverged remote within
+ * `push`, and `requests` the request receipts within `departure`.
+ */
+export type FailurePoint = BlockedStage | "non-fast-forward" | "prepare" | "requests";
 
 interface DeliverySession {
   readonly pending: PendingLifecycle;
   readonly token: string;
   claimed: boolean;
+  /** The points whose failure woke its recipients and has not ended, each with its commit or "". */
+  readonly alerts: Map<FailurePoint, string>;
 }
 
 /** Sessions by bus directory: one runner binds each bus. */
@@ -25,7 +36,12 @@ const sessions = new Map<string, DeliverySession>();
 
 /** Bind only after acquiring the runner singleton locks. */
 export function bindDeliveryRunner(context: BusContext, token: string = randomUUID()): void {
-  sessions.set(context.paths.dir, { claimed: false, pending: { tail: Promise.resolve() }, token });
+  sessions.set(context.paths.dir, {
+    alerts: new Map(),
+    claimed: false,
+    pending: { tail: Promise.resolve() },
+    token,
+  });
   deliveryRunnerReady(context);
 }
 
@@ -119,10 +135,26 @@ export function settleDeliveryRunner(context: BusContext, state: "stopped" | "fa
   }
 }
 
-/** A deployment attempt of one pending deployment, and its outcome. */
+/** Whether this failure, at `point` and for `commit` if one matters, already woke its recipients. */
+export function alerted(context: BusContext, point: FailurePoint, commit = ""): boolean {
+  return sessions.get(context.paths.dir)?.alerts.get(point) === commit;
+}
+
+export function recordAlert(context: BusContext, point: FailurePoint, commit = ""): void {
+  sessions.get(context.paths.dir)?.alerts.set(point, commit);
+}
+
+/** Note that each point succeeded, so that its next failure wakes its recipients again. */
+export function endAlerts(context: BusContext, ...points: readonly FailurePoint[]): void {
+  for (const point of points) {
+    sessions.get(context.paths.dir)?.alerts.delete(point);
+  }
+}
+
+/** A deployment attempt of one pending deployment; `result` settles when the attempt ends. */
 export interface DeploymentAttempt {
   readonly pending: CiDeploy;
-  readonly result: Promise<boolean>;
+  readonly result: Promise<void>;
 }
 
 /** The pending-deployment operations of one session, serialized; deploy.ts gives them meaning. */
