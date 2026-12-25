@@ -9,25 +9,17 @@ import type { Exec } from "../../lib/exec.ts";
 import { ensureDir } from "../../lib/files.ts";
 import { sortedJson } from "../../lib/json.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
-import { compareText, errnoCode } from "../../lib/values.ts";
+import { Refusal } from "../../lib/problems.ts";
+import { errnoCode } from "../../lib/values.ts";
 import type { BusPaths } from "../../state/paths.ts";
-import {
-  parseRequestReceipt,
-  receiptStem,
-  REQUEST_KEY_PATTERN,
-  type RequestRecord,
-} from "../../state/request-receipts.ts";
+import { parseRequestReceipt, type RequestRecord } from "../../state/request-receipts.ts";
+import { skipReason } from "../../state/skip.ts";
+import { lockHeld } from "../../status/locks.ts";
 import type { BusContext } from "../context.ts";
-import { mainHead, skipReason } from "../trunk.ts";
-
-class RequestError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "RequestError";
-  }
-}
+import { mainHead } from "../trunk.ts";
 
 export interface RequestStore {
+  readonly appId: string;
   readonly exec: Exec;
   readonly paths: BusPaths;
   /** The canonical app checkout whose main HEAD is captured. */
@@ -37,6 +29,7 @@ export interface RequestStore {
 
 export function requestStore(context: BusContext): RequestStore {
   return {
+    appId: context.app.id,
     exec: context.exec,
     main: context.config.git.main,
     paths: context.paths,
@@ -44,14 +37,9 @@ export function requestStore(context: BusContext): RequestStore {
   };
 }
 
-/** The receipt path for a key: `<sha256 of key>.json`. */
-function recordPath(store: RequestStore, key: string): string {
-  if (!REQUEST_KEY_PATTERN.test(key)) {
-    throw new RequestError(
-      "request key must be 1 to 256 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'",
-    );
-  }
-  return join(store.paths.requestsDir, `${receiptStem(key)}.json`);
+/** The receipt path for a commit. */
+function recordPath(store: RequestStore, sha: string): string {
+  return join(store.paths.requestsDir, `${sha}.json`);
 }
 
 function writeRecord(path: string, record: RequestRecord): string {
@@ -82,37 +70,46 @@ async function withRequests<T>(store: RequestStore, fn: () => Promise<T> | T): P
   }
 }
 
-/** A receipt as `delivery ship --format json` prints it, with camelCase keys. */
-function printed(record: RequestRecord): string {
-  const { delivery_exit: deliveryExit, ...rest } = record;
-  return `${sortedJson(deliveryExit === undefined ? rest : { ...rest, deliveryExit })}\n`;
+/**
+ * Whether a receipt still leads to a delivery. One left started by a runner that is gone does not:
+ * the next runner start marks it interrupted.
+ */
+function inProgress(store: RequestStore, { state }: RequestRecord): boolean {
+  return state === "pending" || (state === "started" && lockHeld(store.paths.runnerLock));
 }
 
 /**
- * Capture the delivered branch's local HEAD and return its printed receipt. Repeating a key
- * returns its existing receipt. A HEAD with nothing new (already pushed) or whose gate already
- * failed is refused.
+ * Request the delivery of the delivered branch's local HEAD and return its receipt. A request in
+ * progress for that commit is joined; one that ended without shipping it becomes pending again. A
+ * HEAD that is already pushed is refused with `head-pushed`, and one whose gate already failed with
+ * `gate-failed`.
  */
-export function captureRequest(store: RequestStore, key: string): Promise<string> {
+export function captureRequest(store: RequestStore): Promise<string> {
   ensureDir(store.paths.dir);
   return withRequests(store, async () => {
-    const path = recordPath(store, key);
+    const head = await mainHead(store.exec, store.repo, store.main);
+    const skip = skipReason(store.paths, head);
+    const subject = { app: store.appId, sha: head };
+    if (skip === "pushed") {
+      const reason = `main ${head} is already pushed; nothing new to deliver`;
+      throw new Refusal("head-pushed", reason, subject);
+    }
+    if (skip === "gate-failed") {
+      const reason = `the gate already failed for main ${head}; merge a fix first`;
+      throw new Refusal("gate-failed", reason, subject);
+    }
+    const path = recordPath(store, head);
     try {
-      return printed(readReceipt(path));
+      const record = readReceipt(path);
+      if (inProgress(store, record)) {
+        return `${sortedJson(record)}\n`;
+      }
     } catch (error) {
       if (errnoCode(error) !== "ENOENT") {
         throw error;
       }
     }
-    const head = await mainHead(store.exec, store.repo, store.main);
-    const skip = skipReason(store.paths, head);
-    if (skip === "pushed") {
-      throw new RequestError(`main ${head} is already pushed; nothing new to deliver`);
-    }
-    if (skip === "gate-failed") {
-      throw new RequestError(`the gate already failed for main ${head}; merge a fix first`);
-    }
-    return writeRecord(path, { head, key, state: "pending" });
+    return writeRecord(path, { head, state: "pending" });
   });
 }
 
@@ -130,20 +127,20 @@ export function hasPendingRequest(paths: BusPaths): boolean {
   }
 }
 
-/** Receipts with their paths, ordered by key. */
-function receiptsByKey(paths: BusPaths): { path: string; record: RequestRecord }[] {
-  return recordFiles(paths)
-    .map((path) => ({ path, record: readReceipt(path) }))
-    .sort((a, b) => compareText(a.record.key, b.record.key));
+function receipts(paths: BusPaths): { path: string; record: RequestRecord }[] {
+  return recordFiles(paths).map((path) => ({ path, record: readReceipt(path) }));
 }
 
-/** Mark the first pending request by key started and return its key. */
+/**
+ * Mark a pending request started and return its SHA. Their order does not matter: only a request
+ * for the current HEAD is delivered.
+ */
 export function claimRequest(store: RequestStore): Promise<string | undefined> {
   return withRequests(store, () => {
-    for (const { path, record } of receiptsByKey(store.paths)) {
+    for (const { path, record } of receipts(store.paths)) {
       if (record.state === "pending") {
         writeRecord(path, { ...record, state: "started" });
-        return record.key;
+        return record.head;
       }
     }
     return undefined;
@@ -153,7 +150,7 @@ export function claimRequest(store: RequestStore): Promise<string | undefined> {
 /** A request left started by a stopped runner becomes interrupted and is never resumed. */
 export function recoverRequests(store: RequestStore): Promise<void> {
   return withRequests(store, () => {
-    for (const { path, record } of receiptsByKey(store.paths)) {
+    for (const { path, record } of receipts(store.paths)) {
       if (record.state === "started") {
         writeRecord(path, { ...record, state: "interrupted" });
       }
@@ -161,27 +158,22 @@ export function recoverRequests(store: RequestStore): Promise<void> {
   });
 }
 
-/** Called under departure.lock with the exact main SHA selected for this delivery. */
-export function validateRequest(store: RequestStore, key: string, head: string): Promise<boolean> {
+/** Reject the request for `sha`, which is no longer the delivered branch's HEAD. */
+export function rejectRequest(store: RequestStore, sha: string): Promise<void> {
   return withRequests(store, () => {
-    const path = recordPath(store, key);
+    const path = recordPath(store, sha);
     const record = readReceipt(path);
-    if (head === record.head) {
-      return true;
-    }
     writeRecord(path, { ...record, reason: "main moved since the request", state: "rejected" });
-    return false;
   });
 }
 
-export function finishRequest(store: RequestStore, key: string, exit: number): Promise<void> {
+export function finishRequest(store: RequestStore, sha: string, exit: number): Promise<void> {
   return withRequests(store, () => {
-    const path = recordPath(store, key);
+    const path = recordPath(store, sha);
     const record = readReceipt(path);
     if (record.state === "started") {
       writeRecord(path, {
         ...record,
-        completion: "delivery flow only; consult exact-commit CI and deployment state",
         delivery_exit: exit,
         state: "finished",
       });

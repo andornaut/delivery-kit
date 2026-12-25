@@ -748,7 +748,10 @@ export function workerConfig(value, workerName, bundle) {
 
 /** Validates a Build Output version directory before it is packed or deployed. */
 export function buildOutput(directory, workerName) {
-  invariant(workerNamePattern.test(workerName ?? ""), "Invalid worker_name input");
+  invariant(
+    workerNamePattern.test(workerName ?? ""),
+    "Invalid Worker name: pass worker_name when the repository name is not a valid one",
+  );
   entries(directory, ["config.json", "workers"], ["config.json", "workers"]);
   rootConfig(readJson(join(directory, "config.json")));
   entries(join(directory, "workers"), ["default"], ["default"]);

@@ -280,7 +280,7 @@ function readOrInitialize(store: ControlStore, initiallyEnabled: boolean): Deliv
 }
 
 /**
- * Caller must hold the resident singleton locks and use a fresh token for each incarnation. A
+ * Caller must hold the resident singleton lock and use a fresh token for each incarnation. A
  * missing record uses the configured initial state; an invalid or unreadable one fails closed.
  */
 export function claimDeliveryRunner(

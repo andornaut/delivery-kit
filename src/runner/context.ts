@@ -27,7 +27,7 @@ export interface Events {
    * unless `audience` is given; false when it was not recorded.
    */
   emit(type: EventType, key: string, detail: string, sha?: string, audience?: Audience): boolean;
-  /** Record `runner.started` for this start, keyed by the runner token. */
+  /** Record `runner_started` for this start, keyed by the runner token. */
   started(key: string, started: RunnerStarted): void;
 }
 
@@ -58,7 +58,7 @@ export interface BusContext {
 
 /**
  * Events logged and, by audience, sent as Coordination Kit messages. A failure is logged and never
- * stops a departure.
+ * stops a delivery.
  */
 function busEvents(messages: DeliveryMessages): Events {
   return {
@@ -69,7 +69,7 @@ function busEvents(messages: DeliveryMessages): Events {
       messages.open();
     },
     started(key, started) {
-      messages.emit("runner.started", key, startedDetail(started));
+      messages.emit("runner_started", key, startedDetail(started));
     },
   };
 }

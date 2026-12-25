@@ -1,23 +1,23 @@
 # Resident runner
 
-Run one root runner per Coordination Kit root with `delivery-kit runner run` in the foreground
-or `delivery-kit runner start` for detached supervision. The root runner hosts one app runner per delivery
-app ([Commands](commands.md)) in its process. Each app runner loads its app's `delivery-kit.json`
-and uses its optional delivery schedule (`cron`, in the system time zone), with its own bus, locks,
-receipts, control, outbox and messages. Use `delivery ship APP --key KEY` for an authorized one-off
-against the exact local HEAD of the delivered branch. Omit `cron` for one-off-only delivery.
-Initially paused apps still host the runner and observer; runtime control governs departure admission.
+Run one root runner per Coordination Kit root with `delivery-kit runner run` in the foreground or
+`delivery-kit runner start` for detached supervision. The root runner hosts one app runner per
+delivery app ([Commands](commands.md)) in its process. Each app runner loads its app's
+`delivery-kit.json` and uses its optional delivery schedule (`cron`, in the system time zone), with
+its own bus, locks, receipts, control, outbox and messages. Use `delivery ship APP` for an
+authorized one-off against the exact local HEAD of the delivered branch. Omit `cron` for
+one-off-only delivery. Initially paused apps still host the runner and observer; runtime control
+governs delivery admission.
 
 - **App set:** the root runner reads `crew list` once, at startup. Apps added to or removed from
   it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
   there is no live reload.
-- **Isolation:** an app whose configuration fails to load or whose app locks are held is logged
-  in the root `runner.log` as `bus: APP: not started: ...` or
-  `bus: APP: runner stopped: ...`, while the other apps keep running. `status` lists a
-  configuration problem in that app's `problems`.
-  Once no app runner is left, the root runner stops too ([Commands](commands.md)).
-- **Departure errors:** an unexpected error in one scheduled or requested delivery ends that
-  delivery only. The app runner logs it with its stack, reports `blocked-departure` with the
+- **Isolation:** an app whose configuration fails to load or whose app lock is held is logged in the
+  root `runner.log` as `bus: APP: not started: ...` or `bus: APP: runner stopped: ...`, while the
+  other apps keep running. `status` lists a configuration problem in that app's `problems`. Once no
+  app runner is left, the root runner stops too ([Commands](commands.md)).
+- **Delivery errors:** an unexpected error in one scheduled or requested delivery ends that
+  delivery only. The app runner logs it with its stack, reports `delivery_error` with the
   error and keeps its schedule. After an error outside a request's delivery, such as a request
   receipt that cannot be read or written, pending requests wait for the next scheduled minute, or
   retry after 60 seconds in one-off-only mode. A runner that stops for any other reason is not
@@ -31,7 +31,7 @@ Initially paused apps still host the runner and observer; runtime control govern
 The runner logs every delivery event and sends two kinds as Coordination Kit messages. A result
 that needs no action goes to the app with `--fyi`, which wakes nobody: the app reads it at its next
 inbox check. A failure that needs action goes to the app and every `--notify` address, and wakes
-them. A [repeated `blocked-*` failure](#repeated-failures) goes at most to the app, with `--fyi`.
+them. A [repeated failure](#repeated-failures) of a delivery goes at most to the app, with `--fyi`.
 The [event table](#events) names the recipients of each type. It sends through the
 installed CLI at the Coordination Kit root. It runs the running Node binary with the CLI file and
 an argument array, without a shell:
@@ -57,10 +57,10 @@ attributes each message to the `delivery-kit` sender alone.
 - **Recipients:** the app for a result, and the app and each `--notify` address for a failure
   that needs action, once each, so a `--notify` address equal to the app ID adds no second send.
 - **Keys:** one message per (event, recipient). The key is the event ID, a colon and the address
-  with any `/` replaced by `.`, for example `ID:games-workspace`. Coordination
-  Kit derives the message ID from the sender and key, so each recipient needs its own key. Keys
-  stay within `[A-Za-z0-9._:-]` and 194 characters. A repeated key returns a duplicate result,
-  which the runner treats as stored.
+  with any `/` replaced by `.`, for example `ID:example.lead`. Coordination Kit derives the message
+  ID from the sender and key, so each recipient needs its own key. Keys stay within
+  `[A-Za-z0-9._:-]` and 194 characters. A repeated key returns a duplicate result, which the runner
+  treats as stored.
 - **Outbox:** the runner writes each message body durably to `bus/outbox/<key>.txt`, or
   `<key>.fyi` for one sent with `--fyi`, before sending, and removes it once the send exits 0. A
   background loop sends pending messages oldest first and retries a failed key after 5 seconds,
@@ -100,24 +100,24 @@ No action needed.
 
 ### Repeated failures
 
-The first `blocked-*` failure of a cause wakes its recipients. Each repeat is logged and goes to the
-app alone with `--fyi`, until the cause ends. The runner keeps this in memory, so a restart wakes them
-again, as does a failure whose first message could not be queued. A repeat for a request that cannot be
-read is only logged, since without a schedule it recurs every 60 seconds.
+The first failure of a cause below wakes its recipients. Each repeat is logged and goes to the app
+alone with `--fyi`, until the cause ends. The runner keeps this in memory, so a restart wakes them
+again, as does a failure whose first message could not be queued. A repeat for a request that cannot
+be read is only logged, since without a schedule it recurs every 60 seconds.
 
 | Cause                                             | Ends when                                        |
 | ------------------------------------------------- | ------------------------------------------------ |
-| `blocked-main`: the local branch is unreadable    | the branch is read                               |
-| `blocked-fetch`: the remote branch is unreadable  | the branch is read, also for a deployment        |
-| `blocked-push`: the remote branch is not in HEAD  | HEAD contains the remote branch                  |
-| `blocked-push`: the push fails or times out       | a push succeeds                                  |
-| `blocked-gate`: the gate does not run, per commit | another commit fails, or a gate passes           |
-| `blocked-full-gate`: the gate fails, per commit   | another commit fails                             |
-| `blocked-gate`: no deployment intent, per commit  | another commit fails, or an intent is recorded   |
-| `blocked-departure`: an error in a delivery       | a push succeeds                                  |
-| `blocked-departure`: a request cannot be read     | the runner handles its requests without an error |
+| `main_blocked`: the local branch is unreadable    | the branch is read                               |
+| `fetch_blocked`: the remote branch is unreadable  | the branch is read, also for a deployment        |
+| `push_blocked`: the remote branch is not in HEAD  | HEAD contains the remote branch                  |
+| `push_blocked`: the push fails or times out       | a push succeeds                                  |
+| `gate_blocked`: the gate does not run, per commit | another commit fails, or a gate passes           |
+| `gate_failed`: the gate fails, per commit         | another commit fails                             |
+| `gate_blocked`: no deployment intent, per commit  | another commit fails, or an intent is recorded   |
+| `delivery_error`: an error in a delivery          | a push succeeds                                  |
+| `delivery_error`: a request cannot be read        | the runner handles its requests without an error |
 
-`blocked-load` never wakes anyone.
+`load_blocked` never wakes anyone.
 
 ### Events
 
@@ -127,12 +127,12 @@ message texts live in `src/state/events.ts`.
 - **Fields:** `schema`, `id`, `appId`, `kind`, `type`, `key`, `at`, `sha`, `status`,
   `detail` and `work`. The event ID is the SHA-256 hex digest of `${appId}\n${type}\n${key}`.
   `sha` is the key when the key is a commit SHA. The runner sets it explicitly for
-  `attempt-captured` and for `deploy_failure` keys that add a run suffix. `at` is
+  `attempt_captured` and for `deploy_failure` keys that add a run suffix. `at` is
   UTC to the second. `detail` carries the operator-facing text; one that does not fit is cut at
   a character boundary and ends in `[truncated]`.
 - **Deduplication:** the runner records each (type, key) at most once while it runs. Across
   restarts, Coordination Kit stores each key once.
-- **`runner.started`:** recorded at each start with the runner token when available. Its
+- **`runner_started`:** recorded at each start with the runner token when available. Its
   `detail` is a JSON string with `token`, `deliveryKitVersion` and `cliSha256` for the running
   Delivery Kit.
 - **`work`:** on a deploy event with status `ok` or `skipped`, the work IDs whose
@@ -141,68 +141,67 @@ message texts live in `src/state/events.ts`.
   complete at its `deploy_success` or `deploy_skipped`, which follow passing CI; the runner keeps
   the last one in `bus/last-complete.sha`. Elsewhere `work` is null. A superseded commit's items
   appear on the later commit's event.
-- **Capture evidence:** `attempt` identifies the candidate before load and source checks.
-  `attempt-captured` retains its attempt key and records the full SHA after source admission
-  verifies the gate worktree, before executing a gate. A docs-only delivery records the SHA
-  selected for the pinned push after preflight, identified as docs-only in the event detail.
-  Idle scheduled minutes, stale requests and failures before capture have no capture event.
-  Gate, push, CI and deploy outcomes retain their own evidence.
+- **Capture evidence:** `attempt_captured` records the full SHA after source admission verifies the
+  gate worktree, before executing a gate. A docs-only delivery records the SHA selected for the
+  pinned push after preflight, identified as docs-only in the event detail. Idle scheduled minutes,
+  stale requests and failures before capture have no capture event. Gate, push, CI and deploy
+  outcomes retain their own evidence.
 - **Final result:** each pushed commit ends in one of `deploy_success`, `deploy_skipped`,
   `deploy_superseded` or `ci_superseded`, or in a failure. The first three are reported only after
   CI passes, so they alone mean that the gate, push and CI are done. The runner reports a result
   before it records it, so a crash between the two repeats the event under the same key, which
   Coordination Kit stores once.
 
-`app` in the last column is a message without a wake. A
-[repeated `blocked-*` failure](#repeated-failures) is sent that way or only logged.
+`app` in the last column is a message without a wake. A [repeated failure](#repeated-failures) of a
+delivery is sent that way or only logged.
 
-| `type`                                               | `kind`    | `status`  | Sent to            |
-| ---------------------------------------------------- | --------- | --------- | ------------------ |
-| `attempt`, `attempt-captured`                        | `attempt` | null      | log only           |
-| `blocked-main`, `blocked-fetch`, `blocked-departure` | `attempt` | `blocked` | app and `--notify` |
-| `blocked-load`                                       | `attempt` | `blocked` | app                |
-| `gate_passed`                                        | `gate`    | `ok`      | log only           |
-| `gate_skipped`                                       | `gate`    | `skipped` | log only           |
-| `blocked-gate`                                       | `gate`    | `blocked` | app and `--notify` |
-| `blocked-full-gate`                                  | `gate`    | `failed`  | app and `--notify` |
-| `push`                                               | `push`    | `ok`      | log only           |
-| `blocked-push`                                       | `push`    | `blocked` | app and `--notify` |
-| `ci_pending`                                         | `ci`      | null      | log only           |
-| `ci_success`                                         | `ci`      | `ok`      | log only           |
-| `ci_superseded`                                      | `ci`      | `skipped` | app                |
-| `ci_failure`                                         | `ci`      | `failed`  | app and `--notify` |
-| `ci_auth_failed`                                     | `ci`      | `blocked` | app and `--notify` |
-| `ci_timeout`                                         | `ci`      | `timeout` | app and `--notify` |
-| `deploy_success`                                     | `deploy`  | `ok`      | app                |
-| `deploy_failure`                                     | `deploy`  | `failed`  | app and `--notify` |
-| `deploy_skipped`                                     | `deploy`  | `skipped` | app                |
-| `deploy_superseded`                                  | `deploy`  | `skipped` | app                |
-| `runner.started`                                     | `runner`  | null      | log only           |
+| `type`                                            | `kind`    | `status`  | Sent to            |
+| ------------------------------------------------- | --------- | --------- | ------------------ |
+| `attempt_captured`                                | `attempt` | null      | log only           |
+| `main_blocked`, `fetch_blocked`, `delivery_error` | `attempt` | `blocked` | app and `--notify` |
+| `load_blocked`                                    | `attempt` | `blocked` | app                |
+| `request_rejected`                                | `attempt` | `skipped` | app                |
+| `gate_passed`                                     | `gate`    | `ok`      | log only           |
+| `gate_skipped`                                    | `gate`    | `skipped` | log only           |
+| `gate_blocked`                                    | `gate`    | `blocked` | app and `--notify` |
+| `gate_failed`                                     | `gate`    | `failed`  | app and `--notify` |
+| `push`                                            | `push`    | `ok`      | log only           |
+| `push_blocked`                                    | `push`    | `blocked` | app and `--notify` |
+| `ci_success`                                      | `ci`      | `ok`      | log only           |
+| `ci_superseded`                                   | `ci`      | `skipped` | app                |
+| `ci_failure`                                      | `ci`      | `failed`  | app and `--notify` |
+| `ci_unauthenticated`                              | `ci`      | `blocked` | app and `--notify` |
+| `ci_timeout`                                      | `ci`      | `timeout` | app and `--notify` |
+| `deploy_success`                                  | `deploy`  | `ok`      | app                |
+| `deploy_failure`                                  | `deploy`  | `failed`  | app and `--notify` |
+| `deploy_skipped`                                  | `deploy`  | `skipped` | app                |
+| `deploy_superseded`                               | `deploy`  | `skipped` | app                |
+| `runner_started`                                  | `runner`  | null      | log only           |
 
-`blocked-full-gate` is a failed gate: the SHA is not gated again while its
-[record](state.md#retention) exists. `blocked-gate` is a gate that could not run, or a passing
-gate whose deployment intent could not be recorded; a forbidden tracked path refusal also records
-the SHA as failed. `blocked-departure` is an unexpected error that ended one delivery; the next
-delivery tries again. `deploy_skipped` reports a push that passed CI and is never deployed, with
-the reason in its detail: every changed path matches `deploy.skipPattern`, every changed path is
-under `docs/`, or the app has no `deploy`. `deploy_superseded` reports a commit that passed CI and
-whose deployment a later push replaced. `ci_superseded` reports a commit whose push runs a later
-push cancelled; the later commit's delivery decides. A `ci_success` after a `ci_failure` for the
-same SHA reports a [CI recheck](#deliveries) that found every rerun passing. A null status is
-progress or a notice, not an outcome. A scheduled minute sends no event of its own; read the
-delivery state with `status`.
+`gate_failed` is a failed gate: the SHA is not gated again while its [record](state.md#retention)
+exists. `gate_blocked` is a gate that could not run, or a passing gate whose deployment intent could
+not be recorded; a forbidden tracked path refusal also records the SHA as failed.
+`delivery_error` is an unexpected error that ended one delivery; the next delivery tries again.
+`request_rejected` is a `delivery ship` request whose commit is no longer the local HEAD.
+`deploy_skipped` reports a push that passed CI and is never deployed, with the reason in its detail:
+every changed path matches `deploy.skipPattern`, every changed path is under `docs/`, or the app has
+no `deploy`. `deploy_superseded` reports a commit that passed CI and whose deployment a later push
+replaced. `ci_superseded` reports a commit whose push runs a later push cancelled; the later
+commit's delivery decides. A `ci_success` after a `ci_failure` for the same SHA reports a [CI
+recheck](#deliveries) that found every rerun passing. A null status is progress or a notice, not an
+outcome. A scheduled minute sends no event of its own; read the delivery state with `status`.
 
 ## Supervision
 
 [`runner start` and `runner stop`](commands.md#command-semantics) supervise the root runner in
-`<root>/.delivery-kit/`. The root runner inherits the environment of the `runner start` caller, so Git
-push and `gh` authentication must work there. The root locks admit only one root runner when
-starts race. See [Replace the runner](../guides/operations.md#replace-the-runner).
+`<root>/.delivery-kit/`. The root runner inherits the environment of the `runner start` caller, so
+Git push and `gh` authentication must work there. The root `runner.lock` admits only one root runner
+when starts race. See [Replace the runner](../guides/operations.md#replace-the-runner).
 
 ## Runner record
 
-At startup, while holding its locks, the root runner, and each app runner in its bus, writes one
-record, `runner.json`, then writes its `token` into `runner.lock`:
+At startup, while holding its `runner.lock`, the root runner, and each app runner in its bus, writes
+one record, `runner.json`, then writes its `token` into `runner.lock`:
 
 | Field                                 | Content                                                                               |
 | ------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -251,7 +250,7 @@ while CI or deployment for a newer push is pending or failed.
 - `installed` reads the package that runs the status command: its version, `SOURCE_COMMIT` and
   CLI digest. Missing, unreadable or invalid evidence is null.
 - `resident` uses the startup capture in the root `runner.json`, including its `cli_sha256`.
-  It is `attested` only with the current identity token, both root locks held and a valid
+  It is `attested` only with the root lock held under the current identity token and a valid
   startup digest. Otherwise its fields are null and `residentStatus` is `unknown`.
 - Compare `resident.cliSha256` with `installed.cliSha256` to see whether the runner still runs
   the installed CLI. Version and source are metadata claims; hashing today's installed file
@@ -266,24 +265,24 @@ runner replacement or scheduling action.
 Delivery is trunk-based. The app maintainer merges each reviewed feature branch into the app's
 local delivered branch ([Git settings](configuration.md#git-settings)), as a real merge or a
 fast-forward, and never pushes. There is no queue, batch merge, cherry-pick, rewrite or revert. Each
-scheduled or requested delivery, under `departure.lock`:
+scheduled or requested delivery, under `delivery.lock`:
 
 1. Restarts timed-out or unauthenticated CI watches for the pending deployment and the last
    push, then retries any pending deployment whose CI has passed. A requested delivery first
    reads the local delivered branch, verifies its captured SHA and keeps that SHA.
-2. For a scheduled delivery, reads the local delivered branch in the canonical
-   checkout. An unreadable local branch reports `blocked-main`. Skips when HEAD is the last pushed
-   SHA or has a `gate-failed/<sha>` record, without reading the remote, unless a push intent is left.
+2. For a scheduled delivery, reads the local delivered branch in the canonical checkout. An
+   unreadable local branch reports `main_blocked`. Skips when HEAD is the last pushed SHA or has a
+   `gate-failed/<sha>` record, without reading the remote, unless a push intent is left.
 3. Reads the remote branch with `git ls-remote`, with a 25-second deadline that covers Git and its
-   transport. A failed or timed-out read reports `blocked-fetch`. Settles a push intent, then skips
+   transport. A failed or timed-out read reports `fetch_blocked`. Settles a push intent, then skips
    when HEAD is the remote branch's head or meets a condition of step 2.
 4. Waits while the one-minute load is at or above `loadLimit`, re-checking it every 60 seconds
-   with `departure.lock` and the runner locks held, so nothing else is delivered meanwhile. It
+   with `delivery.lock` and `runner.lock` held, so nothing else is delivered meanwhile. It
    continues once the load is below the limit. A load still at or above the limit 15 minutes after
    the scheduled minute (for a request, 15 minutes after it starts) skips that delivery with
-   `blocked-load`; the next delivery reads the branch again. A runner shutdown ends the wait
+   `load_blocked`; the next delivery reads the branch again. A runner shutdown ends the wait
    without a report.
-5. Stops with `blocked-push` when the remote branch's head is known locally and is not an
+5. Stops with `push_blocked` when the remote branch's head is known locally and is not an
    ancestor of HEAD. Nothing is gated or pushed; the app maintainer merges the remote branch into
    the local one.
 6. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
@@ -291,7 +290,7 @@ scheduled or requested delivery, under `departure.lock`:
 7. Pushes the checked SHA to the remote branch by fast-forward, after durably recording it in
    `push-intent.json`. A deployable Cloudflare delivery also pushes its exact admission ref in the
    same atomic operation. A rejected push advances neither ref. The push runs in its own process
-   group and is stopped after 10 minutes with `blocked-push`, or by a runner shutdown without a
+   group and is stopped after 10 minutes with `push_blocked`, or by a runner shutdown without a
    report.
 8. Stages observation, then watches CI and any protected GitHub deployment for that exact SHA.
    An eligible docs-only push writes no admission ref.
@@ -308,16 +307,15 @@ metadata when adding or removing a gate worktree and can update the remote-track
   intent. A hosted Cloudflare deployment is recovered by its prepared deployment record, which
   verifies the admission ref.
 - **Fix forward:** a red gate (a gate command that exits nonzero, ends by a signal or times out)
-  reports `blocked-full-gate` naming the step and command, leaves the SHA unpushed and records
+  reports `gate_failed` naming the step and command, leaves the SHA unpushed and records
   `gate-failed/<sha>`, so that SHA is not gated again while the record exists. Red CI also
   requires a new commit. A failed deployment with passing CI retains its exact attempt identity
   for retry or supersession. A hosted refusal to deploy a commit whose CI failed sends no
   `deploy_failure`, since `ci_failure` reports it: while the CI watch runs, a failed protected job
   is not reported.
 - **Forbidden tracked path:** when source admission refuses a tracked path by name (see
-  [Gate](#gate)), no gate command runs.
-  The delivery reports `blocked-gate` naming the path and records `gate-failed/<sha>`, so that SHA
-  is not gated again; the next delivery gates a new HEAD.
+  [Gate](#gate)), no gate command runs. The delivery reports `gate_blocked` naming the path and
+  records `gate-failed/<sha>`, so that SHA is not gated again; the next delivery gates a new HEAD.
 - **Docs-only range:** when every path changed from the remote branch's head to HEAD starts with
   `docs/` (both sides of a rename count) and no deployment is pending, the delivery runs no gate.
   It pushes the exact SHA as in step 7, records `last-deploy-skipped.sha` and
@@ -326,7 +324,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   skipped. An unknown range (no remote branch, or a remote commit missing locally), an empty diff
   or a pending deployment of an earlier push is delivered with the full gate, so the gated push
   supersedes the pending deployment. The prefix is fixed, not configured.
-- **Gate infrastructure:** the delivery reports `blocked-gate` with the cause, writes no
+- **Gate infrastructure:** the delivery reports `gate_blocked` with the cause, writes no
   `gate-failed` record and retries the same SHA at the next delivery when:
   - source admission fails for a reason other than a forbidden tracked path
     ([Gate](#gate));
@@ -334,21 +332,19 @@ metadata when adding or removing a gate worktree and can update the remote-track
   - the worktree fingerprint changes during a passing gate;
   - the deployment intent cannot be recorded after a passing gate.
 - **CI:** polls the GitHub Actions workflow runs of the exact pushed commit through the existing
-  `gh` login. It
-  waits for every `push` run of that commit on the delivered branch in the app's repository,
-  except the hosted delivery workflow `.github/workflows/delivery-artifact.yml`, taking the
-  newest run of each workflow and that run's latest attempt. The watch fails once a run, or any
-  job of its attempt, completes with a conclusion other than `success` or `skipped`, and passes
-  once every run has completed and passed. A queued or running run keeps it waiting. A commit
-  with no push run passes at the first poll at least 120 seconds after the watch started, so a
-  run that GitHub creates late is still awaited. Run and job listings are read page by page; a
-  listing of more than 1000 entries, or one whose pages disagree with its total, fails that
-  query. `ci/<sha>.json` records each run with the jobs of its attempt. A failure names the
-  failed runs and jobs, and a timeout names the incomplete runs, or that none were found, plus
-  the last query error when the final query failed. The watch polls at least once, even past its
-  deadline. A watch that
+  `gh` login. It waits for every `push` run of that commit on the delivered branch in the app's
+  repository, except the hosted delivery workflow `.github/workflows/delivery-artifact.yml`, taking
+  the newest run of each workflow and that run's latest attempt. The watch fails once a run, or any
+  job of its attempt, completes with a conclusion other than `success` or `skipped`, and passes once
+  every run has completed and passed. A queued or running run keeps it waiting. A commit with no
+  push run passes at the first poll at least 120 seconds after the watch started, so a run that
+  GitHub creates late is still awaited. Run and job listings are read page by page; a listing of
+  more than 1000 entries, or one whose pages disagree with its total, fails that query.
+  `ci/<sha>.json` records each run with the jobs of its attempt. A failure names the failed runs and
+  jobs, and a timeout names the incomplete runs, or that none were found, plus the last query error
+  when the final query failed. The watch polls at least once, even past its deadline. A watch that
   reaches `timeoutSeconds` reports the status as unknown (`ci_timeout`), and a refused GitHub
-  authentication stops the watch with `ci_auth_failed`. The next delivery restarts either watch,
+  authentication stops the watch with `ci_unauthenticated`. The next delivery restarts either watch,
   so a pending deployment still runs once CI passes.
 - **Superseded CI:** a run that did not pass only through cancellation (every job that did not
   pass was cancelled, and the run concluded `cancelled` or failed through those jobs) is
@@ -386,14 +382,16 @@ metadata when adding or removing a gate worktree and can update the remote-track
   the build succeeded and the protected job was skipped) moves the receipt to
   `deploy/<sha>.superseded` and reports `deploy_superseded`. Missing or ambiguous observations
   stay pending. The runner never uploads locally.
-- **`delivery ship`:** a user-authorized one-off delivery of the delivered branch's current local HEAD
-  with the same rules and receipts, including the 15-minute load wait, which starts when the
-  request starts. A HEAD that is the last pushed SHA or failed its gate is refused. At delivery,
-  the runner compares the captured SHA with the local ref and uses that exact SHA for gate and
-  push. A changed ref rejects the request. An unavailable ref reports `blocked-main`. Pending
-  requests start in key order. Their events use the key `request-KEY`.
-  The `delivery ship` command, runner and status validate the receipt against its file name and
-  captured SHA. An invalid receipt is preserved and blocks an idle status. See
+- **`delivery ship`:** a user-authorized one-off delivery of the delivered branch's current local
+  HEAD with the same rules and receipts, including the 15-minute load wait, which starts when the
+  request starts. A HEAD that is the last pushed SHA is refused with `head-pushed`, and one that
+  failed its gate with `gate-failed`. At delivery, the runner compares the captured SHA with the
+  local ref and uses that exact SHA for gate and push. A changed ref rejects the request with `request_rejected`. An
+  unavailable ref reports `main_blocked`. Only a request for the current HEAD is delivered, so
+  pending requests start in no set order. Each attempt's capture, failure and rejection events use the key
+  `request-SHA-TIME`, with its start in epoch seconds, so a retry reports its own outcome. The
+  `delivery ship` command, runner and status validate the captured SHA of a receipt against its file
+  name. An invalid receipt is preserved and blocks an idle status. See
   [state](state.md#delivery-request-receipts) for the receipt format.
 
 ## Gate
@@ -437,8 +435,8 @@ GitHub Actions builds the deployment artifact.
 ## Test overrides
 
 Three environment variables are test-only overrides for the contract harness, never configuration.
-`runner run` honours them, and `check`, `status` and `delivery ship` also honour `DELIVERY_KIT_TEST_CPUS`. An invalid
-value stops the command.
+`runner run` honours them, and `check`, `status` and `delivery ship` also honour
+`DELIVERY_KIT_TEST_CPUS`. An invalid value stops the command.
 
 - `DELIVERY_KIT_TEST_CLOCK` names a JSON file `{epoch, realStartMs, speed, maxRealSleep?}`.
   Virtual time is `epoch` plus the sum of a `clock-offsets` file beside it (one number per line)

@@ -19,7 +19,5 @@ jobs:
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     with:
-      admission_actor_id: ${{ fromJSON(vars.DELIVERY_ADMISSION_ACTOR_ID) }}
       build_command: npm ci --ignore-scripts --no-audit --no-fund && npm run build
-      # Replace with the Worker name that the game's Cloudflare config declares.
-      worker_name: example-game
+      # Add worker_name only when the Worker is not named after the repository.

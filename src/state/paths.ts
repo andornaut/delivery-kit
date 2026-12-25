@@ -4,20 +4,19 @@ import { join } from "node:path";
 
 export interface BusPaths {
   readonly dir: string;
-  readonly loopLock: string;
   readonly runnerLock: string;
-  /** Serializes scheduled and requested departures: gate, push and deploy staging. */
-  readonly departureLock: string;
+  /** Serializes scheduled and requested deliveries: gate, push and deploy staging. */
+  readonly deliveryLock: string;
   /** One file per main SHA whose gate failed; that SHA is not gated again while its file exists. */
   readonly gateFailedDir: string;
-  readonly activeDeparture: string;
+  readonly activeDelivery: string;
   /** Desired delivery state and token-bound runner activities. */
   readonly deliveryControl: string;
   /** Serializes delivery-control.json updates. */
   readonly controlLock: string;
   readonly lastPush: string;
   readonly lastPushSha: string;
-  /** The push a departure is about to make, until its outcome is recorded. */
+  /** The push a delivery is about to make, until its outcome is recorded. */
   readonly pushIntent: string;
   readonly lastDeploy: string;
   readonly lastDeploySha: string;
@@ -44,11 +43,11 @@ export interface BusPaths {
 export function busPaths(dir: string): BusPaths {
   const at = (name: string): string => join(dir, name);
   return {
-    activeDeparture: at("active-departure"),
+    activeDelivery: at("active-delivery"),
     ciDir: at("ci"),
     controlLock: at("control.lock"),
     deliveryControl: at("delivery-control.json"),
-    departureLock: at("departure.lock"),
+    deliveryLock: at("delivery.lock"),
     deployDir: at("deploy"),
     deployPending: at("deploy-pending"),
     dir,
@@ -60,7 +59,6 @@ export function busPaths(dir: string): BusPaths {
     lastDeploySkippedSha: at("last-deploy-skipped.sha"),
     lastPush: at("last-push"),
     lastPushSha: at("last-push.sha"),
-    loopLock: at("loop.lock"),
     outboxDir: at("outbox"),
     outboxParkedDir: join(dir, "outbox", "parked"),
     pushIntent: at("push-intent.json"),

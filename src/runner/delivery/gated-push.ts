@@ -29,7 +29,7 @@ export async function gateAndPush(
   const { app, config, paths } = context;
   const needed = deployNeeded(config.deploy?.skipPattern, changed);
   const work = gateWorktreeDir(paths, head);
-  // Departures are serialized, so an earlier one, such as one a crash ended, left any found here.
+  // Deliveries are serialized, so an earlier one, such as one a crash ended, left any found here.
   const left = readdirSync(paths.dir).filter((name) => GATE_WORKTREE_NAME.test(name));
   for (const stale of new Set([work, ...left.map((name) => join(paths.dir, name))])) {
     // Git locks the repository's worktree metadata.
@@ -70,7 +70,7 @@ async function gateFailed(
     return blocked(
       context,
       attempt,
-      "gate",
+      "gate_blocked",
       `${outcome.reason}; main ${head} was not gated and stays unpushed; no gate-failed record ` +
         "is written",
       "the next delivery gates it again",
@@ -81,17 +81,17 @@ async function gateFailed(
   writeLines(
     gateFailedFile(paths, head),
     attempt.when,
-    refused ? "source" : outcome.stage,
+    refused ? "source" : "gate",
     outcome.reason,
   );
   await removeWorktree(context, work);
-  const [stage, cause] = refused
-    ? (["gate", `the gate refused main ${head} (${outcome.reason})`] as const)
-    : ([outcome.stage, `the gate failed for main ${head}: ${outcome.reason}`] as const);
+  const [type, cause] = refused
+    ? (["gate_blocked", `the gate refused main ${head} (${outcome.reason})`] as const)
+    : (["gate_failed", `the gate failed for main ${head}: ${outcome.reason}`] as const);
   return blocked(
     context,
     attempt,
-    stage,
+    type,
     `${cause}; main stays unpushed and this SHA is not gated again`,
     REMEDY.fix,
   );
@@ -115,7 +115,7 @@ async function gateWorktree(
     logs,
     onCaptured: (sha) =>
       context.events.emit(
-        "attempt-captured",
+        "attempt_captured",
         attempt.key,
         `${attempt.when} captured verified gate snapshot for main ${sha}.`,
         sha,
@@ -126,7 +126,7 @@ async function gateWorktree(
   if (!outcome.ok) {
     return gateFailed(context, attempt, { sha: head, work }, outcome);
   }
-  endAlerts(context, "gate");
+  endAlerts(context, "gate_blocked");
   for (const line of outcome.output.split("\n").filter((row) => row !== "")) {
     context.log(`${attempt.when}  ${line}`);
   }
@@ -143,7 +143,7 @@ async function gateWorktree(
     return blocked(
       context,
       attempt,
-      "gate",
+      "gate_blocked",
       `CI deployment for ${head} could not be prepared (${errorMessage(error)}); nothing pushed`,
       REMEDY.operator,
       "prepare",

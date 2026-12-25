@@ -1,16 +1,17 @@
-// delivery show APP --commit REV: how far one commit has gone, from the checkout and the runner's
-// records only.
+// delivery show APP [REV]: how far one commit, by default the local HEAD of the delivered branch,
+// has gone, from the checkout and the runner's records only.
 import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { sortedJson } from "../lib/json.ts";
 import { busPaths } from "../state/paths.ts";
 import { commitReport, commitSha } from "../status/commit.ts";
-import { requiredOption, resolveApp } from "./app.ts";
+import { resolveApp } from "./app.ts";
 
 export const show: Handler = (io, root, args) => {
-  const { app, config, deliveryApp, values } = resolveApp(io, root, "delivery show", args);
-  const sha = commitSha(deliveryApp.repo, requiredOption(values, "commit"));
+  const { app, config, deliveryApp, revision } = resolveApp(io, root, "delivery show", args);
+  const sha = commitSha(deliveryApp.repo, revision ?? `refs/heads/${config.git.main}`);
   if (sha === undefined) {
-    throw new Error(`--commit names no commit in ${deliveryApp.repo}`);
+    const named = revision === undefined ? `the local ${config.git.main}` : "REV";
+    throw new Error(`${named} names no commit in ${deliveryApp.repo}`);
   }
   const report = commitReport(
     busPaths(deliveryApp.busDir),

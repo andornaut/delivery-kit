@@ -15,7 +15,7 @@ type EventStatus = "blocked" | "failed" | "ok" | "skipped" | "timeout";
 
 /**
  * Who gets an event as a message, besides its runner log line: nobody (`log`); the app, without a
- * wake, for a result that needs no action (`app`); or the app and every `--notify` address, with a
+ * wake, for a result that needs no repair (`app`); or the app and every `--notify` address, with a
  * wake, for a failure that does (`all`).
  */
 export type Audience = "all" | "app" | "log";
@@ -26,41 +26,47 @@ interface EventFamily {
   readonly to: Audience;
 }
 
-/** The departure stage a `blocked-<stage>` event names. */
-export type BlockedStage = "departure" | "fetch" | "full-gate" | "gate" | "load" | "main" | "push";
+/** The events that end a delivery before its push succeeds. */
+export type BlockedEvent =
+  | "delivery_error"
+  | "fetch_blocked"
+  | "gate_blocked"
+  | "gate_failed"
+  | "load_blocked"
+  | "main_blocked"
+  | "push_blocked";
 
 /**
  * Every event type the runner logs, with its family, status and default audience.
- * `blocked-full-gate` is a failed gate (the SHA is not gated again while its gate-failed record
- * exists); `blocked-gate` is a gate that could not run or finish, or that refused the commit;
- * `blocked-departure` is an unexpected error that ended one departure. A null status is progress or
+ * `gate_failed` is a failed gate (the SHA is not gated again while its gate-failed record exists);
+ * `gate_blocked` is a gate that could not run or finish, or that refused the commit;
+ * `delivery_error` is an unexpected error that ended one delivery. A null status is progress or
  * a notice, not an outcome.
  */
 export const EVENT_TYPES = {
-  attempt: { kind: "attempt", status: null, to: "log" },
-  "attempt-captured": { kind: "attempt", status: null, to: "log" },
-  "blocked-departure": { kind: "attempt", status: "blocked", to: "all" },
-  "blocked-fetch": { kind: "attempt", status: "blocked", to: "all" },
-  "blocked-full-gate": { kind: "gate", status: "failed", to: "all" },
-  "blocked-gate": { kind: "gate", status: "blocked", to: "all" },
-  "blocked-load": { kind: "attempt", status: "blocked", to: "app" },
-  "blocked-main": { kind: "attempt", status: "blocked", to: "all" },
-  "blocked-push": { kind: "push", status: "blocked", to: "all" },
-  ci_auth_failed: { kind: "ci", status: "blocked", to: "all" },
+  attempt_captured: { kind: "attempt", status: null, to: "log" },
   ci_failure: { kind: "ci", status: "failed", to: "all" },
-  ci_pending: { kind: "ci", status: null, to: "log" },
   ci_success: { kind: "ci", status: "ok", to: "log" },
   ci_superseded: { kind: "ci", status: "skipped", to: "app" },
   ci_timeout: { kind: "ci", status: "timeout", to: "all" },
+  ci_unauthenticated: { kind: "ci", status: "blocked", to: "all" },
+  delivery_error: { kind: "attempt", status: "blocked", to: "all" },
   deploy_failure: { kind: "deploy", status: "failed", to: "all" },
   deploy_skipped: { kind: "deploy", status: "skipped", to: "app" },
   deploy_success: { kind: "deploy", status: "ok", to: "app" },
   deploy_superseded: { kind: "deploy", status: "skipped", to: "app" },
+  fetch_blocked: { kind: "attempt", status: "blocked", to: "all" },
+  gate_blocked: { kind: "gate", status: "blocked", to: "all" },
+  gate_failed: { kind: "gate", status: "failed", to: "all" },
   gate_passed: { kind: "gate", status: "ok", to: "log" },
   gate_skipped: { kind: "gate", status: "skipped", to: "log" },
+  load_blocked: { kind: "attempt", status: "blocked", to: "app" },
+  main_blocked: { kind: "attempt", status: "blocked", to: "all" },
   push: { kind: "push", status: "ok", to: "log" },
-  "runner.started": { kind: "runner", status: null, to: "log" },
-} as const satisfies Record<`blocked-${BlockedStage}` | (string & {}), EventFamily>;
+  push_blocked: { kind: "push", status: "blocked", to: "all" },
+  request_rejected: { kind: "attempt", status: "skipped", to: "app" },
+  runner_started: { kind: "runner", status: null, to: "log" },
+} as const satisfies Record<BlockedEvent | (string & {}), EventFamily>;
 
 export type EventType = keyof typeof EVENT_TYPES;
 
@@ -69,23 +75,29 @@ type SentType = {
   [Type in EventType]: (typeof EVENT_TYPES)[Type]["to"] extends "log" ? never : Type;
 }[EventType];
 
-/** The first line of each message, after the app ID; COMMIT stands for the short commit SHA. */
+/**
+ * The first line of each message, after the app ID. COMMIT stands for the short commit SHA and APP
+ * for the app ID.
+ */
 const HEADLINES: Readonly<Record<SentType, string>> = {
-  "blocked-departure": "the delivery stopped on an unexpected error.",
-  "blocked-fetch": "the delivery stopped: the remote branch could not be read.",
-  "blocked-full-gate": "the gate failed; nothing was pushed.",
-  "blocked-gate": "the gate could not run or finish; nothing was pushed.",
-  "blocked-load": "the delivery was skipped because the machine is busy.",
-  "blocked-main": "the delivery stopped: the local branch could not be read.",
-  "blocked-push": "the push did not succeed.",
-  ci_auth_failed: "the CI result of COMMIT is unknown: GitHub refused authentication.",
   ci_failure: "CI failed for COMMIT.",
   ci_superseded: "COMMIT was pushed; a later push replaced its CI, and that delivery decides.",
   ci_timeout: "the CI result of COMMIT is unknown: the watch timed out.",
+  ci_unauthenticated: "the CI result of COMMIT is unknown: GitHub refused authentication.",
+  delivery_error: "the delivery stopped on an unexpected error.",
   deploy_failure: "the deployment of COMMIT failed.",
   deploy_skipped: "delivered COMMIT: CI passed, no deployment.",
   deploy_success: "delivered COMMIT: CI passed, deployed.",
   deploy_superseded: "delivered COMMIT: CI passed; a later push replaces its deployment.",
+  fetch_blocked: "the delivery stopped: the remote branch could not be read.",
+  gate_blocked: "the gate could not run or finish; nothing was pushed.",
+  gate_failed: "the gate failed; nothing was pushed.",
+  load_blocked: "the delivery was skipped because the machine is busy.",
+  main_blocked: "the delivery stopped: the local branch could not be read.",
+  push_blocked: "the push did not succeed.",
+  request_rejected:
+    "the request for COMMIT was dropped because the branch moved; run `delivery ship APP` again " +
+    "for the new commit.",
 };
 
 function isSent(type: EventType): type is SentType {
@@ -212,19 +224,22 @@ export function messageText(type: EventType, event: RunnerEvent): string | undef
   if (!isSent(type)) {
     return undefined;
   }
-  const headline = HEADLINES[type].replace("COMMIT", event.sha?.slice(0, 12) ?? "the commit");
+  const headline = HEADLINES[type]
+    .replace("COMMIT", event.sha?.slice(0, 12) ?? "the commit")
+    .replace("APP", event.appId);
+  const quiet = EVENT_TYPES[type].to === "app" && type !== "request_rejected";
   const after = [
     ...(event.work === null || event.work.length === 0
       ? []
       : [`Work done: ${event.work.join(", ")}.`]),
-    ...(EVENT_TYPES[type].to === "app" ? ["No action needed."] : []),
+    ...(quiet ? ["No action needed."] : []),
   ];
   return fitted(event, (detail) =>
     [`${event.appId}: ${headline}`, detail, ...after, ""].join("\n"),
   );
 }
 
-/** The `runner.started` detail, a JSON string. */
+/** The `runner_started` detail, a JSON string. */
 export interface RunnerStarted {
   readonly token: string | null;
   readonly deliveryKitVersion: string;

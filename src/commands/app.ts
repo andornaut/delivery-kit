@@ -27,8 +27,13 @@ export interface ParsedArgs {
   readonly app: string | undefined;
   /** The APP positionals, once each in the order given; empty selects every delivery app. */
   readonly apps: readonly string[];
+  /** The REV positional after APP, for a command that takes one. */
+  readonly revision: string | undefined;
   readonly values: Values;
 }
+
+/** A REV positional: a commit SHA, branch or tag that Git cannot read as an option. */
+const REVISION = /^[^-\s]\S*$/u;
 
 /** The `--notify` addresses, once each. */
 export function notifyAddresses(values: Values): readonly string[] {
@@ -40,15 +45,6 @@ export function notifyAddresses(values: Values): readonly string[] {
 export function option(values: Values, name: string): string | undefined {
   const value = values[name];
   return typeof value === "string" ? value : undefined;
-}
-
-/** A required string option's value, which parseCommandArgs has ensured is present. */
-export function requiredOption(values: Values, name: string): string {
-  const value = option(values, name);
-  if (value === undefined) {
-    throw new Error(`--${name} is missing`);
-  }
-  return value;
 }
 
 /** The options and positionals of a command line, or a UsageError that names no option value. */
@@ -72,24 +68,28 @@ function parsedArgs(command: Command, args: string[]) {
 }
 
 /**
- * Parse a command's options and its APP positionals, if it takes any, and apply the command's
- * required options and value checks. Throws a UsageError.
+ * Parse a command's options and its APP and REV positionals, if it takes any, and apply the
+ * command's required options and value checks. Throws a UsageError.
  */
 export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
   const spec = SPECS[command];
   const { positionals, values } = parsedArgs(command, args);
   const limit = { many: Infinity, none: 0, required: 1 }[spec.app];
   // The argument can be the rest of an unquoted option value, so it is not printed.
-  if (positionals.length > limit) {
+  if (positionals.length > limit + ("revision" in spec ? 1 : 0)) {
     throw new UsageError("unexpected argument");
   }
   if (positionals.length === 0 && spec.app === "required") {
     throw new UsageError("APP is required");
   }
-  if (!positionals.every((app) => APP_ID.test(app))) {
+  const apps = [...new Set(positionals.slice(0, limit))];
+  if (!apps.every((app) => APP_ID.test(app))) {
     throw new UsageError("APP must be an app ID");
   }
-  const apps = [...new Set(positionals)];
+  const revision = positionals[limit];
+  if (revision !== undefined && !REVISION.test(revision)) {
+    throw new UsageError("REV must be a commit SHA, branch or tag");
+  }
   for (const name of "required" in spec ? spec.required : []) {
     if (values[name] === undefined) {
       throw new UsageError(`--${name} is required`);
@@ -105,7 +105,7 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
   if (!notifyAddresses(values).every((address) => MESSAGE_ADDRESS.test(address))) {
     throw new UsageError("--notify must be APP or APP/CREW");
   }
-  return { app: apps.length === 1 ? apps[0] : undefined, apps, values };
+  return { app: apps.length === 1 ? apps[0] : undefined, apps, revision, values };
 }
 
 /** The Coordination Kit at a root and its `crew list`. */
@@ -135,6 +135,7 @@ export function parseAndOpen(
 
 export interface LocatedApp extends OpenRoot {
   readonly app: string;
+  readonly revision: string | undefined;
   readonly values: Values;
   readonly location: AppLocation;
 }

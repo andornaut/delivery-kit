@@ -17,7 +17,7 @@ export class CiTasks {
     this.#signal = signal;
   }
 
-  /** Resume the persisted watches before the runner admits a departure. */
+  /** Resume the persisted watches before the runner admits a delivery. */
   resume(context: BusContext): void {
     for (const sha of unfinishedCi(context.paths)) {
       this.start(context, sha);

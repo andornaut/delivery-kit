@@ -8,12 +8,7 @@ import { cronOf, sharedWeekMinutes } from "../lib/cron.ts";
 import { sortedJson } from "../lib/json.ts";
 import { cpuCount } from "../lib/overrides.ts";
 import type { Problem } from "../lib/problems.ts";
-import {
-  type DeliveryMode,
-  deliveryMode,
-  type LoadLimitSource,
-  type ProjectSettings,
-} from "../lib/project-config.ts";
+import type { ProjectSettings } from "../lib/project-config.ts";
 import { hostedCommits } from "../state/pin.ts";
 import { parseAndOpen, runningToolRoot, selectedApps } from "./app.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
@@ -37,11 +32,6 @@ export interface RootCheck {
   readonly apps: readonly {
     readonly appId: string;
     readonly config: string;
-    readonly deliveryMode: DeliveryMode | null;
-    readonly initialEnabled: boolean | null;
-    /** The effective load limit, or null when the configuration does not load. */
-    readonly loadLimit: number | null;
-    readonly loadLimitSource: LoadLimitSource | null;
     readonly problems: readonly Problem[];
     readonly warnings: readonly Problem[];
   }[];
@@ -83,13 +73,9 @@ export function checkRoot(io: Io, listing: AppListing, named: readonly string[])
   }
   const apps = checked
     .filter(({ location }) => ids.has(location.id))
-    .map(({ config, location, problems: found }) => ({
+    .map(({ location, problems: found }) => ({
       appId: location.id,
       config: location.config,
-      deliveryMode: config === undefined ? null : deliveryMode(config),
-      initialEnabled: config?.enabled ?? null,
-      loadLimit: config?.loadLimit ?? null,
-      loadLimitSource: config?.loadLimitSource ?? null,
       problems: found,
       warnings: [],
     }));
@@ -103,10 +89,9 @@ export function checkRoot(io: Io, listing: AppListing, named: readonly string[])
 }
 
 /**
- * Write `{schema, apps: [{appId, config, deliveryMode, initialEnabled, loadLimit,
- * loadLimitSource, problems, warnings}], ok, problems, warnings}` as one JSON line. Top-level
- * problems concern the root, such as a scheduled minute two apps share or a root without delivery
- * apps. Any problem exits 1.
+ * Write `{schema, apps: [{appId, config, problems, warnings}], ok, problems, warnings}` as one JSON
+ * line. Top-level problems concern the root, such as a scheduled minute two apps share or a root
+ * without delivery apps. Any problem exits 1.
  */
 export const check: Handler = (io, root, args) => {
   const { apps: named, listing } = parseAndOpen(io, root, "check", args);

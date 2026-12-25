@@ -20,12 +20,12 @@ one. A failed gate is recorded, and the commit is not gated again while that rec
 
 - A delivery reads the branch once and uses that commit for the gate and the push, also when the
   branch advances meanwhile. A request governs the exact commit it captured: a branch that has moved
-  rejects the request, while a branch that cannot be read reports `blocked-main` (dk-0038,
-  [deliveries](../reference/runner.md#deliveries)).
-- `attempt-captured` is logged only once the commit is certain: after source admission and before the
-  first gate command, or, for a docs-only delivery, once its push is chosen, which the detail names.
-  An idle minute, a rejected request or a failed admission logs none, so the event is evidence of the
-  commit chosen for the gate or push (dk-0036).
+  rejects the request (`request_rejected`), while a branch that cannot be read reports
+  `main_blocked` (dk-0038, [deliveries](../reference/runner.md#deliveries)).
+- `attempt_captured` is logged only once the commit is certain: after source admission and before
+  the first gate command, or, for a docs-only delivery, once its push is chosen, which the detail
+  names. An idle minute, a rejected request or a failed admission logs none, so the event is
+  evidence of the commit chosen for the gate or push (dk-0036).
 
 ### Docs-only ranges
 
@@ -40,7 +40,7 @@ one. A failed gate is recorded, and the commit is not gated again while that rec
 ### Pending deployments
 
 - Operations on the pending deployment run one at a time in their own queue, separate from
-  `departure.lock`, so a finished CI watch, the observer and a scheduled retry never handle the same
+  `delivery.lock`, so a finished CI watch, the observer and a scheduled retry never handle the same
   deployment at once (dk-0038).
 - A remote lookup that fails leaves the pending deployment and the runner in place for the next
   observation (dk-0038).

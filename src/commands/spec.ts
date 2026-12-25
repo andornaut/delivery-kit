@@ -1,7 +1,6 @@
 // Command options and forms shared by the argument parser and help text.
 import type { ParseArgsConfig } from "node:util";
 
-import { REQUEST_KEY_PATTERN } from "../state/request-receipts.ts";
 import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
 const NOTIFY = { notify: { multiple: true, type: "string" } } as const;
@@ -88,33 +87,24 @@ export const SPECS = {
   },
   "delivery ship": {
     app: "required",
-    arguments: "APP --key KEY",
-    checks: {
-      key: (value) =>
-        REQUEST_KEY_PATTERN.test(value)
-          ? undefined
-          : "must be 1 to 256 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'",
-    },
+    arguments: "APP",
     details:
-      "KEY is 1 to 256 characters from A-Z, a-z, 0-9, '.', '_', ':' and '-'.\n" +
-      "Reuse the same KEY to retrieve the existing receipt. Omit cron for one-off-only delivery.",
-    options: { key: { type: "string" } },
-    required: ["key"],
+      "Run it again to join the request in progress for that commit, or to retry one that ended\n" +
+      "without shipping it. A HEAD that is already pushed or failed its gate is refused.\n" +
+      "Omit cron for one-off-only delivery.",
+    options: {},
     summary: "record a user-authorized one-off delivery of the delivered branch's local HEAD",
   },
   "delivery show": {
     app: "required",
-    arguments: "APP --commit REV",
-    checks: {
-      commit: (value) =>
-        /^[^-\s]\S*$/u.test(value) ? undefined : "must be a commit SHA, branch or tag",
-    },
+    arguments: "APP [REV]",
     details:
-      "The state is unmerged, merged (on the local delivered branch), pushed or deployed. Reads the\n" +
-      "checkout and the runner's records only; makes no network call. A commit that was cherry-picked\n" +
+      "REV is a commit SHA, branch or tag, by default the local HEAD of the delivered branch.\n" +
+      "The state is unmerged, merged (on the local delivered branch), gate-failed, pushed or deployed.\n" +
+      "Reads the checkout and the runner's records only; makes no network call. A commit that was cherry-picked\n" +
       "or rebased has a new SHA: give the one on the delivered branch.",
-    options: { commit: { type: "string" } },
-    required: ["commit"],
+    options: {},
+    revision: true,
     summary: "print whether a commit is merged, pushed, passed CI and deployed",
   },
   "runner run": {
@@ -166,6 +156,8 @@ export const SPECS = {
       readonly options: NonNullable<ParseArgsConfig["options"]>;
       /** Options the parser requires. */
       readonly required?: readonly string[];
+      /** Whether a REV positional may follow APP. */
+      readonly revision?: true;
       readonly summary: string;
     }
   >

@@ -1,5 +1,5 @@
-// The delivery runner for one app, hosted in the root runner (runner/root.ts): the app's bus locks,
-// identity, the serialized scheduled and requested departure loop, the 60 s observer and the
+// The delivery runner for one app, hosted in the root runner (runner/root.ts): the app's runner
+// lock, identity, the serialized scheduled and requested delivery loop, the 60 s observer and the
 // in-runner CI watches. Events are logged, and final results and failures become Coordination Kit
 // messages (runner/messages.ts), whose send loop shutdown never waits for. No timer outlives the
 // process.
@@ -11,7 +11,7 @@ import { recordIdentity } from "../state/identity.ts";
 import type { BusPaths } from "../state/paths.ts";
 import { loadedIdentity, toolRootOf } from "../state/pin.ts";
 import type { BusContext } from "./context.ts";
-import { departureLoop } from "./departure/loop.ts";
+import { deliveryLoop } from "./delivery/loop.ts";
 import { observer } from "./observation/observer.ts";
 import { CiTasks } from "./post-push/ci-tasks.ts";
 import { dailyRetention } from "./retention.ts";
@@ -25,33 +25,20 @@ interface RunnerOptions {
   readonly signal: AbortSignal;
 }
 
-/** Hold runner.lock and loop.lock; a held lock throws RunnerRefused with `active`. */
-export function holdSingleton(paths: BusPaths, active: string): LockHandle[] {
-  const held: LockHandle[] = [];
-  const take = (path: string, message: string): void => {
-    try {
-      held.push(holdLock(path, { nonBlocking: true }));
-    } catch (error) {
-      if (error instanceof LockBusy) {
-        throw new RunnerRefused(message);
-      }
-      throw error;
-    }
-  };
+/** Hold runner.lock, which admits one runner; a held lock throws RunnerRefused with `active`. */
+export function holdSingleton(paths: BusPaths, active: string): LockHandle {
   try {
     // Opened without truncation, so a refused duplicate start leaves the holder's token intact.
-    take(paths.runnerLock, active);
-    take(paths.loopLock, "another scheduled loop is already running");
+    return holdLock(paths.runnerLock, { nonBlocking: true });
   } catch (error) {
-    for (const lock of held) {
-      lock.release();
+    if (error instanceof LockBusy) {
+      throw new RunnerRefused(active);
     }
     throw error;
   }
-  return held;
 }
 
-/** Hold the singleton locks, write the runner record, then run until aborted. */
+/** Hold runner.lock, write the runner record, then run until aborted. */
 export async function runRunner(
   options: RunnerOptions,
   makeContext: (startCi: (sha: string) => void, signal: AbortSignal) => BusContext,
@@ -64,7 +51,7 @@ export async function runRunner(
   const toolRoot = toolRootOf(cliPath);
   const loaded = loadedIdentity(VERSION, cliPath);
   ensureDir(context.paths.dir);
-  const locks = holdSingleton(context.paths, "a runner is already active");
+  const lock = holdSingleton(context.paths, "a runner is already active");
   let failed = false;
   try {
     // Before any event: start the send loop, which resumes pending messages.
@@ -104,7 +91,7 @@ export async function runRunner(
     ];
     let backgroundFailure: PromiseRejectedResult | undefined;
     try {
-      await departureLoop(context, signal);
+      await deliveryLoop(context, signal);
     } finally {
       stop.abort();
       const drained = await Promise.allSettled([...background, tasks.drain()]);
@@ -120,8 +107,6 @@ export async function runRunner(
     stop.abort();
     settleDeliveryRunner(context, failed ? "failed" : "stopped");
     unbindDeliveryRunner(context);
-    for (const lock of locks.reverse()) {
-      lock.release();
-    }
+    lock.release();
   }
 }

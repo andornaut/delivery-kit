@@ -108,16 +108,16 @@ describe("pending deployment lifecycle", () => {
     expect(events.list).toEqual([]);
   });
 
-  it("observes after CI while a departure holds its lock", async () => {
+  it("observes after CI while a delivery holds its lock", async () => {
     const { context, observations, pending } = setup();
     writePending(context, pending);
-    const departure = holdLock(context.paths.departureLock, { nonBlocking: true });
+    const delivery = holdLock(context.paths.deliveryLock, { nonBlocking: true });
     try {
       await deployAfterCi(context, pending.sha);
       expect(observations).toHaveLength(1);
       expect(readPending(context.paths)).toEqual(pending);
     } finally {
-      departure.release();
+      delivery.release();
     }
   });
 

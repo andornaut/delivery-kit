@@ -1,4 +1,4 @@
-// Scheduled departures use real Git identity with controlled remote and GitHub behaviour; the
+// Scheduled deliveries use real Git identity with controlled remote and GitHub behaviour; the
 // gate commands run with the real sh. Every case drives `run` under the virtual clock.
 import { existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import {
   runCommand,
   startRunnerAt,
 } from "../lib/adapter.ts";
-import { contract, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
+import { contract, EXIT_INVALID, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
 import { hold } from "../lib/locks.ts";
 import {
   admissionRef,
@@ -45,15 +45,15 @@ function pushes(ws: Workspace): number {
   return pushCalls(ws).length;
 }
 
-/** The event types a departure appended; runner.started belongs to every start. */
+/** The event types a delivery appended; runner_started belongs to every start. */
 function kinds(ws: Workspace): string[] {
   return ws
     .events()
     .map((event) => String(event.type))
-    .filter((type) => type !== "runner.started");
+    .filter((type) => type !== "runner_started");
 }
 
-async function departOnce(ws: Workspace, done: () => boolean, speed = 30): Promise<Resident> {
+async function deliverOnce(ws: Workspace, done: () => boolean, speed = 30): Promise<Resident> {
   const runner = await startRunnerAt(ws, at(59, 58), speed);
   try {
     await runner.until(done, 30_000);
@@ -64,7 +64,7 @@ async function departOnce(ws: Workspace, done: () => boolean, speed = 30): Promi
   }
 }
 
-suite("departure", () => {
+suite("delivery", () => {
   const workspace = workspaces();
 
   contract("a gated push skips deploy when all paths match skipPattern", async () => {
@@ -72,7 +72,7 @@ suite("departure", () => {
     bus(ws);
     ws.updateControl((c) => (c.git = { files: "README.md\nart/inventory.md" }));
     offer(ws, ["bus/docs"]);
-    const runner = await departOnce(ws, () => kinds(ws).includes("deploy_skipped"));
+    const runner = await deliverOnce(ws, () => kinds(ws).includes("deploy_skipped"));
     await runner.stop();
     expect(kinds(ws)).toEqual(expect.arrayContaining(["gate_passed", "push", "deploy_skipped"]));
     expect(pushCalls(ws)[0]?.args).not.toContain(`${SHA}:${admissionRef(SHA)}`);
@@ -86,7 +86,7 @@ suite("departure", () => {
     attachRemote(ws);
     const sha = commitWorkflow(ws);
     const { jobsPath, receipt } = serveDeployment(ws, sha);
-    const runner = await departOnce(ws, () => kinds(ws).includes("deploy_success"));
+    const runner = await deliverOnce(ws, () => kinds(ws).includes("deploy_success"));
     await runner.stop();
 
     const marker = admissionRef(sha);
@@ -174,7 +174,7 @@ suite("departure", () => {
     const sha = commitWorkflow(ws);
     serveDeployment(ws, sha, "absent", 1);
     offer(ws, ["bus/feature"]);
-    const runner = await departOnce(
+    const runner = await deliverOnce(
       ws,
       () =>
         ws.exists("deploy-pending") &&
@@ -215,9 +215,9 @@ suite("departure", () => {
       const sha = commitWorkflow(ws);
       const { receipt } = serveDeployment(ws, sha);
       mkdirSync(ws.path("deploy-pending"));
-      const runner = await departOnce(
+      const runner = await deliverOnce(
         ws,
-        () => kinds(ws).includes("deploy_failure") && ws.read("active-departure") === "",
+        () => kinds(ws).includes("deploy_failure") && ws.read("active-delivery") === "",
       );
       await runner.stop();
 
@@ -244,9 +244,9 @@ suite("departure", () => {
     bus(ws);
     ws.config.gate = ["echo check", "echo failing >&2; exit 4", "echo never"];
     offer(ws, ["bus/test-input"]);
-    const runner = await departOnce(ws, () => kinds(ws).includes("blocked-full-gate"));
+    const runner = await deliverOnce(ws, () => kinds(ws).includes("gate_failed"));
     await runner.stop();
-    const blocked = ws.events().filter((event) => event.type === "blocked-full-gate");
+    const blocked = ws.events().filter((event) => event.type === "gate_failed");
     expect(blocked).toEqual([expect.objectContaining({ kind: "gate", status: "failed" })]);
     expect(String(blocked[0]?.detail)).toContain(
       `the gate failed for main ${SHA}: step 2 (echo failing >&2; exit 4) exited 4`,
@@ -254,7 +254,7 @@ suite("departure", () => {
     expect(pushes(ws)).toBe(0);
     expect(ws.exists("deploy-pending")).toBe(false);
     expect(ws.read("gate-failed", SHA)).toContain(
-      "full-gate\nstep 2 (echo failing >&2; exit 4) exited 4\n",
+      "gate\nstep 2 (echo failing >&2; exit 4) exited 4\n",
     );
     const [attempt] = ws.list(GATE_ATTEMPTS);
     const payload = ws.path(GATE_ATTEMPTS, attempt!);
@@ -264,25 +264,20 @@ suite("departure", () => {
   });
 
   contract(
-    "run accepts no departure arguments and enforces singleton root and app runner locks",
+    "run accepts no delivery arguments and enforces singleton root and app runner locks",
     async () => {
       const ws = workspace();
       bus(ws);
       expect((await execute(appCommand(ws, ["runner", "run", "--now"]))).code).toBe(2);
       ws.setClock(at(30), 1);
-      ws.write("loop.lock", "");
-      const loop = await hold(ws.path("loop.lock"));
-      try {
-        const result = await execute(runCommand(ws), { timeoutMs: 10_000 });
-        expect(result.code).toBe(EXIT_REFUSED);
-        expect(JSON.parse(result.stderr)).toMatchObject({ error: "app-runners-active" });
-      } finally {
-        await loop.release();
-      }
+      ws.write("runner.lock", "");
       const runner = await hold(ws.path("runner.lock"));
       try {
         const result = await execute(runCommand(ws), { timeoutMs: 10_000 });
-        expect(result.code).toBe(EXIT_REFUSED);
+        expect(result.code).toBe(EXIT_INVALID);
+        expect(result.stderr).toContain(
+          `no delivery app is running: ${ws.app}: a runner is already active`,
+        );
       } finally {
         await runner.release();
       }
@@ -314,7 +309,7 @@ suite("departure", () => {
     ];
     ws.updateControl((c) => (c.gh = { checks: { [SHA]: runs } }));
     offer(ws, ["bus/feature"]);
-    const runner = await departOnce(
+    const runner = await deliverOnce(
       ws,
       () =>
         ws.exists("ci", `${SHA}.status`) &&
@@ -338,7 +333,7 @@ suite("departure", () => {
     const failed = { id: 2, name: "Test", status: "completed", conclusion: "failure" };
     ws.updateControl((c) => (c.gh = { checks: { [SHA]: [failed] } }));
     offer(ws, ["bus/feature"]);
-    const runner = await departOnce(ws, () => kinds(ws).includes("ci_failure"));
+    const runner = await deliverOnce(ws, () => kinds(ws).includes("ci_failure"));
     try {
       ws.updateControl(
         (c) => (c.gh = { checks: { [SHA]: [{ ...failed, conclusion: "success" }] } }),
@@ -359,7 +354,7 @@ suite("departure", () => {
     }
   });
 
-  contract("a runner stopped during a CI watch frees its locks", async () => {
+  contract("a runner stopped during a CI watch frees its lock", async () => {
     const ws = workspace();
     bus(ws, { github: "fixture/project" });
     delete ws.config.deploy;
@@ -369,21 +364,19 @@ suite("departure", () => {
         (c.gh = { default: [{ id: 1, name: "Test", status: "in_progress", conclusion: null }] }),
     );
     offer(ws, ["bus/feature"]);
-    const runner = await departOnce(
+    const runner = await deliverOnce(
       ws,
       () => ws.exists("ci", `${SHA}.status`) && ws.read("ci", `${SHA}.status`).trim() === "running",
     );
-    // Let the departure itself finish; only the in-runner watch remains.
+    // Let the delivery itself finish; only the in-runner watch remains.
     await runner.until(
-      () => runner.output().stdout.includes(`pushed ${SHA}`) && ws.read("active-departure") === "",
+      () => runner.output().stdout.includes(`pushed ${SHA}`) && ws.read("active-delivery") === "",
     );
     await runner.terminateLeader();
     await sleep(300);
     try {
-      for (const name of ["runner.lock", "loop.lock"]) {
-        const probe = await hold(ws.path(name), "5>>");
-        await probe.release();
-      }
+      const probe = await hold(ws.path("runner.lock"), "5>>");
+      await probe.release();
       expect(ws.read("ci", `${SHA}.status`).trim()).toBe("running");
       // Without deploy, the push is the whole delivery: nothing is staged for deployment.
       expect(ws.read("last-deploy-skipped.sha").trim()).toBe(SHA);
@@ -405,7 +398,7 @@ suite("departure", () => {
       for (const name of stamps) ws.write(name, "old\n");
       const before = Object.fromEntries(stamps.map((name) => [name, ws.inode(name)]));
       offer(ws, ["bus/feature"]);
-      const runner = await departOnce(ws, () => ws.read("last-deploy.sha").trim() === sha);
+      const runner = await deliverOnce(ws, () => ws.read("last-deploy.sha").trim() === sha);
       await runner.stop();
       for (const name of stamps) expect(ws.inode(name), name).not.toBe(before[name]);
       expect(ws.list().filter((name) => name.endsWith(".tmp"))).toEqual([]);

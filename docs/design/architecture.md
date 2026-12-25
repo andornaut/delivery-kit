@@ -10,7 +10,7 @@ Delivery Kit adds scheduled, gated delivery for each app whose checkout holds a
 | Concept          | Meaning                                                                                                                                                                       |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Delivery app     | A Coordination Kit app whose checkout, as `crew list` reports it, holds [`delivery-kit.json`](../reference/configuration.md).                                                 |
-| Root runner      | The one resident process per root. It holds the root locks and hosts one app runner per delivery app ([Runner](../reference/runner.md)).                                      |
+| Root runner      | The one resident process per root. It holds the root lock and hosts one app runner per delivery app ([Runner](../reference/runner.md)).                                       |
 | App runner       | One app's delivery loop, per-minute observer, CI watches and outbox, with its own bus, locks and `cron` schedule.                                                             |
 | Bus              | An app's state directory, `<root>/.delivery-kit/apps/<id>/bus/` ([State](../reference/state.md)).                                                                             |
 | Delivery         | One scheduled or requested attempt to gate, push and observe the delivered branch's local HEAD ([Deliveries](../reference/runner.md#deliveries)).                             |

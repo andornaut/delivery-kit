@@ -6,7 +6,7 @@
 // The runner records each message in the bus outbox first and a background loop sends it, retrying
 // with bounded backoff. A usage error (exit 2) or refusal (exit 3) is permanent: the runner parks
 // that message instead.
-// Departures never wait for a send, and shutdown leaves pending messages for the next start.
+// Deliveries never wait for a send, and shutdown leaves pending messages for the next start.
 import { spawn } from "node:child_process";
 
 import type { Clock } from "../lib/clock.ts";

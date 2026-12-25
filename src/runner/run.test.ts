@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import { readTrimmed, writeLines } from "../lib/files.ts";
 import { pendingMessages } from "../state/outbox.ts";
 import { ciStatusFile } from "../state/paths.ts";
-import { receiptStem } from "../state/request-receipts.ts";
 import {
   fakeExec,
   githubDeployment,
@@ -24,8 +23,8 @@ import {
 } from "../testing/app.ts";
 import { runAt } from "../testing/cli.ts";
 import { until } from "../testing/wait.ts";
-import { departureLoop, scheduledStep } from "./departure/loop.ts";
-import { captureRequest, recoverRequests, requestStore } from "./departure/requests.ts";
+import { deliveryLoop, scheduledStep } from "./delivery/loop.ts";
+import { captureRequest, recoverRequests, requestStore } from "./delivery/requests.ts";
 import { RunnerRefused, runRunner } from "./run.ts";
 
 function holdWithBash(path: string): Promise<() => void> {
@@ -76,7 +75,7 @@ describe("runRunner", () => {
           delete config.cron;
         }
       });
-      mergeFastForward(test, "feature");
+      const head = mergeFastForward(test, "feature");
       const events = recordingEvents();
       const clock = manualClock(Date.UTC(2026, 10, 4, 3, 15, 0) / 1000);
       const controller = new AbortController();
@@ -87,12 +86,12 @@ describe("runRunner", () => {
         exec: fakeExec(hostGate()),
         startCi: (sha) => started.push(sha),
       });
-      await captureRequest(requestStore(context), "r1");
+      await captureRequest(requestStore(context));
       const running = runRunner(
         { cliPath: cliFile(test), signal: controller.signal },
         () => context,
       );
-      const request = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);
+      const request = join(context.paths.requestsDir, `${head}.json`);
       await until(() => readTrimmed(request)?.includes('"finished"') === true);
       controller.abort();
       await running;
@@ -110,7 +109,7 @@ describe("runRunner", () => {
       expect(readTrimmed(context.paths.runnerLock)).toBe(
         JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token,
       );
-      expect(readFileSync(context.paths.activeDeparture, "utf8")).toBe("");
+      expect(readFileSync(context.paths.activeDelivery, "utf8")).toBe("");
       expect(events.opens).toBe(1);
       const token = JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token as string;
       expect(events.starts).toEqual([
@@ -144,9 +143,9 @@ describe("one-off delivery", () => {
     expect(
       (await runAt(test.root, "delivery", "pause", test.app.id, "--reason", "hold")).code,
     ).toBe(0);
-    const captured = await runAt(test.root, "delivery", "ship", test.app.id, "--key", "one-off");
-    expect(JSON.parse(captured.out)).toEqual({ head, key: "one-off", state: "pending" });
-    const request = join(context.paths.requestsDir, `${receiptStem("one-off")}.json`);
+    const captured = await runAt(test.root, "delivery", "ship", test.app.id);
+    expect(JSON.parse(captured.out)).toEqual({ head, state: "pending" });
+    const request = join(context.paths.requestsDir, `${head}.json`);
     const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
     try {
       await until(() => context.lines.some((line) => line.includes("one-off only")));
@@ -166,7 +165,7 @@ describe("one-off delivery", () => {
     }
   });
 
-  it("never schedules a departure and backs off after unreadable request receipts", async () => {
+  it("never schedules a delivery and backs off after unreadable request receipts", async () => {
     const test = makeApp((config) => {
       delete config.cron;
     });
@@ -186,11 +185,11 @@ describe("one-off delivery", () => {
         controller.abort();
       }
     };
-    await departureLoop(context, controller.signal);
-    expect(
-      context.lines.filter((line) => line.includes("unexpected departure error")),
-    ).toHaveLength(3);
-    expect(events.list.filter(([type]) => type === "attempt")).toEqual([]);
+    await deliveryLoop(context, controller.signal);
+    expect(context.lines.filter((line) => line.includes("unexpected delivery error"))).toHaveLength(
+      3,
+    );
+    expect(events.list.filter(([type]) => type === "attempt_captured")).toEqual([]);
     expect(gitSync(test.origin, "rev-parse", "main")).not.toBe(
       gitSync(test.repo, "rev-parse", "main"),
     );
@@ -232,12 +231,12 @@ describe("one-off delivery", () => {
         }
       }
     };
-    await departureLoop(context, controller.signal);
+    await deliveryLoop(context, controller.signal);
     expect(seen).toEqual([1, 1, 2]);
     // Repeats are logged and queue no message.
     expect(pendingMessages(context.paths).filter(({ fyi }) => fyi)).toEqual([]);
     expect(
-      context.lines.filter((line) => line.includes('"type":"blocked-departure"')).length,
+      context.lines.filter((line) => line.includes('"type":"delivery_error"')).length,
     ).toBeGreaterThan(3);
     expect(gitSync(test.origin, "rev-parse", "main") === head).toBe(scheduled);
   });
@@ -277,7 +276,7 @@ describe("one-off delivery", () => {
       await until(() => readTrimmed(context.paths.lastDeploySha) === sha);
       expect(readTrimmed(ciStatusFile(context.paths, sha))).toBe("success");
       expect(events.list).toContainEqual(["deploy_success", sha, expect.any(String)]);
-      expect(events.list.filter(([type]) => type === "attempt")).toEqual([]);
+      expect(events.list.filter(([type]) => type === "attempt_captured")).toEqual([]);
     } finally {
       controller.abort();
       await running;
@@ -304,18 +303,16 @@ describe("requests stopped by shutdown", () => {
       ),
     });
     const store = requestStore(context);
-    await captureRequest(store, "r1");
+    await captureRequest(store);
     await runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
-    const request = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);
+    const request = join(context.paths.requestsDir, `${head}.json`);
     expect(JSON.parse(readFileSync(request, "utf8")), context.lines.join("\n")).toEqual({
       head,
-      key: "r1",
       state: "started",
     });
     await recoverRequests(store);
     expect(JSON.parse(readFileSync(request, "utf8"))).toEqual({
       head,
-      key: "r1",
       state: "interrupted",
     });
   });
@@ -333,17 +330,15 @@ describe("requests stopped by shutdown", () => {
       exec: fakeExec(hostGate(() => ({ signal: "SIGTERM", status: null, stderr: "", stdout: "" }))),
     });
     const store = requestStore(context);
-    await captureRequest(store, "r1");
-    const request = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);
+    await captureRequest(store);
+    const request = join(context.paths.requestsDir, `${head}.json`);
     const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
     await until(() => readFileSync(request, "utf8").includes('"finished"'));
     controller.abort();
     await running;
     expect(JSON.parse(readFileSync(request, "utf8")), context.lines.join("\n")).toEqual({
-      completion: expect.any(String),
       delivery_exit: 1,
       head,
-      key: "r1",
       state: "finished",
     });
     expect(context.lines.join("\n")).toContain(
@@ -353,7 +348,7 @@ describe("requests stopped by shutdown", () => {
 });
 
 describe("scheduledStep", () => {
-  it("departs within the slot's first minute and never replays a missed slot", () => {
+  it("delivers within the slot's first minute and never replays a missed slot", () => {
     const next = 1_000_000;
     expect(scheduledStep(next - 1, next)).toBe("early");
     expect(scheduledStep(next, next)).toBe("due");

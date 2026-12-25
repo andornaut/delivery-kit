@@ -16,7 +16,7 @@ export const CASE_TIMEOUT_MS = 600_000;
 /** check's exit status for invalid configuration. */
 export const EXIT_INVALID = 1;
 
-/** run's exit status when another runner holds runner.lock or loop.lock. */
+/** run's exit status when another runner holds runner.lock. */
 export const EXIT_REFUSED = 3;
 
 /** A fresh workspace per case, removed afterwards. */

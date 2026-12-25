@@ -4,8 +4,8 @@ import { ensureDir, truncate, writeLines } from "../../lib/files.ts";
 import { stamp, untilNext } from "../../lib/time.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endAlerts, endDeliveryWork } from "../session.ts";
-import { reportDepartureError } from "./attempt.ts";
-import { depart } from "./depart.ts";
+import { reportDeliveryError } from "./attempt.ts";
+import { deliver } from "./deliver.ts";
 import {
   claimRequest,
   finishRequest,
@@ -16,7 +16,7 @@ import {
 } from "./requests.ts";
 
 /**
- * Where the departure loop stands against the next scheduled delivery: `early` before it, `due`
+ * Where the delivery loop stands against the next scheduled delivery: `early` before it, `due`
  * within its first minute, `missed` once that minute has passed. A missed slot is never replayed.
  */
 export function scheduledStep(now: number, next: number): "due" | "early" | "missed" {
@@ -26,7 +26,7 @@ export function scheduledStep(now: number, next: number): "due" | "early" | "mis
   return now - next >= 60 ? "missed" : "due";
 }
 
-/** Claim and depart the next pending request; false when none was claimed. */
+/** Claim and deliver the next pending request; false when none was claimed. */
 async function serveRequest(
   context: BusContext,
   store: RequestStore,
@@ -48,10 +48,10 @@ async function serveRequest(
     return false;
   }
   try {
-    writeLines(paths.activeDeparture, String(now));
+    writeLines(paths.activeDelivery, String(now));
     let result: number;
     try {
-      result = await depart(context, { admission, requestKey: request, signal });
+      result = await deliver(context, { admission, requested: request, signal });
     } catch (error) {
       if (!(error instanceof Interrupted)) {
         throw error;
@@ -67,38 +67,38 @@ async function serveRequest(
     if (admission !== undefined) {
       endDeliveryWork(context, admission);
     }
-    truncate(paths.activeDeparture);
+    truncate(paths.activeDelivery);
   }
   return true;
 }
 
-/** Depart for the scheduled slot at `now`; an error that escapes the departure is reported. */
+/** Deliver for the scheduled slot at `now`; an error that escapes the delivery is reported. */
 async function serveSlot(context: BusContext, now: number, signal: AbortSignal): Promise<void> {
-  const { activeDeparture } = context.paths;
+  const { activeDelivery } = context.paths;
   try {
-    writeLines(activeDeparture, String(now));
+    writeLines(activeDelivery, String(now));
     try {
-      await depart(context, { signal });
+      await deliver(context, { signal });
     } finally {
-      truncate(activeDeparture);
+      truncate(activeDelivery);
     }
   } catch (error) {
-    reportDepartureError(context, String(now), error);
+    reportDeliveryError(context, String(now), error);
   }
 }
 
 /**
- * Serialized scheduled and requested departures until `signal` aborts. An unexpected error in one
- * departure is reported for it and the schedule continues. After an unexpected request error,
+ * Serialized scheduled and requested deliveries until `signal` aborts. An unexpected error in one
+ * delivery is reported for it and the schedule continues. After an unexpected request error,
  * requests wait for the next slot, or 60 seconds in one-off-only mode.
  */
-export async function departureLoop(context: BusContext, signal: AbortSignal): Promise<void> {
+export async function deliveryLoop(context: BusContext, signal: AbortSignal): Promise<void> {
   const { config, paths } = context;
   const cron = config.cron === undefined ? undefined : cronOf(config.cron);
   const { timezone } = context;
   const store = requestStore(context);
   ensureDir(paths.dir);
-  truncate(paths.activeDeparture);
+  truncate(paths.activeDelivery);
   try {
     const nextSlot = (now: number) =>
       cron === undefined ? Infinity : now + untilNext(timezone, cron, now);
@@ -132,7 +132,7 @@ export async function departureLoop(context: BusContext, signal: AbortSignal): P
               (await serveRequest(context, store, now, signal));
             endAlerts(context, "requests");
           } catch (error) {
-            reportDepartureError(context, String(now), error, "requests");
+            reportDeliveryError(context, String(now), error, "requests");
             requestsFrom = cron === undefined ? context.clock.now() + 60 : next;
           }
         }
@@ -157,6 +157,6 @@ export async function departureLoop(context: BusContext, signal: AbortSignal): P
       next = nextSlot(context.clock.now());
     }
   } finally {
-    truncate(paths.activeDeparture);
+    truncate(paths.activeDelivery);
   }
 }

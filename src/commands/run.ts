@@ -5,7 +5,7 @@ import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { cpuCount, testOptions } from "../lib/overrides.ts";
 import { Refusal } from "../lib/problems.ts";
 import { busContext } from "../runner/context.ts";
-import { RootStopped, runRoot } from "../runner/root.ts";
+import { runRoot } from "../runner/root.ts";
 import { RunnerRefused } from "../runner/run.ts";
 import { busPaths } from "../state/paths.ts";
 import { notifyAddresses, parseAndOpen } from "./app.ts";
@@ -34,9 +34,6 @@ export const run: Handler = async (io, root, args) => {
   } catch (error) {
     if (error instanceof RunnerRefused) {
       throw new Refusal("runner-active", error.message);
-    }
-    if (error instanceof RootStopped && error.refused) {
-      throw new Refusal("app-runners-active", error.message);
     }
     throw error;
   } finally {

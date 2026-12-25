@@ -1,8 +1,9 @@
-// How far one commit has gone: merged into the local delivered branch, pushed, checked by CI and
-// deployed. A commit ships inside the push of the branch head that contains it, so its CI and
-// deployment are those of that push.
+// How far one commit has gone: merged into the local delivered branch, failed by its gate, pushed,
+// checked by CI and deployed. A commit ships inside the push of the branch head that contains it,
+// so its CI and deployment are those of that push.
 import { type GitSettings, gitSync } from "../lib/checkout.ts";
 import type { BusPaths } from "../state/paths.ts";
+import { gateFailed } from "../state/skip.ts";
 import { ciState, deploymentState, recordedSha } from "./delivery.ts";
 
 interface Checkout {
@@ -30,6 +31,14 @@ function shippingPush(paths: BusPaths, repo: string, sha: string, lastPush: stri
   return pushes.find((push) => ciState(paths, push) === "success") ?? pushes.at(-1) ?? null;
 }
 
+/** How far a commit that is not pushed has gone. */
+function localState(paths: BusPaths, sha: string, merged: boolean) {
+  if (!merged) {
+    return "unmerged";
+  }
+  return gateFailed(paths, sha) ? "gate-failed" : "merged";
+}
+
 /** The commit's state and the CI and deployment of the push that shipped it. */
 export function commitReport(paths: BusPaths, checkout: Checkout, sha: string) {
   const { git, repo } = checkout;
@@ -51,6 +60,6 @@ export function commitReport(paths: BusPaths, checkout: Checkout, sha: string) {
         : deploymentState(paths, push, lastDeployed),
     push,
     sha,
-    state: deployed ? "deployed" : pushed ? "pushed" : merged ? "merged" : "unmerged",
+    state: deployed ? "deployed" : pushed ? "pushed" : localState(paths, sha, merged),
   } as const;
 }

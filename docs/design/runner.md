@@ -1,9 +1,9 @@
 # Runner
 
 One root runner per Coordination Kit root (`src/runner/root.ts`) hosts one app runner per delivery
-app in its process (`src/runner/run.ts`). The root locks admit one root runner; each app runner
-holds its own bus locks, so a failure in one app leaves the others running. Each app runner runs
-its delivery loop, per-minute observer, daily record retention (`src/runner/retention.ts`) and CI
+app in its process (`src/runner/run.ts`). The root `runner.lock` admits one root runner; each app
+runner holds its own, so a failure in one app leaves the others running. Each app runner runs its
+delivery loop, per-minute observer, daily record retention (`src/runner/retention.ts`) and CI
 watches in-process, so no timer outlives the process and a missed scheduled minute is never
 replayed. Events go through a durable outbox with a background send loop, so deliveries and drain
 never wait for Coordination Kit.
@@ -27,7 +27,7 @@ Reference: [runner](../reference/runner.md), [configuration](../reference/config
 In `src/runner/`, `root.ts` hosts the app runners, and `run.ts` holds each app runner's
 lifecycle and wires the three parts together:
 
-- `departure/` owns scheduled and requested delivery admission, the gate and the exact-SHA push.
+- `delivery/` owns scheduled and requested delivery admission, the gate and the exact-SHA push.
 - `post-push/` owns CI watches and rechecks, deployment and their recovery.
 - `observation/` owns the per-minute observer.
 

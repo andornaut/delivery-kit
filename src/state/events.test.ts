@@ -38,24 +38,23 @@ function sources(directory: string): string[] {
 }
 
 /**
- * Every event type the source emits: literal emit() types, blocked stages, the CI watch outcomes
- * and runner.started.
+ * Every event type the source emits: literal emit() types, what blocked() reports, the CI watch
+ * outcomes and runner_started.
  */
 function emittedTypes(): string[] {
-  const types = new Set<string>(["runner.started", ...Object.values(CI_EVENTS)]);
+  const types = new Set<string>(["runner_started", ...Object.values(CI_EVENTS)]);
   for (const path of sources(SRC)) {
     const text = readFileSync(path, "utf8");
     for (const match of text.matchAll(/events\.emit\(\s*"([^"]+)"/gu)) {
       types.add(match[1] as string);
     }
     for (const match of text.matchAll(/blocked\(\s*context,\s*attempt,\s*"([^"]+)"/gu)) {
-      types.add(`blocked-${match[1] as string}`);
+      types.add(match[1] as string);
     }
-  }
-  const gate = readFileSync(join(SRC, "gate", "gate.ts"), "utf8");
-  const stages = /readonly stage: ("[^;]+");/u.exec(gate)?.[1] ?? "";
-  for (const match of stages.matchAll(/"([^"]+)"/gu)) {
-    types.add(`blocked-${match[1] as string}`);
+    // gated-push.ts picks one of two types for a gate that did not pass.
+    for (const match of text.matchAll(/\["(gate_[a-z]+)", `/gu)) {
+      types.add(match[1] as string);
+    }
   }
   return [...types].sort();
 }
@@ -63,7 +62,7 @@ function emittedTypes(): string[] {
 describe("the event type table", () => {
   it("maps exactly the types the runner emits", () => {
     const emitted = emittedTypes();
-    expect(emitted).toContain("blocked-full-gate");
+    expect(emitted).toContain("gate_failed");
     expect(emitted).toContain("ci_success");
     expect(emitted).toContain("gate_passed");
     expect(Object.keys(EVENT_TYPES).sort()).toEqual(emitted);
@@ -71,7 +70,7 @@ describe("the event type table", () => {
 
   it("assigns the current event families and statuses", () => {
     expect(EVENT_TYPES.ci_success).toMatchObject({ kind: "ci", status: "ok" });
-    expect(EVENT_TYPES["blocked-full-gate"]).toMatchObject({ kind: "gate", status: "failed" });
+    expect(EVENT_TYPES.gate_failed).toMatchObject({ kind: "gate", status: "failed" });
     expect(EVENT_TYPES.gate_passed).toMatchObject({ kind: "gate", status: "ok" });
     expect(EVENT_TYPES.gate_skipped).toMatchObject({ kind: "gate", status: "skipped" });
     expect(EVENT_TYPES.ci_timeout).toMatchObject({ kind: "ci", status: "timeout" });
@@ -87,14 +86,15 @@ describe("the event type table", () => {
     }));
     for (const { status, to, type } of audiences) {
       // A load skip clears by itself.
-      expect(to === "all", type).toBe(failed.has(status) && type !== "blocked-load");
+      expect(to === "all", type).toBe(failed.has(status) && type !== "load_blocked");
     }
     expect(audiences.filter(({ to }) => to === "app").map(({ type }) => type)).toEqual([
-      "blocked-load",
       "ci_superseded",
       "deploy_skipped",
       "deploy_success",
       "deploy_superseded",
+      "load_blocked",
+      "request_rejected",
     ]);
   });
 });
@@ -146,7 +146,7 @@ describe("message bodies", () => {
   });
 
   it("keeps a short line whole and newline-terminated", () => {
-    const event = makeEvent({ ...FIELDS, detail: "short" }, "attempt", "k");
+    const event = makeEvent({ ...FIELDS, detail: "short" }, "attempt_captured", "k");
     const line = formatLine(event);
     expect(line.endsWith("\n")).toBe(true);
     expect(line.slice(0, -1)).not.toContain("\n");
@@ -155,7 +155,7 @@ describe("message bodies", () => {
 
   it("cuts a long detail below the line limit", () => {
     const detail = `${"é".repeat(3000)}${"\u{1F600}".repeat(500)}`;
-    const line = formatLine(makeEvent({ ...FIELDS, detail }, "attempt", "k"));
+    const line = formatLine(makeEvent({ ...FIELDS, detail }, "attempt_captured", "k"));
     expect(Buffer.byteLength(line, "utf8")).toBeLessThan(LINE_LIMIT);
     expect(Buffer.byteLength(line, "utf8")).toBeGreaterThan(LINE_LIMIT - 16);
     const parsed = parse(line);
@@ -164,7 +164,7 @@ describe("message bodies", () => {
   });
 
   it("refuses a line that cannot fit even without its detail", () => {
-    const event = makeEvent({ ...FIELDS, detail: "d" }, "attempt", "k".repeat(LINE_LIMIT));
+    const event = makeEvent({ ...FIELDS, detail: "d" }, "attempt_captured", "k".repeat(LINE_LIMIT));
     expect(() => formatLine(event)).toThrow(/exceeds 4096 bytes/u);
   });
 });
@@ -190,9 +190,17 @@ describe("message text", () => {
   });
 
   it("states a failure and its detail, and never that it needs no action", () => {
-    const failed = event("blocked-full-gate", "attempt", "Step 1 failed; a fix is required.");
-    expect(messageText("blocked-full-gate", failed)).toBe(
+    const failed = event("gate_failed", SHA, "Step 1 failed; a fix is required.");
+    expect(messageText("gate_failed", failed)).toBe(
       `${APP}: the gate failed; nothing was pushed.\nStep 1 failed; a fix is required.\n`,
+    );
+  });
+
+  it("names the command that requests the new commit after a rejected request", () => {
+    const rejected = event("request_rejected", SHA, "main moved.");
+    expect(messageText("request_rejected", rejected)).toBe(
+      `${APP}: the request for ${SHA.slice(0, 12)} was dropped because the branch moved; ` +
+        `run \`delivery ship ${APP}\` again for the new commit.\nmain moved.\n`,
     );
   });
 
@@ -201,7 +209,10 @@ describe("message text", () => {
       const text = messageText(type, event(type, SHA, "detail"));
       expect(text === undefined, type).toBe(to === "log");
       expect(text ?? "", type).not.toContain("COMMIT");
-      expect(text?.includes("No action needed.") ?? false, type).toBe(to === "app");
+      expect(text ?? "", type).not.toContain("APP");
+      expect(text?.includes("No action needed.") ?? false, type).toBe(
+        to === "app" && type !== "request_rejected",
+      );
     }
   });
 
@@ -236,7 +247,7 @@ describe("message keys", () => {
   });
 });
 
-describe("work files and runner.started", () => {
+describe("work files and runner_started", () => {
   it("reads the front matter status of a work file", () => {
     expect(workStatus("---\nid: dk-0001\nstatus: done\n---\n\nBody\n")).toBe("done");
     expect(workStatus('---\nstatus: "done"\n---\n')).toBe("done");
@@ -244,7 +255,7 @@ describe("work files and runner.started", () => {
     expect(workStatus("status: done\n")).toBeUndefined();
   });
 
-  it("serializes runner.started with the three Delivery Kit identity fields", () => {
+  it("serializes runner_started with the three Delivery Kit identity fields", () => {
     expect(
       JSON.parse(
         startedDetail({ cliSha256: "c".repeat(64), deliveryKitVersion: "6.1.0", token: "1:2:3" }),

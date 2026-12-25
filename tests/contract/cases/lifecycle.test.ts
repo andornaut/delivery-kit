@@ -17,7 +17,7 @@ function quiet(ws: Workspace): void {
     gate: ["true"],
     loadLimit: 24,
   };
-  // No departure is due while the case runs: the next slot is 59 virtual minutes away.
+  // No delivery is due while the case runs: the next slot is 59 virtual minutes away.
   ws.setClock(at(1), 1);
 }
 
@@ -90,7 +90,6 @@ suite("runner lifecycle", () => {
         const stopped = await cli(ws, ["runner", "stop", "--timeout", "120s"]);
         expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
         expect(JSON.parse(stopped.stdout)).toEqual({
-          locksFree: true,
           method: "signal",
           pid,
           problems: [],
@@ -102,16 +101,15 @@ suite("runner lifecycle", () => {
         // The app runner ran in the root runner's process with its own identity in its bus.
         expect(ws.readJson("runner.json").pid).toBe(pid);
         // A start is logged and sends nothing.
-        expect(ws.events().map((event) => event.type)).toContain("runner.started");
+        expect(ws.events().map((event) => event.type)).toContain("runner_started");
         expect(ws.coordinationKitStore()).toEqual({});
         const report = JSON.parse((await cli(ws, ["status"])).stdout) as {
           apps: Record<string, unknown>[];
           runner: Record<string, unknown>;
         };
         const status = report.apps[0]!;
-        expect([status.runnerLockHeld, status.loopLockHeld]).toEqual([false, false]);
+        expect(status.status).toBe("not running");
         expect(report.runner).toMatchObject({
-          loopLockHeld: false,
           runnerLockHeld: false,
           status: "not running",
         });

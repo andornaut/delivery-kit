@@ -10,18 +10,18 @@ Delivery Kit keeps all of its state in `<root>/.delivery-kit/`, where `<root>` i
 that Coordination Kit `crew list` reports (a real path). Ignore it in the root repository with
 `.delivery-kit/`, or `/.*-kit/` for every kit's state.
 
-- The root runner keeps `runner.lock`, `loop.lock`, `runner.json`, `runner.log` and
-  `runner.out` (the output of a root runner that `runner start` spawned) directly in
-  `<root>/.delivery-kit/`. `status` prints the path as `runner.state`.
+- The root runner keeps `runner.lock`, `runner.json`, `runner.log` and `runner.out` (the output of a
+  root runner that `runner start` spawned) directly in `<root>/.delivery-kit/`. `status` prints the
+  path as `runner.state`.
 - Each delivery app's bus is `<root>/.delivery-kit/apps/<id>/bus/`. `status` prints the absolute
   path as the app's `state`. The bus ignores files it does not use.
 
 The app bus holds:
 
-- `runner.lock`, `loop.lock` and `departure.lock`, plus the [runner record](runner.md#runner-record)
+- `runner.lock` and `delivery.lock`, plus the [runner record](runner.md#runner-record)
   `runner.json`. The app runner runs in the root runner's process, so it names the root runner's
   PID.
-- `active-departure`: the running delivery's start epoch, empty when none.
+- `active-delivery`: the running delivery's start epoch, empty when none.
 - `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`. The next gated
   delivery removes a worktree that a crash left.
 - `ci/` (`<sha>.status` and `<sha>.json` per watched commit), `deploy/` and `deploy-pending`.
@@ -92,7 +92,7 @@ messages use the same procedure, and their removal syncs the directory. Locks us
 
 A record with any other key, at the top level or in a nested record, is invalid.
 
-The runner claims observations only after acquiring its singleton locks. Observation writes
+The runner claims observations only after acquiring `runner.lock`. Observation writes
 must match its token; an earlier runner cannot overwrite the current runner's observations.
 Observed states are `idle`, `checking`, `deploying`, `stopped` and `failed`. Concurrent CI and
 deployment activities are aggregated into the observation. A SHA is a full 40-character commit
@@ -119,25 +119,26 @@ Each `apps[]` entry of `status` includes a `control` object:
 `mismatchReason` is null or one of `control_missing`, `control_invalid` (repair the record),
 `observation_missing`, `observation_unattested` or `desired_enabled_observed_stopped`.
 
-The nested records keep their SHA, timestamps and revisions; `observed` omits the runner token.
-A paused runner draining a current batch has `mismatch: false`; an enabled runner attested as
-stopped has `mismatch: true`. Stale or unattested idle/checking observations do not prove a current phase:
-the comparison is unknown (`mismatch: null`). Status never fabricates a phase from old identity
-or treats missing data as clearance. A stopped observation is attested only when both runner
-locks are free and its runner token matches the identity and lock token.
+The nested records keep their SHA, timestamps and revisions; `observed` omits the runner token. A
+paused runner draining a current batch has `mismatch: false`; an enabled runner attested as stopped
+has `mismatch: true`. Stale or unattested idle/checking observations do not prove a current phase:
+the comparison is unknown (`mismatch: null`). Status never fabricates a phase from old identity or
+treats missing data as clearance. A stopped observation is attested only when `runner.lock` is free
+and its runner token matches the identity and lock token.
 
 ## Delivery request receipts
 
-`delivery ship APP --key KEY` writes `requests/<sha256 of KEY>.json`, named by the lowercase hex
-SHA-256 of the UTF-8 key because a 256-character key does not fit in a file name. The receipt is
-one JSON line with `key`, `head` (the captured full SHA) and `state` (`pending`, `started`,
-`finished`, `rejected` or `interrupted`). A rejected receipt adds `reason`; a finished one adds
-`delivery_exit` and `completion`, which `delivery ship` prints as `deliveryExit` and `completion`.
-Repeating a key returns the stored receipt. The runner marks a
-receipt `started` when its delivery begins and `finished` when that delivery ends. A shutdown or
-crash leaves it `started`, and the next runner start marks it `interrupted`; it is never resumed.
+`delivery ship APP` writes `requests/<sha>.json`, one receipt per requested commit. The receipt is
+one JSON line with `head` (the captured full SHA) and `state` (`pending`, `started`, `finished`,
+`rejected` or `interrupted`). A rejected receipt adds `reason`; a finished one adds `delivery_exit`,
+0 when the delivery pushed the commit or found nothing new and 1 otherwise, not its CI or
+deployment. The runner marks a receipt `started` when its delivery begins and `finished` when that
+delivery ends. A shutdown or crash leaves it `started`, and the next runner start marks it
+`interrupted`; the runner never resumes it. Another `delivery ship` for the same HEAD replaces the
+receipt of a request that ended, or that a stopped runner left `started`, with a `pending` one, and
+leaves one in progress unchanged.
 
-A receipt whose name is not its key's SHA-256 is invalid.
+A receipt whose name is not its `head` is invalid.
 
 ## Repository writes
 

@@ -98,7 +98,6 @@ describe("runGate", () => {
       log: join(logs, "2.log"),
       ok: false,
       reason: "step 2 (echo failing >&2; exit 3) exited 3",
-      stage: "full-gate",
     });
     expect(steps(exec)).toHaveLength(2);
     expect(readFileSync(join(logs, "2.log"), "utf8")).toBe("failing\n");

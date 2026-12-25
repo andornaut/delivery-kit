@@ -83,10 +83,6 @@ suite("apps", () => {
         {
           appId: "catalog",
           config: join(ws.repo, "delivery-kit.json"),
-          deliveryMode: "scheduled",
-          initialEnabled: true,
-          loadLimit: 24,
-          loadLimitSource: "configured",
           problems: [],
           warnings: [],
         },
@@ -138,12 +134,11 @@ suite("apps", () => {
           deliveryMode: "one-off",
           initialEnabled: false,
           control: { desired: { state: "paused" } },
-          identity: { pid: runner.child.pid },
-          runnerLockHeld: true,
+          status: "running",
         });
-        const request = await cli(ws, ["delivery", "ship", "--key", "initial"]);
+        const request = await cli(ws, ["delivery", "ship"]);
         expect(request.code, request.stderr).toBe(0);
-        expect(JSON.parse(request.stdout)).toMatchObject({ state: "pending", key: "initial" });
+        expect(JSON.parse(request.stdout)).toEqual({ state: "pending", head: expect.any(String) });
         ws.advanceClock(61);
         await sleep(100);
         expect(pushes(ws)).toEqual([]);
@@ -156,7 +151,6 @@ suite("apps", () => {
           deliveryMode: "one-off",
           initialEnabled: false,
           control: { desired: { state: "enabled", reason: "operator override" } },
-          identity: { pid: runner.child.pid },
         });
         desired = (observed.control as { desired: unknown }).desired;
       } finally {
@@ -168,13 +162,12 @@ suite("apps", () => {
         await replacement.armed();
         expect(await status(ws)).toMatchObject({
           control: { desired },
-          identity: { pid: replacement.child.pid },
           initialEnabled: false,
         });
         ws.advanceClock(3601);
         await sleep(100);
         expect(pushes(ws)).toHaveLength(1);
-        expect(ws.events().filter((event) => event.type === "attempt")).toHaveLength(1);
+        expect(ws.events().filter((event) => event.type === "attempt_captured")).toHaveLength(1);
       } finally {
         await replacement.stop();
       }
@@ -194,7 +187,7 @@ suite("apps", () => {
         // The app runner logs its start once its state is in place.
         const deadline = Date.now() + 60_000;
         while (
-          !ws.events().some((event) => event.type === "runner.started") &&
+          !ws.events().some((event) => event.type === "runner_started") &&
           Date.now() < deadline
         ) {
           await sleep(100);
@@ -268,7 +261,7 @@ suite("apps", () => {
         };
         expect(root).toMatchObject({ runnerLockHeld: true, state: ws.rootState });
         expect(apps).toMatchObject([
-          { appId: ws.app, problems: [], runnerLockHeld: true },
+          { appId: ws.app, problems: [], status: "running" },
           {
             appId: "second",
             problems: expect.arrayContaining([

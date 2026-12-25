@@ -32,7 +32,7 @@ commands, the layer table and the release procedure.
 - Imports of types alone are written `import type`. `import { type A }` still loads the module, which
   the cycle rule does not see (dk-0050).
 - Where practical, decisions that need no I/O are pure functions with direct tests (dk-0044, dk-0045).
-- The runner is split into `departure/`, `post-push/` and `observation/`, wired by `run.ts`, with the
+- The runner is split into `delivery/`, `post-push/` and `observation/`, wired by `run.ts`, with the
   tests beside the code (dk-0056).
 - Code without a production caller is removed, with the tests that only exercise it (dk-0039).
 

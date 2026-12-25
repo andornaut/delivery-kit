@@ -1,23 +1,22 @@
 # Protected Cloudflare delivery
 
-An app includes the [caller
-fixture](https://github.com/andornaut/delivery-kit/blob/main/examples/cloudflare-delivery/.github/workflows/delivery-artifact.yml)
-at .github/workflows/delivery-artifact.yml and replaces its placeholder pin with the full commit
-of an approved Delivery Kit release. The pin stays valid until a release changes the hosted code
-([`check`](commands.md#command-semantics)). It calls .github/workflows/cloudflare-delivery.yml on
-pushes to the repository's default branch, which Delivery Kit delivers: list that branch in the
-caller's `push` filter. The callable accepts no other caller path, and the runner refuses a gated
-commit without that file. Keep the caller job name Protected delivery: the runner observes the
-qualified names of the callable's jobs, Protected delivery / Check delivery admission, Build
-delivery artifact and Deploy to Cloudflare.
+An app's caller workflow, .github/workflows/delivery-artifact.yml, builds and deploys the commits
+that Delivery Kit pushes. [Set up Cloudflare delivery](../guides/cloudflare.md) lists the steps to
+add it. The caller pins the full commit of a Delivery Kit release that
+[`check`](commands.md#problems) accepts; the pin stays valid until a release changes the hosted
+code. The workflow calls .github/workflows/cloudflare-delivery.yml on pushes to the repository's
+default branch, which Delivery Kit delivers: list that branch in the caller's `push` filter. The
+callable accepts no other caller path, and the runner refuses a gated commit without that file. Keep
+the caller job name Protected delivery: the runner observes the qualified names of the callable's
+jobs, Protected delivery / Check delivery admission, Build delivery artifact and Deploy to
+Cloudflare.
 
 ## Caller interface
 
-| Input              | Meaning                                                                                                                                                              |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| admission_actor_id | Numeric GitHub account ID of the actor that atomically pushes the branch and the admission marker.                                                                   |
-| build_command      | Locked install and release build, run in the exact app checkout without production credentials. It writes the Build Output to .cloudflare/output/v1 in the checkout. |
-| worker_name        | Required Worker name. The Build Output must declare exactly this name.                                                                                               |
+| Input         | Meaning                                                                                                                                                              |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| build_command | Locked install and release build, run in the exact app checkout without production credentials. It writes the Build Output to .cloudflare/output/v1 in the checkout. |
+| worker_name   | Optional Worker name, by default the caller repository's name. The Build Output must declare exactly this name.                                                      |
 
 Every other push run on the admitted commit must pass before upload: the newest exact-commit
 push run of each workflow in the repository, except the delivery caller and this callable
@@ -42,10 +41,11 @@ admission step outside the wait, and anything else fails the delivery. A cancell
 a newer run, a newer run on an unrelated commit or another branch, or a failed lookup fails the
 delivery. Delivery Kit never reruns a run; the later commit's delivery decides.
 
-The caller grants contents, actions and checks read access. Supply
-DELIVERY_ADMISSION_ACTOR_ID as a repository variable. Store
-CLOUDFLARE_API_TOKEN only in the caller repository's production environment
-and add this named mapping to the job that calls the workflow.
+The caller grants contents, actions and checks read access. The workflow reads the caller
+repository's variable DELIVERY_ADMISSION_ACTOR_ID: the numeric GitHub account ID of the actor that
+atomically pushes the branch and the admission marker. Eligibility fails, naming the variable, when
+it is unset or not such an ID. The job that calls the workflow maps the production environment's
+secret by name:
 
 ```yaml
 secrets:
@@ -75,12 +75,9 @@ with a wrong target fails eligibility. If visibility takes longer than the
 bounded wait, the runner must treat the skipped deploy as a failed
 admitted delivery. A subsequent full rerun can pick up the visible tag.
 
-The admitted jobs check the original push actor, workflow identity, exact SHA,
-current default-branch head and marker. The operator
-restricts the default branch and protects creation, updates and deletion in the marker
-namespace, with the authorized runner allowed to create markers. Configure
-production for the default branch only and protect review of workflow changes
-on it. Marker retention stays with the operator and runner.
+The admitted jobs check the original push actor, workflow identity, exact SHA, current
+default-branch head and marker. They rely on the operator's [branch, tag and environment
+protection](../guides/cloudflare.md). Marker retention stays with the operator and runner.
 
 The build uploads the validated Build Output directory and a root manifest
 as one immutable artifact identified by the run and producing attempt.
@@ -130,14 +127,24 @@ for this read-only probe so that an unexpected probe failure also leaves the
 build check in place. The production workflow applies its own stricter admission
 and check verification before upload.
 
+## Docker for app workflows
+
+An app's own workflows can use the composite action `.github/actions/setup-delivery-docker`, pinned
+to a Delivery Kit release commit that `check` accepts. It installs Docker 29.10.2 and Buildx 0.39.1
+with the Docker driver, takes no inputs and needs no permissions. The protected build job runs the
+same action, so tests and the delivery build use one toolchain:
+
+```yaml
+- uses: andornaut/delivery-kit/.github/actions/setup-delivery-docker@RELEASE_COMMIT
+```
+
 ## Deployable data and tools
 
-The uncredentialed build job provides pinned Docker 29.10.2 and Buildx 0.39.1
-with the Docker driver for capped app builds. The app's build_command runs
-its locked install and its Vite build with `@cloudflare/vite-plugin`, which
-writes a Build Output v1 tree. The build job validates that tree and packs it.
-It does not run `cf build`, which reads only `.cloudflare/output` at the
-repository root.
+The uncredentialed build job runs [`setup-delivery-docker`](#docker-for-app-workflows) for capped
+app builds. The app's build_command runs its locked install and its Vite build with
+`@cloudflare/vite-plugin`, which writes a Build Output v1 tree. The build job validates that tree
+and packs it. It does not run `cf build`, which reads only `.cloudflare/output` at the repository
+root.
 
 The validator accepts only this layout:
 
@@ -146,11 +153,10 @@ The validator accepts only this layout:
   characters. `settings.complianceRegion` is absent or `public`.
   `buildContext.isPreview` is false and `buildContext.mode` is absent or
   `production`.
-- `workers/default/worker.config.json`, with `name` equal to worker_name and
-  a `compatibilityDate` of the form YYYY-MM-DD. It may also set `assets`,
-  `domains`, `observability`, `workersDev`, `previewUrls`, `env` and
-  `manifest`, each in the shape that `@cloudflare/config` 1.0.0 accepts. `env`
-  holds only `{"type":"assets"}` bindings. Every other key, including other
+- `workers/default/worker.config.json`, with `name` equal to the Worker name and a
+  `compatibilityDate` of the form YYYY-MM-DD. It may also set `assets`, `domains`, `observability`,
+  `workersDev`, `previewUrls`, `env` and `manifest`, each in the shape that `@cloudflare/config`
+  1.0.0 accepts. `env` holds only `{"type":"assets"}` bindings. Every other key, including other
   binding types, is rejected.
 - An optional `workers/default/assets/` directory of static files.
 - An optional `workers/default/bundle/` directory of `.js`, `.mjs` and `.map`
@@ -162,7 +168,7 @@ The Worker has assets, a bundle or both. Nothing else may appear in the tree:
 no other top-level entries or Workers, no links, special or hard-linked files,
 and no `.env*`, `.dev.vars*`, `.cloudflare`, `.wrangler`, `.git`, `.github`,
 `.npmrc`, `node_modules`, `tsconfig.json` or `jsconfig.json` at any depth. The
-assets and bundle together hold at most 100,000 entries and 2 GiB. The worker_name check refuses a
+assets and bundle together hold at most 100,000 entries and 2 GiB. The Worker name check refuses a
 Worker that the plugin named after the Vite root instead of the app.
 
 The protected job checks out the reusable workflow's repository at
@@ -186,11 +192,10 @@ or `--dispatch-namespace`, and `--provision=false` keeps a deploy from
 creating resources. Without `--force`, cf refuses to replace an active
 traffic split or overwrite conflicting remote Worker changes.
 
-The checked-in fixture and local tests cover the caller shape and exercise
-admission, run attempts, check identity and deployed file layout with local
-data. GitHub documents the workflow identity fields and queue: max.
-Actionlint 1.7.12 reports these fields as unknown. Qualify real
-hosted runs and effective repository restrictions before adoption.
+The checked-in example and local tests cover the caller shape and exercise admission, run attempts,
+check identity and deployed file layout with local data. GitHub documents the workflow identity
+fields and queue: max. Actionlint 1.7.12 reports these fields as unknown. Qualify real hosted runs
+and effective repository restrictions before adoption.
 
 ## GitHub capabilities
 

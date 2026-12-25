@@ -93,12 +93,11 @@ jobs:
       checks: read
     uses: ./.github/workflows/cloudflare-delivery.yml
     secrets:
-      # This deliberately unadmitted self-test exercises the declaration without a credential.
+      # This deliberately unadmitted self-test exercises the declaration without a credential. No
+      # runner pushes an admission tag here, and DELIVERY_ADMISSION_ACTOR_ID names no pusher.
       CLOUDFLARE_API_TOKEN: ${{ '' }}
     with:
-      admission_actor_id: ${{ github.actor_id == '1' && 2 || 1 }}
       build_command: exit 1
-      worker_name: delivery-kit-self-test
   # The build job has installed, built and inspected the package in its check container.
   package:
     needs: build

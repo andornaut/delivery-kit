@@ -156,13 +156,10 @@ test("the workflow admits first, gates every later step and gives only the deplo
   const { inputs: declared, secrets } = workflow.on.workflow_call;
 
   // Inputs and the secret binding.
-  assert.deepEqual(Object.keys(declared).sort(), [
-    "admission_actor_id",
-    "build_command",
-    "worker_name",
-  ]);
+  assert.deepEqual(Object.keys(declared).sort(), ["build_command", "worker_name"]);
+  assert.equal(declared.worker_name.required, false);
   for (const job of [caller.jobs["protected-delivery"], selfTest]) {
-    assert.match(job.with.worker_name, /^[a-z0-9-]+$/u);
+    assert.deepEqual(Object.keys(job.with), ["build_command"]);
   }
   assert.deepEqual(Object.keys(secrets), ["CLOUDFLARE_API_TOKEN"]);
   assert.equal(secrets.CLOUDFLARE_API_TOKEN.required, true);
@@ -176,6 +173,33 @@ test("the workflow admits first, gates every later step and gives only the deplo
     eligibility.steps.find(({ id }) => id === "marker").uses,
     "./kit/.github/actions/delivery-admission",
   );
+  // Every admission check reads the caller repository's variable; an unusable one fails first.
+  const actor = "${{ vars.DELIVERY_ADMISSION_ACTOR_ID }}";
+  const [required] = eligibility.steps;
+  assert.equal(required.if, undefined);
+  assert.deepEqual(required.env, { ADMISSION_ACTOR_ID: actor });
+  for (const [value, status] of [
+    ["17", 0],
+    ["", 1],
+    ["0", 1],
+    ["17 ", 1],
+    ["17\n18", 1],
+    ["octocat", 1],
+  ]) {
+    const result = spawnSync("bash", ["-e", "-c", required.run], {
+      encoding: "utf8",
+      env: { ADMISSION_ACTOR_ID: value },
+    });
+    assert.equal(result.status, status, value);
+    assert.equal(/::error::.*DELIVERY_ADMISSION_ACTOR_ID/u.test(result.stdout), status === 1);
+  }
+  const marker = eligibility.steps.find(({ id }) => id === "marker");
+  assert.deepEqual(marker.with, { admission_actor_id: actor });
+  const admissions = [...build.steps, ...deploy.steps].filter(({ run }) =>
+    /workflow\.mjs (?:admit|checks)$/u.test(run ?? ""),
+  );
+  assert.equal(admissions.length, 3);
+  for (const { env } of admissions) assert.equal(env.ADMISSION_ACTOR_ID, actor);
   assert.equal(build.if, "${{ needs.eligibility.outputs.state == 'admitted' }}");
   assert.deepEqual(build.permissions, { contents: "read", actions: "read" });
   assert.equal(build.environment, undefined);
@@ -202,9 +226,11 @@ test("the workflow admits first, gates every later step and gives only the deplo
   const { runs } = read("../actions/setup-delivery-docker/action.yml");
   for (const { uses } of runs.steps) assert.match(uses, /@[0-9a-f]{40}$/u);
 
-  assert.deepEqual(build.steps.find(({ id }) => id === "pack").env, {
-    WORKER_NAME: "${{ inputs.worker_name }}",
-  });
+  // Both validations of the Build Output expect the same Worker name.
+  const worker = "${{ inputs.worker_name || github.event.repository.name }}";
+  assert.deepEqual(build.steps.find(({ id }) => id === "pack").env, { WORKER_NAME: worker });
+  const staged = deploy.steps.find(({ run }) => run?.endsWith("workflow.mjs prepare"));
+  assert.equal(staged.env.WORKER_NAME, worker);
 
   // Only the deploy step, after staging, a dry run and an explicit pass of the checks, holds the
   // credential.
@@ -796,6 +822,7 @@ test("the protected job re-validates the artifact before staging it", (t) => {
     assert.equal(existsSync(cwd), false);
   }
   assert.throws(() => buildOutput(buildFixture(t).output, "Game"), /worker_name/u);
+  assert.throws(() => buildOutput(buildFixture(t).output, "other-game"), /Worker/u);
 });
 
 test("unexpected artifact files and unmatched attempts fail before staging", (t) => {

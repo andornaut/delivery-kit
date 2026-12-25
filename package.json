@@ -18,6 +18,7 @@
     "README.md",
     "docs/README.md",
     "docs/guides/README.md",
+    "docs/guides/cloudflare.md",
     "docs/guides/development.md",
     "docs/guides/getting-started.md",
     "docs/guides/operations.md",

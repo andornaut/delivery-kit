@@ -9,7 +9,7 @@ import { sortedJson } from "../lib/json.ts";
 import { ProblemsError } from "../lib/problems.ts";
 import { TRUNCATED } from "../state/events.ts";
 import { busPaths } from "../state/paths.ts";
-import { type AppReport, appReport, rootRunnerReport } from "../status/root.ts";
+import { type AppReport, appReport, receiptProblems, rootRunnerReport } from "../status/root.ts";
 import {
   EXIT_WAIT_SECONDS,
   type RunnerStatus,
@@ -26,7 +26,10 @@ import { durationSeconds } from "./spec.ts";
 /** The status reports of the delivery apps listed when the command started. */
 function appReports(listing: AppListing): () => AppReport[] {
   const apps = deliveryApps(listing);
-  return () => apps.map((location) => appReport({ location, problems: [], settings: undefined }));
+  return () =>
+    apps.map((location) =>
+      appReport({ config: undefined, location, problems: [], settings: undefined }),
+    );
 }
 
 /** The root runner status poll over the delivery apps listed when the command started. */
@@ -34,7 +37,11 @@ function rootStatus(io: Io, listing: AppListing): () => RunnerStatus {
   const paths = busPaths(kitStateDir(listing));
   const reports = appReports(listing);
   const toolRoot = runningToolRoot(io);
-  return () => rootRunnerReport(paths, toolRoot, reports());
+  const apps = deliveryApps(listing);
+  return () => ({
+    ...rootRunnerReport(paths, toolRoot, reports()),
+    receiptProblems: receiptProblems(apps),
+  });
 }
 
 /** The most characters of idle blockers a stop failure names. */
@@ -63,8 +70,8 @@ export function stopFailureText(
         : `PID ${String(pid)} does not hold the runner identity`;
     return `${cause}; nothing was signalled`;
   }
-  return failure === "locks"
-    ? `PID ${String(pid)} got SIGTERM but did not release the runner locks within ` +
+  return failure === "lock"
+    ? `PID ${String(pid)} got SIGTERM but did not release the runner lock within ` +
         `${String(EXIT_WAIT_SECONDS)} s`
     : undefined;
 }

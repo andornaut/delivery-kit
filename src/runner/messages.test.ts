@@ -300,11 +300,11 @@ describe("DeliveryMessages", () => {
   it("sends a final result to the app alone and only logs progress", () => {
     const h = harness(["games-workspace"]);
     const messages = h.messages();
-    for (const type of ["push", "gate_passed", "ci_pending", "ci_success"] as const) {
+    for (const type of ["push", "gate_passed", "ci_success"] as const) {
       expect(messages.emit(type, SHA, "progress")).toBe(true);
     }
     expect(pendingMessages(h.paths)).toEqual([]);
-    expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(4);
+    expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(3);
     messages.emit("deploy_skipped", SHA, "skipped");
     expect(pendingMessages(h.paths).map(({ fyi, to }) => [fyi, to])).toEqual([[true, APP]]);
     messages.emit("ci_failure", SHA, "failed");
@@ -318,7 +318,7 @@ describe("DeliveryMessages", () => {
 
   it("sends a failure given the app audience to the app alone, without a wake", () => {
     const h = harness(["games-workspace"]);
-    h.messages().emit("blocked-fetch", "1", "unreadable", undefined, "app");
+    h.messages().emit("fetch_blocked", "1", "unreadable", undefined, "app");
     expect(pendingMessages(h.paths).map(({ fyi, to }) => [fyi, to])).toEqual([[true, APP]]);
   });
 

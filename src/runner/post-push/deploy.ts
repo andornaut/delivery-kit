@@ -176,7 +176,7 @@ function attemptOnce(
   // Hosted work runs upstream. Serialize local reconciliation without claiming a local deploy.
   const result = finishPending(context, pending);
   return result.finally(() => {
-    // A trigger queued during this attempt sees its outcome. A later departure can retry.
+    // A trigger queued during this attempt sees its outcome. A later delivery can retry.
     lifecycle.lastAttempt = { pending, result };
   });
 }
@@ -208,7 +208,7 @@ export async function supersedeAfterCi(context: BusContext, sha: string): Promis
   });
 }
 
-/** Observe only the current hosted intent, with the same exclusion as CI and departure. */
+/** Observe only the current hosted intent, with the same exclusion as CI and delivery. */
 export async function observeHostedDeployment(context: BusContext, sha: string): Promise<void> {
   await withPendingLifecycle(context, async (lifecycle, prior) => {
     const pending = readPending(context.paths);
@@ -219,7 +219,7 @@ export async function observeHostedDeployment(context: BusContext, sha: string):
 }
 
 /**
- * At a departure: retry a pending deployment whose CI has passed, or retire one whose CI was
+ * At a delivery: retry a pending deployment whose CI has passed, or retire one whose CI was
  * superseded. A red CI waits for a fix merged on main.
  */
 export async function retryDeploy(context: BusContext): Promise<void> {

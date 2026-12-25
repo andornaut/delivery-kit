@@ -20,7 +20,6 @@ import {
   pendingMessages,
 } from "../state/outbox.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
-import { receiptStem } from "../state/request-receipts.ts";
 import { makeApp } from "../testing/app.ts";
 import { deliverySummary } from "./delivery.ts";
 import { controlReport, identityStatus, runnerReport, statusReport } from "./status.ts";
@@ -110,14 +109,7 @@ function controlledRunner() {
     state: "enabled",
     reason: "fixture adoption",
   });
-  const runner = holdLock(bus.runnerLock);
-  const loop = holdLock(bus.loopLock);
-  const lock = {
-    release() {
-      loop.release();
-      runner.release();
-    },
-  };
+  const lock = holdLock(bus.runnerLock);
   const identity = recordIdentity(bus, {
     cliPath: "/t/dist/cli.js",
     config: "/c",
@@ -128,28 +120,19 @@ function controlledRunner() {
   });
   const token = identity.token as string;
   claimDeliveryRunner(store, token);
-  return { bus, lock, loop, store, token };
+  return { bus, lock, store, token };
 }
 
 describe("status report", () => {
-  it("attests live work only under both locks and the identity's token, never printing it", () => {
+  it("attests live work only under the identity's token, never printing it", () => {
     const test = controlledRunner();
     const sha = "a".repeat(40);
     beginDeliveryActivity(test.store, test.token, { id: "batch", sha, state: "checking" });
     const report = statusReport(test.bus);
     expect(report).toMatchObject({
       control: { observed: { sha, state: "checking" }, observedStatus: "current" },
-      identity: { pid: 42 },
     });
     expect(JSON.stringify(report)).not.toContain(test.token);
-    test.loop.release();
-    expect(statusReport(test.bus)).toMatchObject({
-      control: { mismatch: null, observedStatus: "unattested" },
-      identityStatus: "current",
-      loopLockHeld: false,
-      runnerLockHeld: true,
-    });
-    const loop = holdLock(test.bus.loopLock);
     try {
       recordIdentity(test.bus, {
         cliPath: "/t/dist/cli.js",
@@ -161,7 +144,6 @@ describe("status report", () => {
       });
       expect(statusReport(test.bus)).toMatchObject({ control: { observedStatus: "stale" } });
     } finally {
-      loop.release();
       test.lock.release();
     }
   });
@@ -172,7 +154,6 @@ describe("status report", () => {
     test.lock.release();
     expect(statusReport(test.bus)).toMatchObject({
       control: { mismatch: true, observedStatus: "current" },
-      identityStatus: "stale",
       idle: true,
     });
     writeFileSync(test.bus.runnerLock, "different-token\n");
@@ -191,16 +172,15 @@ describe("status report", () => {
       version: "1.0.0",
     });
     // The holder is another open file description of the same process, so the probe sees it.
-    const running = statusReport(bus);
-    expect(running).toMatchObject({
-      configStatus: "unknown",
+    expect(statusReport(bus)).toMatchObject({ configStatus: "unknown", status: "running" });
+    expect(runnerReport(bus, undefined)).toMatchObject({
+      identity: { pid: 42 },
       identityStatus: "current",
       runnerLockHeld: true,
       status: "running",
     });
-    expect(running.identity).toEqual({ pid: 42 });
     lock.release();
-    expect(statusReport(bus).identityStatus).toBe("stale");
+    expect(runnerReport(bus, undefined).identityStatus).toBe("stale");
   });
 
   it("reports a current root runner's --notify addresses", () => {
@@ -245,7 +225,7 @@ describe("status report", () => {
 
   it("lists idle blockers", () => {
     const bus = paths();
-    writeFileSync(bus.activeDeparture, "1\n");
+    writeFileSync(bus.activeDelivery, "1\n");
     writeFileSync(
       bus.deployPending,
       JSON.stringify({ attempt: "1", schema: 2, sha: "a".repeat(40) }),
@@ -255,12 +235,10 @@ describe("status report", () => {
     writeFileSync(join(bus.ciDir, `${"b".repeat(40)}.status`), "running\n");
     mkdirSync(bus.requestsDir);
     writeFileSync(
-      join(bus.requestsDir, `${receiptStem("r1")}.json`),
-      JSON.stringify({ head: "a".repeat(40), key: "r1", state: "pending" }),
+      join(bus.requestsDir, `${"d".repeat(40)}.json`),
+      JSON.stringify({ head: "d".repeat(40), state: "pending" }),
     );
     writeFileSync(join(bus.requestsDir, "r2.json"), '{"state": "finished"}\n');
-    mkdirSync(bus.gateFailedDir);
-    writeFileSync(join(bus.gateFailedDir, "c".repeat(40)), "failed\n");
     expect(statusReport(bus)).toMatchObject({
       idle: false,
       idleBlockers: [
@@ -268,25 +246,18 @@ describe("status report", () => {
         "deploy_retry_pending",
         `ci_watch:${"b".repeat(40)}`,
         `ci_watch_unrecorded:${"a".repeat(40)}`,
-        "request_pending:r1",
+        `request_pending:${"d".repeat(40)}`,
         "request_unreadable:r2",
       ],
-      gateFailed: ["c".repeat(40)],
     });
     // The report has exactly these fields: no events, reporter or Coordination Kit fields.
     expect(Object.keys(statusReport(bus)).sort()).toEqual([
       "configStatus",
       "control",
-      "deploymentReceiptBlockers",
-      "gateFailed",
-      "identity",
-      "identityStatus",
       "idle",
       "idleBlockers",
-      "loopLockHeld",
       "outboxParked",
       "outboxPending",
-      "runnerLockHeld",
       "status",
     ]);
   });
@@ -342,8 +313,6 @@ describe("status report", () => {
     writeFileSync(bus.ciDir, "");
     writeFileSync(bus.runnerJson, "{not json");
     expect(statusReport(bus)).toMatchObject({
-      identity: null,
-      identityStatus: "unreadable",
       idle: false,
       idleBlockers: ["identity_unreadable", "ci_dir_unreadable"],
     });
@@ -387,7 +356,7 @@ describe("status report", () => {
       holder.stdout.once("data", resolve);
     });
     try {
-      expect(statusReport(bus)).toMatchObject({ runnerLockHeld: true, status: "running" });
+      expect(statusReport(bus)).toMatchObject({ status: "running" });
     } finally {
       holder.kill("SIGKILL");
     }
@@ -421,10 +390,9 @@ describe("controlReport", () => {
     identity,
     identityStatus: "current",
     lockToken: "t-1",
-    loopHeld: true,
     running: true,
   } as const;
-  const stopped = { ...live, identityStatus: "stale", loopHeld: false, running: false } as const;
+  const stopped = { ...live, identityStatus: "stale", running: false } as const;
   function control(
     observed: {
       readonly state: "checking" | "idle" | "stopped";

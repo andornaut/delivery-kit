@@ -93,8 +93,8 @@ describe("runner stop failure", () => {
     expect(stopFailureText({ ...outcome, failure: "identity", pid: null }, 900, [])).toBe(
       "runner.json records no PID; nothing was signalled",
     );
-    expect(stopFailureText({ ...outcome, failure: "locks" }, 900, [])).toBe(
-      "PID 42 got SIGTERM but did not release the runner locks within 150 s",
+    expect(stopFailureText({ ...outcome, failure: "lock" }, 900, [])).toBe(
+      "PID 42 got SIGTERM but did not release the runner lock within 150 s",
     );
   });
 
@@ -123,7 +123,7 @@ describe("runner stop failure", () => {
     const state = join(test.root, ".delivery-kit");
     const other = busPaths(join(state, "apps", "chibis-way-home", "bus"));
     const sha = "a".repeat(40);
-    writeFileSync(busPaths(test.app.busDir).activeDeparture, "1\n");
+    writeFileSync(busPaths(test.app.busDir).activeDelivery, "1\n");
     mkdirSync(other.ciDir, { recursive: true });
     writeFileSync(ciStatusFile(other, sha), "running\n");
     const holder = holdLock(busPaths(state).runnerLock);

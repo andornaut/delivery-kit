@@ -1,6 +1,6 @@
 // The gate for one integrated tree: the app's `gate` commands, run in order on the host.
 //
-// The departure checks out the local main HEAD SHA it gates in a detached scratch worktree.
+// The delivery checks out the local main HEAD SHA it gates in a detached scratch worktree.
 // Source admission (identity.ts) first refuses a forbidden tracked path or any entry outside the
 // commit's tree. Each command then runs with `sh -c` in that worktree, in its own process group,
 // with its output in `<n>.log` of the attempt's gate-logs directory. The first nonzero exit fails
@@ -104,17 +104,16 @@ interface GateInput {
 
 /**
  * A `step` failure is a gate command that exited non-zero, timed out or ended by a signal: the
- * departure records gate-failed for the SHA. An `infrastructure` failure (a source admission
+ * delivery records gate-failed for the SHA. An `infrastructure` failure (a source admission
  * mismatch, a command that could not start, or a failed verification) records nothing, so the
- * next departure gates the same SHA again. A `refused` failure is source admission refusing a
- * forbidden tracked path before any command: the departure records gate-failed for the SHA.
+ * next delivery gates the same SHA again. A `refused` failure is source admission refusing a
+ * forbidden tracked path before any command: the delivery records gate-failed for the SHA.
  */
 type GateOutcome =
   | { readonly ok: true; readonly output: string }
   | {
       readonly ok: false;
       readonly failure: "step";
-      readonly stage: "full-gate";
       /** `step N (command) exited 1`, naming the 1-based step and its command. */
       readonly reason: string;
       readonly log: string;
@@ -168,7 +167,6 @@ async function runSteps(context: GateContext, input: GateInput): Promise<GateOut
         log,
         ok: false,
         reason: `${label} ${ending(result)}`,
-        stage: "full-gate",
       };
     }
     passed.push(`${label} passed`);

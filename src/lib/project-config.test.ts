@@ -39,7 +39,7 @@ describe("validateProjectConfig", () => {
     ]);
   });
 
-  it.each(["examples/delivery-kit.json", "examples/solo/delivery-kit.json"])(
+  it.each(["examples/basic/delivery-kit.json", "examples/cloudflare-delivery/delivery-kit.json"])(
     "accepts the shipped example %s",
     (path) => {
       expect(() => loadProjectConfig(CPUS, join(KIT_ROOT, path))).not.toThrow();

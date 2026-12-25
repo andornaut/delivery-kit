@@ -11,6 +11,7 @@ import { SOURCE_DIGEST, VERSION } from "./compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./lib/cli.ts";
 import { COORDINATION_KIT_CLI } from "./lib/coordination.ts";
 import { busPaths, ciStatusFile } from "./state/paths.ts";
+import { commitFile } from "./testing/app.ts";
 import { invokeWith, runAt as run } from "./testing/cli.ts";
 import { installFakeCoordinationKit } from "./testing/coordination.ts";
 import { makeFixture, projectConfig, writeFixtureJson } from "./testing/fixtures.ts";
@@ -28,10 +29,6 @@ describe("check", () => {
     const entry = (app: string) => ({
       appId: app,
       config: join(repos[app as keyof typeof repos], "delivery-kit.json"),
-      deliveryMode: "scheduled",
-      initialEnabled: true,
-      loadLimit: 24,
-      loadLimitSource: "configured",
       problems: [],
       warnings: [],
     });
@@ -95,11 +92,12 @@ describe("check", () => {
     const check = await run(root, "check");
     expect(check.code, check.err).toBe(EXIT_OK);
     expect(JSON.parse(check.out).apps).toMatchObject([
-      { deliveryMode: "one-off", initialEnabled: true },
-      { deliveryMode: "scheduled", initialEnabled: false, problems: [] },
+      { appId: APP, problems: [] },
+      { appId: CHIBI, problems: [] },
     ]);
-    const report = await run(root, "status", CHIBI);
+    const report = await run(root, "status");
     expect(JSON.parse(report.out).apps).toMatchObject([
+      { deliveryMode: "one-off", initialEnabled: true },
       { control: { desired: null }, deliveryMode: "scheduled", initialEnabled: false },
     ]);
     writeFixtureJson(join(repos[APP], "delivery-kit.json"), projectConfig(APP));
@@ -192,7 +190,7 @@ describe("check", () => {
     const result = await run(root, "check", APP);
     expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({ apps: [{ appId: APP, problems: [several] }] });
-    expect(await run(root, "delivery", "ship", APP, "--key", "k")).toEqual({
+    expect(await run(root, "delivery", "ship", APP)).toEqual({
       code: EXIT_INVALID,
       err: `error: ${repo}: ${message} (git-remote-count)\n`,
       out: "",
@@ -261,9 +259,8 @@ describe("app resolution", () => {
   it("rejects a missing or invalid option as a usage error before resolving the root", async () => {
     const outside = makeFixture().base;
     for (const argv of [
-      ["delivery", "ship", APP],
-      ["delivery", "ship", APP, "--key", "not a key"],
-      ["delivery", "ship", APP, "--key="],
+      ["delivery", "ship"],
+      ["delivery", "ship", APP, "--key", "k"],
       ["delivery", "pause", APP],
       ["delivery", "pause", APP, "--reason", " "],
       ["delivery", "resume", APP, "--reason="],
@@ -274,10 +271,9 @@ describe("app resolution", () => {
       expect(result, argv.join(" ")).toMatchObject({ code: EXIT_USAGE, out: "" });
       expect(result.err, argv.join(" ")).not.toContain("Coordination Kit");
     }
-    expect((await run(outside, "delivery", "ship", APP)).err).toContain("--key is required");
     expect((await run(outside, "delivery", "pause", APP)).err).toContain("--reason is required");
-    expect((await run(outside, "delivery", "ship", APP, "--key", "a/b")).err).toContain(
-      "--key must be 1 to 256 characters",
+    expect((await run(outside, "delivery", "pause", APP, "--reason", " ")).err).toContain(
+      "--reason must have 1 to 4096 characters",
     );
   });
 
@@ -414,7 +410,7 @@ describe("dispatcher", () => {
       [["delivery"], "delivery requires a verb: ship, show, pause, resume or recheck"],
       [["delivery", APP], 'unknown command "delivery archies-dog-walks"'],
       // The renamed verbs are ordinary unknown verbs, with no hint toward their new names.
-      [["delivery", "request", APP, "--key", "k"], 'unknown command "delivery request"'],
+      [["delivery", "request", APP], 'unknown command "delivery request"'],
       [["delivery", "check", APP], 'unknown command "delivery check"'],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
@@ -494,8 +490,8 @@ describe("dispatcher", () => {
     const delivery = await invoke("help", "delivery");
     expect(delivery).toMatchObject({ code: EXIT_OK, err: "" });
     expect(delivery.out.split("\n").filter((line) => line.startsWith("  delivery "))).toEqual([
-      "  delivery ship APP --key KEY",
-      "  delivery show APP --commit REV",
+      "  delivery ship APP",
+      "  delivery show APP [REV]",
       "  delivery pause APP --reason TEXT",
       "  delivery resume APP [--reason TEXT]",
       "  delivery recheck APP",
@@ -550,7 +546,7 @@ describe("dispatcher", () => {
       [["status", "--root", "a", "--root", "b"], "Hint: run delivery-kit status --help\n"],
       [["check", "--format", "yaml"], CHECK_HINT],
       [["check", APP, "--unknown"], CHECK_HINT],
-      [["delivery", "ship", APP], "Hint: run delivery-kit delivery ship --help\n"],
+      [["delivery", "ship", APP, "extra"], "Hint: run delivery-kit delivery ship --help\n"],
       [["runner", "stop", "--timeout", "0"], "Hint: run delivery-kit runner stop --help\n"],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
@@ -580,8 +576,8 @@ describe("dispatcher", () => {
     for (const form of [
       "status [APP...]",
       "check [APP...]",
-      "delivery ship APP --key KEY",
-      "delivery show APP --commit REV",
+      "delivery ship APP",
+      "delivery show APP [REV]",
       "delivery pause APP --reason TEXT",
       "delivery resume APP [--reason TEXT]",
       "delivery recheck APP",
@@ -650,7 +646,6 @@ describe("status", () => {
     expect(report.runner).toMatchObject({
       idle: true,
       identity: null,
-      loopLockHeld: false,
       runnerLockHeld: false,
       state: join(root, ".delivery-kit"),
       status: "not running",
@@ -659,7 +654,6 @@ describe("status", () => {
       {
         appId: APP,
         config: join(repos[APP], "delivery-kit.json"),
-        identity: null,
         problems: [],
         repo: repos[APP],
         state: state(APP),
@@ -671,6 +665,24 @@ describe("status", () => {
       { appId: CHIBI },
     ]);
     expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
+  });
+
+  it("says why the local HEAD of an app will not be delivered", async () => {
+    const { repos, root } = makeFixture();
+    const paths = busPaths(join(root, ".delivery-kit", "apps", APP, "bus"));
+    const head = commitFile(repos[APP], "a.txt", "1");
+    const skipped = async () =>
+      (
+        JSON.parse((await run(root, "status", APP)).out) as {
+          apps: [{ headSkipped: string | null }];
+        }
+      ).apps[0].headSkipped;
+    expect(await skipped()).toBeNull();
+    mkdirSync(paths.gateFailedDir, { recursive: true });
+    writeFileSync(join(paths.gateFailedDir, head), "gate\n");
+    expect(await skipped()).toBe("gate-failed");
+    writeFileSync(paths.lastPushSha, `${head}\n`);
+    expect(await skipped()).toBe("pushed");
   });
 
   it("reports an invalid app configuration as a problem of that app", async () => {
@@ -798,7 +810,7 @@ describe("text format", () => {
     expect(await text("runner", "stop")).toEqual({
       code: EXIT_OK,
       err: "",
-      out: "stopped, method none, pid none, locks free\n",
+      out: "stopped, method none, pid none\n",
     });
     const paused = await run(root, "delivery", "pause", APP, "--reason", "hold", "--format=text");
     expect(paused).toMatchObject({ code: EXIT_OK, err: "" });

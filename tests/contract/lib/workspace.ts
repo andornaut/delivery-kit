@@ -235,6 +235,7 @@ export class Workspace {
       const lookup =
         (verb === "remote" && rest.length === 0) ||
         verb === "symbolic-ref" ||
+        verb === "rev-parse" ||
         (verb === "config" && rest[0] === "--get");
       return !lookup;
     });

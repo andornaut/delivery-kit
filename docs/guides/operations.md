@@ -8,33 +8,34 @@ write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`
 ## Read the state
 
 `delivery-kit status [APP...]` prints the root runner and each app's report without changing
-anything: for each app its state, last pushed commit, CI, deployment and how long it has
-been pending, next delivery, blockers and problems. A line is added only for an exception: a
-runner identity that is not current, one lock of a pair held without the other, a runner that runs
-another build than the installed one, a changed configuration, an invalid control record, an
-unreadable outbox or parked messages. It exits 1 when a source of the report could not be read.
-`--format json` prints the full report as one JSON line, with these fields:
+anything: for each app its state, last pushed commit, CI, deployment and how long it has been
+pending, next delivery or why the local HEAD will not be delivered, blockers and problems. A line is
+added only for an exception: a runner identity that is not current, a runner that runs another build
+than the installed one, a changed configuration, an invalid control record, an unreadable outbox or
+parked messages. It exits 1 when a source of the report could not be read. `--format json` prints
+the full report as one JSON line, with these fields:
 
-| Field                                                     | Shows                                                                                                         |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `runner.identityStatus`, `runnerLockHeld`, `loopLockHeld` | Whether exactly one current root runner holds the root locks                                                  |
-| `apps[].control`                                          | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))  |
-| `apps[].delivery`                                         | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status)) |
-| `apps[].nextDelivery`                                     | The next scheduled delivery, or null when none is due                                                         |
-| `apps[].idle`, `idleBlockers`                             | Whether `runner stop` can proceed, and what holds it ([App status](../reference/commands.md#app-status))      |
-| `apps[].problems`                                         | Configuration [problems](../reference/commands.md#problems)                                                   |
-| `apps[].configStatus`                                     | Whether the loaded `delivery-kit.json` still matches the file                                                 |
-| `apps[].outboxPending`, `outboxParked`                    | Delivery messages waiting to be sent, and messages Coordination Kit refused                                   |
+| Field                                     | Shows                                                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `runner.identityStatus`, `runnerLockHeld` | Whether a current root runner holds the root lock                                                             |
+| `apps[].control`                          | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))  |
+| `apps[].delivery`                         | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status)) |
+| `apps[].nextDelivery`                     | The next scheduled delivery, or null when none is due                                                         |
+| `apps[].headSkipped`                      | Why the local HEAD will not be delivered: `gate-failed` or `pushed`                                           |
+| `apps[].idle`, `idleBlockers`             | Whether `runner stop` can proceed, and what holds it ([App status](../reference/commands.md#app-status))      |
+| `apps[].problems`                         | Configuration [problems](../reference/commands.md#problems)                                                   |
+| `apps[].configStatus`                     | Whether the loaded `delivery-kit.json` still matches the file                                                 |
+| `apps[].outboxPending`, `outboxParked`    | Delivery messages waiting to be sent, and messages Coordination Kit refused                                   |
 
 ## See whether a commit has shipped
 
 ```sh
-delivery-kit delivery show APP --commit REV
+delivery-kit delivery show APP [REV]
 ```
 
-Prints whether the commit is unmerged, merged, pushed or deployed, with the CI and deployment of the
-push that shipped it ([Command semantics](../reference/commands.md#command-semantics)). Any crew can
-run it.
+Prints whether the commit, by default the local HEAD of the delivered branch, is unmerged, merged,
+failed by its gate, pushed or deployed, with the CI and deployment of the push that shipped it
+([Command semantics](../reference/commands.md#command-semantics)). Any crew can run it.
 
 ## Work in the checkout during a delivery
 
@@ -59,13 +60,15 @@ runner start. Explicit control changes survive restarts.
 ## Request a one-off delivery
 
 ```sh
-delivery-kit delivery ship APP --key release-2026-12-18
+delivery-kit delivery ship APP
 ```
 
-The runner delivers the delivered branch's current local HEAD with the same gate, push and CI
-rules as a scheduled delivery. A HEAD that is already pushed or failed its gate is refused.
-Reusing a key returns the existing receipt
-([Delivery request receipts](../reference/state.md#delivery-request-receipts)).
+The runner delivers the delivered branch's current local HEAD with the same gate, push and CI rules
+as a scheduled delivery. A HEAD that is already pushed or failed its gate is refused (`head-pushed`,
+`gate-failed`). Run it again to join a request in progress for that commit, or to retry one that
+ended without shipping it ([Delivery request
+receipts](../reference/state.md#delivery-request-receipts)). A commit merged before the delivery
+starts rejects the request, and the app gets a message: run it again for the new HEAD.
 
 ## Replace the runner
 
@@ -116,24 +119,29 @@ for good.
 
 ## Respond to a blocked delivery
 
-Delivery fixes forward: a commit whose gate or CI fails is not delivered again, so the next
-commit carries the fix.
-[Delivery messages](../reference/runner.md#delivery-messages) lists every event. A
-[repeated `blocked-*` failure](../reference/runner.md#repeated-failures) wakes nobody: read
-`runner.log` to see whether it goes on.
+Delivery fixes forward: a commit whose gate or CI fails is not delivered again, so the next commit
+carries the fix. The first line of each message is the app ID and one of the texts below, with the
+short commit SHA for `COMMIT`; the next line has the details. A [repeated
+failure](../reference/runner.md#repeated-failures) wakes nobody: read `runner.log` to see whether it
+goes on.
 
-| Event                           | Meaning                                                            | Action                                                                |
-| ------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `blocked-full-gate`             | A gate command failed; the SHA is not gated again for 30 days      | Commit a fix to the delivered branch                                  |
-| `blocked-gate`                  | The gate could not run, or source admission refused a tracked path | Fix the named cause; a refused path needs a new commit                |
-| `blocked-push`                  | The remote branch's head is not an ancestor of the local HEAD      | Merge the remote branch into the local delivered branch               |
-| `blocked-main`, `blocked-fetch` | The local branch or the remote branch could not be read            | Repair the checkout or remote access; the next delivery retries       |
-| `blocked-load`                  | The load stayed at or above `loadLimit` for 15 minutes             | None; the next delivery tries again                                   |
-| `ci_failure`                    | A push run or job failed                                           | Commit a fix, or once GitHub reruns pass, run `delivery recheck APP`  |
-| `ci_timeout`, `ci_auth_failed`  | The CI result is unknown, or GitHub refused authentication         | Repair authentication if needed; the next delivery restarts the watch |
-| `deploy_failure`                | The hosted deployment failed                                       | Rerun it in GitHub Actions, or deliver a new commit                   |
+| Message                                                            | Meaning                                                                                        | Action                                                                         |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| the gate failed; nothing was pushed.                               | A gate command failed; the SHA is not gated again for 30 days                                  | Commit a fix to the delivered branch                                           |
+| the gate could not run or finish; nothing was pushed.              | The gate could not run, or source admission refused a tracked path                             | Fix the named cause; a refused path needs a new commit                         |
+| the push did not succeed.                                          | The remote branch's head is not an ancestor of the local HEAD, or the push failed or timed out | Merge the remote branch into the local delivered branch, or repair push access |
+| the delivery stopped: the local branch could not be read.          | The local delivered branch is missing or Git failed                                            | Repair the checkout; the next delivery retries                                 |
+| the delivery stopped: the remote branch could not be read.         | The remote is unreachable or refused access                                                    | Repair remote access if it persists; the next delivery retries                 |
+| the delivery stopped on an unexpected error.                       | An error that Delivery Kit does not expect, named in the message                               | Fix the named cause if it recurs; the next delivery retries                    |
+| the delivery was skipped because the machine is busy.              | The load stayed at or above `loadLimit` for 15 minutes                                         | None; the next delivery tries again                                            |
+| the request for COMMIT was dropped because the branch moved.       | A commit was merged after `delivery ship` captured its HEAD                                    | Run `delivery ship APP` again for the new commit                               |
+| CI failed for COMMIT.                                              | A push run or job failed                                                                       | Commit a fix, or once GitHub reruns pass, run `delivery recheck APP`           |
+| the CI result of COMMIT is unknown: the watch timed out.           | The runs did not finish within `ci.timeoutSeconds`                                             | None; the next delivery restarts the watch                                     |
+| the CI result of COMMIT is unknown: GitHub refused authentication. | `gh` is not logged in for the runner                                                           | Repair authentication; the next delivery restarts the watch                    |
+| the deployment of COMMIT failed.                                   | The hosted deployment failed, or could not be staged                                           | Rerun it in GitHub Actions, or deliver a new commit                            |
 
-See [Deliveries](../reference/runner.md#deliveries) for the full rules.
+See [Deliveries](../reference/runner.md#deliveries) for the full rules, and
+[Events](../reference/runner.md#events) for the event type behind each message.
 
 ## Retry a parked message
 

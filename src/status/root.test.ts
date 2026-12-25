@@ -10,7 +10,6 @@ function report(state: "enabled" | "paused" = "enabled") {
     identity: null,
     identityStatus: "current",
     lockToken: "t",
-    loopHeld: true,
     running: true,
   } as const;
   const desired = { reason: "r", revision: 1, state, updatedAt: "x" };
@@ -18,6 +17,7 @@ function report(state: "enabled" | "paused" = "enabled") {
   return {
     configStatus: "loaded",
     control: controlReport(attestation, control),
+    headSkipped: null,
     status: "running",
   } as const;
 }
@@ -32,6 +32,7 @@ describe("nextDelivery", () => {
   it("is null when no scheduled delivery is due", () => {
     const cron = "31 * * * *";
     expect(nextDelivery(report(), undefined, NOW)).toBeNull();
+    expect(nextDelivery({ ...report(), headSkipped: "pushed" }, cron, NOW)).toBeNull();
     expect(nextDelivery(report("paused"), cron, NOW)).toBeNull();
     expect(nextDelivery({ ...report(), status: "not running" }, cron, NOW)).toBeNull();
     expect(nextDelivery({ ...report(), configStatus: "changed" }, cron, NOW)).toBeNull();

@@ -56,22 +56,13 @@ function loadLimit(limit: unknown, source: unknown): string {
   return typeof limit === "number" ? `load limit ${limit} (${word(source)})` : "load limit unknown";
 }
 
-/** The lines for a running runner whose identity is not current or that holds one lock of two. */
-function attestationText(report: Fields): string[] {
-  const lines: string[] = [];
+/** The line for a runner whose identity is unreadable, or running and not current. */
+function identityText(report: Fields): string[] {
   const identity = report.identityStatus;
-  // A stopped runner's identity is stale or absent by design. An unreadable one is reported for
-  // the root runner in either state and is an idle blocker of an app.
-  const known = typeof identity === "string" && identity !== "unreadable";
-  if (report.status === "running" && known && identity !== "current") {
-    lines.push(`  identity ${identity}`);
-  }
-  const { loopLockHeld: loop, runnerLockHeld: runner } = report;
-  if (typeof loop === "boolean" && typeof runner === "boolean" && loop !== runner) {
-    const held = (lock: boolean) => (lock ? "held" : "free");
-    lines.push(`  runner.lock ${held(runner)}, loop.lock ${held(loop)}`);
-  }
-  return lines;
+  // A stopped runner's identity is stale or absent by design.
+  const exceptional =
+    identity === "unreadable" || (report.status === "running" && identity !== "current");
+  return exceptional ? [`  identity ${word(identity)}`] : [];
 }
 
 /** A package's version and the start of its CLI digest. */
@@ -84,10 +75,7 @@ function runnerText(runner: Fields): string[] {
   const recipients = notify.length === 0 ? "" : `, notify ${notify.join(", ")}`;
   const idle = runner.idle === true ? "idle" : "not idle";
   const lines = [`runner: ${word(runner.status)}, ${idle}${recipients}`];
-  if (runner.identityStatus === "unreadable") {
-    lines.push("  identity unreadable");
-  }
-  lines.push(...attestationText(runner));
+  lines.push(...identityText(runner));
   const provenance = fields(runner.provenance);
   const installed = fields(provenance.installed);
   const resident = fields(provenance.resident);
@@ -102,6 +90,12 @@ function runnerText(runner: Fields): string[] {
   }
   return lines;
 }
+
+/** Why the runner skips the local HEAD of the delivered branch. */
+const SKIPPED: Readonly<Record<string, string>> = {
+  "gate-failed": "the gate failed for the local HEAD; merge a fix",
+  pushed: "the local HEAD is already pushed",
+};
 
 function statusText(report: Fields, root: string): string[] {
   const lines = runnerText(fields(report.runner));
@@ -125,7 +119,6 @@ function statusText(report: Fields, root: string): string[] {
       // The configured default matters only until the app has a control record.
       lines.push(`  initial delivery ${app.initialEnabled ? "enabled" : "paused"}`);
     }
-    lines.push(...attestationText(app));
     if (app.configStatus === "changed") {
       lines.push("  configuration changed; replace the runner to apply it");
     }
@@ -137,6 +130,10 @@ function statusText(report: Fields, root: string): string[] {
         `  last push ${delivery.pushSha.slice(0, 12)}: CI ${word(delivery.ci)}, ` +
           `deployment ${word(delivery.deployment, "none")}${waited}`,
       );
+    }
+    const skipped = SKIPPED[word(app.headSkipped)];
+    if (skipped !== undefined) {
+      lines.push(`  nothing to deliver: ${skipped}`);
     }
     if (typeof app.nextDelivery === "string") {
       const at = stamp(systemTimeZone(), Date.parse(app.nextDelivery) / 1000);
@@ -174,7 +171,7 @@ function checkText(result: Fields, root: string): string[] {
 function stopText(result: Fields): string[] {
   const pid = word(result.pid, "none");
   if (result.stopped === true) {
-    return [`stopped, method ${word(result.method)}, pid ${pid}, locks free`];
+    return [`stopped, method ${word(result.method)}, pid ${pid}`];
   }
   return result.method === "signal" ? [`sent SIGTERM to PID ${pid}`] : [];
 }

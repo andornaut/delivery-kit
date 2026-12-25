@@ -1,4 +1,4 @@
-// One trunk-based departure under departure.lock: its admission, the checks before anything runs,
+// One trunk-based delivery under delivery.lock: its admission, the checks before anything runs,
 // the load wait and the choice of a gated or docs-only push. See "Deliveries" in
 // docs/reference/runner.md.
 import { cronOf } from "../../lib/cron.ts";
@@ -7,23 +7,24 @@ import { holdLockAsync } from "../../lib/lock.ts";
 import { latestScheduledSlot, stamp } from "../../lib/time.ts";
 import { deployPendingExists } from "../../state/deployment-receipts.ts";
 import { readPushIntent } from "../../state/push-intent.ts";
+import { type Skip, skipReason } from "../../state/skip.ts";
 import type { BusContext } from "../context.ts";
 import { retryPendingDelivery } from "../post-push/deploy.ts";
 import { beginDeliveryWork, endAlerts, endDeliveryWork, updateDeliveryWork } from "../session.ts";
-import { changedPaths, docsOnly, mainHead, remoteMain, type Skip, skipReason } from "../trunk.ts";
+import { changedPaths, docsOnly, mainHead, remoteMain } from "../trunk.ts";
 import { type Attempt, blocked, REMEDY, unexpected } from "./attempt.ts";
 import { gateAndPush } from "./gated-push.ts";
 import { nonFastForward, pushDocs, reconcilePushIntent } from "./push.ts";
-import { requestStore, validateRequest } from "./requests.ts";
+import { rejectRequest, requestStore } from "./requests.ts";
 
-/** Seconds after its slot (a request: after it starts) that a departure re-checks a high load. */
+/** Seconds after its slot (a request: after it starts) that a delivery re-checks a high load. */
 export const LOAD_WAIT_SECONDS = 15 * 60;
-/** Seconds between load re-checks while a departure waits. */
+/** Seconds between load re-checks while a delivery waits. */
 export const LOAD_RECHECK_SECONDS = 60;
 
-interface DepartOptions {
-  /** A claimed one-off request; omitted for a scheduled departure. */
-  readonly requestKey?: string | undefined;
+interface DeliverOptions {
+  /** The SHA of a claimed one-off request; omitted for a scheduled delivery. */
+  readonly requested?: string | undefined;
   /** The delivery activity the caller already began. */
   readonly admission?: string | undefined;
   /** The runner's shutdown signal; it ends a load wait as an interruption. */
@@ -31,15 +32,15 @@ interface DepartOptions {
 }
 
 /**
- * 0 when the departure pushed or had nothing new, otherwise 1. A request stopped while the runner
+ * 0 when the delivery pushed or had nothing new, otherwise 1. A request stopped while the runner
  * shuts down throws Interrupted instead, so its receipt stays started.
  */
-export async function depart(context: BusContext, options: DepartOptions = {}): Promise<number> {
-  const { requestKey, signal } = options;
-  if (requestKey === undefined && context.config.cron === undefined) {
+export async function deliver(context: BusContext, options: DeliverOptions = {}): Promise<number> {
+  const { requested, signal } = options;
+  if (requested === undefined && context.config.cron === undefined) {
     return 1;
   }
-  const lock = await holdLockAsync(context.paths.departureLock);
+  const lock = await holdLockAsync(context.paths.deliveryLock);
   let activity = options.admission;
   try {
     activity ??= beginDeliveryWork(context, "checking", null);
@@ -50,20 +51,21 @@ export async function depart(context: BusContext, options: DepartOptions = {}): 
     const now = context.clock.now();
     const { timezone } = context;
     const slot =
-      requestKey === undefined && context.config.cron !== undefined
+      requested === undefined && context.config.cron !== undefined
         ? latestScheduledSlot(timezone, cronOf(context.config.cron), now)
         : now;
     const attempt: Attempt = {
       activity,
-      key: requestKey === undefined ? String(now) : `request-${requestKey}`,
-      // A scheduled departure's window opens at its slot; a request's opens when it starts.
+      // Unique to the attempt, so that each reports its own outcome.
+      key: requested === undefined ? String(now) : `request-${requested}-${now}`,
+      // A scheduled delivery's window opens at its slot; a request's opens when it starts.
       loadDeadline: slot + LOAD_WAIT_SECONDS,
       when: stamp(timezone, now),
-      ...(requestKey === undefined ? {} : { requestKey }),
+      ...(requested === undefined ? {} : { requested }),
       ...(signal === undefined ? {} : { signal }),
     };
     try {
-      const result = await departLocked(context, attempt);
+      const result = await deliverLocked(context, attempt);
       if (result !== 0) {
         // The exact SHA, if resolved, remains attached to this activity.
         updateDeliveryWork(context, activity, "failed", attempt.sha ?? null);
@@ -72,13 +74,13 @@ export async function depart(context: BusContext, options: DepartOptions = {}): 
     } catch (error) {
       if (error instanceof Interrupted) {
         // A child stopped by SIGTERM or SIGINT: nothing failed, so nothing is recorded or
-        // reported. A later departure starts this HEAD again. Only during the runner's shutdown
+        // reported. A later delivery starts this HEAD again. Only during the runner's shutdown
         // does a request's receipt stay started, for the next runner start to mark interrupted;
         // a child stopped from outside while the runner keeps running finishes the request.
         const shutdown = (signal ?? context.signal)?.aborted === true;
         const cause = shutdown ? "by shutdown" : "by a signal from outside the runner";
         context.log(`${attempt.when} bus: delivery stopped ${cause} (${error.message})`);
-        if (requestKey !== undefined && shutdown) {
+        if (requested !== undefined && shutdown) {
           throw error;
         }
         return 1;
@@ -94,7 +96,7 @@ export async function depart(context: BusContext, options: DepartOptions = {}): 
   }
 }
 
-/** Log why `head` does not depart; not a failure. */
+/** Log why `head` does not deliver; not a failure. */
 function skipped(context: BusContext, attempt: Attempt, head: string, skip: Skip): number {
   const detail =
     skip === "gate-failed"
@@ -104,11 +106,10 @@ function skipped(context: BusContext, attempt: Attempt, head: string, skip: Skip
   return 0;
 }
 
-async function departLocked(context: BusContext, attempt: Attempt): Promise<number> {
+async function deliverLocked(context: BusContext, attempt: Attempt): Promise<number> {
   const { config, paths } = context;
-  const { requestKey } = attempt;
-  const scheduled = requestKey === undefined;
-  if (scheduled) {
+  const { requested } = attempt;
+  if (requested === undefined) {
     await retryPendingDelivery(context);
   }
   let head: string;
@@ -119,24 +120,29 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
     return blocked(
       context,
       attempt,
-      "main",
+      "main_blocked",
       `local ${config.git.main} is unreadable (${String(error)})`,
       REMEDY.operator,
     );
   }
-  endAlerts(context, "main");
-  if (requestKey !== undefined) {
+  endAlerts(context, "main_blocked");
+  if (requested !== undefined) {
     // This same SHA is gated and pushed even if main advances during the retry below.
-    if (!(await validateRequest(requestStore(context), requestKey, head))) {
-      context.log(
-        `${attempt.when} bus: request ${requestKey} rejected: main moved since the request`,
+    if (head !== requested) {
+      // Reported before it is recorded, so a crash in between does not lose the report.
+      context.events.emit(
+        "request_rejected",
+        attempt.key,
+        `${attempt.when} main moved from ${requested} to ${head} since the request.`,
+        requested,
       );
+      await rejectRequest(requestStore(context), requested);
       return 1;
     }
     await retryPendingDelivery(context);
   }
   let remote: string | undefined;
-  // This serialized departure is the only writer of its attempt's resolved SHA.
+  // This serialized delivery is the only writer of its attempt's resolved SHA.
   // eslint-disable-next-line require-atomic-updates
   attempt.sha = head;
   updateDeliveryWork(context, attempt.activity, "checking", head);
@@ -153,7 +159,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
     return blocked(
       context,
       attempt,
-      "fetch",
+      "fetch_blocked",
       `the remote main is unreadable (${String(error)})`,
       `${REMEDY.retry}; an operator fix is required if the remote stays unreadable`,
     );
@@ -163,20 +169,11 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
   if (skip !== undefined) {
     return skipped(context, attempt, head, skip);
   }
-  context.events.emit(
-    "attempt",
-    attempt.key,
-    `${attempt.when} ${
-      scheduled
-        ? "scheduled attempt"
-        : `user-authorized one-off request ${attempt.requestKey ?? ""}`
-    }: main ${head}; push not started; deployment not started.`,
-  );
   if (!(await waitForLoad(context, attempt))) {
     return blocked(
       context,
       attempt,
-      "load",
+      "load_blocked",
       `load at or above ${config.loadLimit}; main retained`,
       "this clears by itself: the next delivery starts once the load is below the limit",
     );
@@ -209,7 +206,7 @@ async function departLocked(context: BusContext, attempt: Attempt): Promise<numb
 /**
  * True once the one-minute load is below the limit, re-checked every LOAD_RECHECK_SECONDS until
  * the attempt's load deadline; false when it is still at or above the limit at the deadline.
- * The caller holds the departure and runner locks throughout, so nothing else departs meanwhile.
+ * The caller holds the delivery and runner locks throughout, so nothing else delivers meanwhile.
  */
 async function waitForLoad(context: BusContext, attempt: Attempt): Promise<boolean> {
   const limit = context.config.loadLimit;

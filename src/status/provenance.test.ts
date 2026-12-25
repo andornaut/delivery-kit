@@ -27,7 +27,7 @@ function install(root: string, version = "3.0.1", cli = "build A", source = SOUR
   return join(tool, "dist", "cli.js");
 }
 
-/** A root runner holding both root locks with an identity recorded from the installed package. */
+/** A root runner holding the root lock with an identity recorded from the installed package. */
 function fixture() {
   const { root } = makeFixture();
   const paths = busPaths(join(root, ".delivery-kit"));
@@ -36,7 +36,6 @@ function fixture() {
   const tool = join(root, "node_modules", PACKAGE);
   const loaded = loadedIdentity("3.0.1", cli);
   const runner = holdLock(paths.runnerLock);
-  const loop = holdLock(paths.loopLock);
   const identity = recordIdentity(paths, {
     cliPath: cli,
     cliSha256: loaded.cliSha256,
@@ -49,12 +48,8 @@ function fixture() {
   return {
     cli,
     identity,
-    loop,
     paths,
-    release: () => {
-      loop.release();
-      runner.release();
-    },
+    release: () => runner.release(),
     report: () => runnerReport(paths, tool),
     root,
     tool,
@@ -112,7 +107,7 @@ describe("root runner provenance", () => {
     },
   );
 
-  it("attests the resident only with both locks held under its identity token", () => {
+  it("attests the resident only with the lock held under its identity token", () => {
     const test = fixture();
     try {
       expect(test.report()).toMatchObject({
@@ -120,16 +115,11 @@ describe("root runner provenance", () => {
         provenance: { residentStatus: "attested" },
         status: "running",
       });
-      test.loop.release();
-      expect(test.report()).toMatchObject({
-        loopLockHeld: false,
-        provenance: { resident: unknownEvidence, residentStatus: "unknown" },
-        runnerLockHeld: true,
-      });
       writeFileSync(test.paths.runnerLock, "other-token\n");
       expect(test.report()).toMatchObject({
         identityStatus: "unattested",
-        provenance: { residentStatus: "unknown" },
+        provenance: { resident: unknownEvidence, residentStatus: "unknown" },
+        runnerLockHeld: true,
       });
       test.release();
       expect(test.report()).toMatchObject({

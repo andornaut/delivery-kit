@@ -21,7 +21,7 @@ describe("renderText", () => {
           status: "running",
         },
       ],
-      runner: { idle: false, status: "running" },
+      runner: { identityStatus: "current", idle: false, status: "running" },
       schema: 1,
     };
     expect(renderText("status", "/root", `${JSON.stringify(report)}\n`).split("\n")).toEqual([
@@ -67,9 +67,7 @@ describe("renderText", () => {
 
   it("adds no line to a healthy status and one line per exception", () => {
     const digest = (letter: string) => letter.repeat(64);
-    const attested = { identityStatus: "current", loopLockHeld: true, runnerLockHeld: true };
     const app = {
-      ...attested,
       appId: "a",
       configStatus: "loaded",
       control: { desired: { reason: "resumed", state: "enabled" }, mismatchReason: null },
@@ -92,7 +90,7 @@ describe("renderText", () => {
       version,
     });
     const runner = {
-      ...attested,
+      identityStatus: "current",
       idle: true,
       notify: ["ops", "b/lead"],
       provenance: {
@@ -108,10 +106,20 @@ describe("renderText", () => {
       "runner: running, idle, notify ops, b/lead",
       "a: running, delivery enabled, mode one-off, idle, load limit 8 (default)",
     ]);
+    const next = (headSkipped: string | null, nextDelivery: string | null) =>
+      text({ apps: [{ ...app, headSkipped, nextDelivery }], runner, schema: 1 }).slice(2);
+    expect(next("gate-failed", null)).toEqual([
+      "  nothing to deliver: the gate failed for the local HEAD; merge a fix",
+    ]);
+    expect(next("pushed", null)).toEqual([
+      "  nothing to deliver: the local HEAD is already pushed",
+    ]);
+    expect(next(null, "2027-01-15T08:00:00Z")).toEqual([
+      expect.stringMatching(/^ {2}next delivery /u),
+    ]);
     const stopped = {
       ...runner,
       identityStatus: "stale",
-      loopLockHeld: false,
       notify: null,
       provenance: { ...runner.provenance, resident: {}, residentStatus: "unknown" },
       runnerLockHeld: false,
@@ -126,8 +134,6 @@ describe("renderText", () => {
         {
           ...app,
           control: { desired: null, mismatchReason: "control_invalid" },
-          identityStatus: "unattested",
-          loopLockHeld: false,
           outboxParked: null,
         },
       ],
@@ -139,14 +145,14 @@ describe("renderText", () => {
       },
       schema: 1,
     };
+    const unattested = { ...runner, identityStatus: "unattested", notify: null };
+    expect(text({ apps: [app], runner: unattested, schema: 1 })[1]).toBe("  identity unattested");
     expect(text(unhealthy)).toEqual([
       "runner: running, idle",
       "  identity unreadable",
       "  runs 29.0.0 (aaaaaaaaaaaa), installed is 29.1.0 (bbbbbbbbbbbb); replace the runner to apply it",
       "a: running, delivery unknown, mode one-off, idle, load limit 8 (default)",
       "  control record invalid",
-      "  identity unattested",
-      "  runner.lock held, loop.lock free",
       "  outbox unreadable",
     ]);
   });
@@ -194,11 +200,11 @@ describe("renderText", () => {
   });
 
   it("states a stop, and of a failed stop only the signal it sent", () => {
-    const result = { locksFree: true, method: "signal", pid: 42, problems: [], stopped: true };
+    const result = { method: "signal", pid: 42, problems: [], stopped: true };
     const text = (fields: object) =>
       renderText("runner stop", "/root", `${JSON.stringify({ ...result, ...fields })}\n`);
-    expect(text({})).toBe("stopped, method signal, pid 42, locks free\n");
-    expect(text({ locksFree: false, stopped: false })).toBe("sent SIGTERM to PID 42\n");
+    expect(text({})).toBe("stopped, method signal, pid 42\n");
+    expect(text({ stopped: false })).toBe("sent SIGTERM to PID 42\n");
     expect(text({ method: "none", stopped: false })).toBe("");
   });
 

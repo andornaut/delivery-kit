@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/delivery-kit)](https://github.com/andornaut/delivery-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/delivery-kit)](LICENSE)
 
-Delivery Kit runs scheduled and ad hoc trunk-based Git delivery for the apps of a Coordination
+Delivery Kit runs scheduled and one-off trunk-based Git delivery for the apps of a Coordination
 Kit root: it gates an exact commit with the app's own commands, pushes it by fast-forward and
 records hosted CI and deployment outcomes.
 

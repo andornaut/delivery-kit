@@ -13,15 +13,15 @@ import {
   updateDeliveryActivity,
 } from "../state/control.ts";
 import type { CiDeploy } from "../state/deployment-receipts.ts";
-import type { BlockedStage } from "../state/events.ts";
+import type { BlockedEvent } from "../state/events.ts";
 import type { BusContext } from "./context.ts";
 
 /**
- * What a failure stops: its stage, or a narrower part of one that fails and recovers on its own.
- * `prepare` is the deployment intent within `gate`, `non-fast-forward` a diverged remote within
- * `push`, and `requests` the request receipts within `departure`.
+ * What fails and recovers on its own: what the event names, or a narrower part of it. `prepare` is
+ * the deployment intent within `gate_blocked`, `non-fast-forward` a diverged remote within
+ * `push_blocked`, and `requests` the request receipts within `delivery_error`.
  */
-export type FailurePoint = BlockedStage | "non-fast-forward" | "prepare" | "requests";
+export type FailurePoint = BlockedEvent | "non-fast-forward" | "prepare" | "requests";
 
 interface DeliverySession {
   readonly pending: PendingLifecycle;
@@ -34,7 +34,7 @@ interface DeliverySession {
 /** Sessions by bus directory: one runner binds each bus. */
 const sessions = new Map<string, DeliverySession>();
 
-/** Bind only after acquiring the runner singleton locks. */
+/** Bind only after acquiring the runner singleton lock. */
 export function bindDeliveryRunner(context: BusContext, token: string = randomUUID()): void {
   sessions.set(context.paths.dir, {
     alerts: new Map(),

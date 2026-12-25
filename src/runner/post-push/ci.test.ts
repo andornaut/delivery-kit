@@ -122,7 +122,7 @@ describe("watchCi", () => {
       expect.objectContaining({ jobs: [job("lint", "success")], name: "Lint" }),
       expect.objectContaining({ jobs: [job("unit", "success"), job("e2e", "skipped")] }),
     ]);
-    expect(events.list.map(([kind]) => kind)).toEqual(["ci_pending", "ci_success"]);
+    expect(events.list.map(([kind]) => kind)).toEqual(["ci_success"]);
     expect(events.list.at(-1)?.[2]).toBe(
       `CI success for ${SHA}; deployment completion is tracked separately.`,
     );
@@ -301,7 +301,7 @@ describe("watchCi", () => {
     expect(result).toBe("unauthenticated");
     expect(polls).toBe(1);
     expect(status()).toBe("unauthenticated\n");
-    expect(events.list.at(-1)?.[0]).toBe("ci_auth_failed");
+    expect(events.list.at(-1)?.[0]).toBe("ci_unauthenticated");
     expect(events.list.at(-1)?.[2]).toContain(
       "GitHub authentication failed; completion not confirmed.",
     );
@@ -506,7 +506,7 @@ describe("a cancelled push run", () => {
     expect(await watchCi(context, SHA, { source: ci })).toBe("superseded");
     expect(status()).toBe("superseded\n");
     expect(checked).toEqual([[SHA, LATER]]);
-    expect(events.list.map(([kind]) => kind)).toEqual(["ci_pending", "ci_superseded"]);
+    expect(events.list.map(([kind]) => kind)).toEqual(["ci_superseded"]);
     expect(events.list.at(-1)?.[2]).toContain(
       `CI superseded for pushed ${SHA}: push runs cancelled: Test (cancelled); each cancelled ` +
         `workflow has a newer push run for ${LATER}, which descends from ${SHA}.`,

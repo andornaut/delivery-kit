@@ -1,5 +1,5 @@
-// The root runner: one process per Coordination Kit root. It holds the root's runner.lock and
-// loop.lock in `<root>/.delivery-kit/`, records its identity there, and hosts one app runner
+// The root runner: one process per Coordination Kit root. It holds the root's runner.lock
+// in `<root>/.delivery-kit/`, records its identity there, and hosts one app runner
 // (runner/run.ts) per delivery app in-process, each with its own bus, locks, receipts, control,
 // outbox and messages. An app whose configuration fails to load, or whose runner stops, is logged
 // and leaves the other apps running; once no app runner is left, the root runner stops too. The
@@ -16,18 +16,13 @@ import { recordIdentity } from "../state/identity.ts";
 import type { BusPaths } from "../state/paths.ts";
 import { loadedIdentity, toolRootOf } from "../state/pin.ts";
 import { type BusContext, fileLog } from "./context.ts";
-import { holdSingleton, RunnerRefused, runRunner } from "./run.ts";
+import { holdSingleton, runRunner } from "./run.ts";
 
 /** Every app runner stopped, or none started, without a shutdown request. */
 export class RootStopped extends Error {
-  /** Every app was refused (a held lock), not misconfigured. */
-  readonly refused: boolean;
-
   constructor(failures: readonly { readonly id: string; readonly error: unknown }[]) {
     const detail = failures.map(({ error, id }) => `${id}: ${errorMessage(error)}`).join("; ");
     super(`no delivery app is running${detail === "" ? "" : `: ${detail}`}`);
-    this.refused =
-      failures.length > 0 && failures.every(({ error }) => error instanceof RunnerRefused);
   }
 }
 
@@ -55,7 +50,7 @@ export type AppContext = (
 ) => BusContext;
 
 /**
- * Hold the root locks, record the root identity, then run every delivery app until aborted. Throws
+ * Hold the root lock, record the root identity, then run every delivery app until aborted. Throws
  * RootStopped when no app runner is left before the abort.
  */
 export async function runRoot(
@@ -66,7 +61,7 @@ export async function runRoot(
 ): Promise<void> {
   ensureDir(paths.dir);
   const log = options.log ?? fileLog(paths.runnerLog);
-  const locks = holdSingleton(paths, "a runner is already active for this Coordination Kit root");
+  const lock = holdSingleton(paths, "a runner is already active for this Coordination Kit root");
   try {
     const cliPath = options.cliPath ?? realpathSync(process.argv[1] ?? "");
     const loaded = loadedIdentity(VERSION, cliPath);
@@ -118,8 +113,6 @@ export async function runRoot(
       throw new RootStopped(failures);
     }
   } finally {
-    for (const lock of locks.reverse()) {
-      lock.release();
-    }
+    lock.release();
   }
 }

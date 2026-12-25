@@ -6,17 +6,13 @@ on:
         description: Named binding to the caller repository production environment secret
         required: true
     inputs:
-      admission_actor_id:
-        description: Numeric GitHub account ID of the authorized runner push actor
-        required: true
-        type: number
       build_command:
         description: Locked install and release build command in the caller checkout
         required: true
         type: string
       worker_name:
-        description: Worker name that the Build Output must declare
-        required: true
+        description: Worker name that the Build Output must declare; the caller repository's name when omitted
+        required: false
         type: string
 
 permissions: {}
@@ -35,6 +31,15 @@ jobs:
     outputs:
       state: ${{ steps.marker.outputs.state }}
     steps:
+      # vars resolves in the caller repository.
+      - name: Require the admission actor variable
+        env:
+          ADMISSION_ACTOR_ID: ${{ vars.DELIVERY_ADMISSION_ACTOR_ID }}
+        run: |
+          if [[ ! "$ADMISSION_ACTOR_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo '::error::The repository variable DELIVERY_ADMISSION_ACTOR_ID is unset or not a numeric GitHub account ID. Set it to the ID of the account that pushes deliveries.'
+            exit 1
+          fi
       - name: Check out the pinned admission action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,7 +52,7 @@ jobs:
         id: marker
         uses: ./kit/.github/actions/delivery-admission
         with:
-          admission_actor_id: ${{ inputs.admission_actor_id }}
+          admission_actor_id: ${{ vars.DELIVERY_ADMISSION_ACTOR_ID }}
       - name: Refuse an indeterminate admission
         if: ${{ steps.marker.outputs.state != 'admitted' && steps.marker.outputs.state != 'absent' }}
         run: exit 1
@@ -92,7 +97,7 @@ jobs:
         id: admission
         env:
           GH_TOKEN: ${{ github.token }}
-          ADMISSION_ACTOR_ID: ${{ inputs.admission_actor_id }}
+          ADMISSION_ACTOR_ID: ${{ vars.DELIVERY_ADMISSION_ACTOR_ID }}
           CALLABLE_SHA: ${{ job.workflow_sha }}
           CALLABLE_REPOSITORY: ${{ job.workflow_repository }}
           CALLABLE_PATH: ${{ job.workflow_file_path }}
@@ -124,7 +129,7 @@ jobs:
         id: pack
         if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         env:
-          WORKER_NAME: ${{ inputs.worker_name }}
+          WORKER_NAME: ${{ inputs.worker_name || github.event.repository.name }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs pack
       - name: Retain the immutable build
         id: upload
@@ -182,7 +187,7 @@ jobs:
         if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         env:
           BUILD_ATTEMPT: ${{ needs.build.outputs.build_attempt }}
-          WORKER_NAME: ${{ inputs.worker_name }}
+          WORKER_NAME: ${{ inputs.worker_name || github.event.repository.name }}
         run: node kit/.github/cloudflare-delivery/workflow.mjs prepare
       - name: Check the staged Build Output without credentials
         if: ${{ env.DELIVERY_SUPERSEDED == '' }}
@@ -192,7 +197,7 @@ jobs:
         if: ${{ env.DELIVERY_SUPERSEDED == '' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          ADMISSION_ACTOR_ID: ${{ inputs.admission_actor_id }}
+          ADMISSION_ACTOR_ID: ${{ vars.DELIVERY_ADMISSION_ACTOR_ID }}
           CALLABLE_SHA: ${{ job.workflow_sha }}
           CALLABLE_REPOSITORY: ${{ job.workflow_repository }}
           CALLABLE_PATH: ${{ job.workflow_file_path }}

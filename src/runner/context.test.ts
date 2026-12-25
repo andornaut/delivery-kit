@@ -20,7 +20,7 @@ it("logs an event with its app ID and exact detail, and queues its message", () 
   const test = makeApp();
   const context = testContext(test, { events: "log" });
   context.events.open();
-  context.events.emit("blocked-fetch", "1", "attempt detail");
+  context.events.emit("fetch_blocked", "1", "attempt detail");
 
   expect(context.lines[0]).toBe(
     `bus: Coordination Kit ${TEST_KIT.version} messaging on; failures go to ${test.app.id}`,

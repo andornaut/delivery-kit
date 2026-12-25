@@ -1,20 +1,21 @@
-// One delivery attempt and its reports: a blocked stage, which names its own remedy, and an
-// unexpected error.
+// One delivery attempt and its reports: what blocked it, with its remedy, and an unexpected error.
 import { Interrupted } from "../../lib/exec.ts";
 import { stamp } from "../../lib/time.ts";
 import { errorMessage } from "../../lib/values.ts";
-import type { BlockedStage } from "../../state/events.ts";
+import type { BlockedEvent } from "../../state/events.ts";
 import type { BusContext } from "../context.ts";
 import { alerted, type FailurePoint, recordAlert } from "../session.ts";
 
 export interface Attempt {
   readonly activity: string;
   sha?: string;
+  /** Unique to the attempt: the key of the events that report it. */
   readonly key: string;
   readonly when: string;
-  /** Epoch seconds after which a departure that still meets a high load is skipped. */
+  /** Epoch seconds after which a delivery that still meets a high load is skipped. */
   readonly loadDeadline: number;
-  readonly requestKey?: string;
+  /** The SHA of the one-off request this attempt serves. */
+  readonly requested?: string;
   readonly signal?: AbortSignal;
 }
 
@@ -35,18 +36,18 @@ export const REMEDY = {
 export function blocked(
   context: BusContext,
   attempt: Pick<Attempt, "key" | "sha" | "when">,
-  stage: BlockedStage,
+  type: BlockedEvent,
   message: string,
   remedy: string,
-  point: FailurePoint = stage,
+  point: FailurePoint = type,
 ): number {
   const repeat = point === "requests" ? "log" : "app";
-  const commit = stage === "gate" || stage === "full-gate" ? attempt.sha : undefined;
-  context.log(`${attempt.when} bus: blocked at ${stage}: ${message}`);
+  const commit = type === "gate_blocked" || type === "gate_failed" ? attempt.sha : undefined;
+  context.log(`${attempt.when} bus: ${type}: ${message}`);
   const recorded = context.events.emit(
-    `blocked-${stage}`,
+    type,
     attempt.key,
-    `${attempt.when} blocked at ${stage}: ${message}; ${remedy}.`,
+    `${attempt.when} ${message}; ${remedy}.`,
     undefined,
     alerted(context, point, commit) ? repeat : undefined,
   );
@@ -57,19 +58,19 @@ export function blocked(
   return 1;
 }
 
-/** An unexpected error ends this departure only: it is logged and reported as blocked-departure. */
+/** An unexpected error ends this delivery only: it is logged and reported as delivery_error. */
 export function unexpected(
   context: BusContext,
   attempt: Pick<Attempt, "key" | "when">,
   error: unknown,
-  point: FailurePoint = "departure",
+  point: FailurePoint = "delivery_error",
 ): number {
   const trace = error instanceof Error ? (error.stack ?? error.message) : String(error);
-  context.log(`${attempt.when} bus: unexpected departure error: ${trace}`);
+  context.log(`${attempt.when} bus: unexpected delivery error: ${trace}`);
   return blocked(
     context,
     attempt,
-    "departure",
+    "delivery_error",
     `unexpected error (${errorMessage(error)})`,
     `${REMEDY.retry}; an operator fix is required if it recurs`,
     point,
@@ -77,10 +78,10 @@ export function unexpected(
 }
 
 /**
- * Report an error that escaped a departure before or around its attempt, keyed by `key`. A
+ * Report an error that escaped a delivery before or around its attempt, keyed by `key`. A
  * shutdown is logged without a report.
  */
-export function reportDepartureError(
+export function reportDeliveryError(
   context: BusContext,
   key: string,
   error: unknown,

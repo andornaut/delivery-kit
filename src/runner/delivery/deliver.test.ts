@@ -9,7 +9,6 @@ import { writeLines } from "../../lib/files.ts";
 import { readPending } from "../../state/deployment-receipts.ts";
 import { pendingMessages } from "../../state/outbox.ts";
 import { writePushIntent } from "../../state/push-intent.ts";
-import { receiptStem } from "../../state/request-receipts.ts";
 import {
   commitFile,
   type ContextParts,
@@ -28,7 +27,7 @@ import { deployAfterCi } from "../post-push/deploy.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
 import { bindDeliveryRunner } from "../session.ts";
 import { remoteMain } from "../trunk.ts";
-import { depart, LOAD_RECHECK_SECONDS, LOAD_WAIT_SECONDS } from "./depart.ts";
+import { deliver, LOAD_RECHECK_SECONDS, LOAD_WAIT_SECONDS } from "./deliver.ts";
 import { captureRequest, claimRequest, finishRequest, requestStore } from "./requests.ts";
 
 function originMain(test: TestApp): string {
@@ -87,18 +86,18 @@ function ciStatus(test: TestApp, sha: string, value: string): void {
   writeFileSync(join(directory, `${sha}.status`), `${value}\n`);
 }
 
-describe("trunk-based departures", () => {
+describe("trunk-based deliveries", () => {
   it("gates a Cloudflare deployment on a delivered branch other than main", async () => {
     const { context, events, gates, test } = setup(true);
     const head = mergeFastForward(test, "feature");
     gitSync(test.app.repo, "branch", "release", head);
 
-    await depart({
+    await deliver({
       ...context,
       config: { ...context.config, git: { ...context.config.git, main: "release" } },
     });
     expect(gates()).toBe(1);
-    expect(events.list.map(([kind]) => kind)).not.toContain("blocked-gate");
+    expect(events.list.map(([kind]) => kind)).not.toContain("gate_blocked");
   });
 
   it.each([
@@ -116,7 +115,7 @@ describe("trunk-based departures", () => {
     mergeFastForward(test, "feature", "notes.md");
     const events = recordingEvents();
     const context = testContext(test, { events, exec: fakeExec(hostGate()) });
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(events.list.find(([kind]) => kind === "push")?.[2]).toMatch(
       new RegExp(`full gate passed; CI pending; ${outcome}\\.$`, "u"),
     );
@@ -127,11 +126,11 @@ describe("trunk-based departures", () => {
     const head = mergeFastForward(test, "feature");
     const capturesAtGate: (typeof events.list)[number][] = [];
     expect(
-      await depart({
+      await deliver({
         ...context,
         exec: (spec) => {
           if (spec.command === "sh" && spec.args[1] === FIRST_STEP) {
-            capturesAtGate.push(...events.list.filter(([kind]) => kind === "attempt-captured"));
+            capturesAtGate.push(...events.list.filter(([kind]) => kind === "attempt_captured"));
           }
           return exec(spec);
         },
@@ -140,11 +139,11 @@ describe("trunk-based departures", () => {
     expect(originMain(test)).toBe(head);
     expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
     expect(started).toEqual([head]);
-    expect(kinds()).toEqual(["attempt", "attempt-captured", "gate_passed", "push"]);
+    expect(kinds()).toEqual(["attempt_captured", "gate_passed", "push"]);
     expect(capturesAtGate).toEqual([
       [
-        "attempt-captured",
-        events.list.find(([kind]) => kind === "attempt")?.[1],
+        "attempt_captured",
+        String(context.clock.now()),
         expect.stringContaining("verified gate snapshot"),
         head,
       ],
@@ -177,7 +176,7 @@ describe("trunk-based departures", () => {
       }
       return record(type, key, message, sha);
     };
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(events.list.filter(([kind]) => kind === "gate_passed")).toEqual([
       ["gate_passed", head, `Gate passed for ${head}.`],
     ]);
@@ -189,26 +188,26 @@ describe("trunk-based departures", () => {
     );
   });
 
-  it("does not depart a HEAD that already equals the remote main", async () => {
+  it("does not deliver a HEAD that already equals the remote main", async () => {
     const { context, events, gates } = setup();
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(gates()).toBe(0);
     expect(events.list).toEqual([]);
     expect(context.lines.at(-1)).toContain("nothing new on main; no delivery.");
   });
 
-  it("records a failed gate, never re-gates it and departs the fix merged next", async () => {
+  it("records a failed gate, never re-gates it and delivers the fix merged next", async () => {
     const { context, events, failGate, gates, kinds, test } = setup();
     const before = originMain(test);
     const broken = mergeFastForward(test, "broken");
     failGate.value = true;
-    expect(await depart(context)).toBe(1);
+    expect(await deliver(context)).toBe(1);
     expect(originMain(test)).toBe(before);
     expect(readFileSync(join(test.app.busDir, "gate-failed", broken), "utf8")).toMatch(
-      /\nfull-gate\nstep 1 \(test -f README\.md\) exited 1\n$/u,
+      /\ngate\nstep 1 \(test -f README\.md\) exited 1\n$/u,
     );
-    expect(kinds()).toContain("blocked-full-gate");
-    const report = events.list.find(([kind]) => kind === "blocked-full-gate")?.[2] ?? "";
+    expect(kinds()).toContain("gate_failed");
+    const report = events.list.find(([kind]) => kind === "gate_failed")?.[2] ?? "";
     expect(report).toContain(
       `the gate failed for main ${broken}: step 1 (test -f README.md) exited 1; main stays ` +
         "unpushed and this SHA is not gated again",
@@ -216,10 +215,10 @@ describe("trunk-based departures", () => {
     expect(report).toContain("a fix merged on main is required");
     expect(report).not.toContain("operator fix");
     failGate.value = false;
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(gates()).toBe(1);
     const fixed = mergeFastForward(test, "fix");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(originMain(test)).toBe(fixed);
     expect(gitSync(test.repo, "merge-base", "--is-ancestor", broken, fixed)).toBe("");
   });
@@ -228,16 +227,16 @@ describe("trunk-based departures", () => {
     const { context, events, gates, strayFile, test } = setup();
     const head = mergeFastForward(test, "feature");
     strayFile.value = true;
-    expect(await depart(context)).toBe(1);
+    expect(await deliver(context)).toBe(1);
     expect(existsSync(join(test.app.busDir, "gate-failed"))).toBe(false);
     expect(events.list.at(-1)).toEqual([
-      "blocked-gate",
+      "gate_blocked",
       expect.any(String),
       expect.stringContaining("Git status or reported-file fingerprints changed during checks"),
     ]);
     expect(events.list.at(-1)?.[2]).toMatch(/the next delivery gates it again\.$/);
     strayFile.value = false;
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(gates()).toBe(2);
     expect(originMain(test)).toBe(head);
   });
@@ -247,7 +246,7 @@ describe("trunk-based departures", () => {
     const head = mergeFastForward(test, "feature");
     const work = join(test.app.busDir, `gate-${head}`);
     expect(
-      await depart({
+      await deliver({
         ...context,
         exec: (spec) =>
           spec.command === "git" &&
@@ -258,7 +257,7 @@ describe("trunk-based departures", () => {
             : exec(spec),
       }),
     ).toBe(1);
-    expect(kinds()).toEqual(["attempt", "blocked-gate"]);
+    expect(kinds()).toEqual(["gate_blocked"]);
     expect(gates()).toBe(0);
   });
 
@@ -271,10 +270,10 @@ describe("trunk-based departures", () => {
     gitSync(other, "push", "-q", "origin", "main");
     const remote = originMain(test);
     mergeFastForward(test, "feature");
-    expect(await depart(context)).toBe(1);
+    expect(await deliver(context)).toBe(1);
     expect(originMain(test)).toBe(remote);
     expect(events.list.at(-1)).toEqual([
-      "blocked-push",
+      "push_blocked",
       expect.any(String),
       expect.stringContaining("non-fast-forward"),
     ]);
@@ -284,61 +283,129 @@ describe("trunk-based departures", () => {
     expect(existsSync(join(test.app.busDir, "gate-failed"))).toBe(false);
   });
 
-  it("departs a fix merged after red CI, with no repair approval", async () => {
+  it("delivers a fix merged after red CI, with no repair approval", async () => {
     const { context, started, test } = setup();
     const red = mergeFastForward(test, "red");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     ciStatus(test, red, "failure");
     const fix = mergeFastForward(test, "fix");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(originMain(test)).toBe(fix);
     expect(started).toEqual([red, fix]);
   });
 
-  it("departs the current HEAD for a request and rejects one whose HEAD moved", async () => {
-    const { context, kinds, test } = setup();
+  it("delivers the current HEAD for a request and rejects one whose HEAD moved", async () => {
+    const { context, events, kinds, test } = setup();
     const head = mergeFastForward(test, "feature");
-    const receipt = await captureRequest(requestStore(context), "r1");
-    expect(receipt).toBe(`{"head":"${head}","key":"r1","state":"pending"}\n`);
-    expect(await depart(context, { requestKey: "r1" })).toBe(0);
+    const receipt = await captureRequest(requestStore(context));
+    expect(receipt).toBe(`{"head":"${head}","state":"pending"}\n`);
+    expect(await deliver(context, { requested: head })).toBe(0);
     expect(originMain(test)).toBe(head);
-    const completed = ["attempt", "attempt-captured", "gate_passed", "push"];
+    const completed = ["attempt_captured", "gate_passed", "push"];
     expect(kinds()).toEqual(completed);
-    await expect(captureRequest(requestStore(context), "r2")).rejects.toThrow(
-      "nothing new to deliver",
-    );
-    mergeFastForward(test, "next");
-    await captureRequest(requestStore(context), "r3");
-    mergeFastForward(test, "later");
-    expect(await depart(context, { requestKey: "r3" })).toBe(1);
-    expect(kinds()).toEqual(completed);
+    await expect(captureRequest(requestStore(context))).rejects.toThrow("nothing new to deliver");
+    const next = mergeFastForward(test, "next");
+    await captureRequest(requestStore(context));
+    const later = mergeFastForward(test, "later");
+    expect(await deliver(context, { requested: next })).toBe(1);
+    expect(kinds()).toEqual([...completed, "request_rejected"]);
+    expect(events.list.at(-1)).toEqual([
+      "request_rejected",
+      `request-${next}-${context.clock.now()}`,
+      expect.stringContaining(`main moved from ${next} to ${later} since the request.`),
+      next,
+    ]);
     expect(
-      JSON.parse(
-        readFileSync(join(test.app.busDir, "requests", `${receiptStem("r3")}.json`), "utf8"),
-      ),
+      JSON.parse(readFileSync(join(test.app.busDir, "requests", `${next}.json`), "utf8")),
     ).toMatchObject({
       reason: "main moved since the request",
       state: "rejected",
     });
   });
 
+  it("tells the app of each rejected request without waking it", async () => {
+    const test = makeApp();
+    const requested = mergeFastForward(test, "feature");
+    mergeFastForward(test, "later");
+    const clock = manualClock(1_800_000_000);
+    const { paths } = testContext(test);
+    mkdirSync(paths.requestsDir, { recursive: true });
+    for (const count of [1, 2]) {
+      const context = testContext(test, { clock, events: "log" });
+      writeFileSync(
+        join(paths.requestsDir, `${requested}.json`),
+        JSON.stringify({ head: requested, state: "started" }),
+      );
+      // eslint-disable-next-line no-await-in-loop
+      expect(await deliver(context, { requested })).toBe(1);
+      clock.time += 5;
+      const messages = pendingMessages(paths);
+      expect(messages.map(({ fyi, to }) => [fyi, to])).toEqual(
+        Array.from({ length: count }, () => [true, test.app.id]),
+      );
+      expect(readFileSync(messages[0]!.file, "utf8")).toContain(
+        `run \`delivery ship ${test.app.id}\` again`,
+      );
+    }
+  });
+
+  it("reports each attempt at a requested commit in a message of its own", async () => {
+    const test = makeApp((config) => {
+      delete config.deploy;
+    });
+    const head = mergeFastForward(test, "feature");
+    const clock = manualClock(1_800_000_000);
+    const stray = { value: true };
+    const gate = hostGate((spec) => {
+      if (stray.value && spec.cwd !== undefined) {
+        writeFileSync(join(spec.cwd, "stray.txt"), "left behind\n");
+      }
+      return undefined;
+    });
+    const serve = async (): Promise<number> => {
+      // A new context has no memory of sent events, as after a restart: only the keys differ.
+      const context = testContext(test, { clock, events: "log", exec: fakeExec(gate) });
+      const store = requestStore(context);
+      expect(JSON.parse(await captureRequest(store))).toEqual({ head, state: "pending" });
+      expect(await claimRequest(store)).toBe(head);
+      const result = await deliver(context, { requested: head });
+      await finishRequest(store, head, result);
+      clock.time += 5;
+      return result;
+    };
+    const { paths } = testContext(test);
+    expect(await serve()).toBe(1);
+    const first = pendingMessages(paths).map(({ key }) => key);
+    expect(first).toHaveLength(1);
+    expect(await serve()).toBe(1);
+    const both = pendingMessages(paths).map(({ key }) => key);
+    expect(both).toHaveLength(2);
+    expect(both).toContain(first[0]);
+    stray.value = false;
+    expect(await serve()).toBe(0);
+    expect(originMain(test)).toBe(head);
+    await expect(captureRequest(requestStore(testContext(test)))).rejects.toThrow(
+      "nothing new to deliver",
+    );
+  });
+
   it.each(["requested", "scheduled"] as const)(
-    "selects the correct SHA for a %s departure when main advances during deployment retry",
+    "selects the correct SHA for a %s delivery when main advances during deployment retry",
     async (kind) => {
       const { context, events, exec, started, test } = setup(true);
       const first = mergeFastForward(test, "first");
-      expect(await depart(context)).toBe(0);
+      expect(await deliver(context)).toBe(0);
       ciStatus(test, first, "success");
 
       const head = mergeFastForward(test, "feature");
-      const options = kind === "requested" ? { requestKey: "r1" } : {};
-      if (options.requestKey !== undefined) {
+      const options = kind === "requested" ? { requested: head } : {};
+      if (options.requested !== undefined) {
         const store = requestStore(context);
-        await captureRequest(store, options.requestKey);
-        expect(await claimRequest(store)).toBe(options.requestKey);
+        await captureRequest(store);
+        expect(await claimRequest(store)).toBe(options.requested);
       }
       const mainReads: string[] = [];
-      const result = await depart(
+      const result = await deliver(
         {
           ...context,
           exec: async (spec) => {
@@ -361,9 +428,9 @@ describe("trunk-based departures", () => {
       expect(result).toBe(0);
       expect(mainReads).toEqual([expected]);
       expect(originMain(test)).toBe(expected);
-      expect(events.list.filter(([event]) => event === "attempt-captured").at(-1)).toEqual([
-        "attempt-captured",
-        kind === "requested" ? "request-r1" : expect.any(String),
+      expect(events.list.filter(([event]) => event === "attempt_captured").at(-1)).toEqual([
+        "attempt_captured",
+        kind === "requested" ? `request-${head}-${context.clock.now()}` : expect.any(String),
         expect.stringContaining(`verified gate snapshot for main ${expected}`),
         expected,
       ]);
@@ -376,12 +443,12 @@ describe("trunk-based departures", () => {
     const before = originMain(test);
     const head = mergeFastForward(test, "feature");
     const store = requestStore(context);
-    await captureRequest(store, "r1");
-    expect(await claimRequest(store)).toBe("r1");
-    const receipt = join(context.paths.requestsDir, `${receiptStem("r1")}.json`);
+    await captureRequest(store);
+    expect(await claimRequest(store)).toBe(head);
+    const receipt = join(context.paths.requestsDir, `${head}.json`);
     const claimed = readFileSync(receipt, "utf8");
 
-    const result = await depart(
+    const result = await deliver(
       {
         ...context,
         exec: (spec) =>
@@ -389,7 +456,7 @@ describe("trunk-based departures", () => {
             ? Promise.resolve({ status: 128, stderr: "fatal: unable to read ref", stdout: "" })
             : exec(spec),
       },
-      { requestKey: "r1" },
+      { requested: head },
     );
 
     expect(result).toBe(1);
@@ -397,14 +464,16 @@ describe("trunk-based departures", () => {
     expect(originMain(test)).toBe(before);
     expect(started).toEqual([]);
     expect(events.list).toEqual([
-      ["blocked-main", "request-r1", expect.stringContaining("local main is unreadable")],
+      [
+        "main_blocked",
+        `request-${head}-${context.clock.now()}`,
+        expect.stringContaining("local main is unreadable"),
+      ],
     ]);
-    await finishRequest(store, "r1", result);
+    await finishRequest(store, head, result);
     expect(JSON.parse(readFileSync(receipt, "utf8"))).toEqual({
-      completion: "delivery flow only; consult exact-commit CI and deployment state",
       delivery_exit: 1,
       head,
-      key: "r1",
       state: "finished",
     });
   });
@@ -415,18 +484,18 @@ function mergeDocs(test: TestApp, name: string): string {
   return mergeFastForward(test, name, `docs/${name}.md`);
 }
 
-describe("docs-only departures", () => {
+describe("docs-only deliveries", () => {
   it("pushes a range under docs/ without a gate, watches CI and never deploys", async () => {
     const { context, events, exec, gates, kinds, started, test } = setup(true);
     mergeDocs(test, "guide");
     const head = mergeDocs(test, "notes");
     const capturesAtPush: (typeof events.list)[number][] = [];
     expect(
-      await depart({
+      await deliver({
         ...context,
         exec: (spec) => {
           if (spec.command === "git" && spec.args.includes("push")) {
-            capturesAtPush.push(...events.list.filter(([kind]) => kind === "attempt-captured"));
+            capturesAtPush.push(...events.list.filter(([kind]) => kind === "attempt_captured"));
           }
           return exec(spec);
         },
@@ -436,11 +505,11 @@ describe("docs-only departures", () => {
     expect(originMain(test)).toBe(head);
     expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
     expect(started).toEqual([head]);
-    expect(kinds()).toEqual(["attempt", "attempt-captured", "gate_skipped", "push"]);
+    expect(kinds()).toEqual(["attempt_captured", "gate_skipped", "push"]);
     expect(capturesAtPush).toEqual([
       [
-        "attempt-captured",
-        events.list.find(([kind]) => kind === "attempt")?.[1],
+        "attempt_captured",
+        String(context.clock.now()),
         expect.stringContaining("docs-only pinned push"),
         head,
       ],
@@ -460,7 +529,7 @@ describe("docs-only departures", () => {
     const { context, gates, kinds, test } = setup();
     mergeDocs(test, "guide");
     const head = mergeFastForward(test, "feature");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(gates()).toBe(1);
     expect(originMain(test)).toBe(head);
     expect(kinds()).not.toContain("gate_skipped");
@@ -469,21 +538,21 @@ describe("docs-only departures", () => {
   it("gates a docs-only range while an earlier deployment is pending, superseding it", async () => {
     const { context, gates, kinds, test } = setup(true);
     const feature = mergeFastForward(test, "feature");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(readFileSync(context.paths.deployPending, "utf8")).toContain(feature);
     const head = mergeDocs(test, "guide");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(gates()).toBe(2);
     expect(kinds()).not.toContain("gate_skipped");
     expect(readPending(context.paths)?.sha).toBe(head);
   });
 });
 
-describe("departures at high load", () => {
-  // 03:00 America/Toronto: the fixture's scheduled departure slot. The fixture loadLimit is 24.
+describe("deliveries at high load", () => {
+  // 03:00 America/Toronto: the fixture's scheduled delivery slot. The fixture loadLimit is 24.
   const SLOT = 1_800_000_000;
 
-  it("re-checks the load every minute and departs once it falls within the window", async () => {
+  it("re-checks the load every minute and delivers once it falls within the window", async () => {
     const clock = manualClock(SLOT);
     const checks: number[] = [];
     const load = (): number => {
@@ -492,12 +561,12 @@ describe("departures at high load", () => {
     };
     const { context, gates, kinds, started, test } = setup(false, { clock, load });
     const head = mergeFastForward(test, "feature");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(checks).toEqual([0, 60, 120, 180, 240, 300]);
     expect(originMain(test)).toBe(head);
     expect(gates()).toBe(1);
     expect(started).toEqual([head]);
-    expect(kinds()).toEqual(["attempt", "attempt-captured", "gate_passed", "push"]);
+    expect(kinds()).toEqual(["attempt_captured", "gate_passed", "push"]);
     expect(context.lines).toContain(
       "2027-01-15 03:00 EST bus: load at or above 24; re-checking every 60 seconds until " +
         "2027-01-15 03:15 EST",
@@ -514,17 +583,17 @@ describe("departures at high load", () => {
     const { context, events, gates, kinds, test } = setup(false, { clock, load });
     const before = originMain(test);
     mergeFastForward(test, "feature");
-    expect(await depart(context)).toBe(1);
+    expect(await deliver(context)).toBe(1);
     expect(clock.time).toBe(SLOT + LOAD_WAIT_SECONDS);
     expect(checks).toBe(LOAD_WAIT_SECONDS / LOAD_RECHECK_SECONDS + 1);
     expect(originMain(test)).toBe(before);
     expect(gates()).toBe(0);
-    expect(kinds()).toEqual(["attempt", "blocked-load"]);
+    expect(kinds()).toEqual(["load_blocked"]);
     expect(context.lines).toContain(
-      "2027-01-15 03:00 EST bus: blocked at load: load at or above 24; main retained",
+      "2027-01-15 03:00 EST bus: load_blocked: load at or above 24; main retained",
     );
     const report = events.list.at(-1)?.[2] ?? "";
-    expect(report).toContain("blocked at load: load at or above 24; main retained");
+    expect(report).toContain("load at or above 24; main retained");
     expect(report).toContain("this clears by itself");
     expect(report).not.toContain("operator fix");
   });
@@ -541,11 +610,11 @@ describe("departures at high load", () => {
     const { context, gates, kinds, test } = setup(false, { clock, load });
     const before = originMain(test);
     mergeFastForward(test, "feature");
-    expect(await depart(context, { signal: shutdown.signal })).toBe(1);
+    expect(await deliver(context, { signal: shutdown.signal })).toBe(1);
     expect(clock.time).toBe(SLOT + 2 * 60);
     expect(originMain(test)).toBe(before);
     expect(gates()).toBe(0);
-    expect(kinds()).toEqual(["attempt"]);
+    expect(kinds()).toEqual([]);
     expect(context.lines).toContain(
       "2027-01-15 03:00 EST bus: delivery stopped by shutdown (the load wait was interrupted)",
     );
@@ -556,7 +625,7 @@ describe("deployment after CI", () => {
   it("stages the CI build without running the local build", async () => {
     const { context, exec, test } = setup(true);
     const head = mergeFastForward(test, "feature");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(originMain(test)).toBe(head);
     expect(gitSync(test.origin, "rev-parse", admissionRef(head))).toBe(head);
     expect(readPending(context.paths)).toEqual({
@@ -572,7 +641,7 @@ describe("deployment after CI", () => {
     const { context, exec, test } = setup(true);
     mergeFastForward(test, "feature");
     const gate = ["echo build", "echo test"];
-    expect(await depart({ ...context, config: { ...context.config, gate } })).toBe(0);
+    expect(await deliver({ ...context, config: { ...context.config, gate } })).toBe(0);
     expect(exec.calls.filter((call) => call.command === "sh").map((call) => call.args[1])).toEqual(
       gate,
     );
@@ -581,7 +650,7 @@ describe("deployment after CI", () => {
   it("retains a pushed deployment while GitHub has not reported a matching run", async () => {
     const { context, kinds, test } = setup(true);
     const head = mergeFastForward(test, "feature");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     ciStatus(test, head, "success");
     await deployAfterCi(context, head);
     expect(readPending(context.paths)).toMatchObject({ schema: 2, sha: head });
@@ -592,7 +661,7 @@ describe("deployment after CI", () => {
   it("binds the terminal outcome to the exact GitHub run attempt and deployment job", async () => {
     const { context, github, kinds, test } = setup(true);
     const head = mergeFastForward(test, "feature");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     ciStatus(test, head, "success");
     github.sha = "a".repeat(40);
     await deployAfterCi(context, head);
@@ -609,12 +678,12 @@ describe("deployment after CI", () => {
     });
   });
 
-  it("rejects an atomic departure when its exact admission ref already points elsewhere", async () => {
+  it("rejects an atomic delivery when its exact admission ref already points elsewhere", async () => {
     const { context, test } = setup(true);
     const before = originMain(test);
     const head = mergeFastForward(test, "feature");
     gitSync(test.origin, "tag", admissionRef(head).slice("refs/tags/".length), before);
-    expect(await depart(context)).toBe(1);
+    expect(await deliver(context)).toBe(1);
     expect(originMain(test)).toBe(before);
     expect(gitSync(test.origin, "rev-parse", admissionRef(head))).toBe(before);
     expect(readPending(context.paths)).toBeUndefined();
@@ -623,10 +692,10 @@ describe("deployment after CI", () => {
   it("blocks missing producers and supersedes an older hosted deployment", async () => {
     const { context, test } = setup(true);
     const first = mergeFastForward(test, "first");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     gitSync(test.repo, "rm", ".github/workflows/delivery-artifact.yml");
     const second = commitFile(test.repo, "second.txt", "second");
-    expect(await depart(context)).toBe(1);
+    expect(await deliver(context)).toBe(1);
     expect(originMain(test)).toBe(first);
     expect(existsSync(join(context.paths.dir, `gate-${second}`))).toBe(false);
     expect(existsSync(join(context.paths.gateLogsDir, `gate-${second.slice(0, 12)}`))).toBe(true);
@@ -634,7 +703,7 @@ describe("deployment after CI", () => {
     mkdirSync(join(test.repo, ".github/workflows"), { recursive: true });
     commitFile(test.repo, ".github/workflows/delivery-artifact.yml", "name: Producer\n");
     const third = gitSync(test.repo, "rev-parse", "HEAD");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(existsSync(join(context.paths.deployDir, `${first}.superseded`))).toBe(true);
     expect(readPending(context.paths)?.sha).toBe(third);
   });
@@ -659,10 +728,10 @@ describe("shutdown", () => {
     );
     const shutdown = new AbortController();
     shutdown.abort();
-    expect(await depart(context, { signal: shutdown.signal })).toBe(1);
+    expect(await deliver(context, { signal: shutdown.signal })).toBe(1);
     expect(events.list).toEqual([]);
     expect(context.lines.at(-1)).toContain("bus: delivery stopped by shutdown (");
-    expect(await depart(context, { signal: new AbortController().signal })).toBe(1);
+    expect(await deliver(context, { signal: new AbortController().signal })).toBe(1);
     expect(events.list).toEqual([]);
     expect(context.lines.at(-1)).toContain(
       "bus: delivery stopped by a signal from outside the runner (",
@@ -682,8 +751,8 @@ describe("shutdown", () => {
       (spec) => spec.args.includes("ls-remote"),
       failure,
     );
-    expect(await depart(context)).toBe(1);
-    expect(events.list.map(([kind]) => kind)).toEqual(["blocked-fetch"]);
+    expect(await deliver(context)).toBe(1);
+    expect(events.list.map(([kind]) => kind)).toEqual(["fetch_blocked"]);
   });
 
   it("reads no remote with nothing new, unless a push intent is left to settle", async () => {
@@ -695,13 +764,13 @@ describe("shutdown", () => {
       stdout: "",
     });
     writeLines(context.paths.lastPushSha, head);
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(events.list).toEqual([]);
     expect(context.lines.at(-1)).toContain("nothing new on main");
 
     writePushIntent(context.paths, { deploy: false, gated: false, key: "1", sha: head });
-    expect(await depart(context)).toBe(1);
-    expect(events.list.map(([kind]) => kind)).toEqual(["blocked-fetch"]);
+    expect(await deliver(context)).toBe(1);
+    expect(events.list.map(([kind]) => kind)).toEqual(["fetch_blocked"]);
   });
 
   it("blocks a timed-out ls-remote before capturing an attempt, gating, or pushing", async () => {
@@ -721,7 +790,7 @@ describe("shutdown", () => {
       return spec.args.includes("ls-remote") ? Promise.resolve(timedOut) : exec(spec);
     };
 
-    expect(await depart({ ...context, exec: trackedExec }, { signal: shutdown.signal })).toBe(1);
+    expect(await deliver({ ...context, exec: trackedExec }, { signal: shutdown.signal })).toBe(1);
     expect(calls.filter((spec) => spec.args.includes("ls-remote"))).toEqual([
       expect.objectContaining({
         command: "git",
@@ -730,7 +799,7 @@ describe("shutdown", () => {
         timeoutMs: 25_000,
       }),
     ]);
-    expect(events.list.map(([kind]) => kind)).toEqual(["blocked-fetch"]);
+    expect(events.list.map(([kind]) => kind)).toEqual(["fetch_blocked"]);
     expect(events.list[0]?.[2]).toContain(timedOut.stderr);
     expect(gates()).toBe(0);
     expect(calls.some((spec) => spec.command === "git" && spec.args.includes("push"))).toBe(false);
@@ -742,11 +811,11 @@ describe("shutdown", () => {
     const head = mergeFastForward(test, "feature");
     const gate = (spec: ExecSpec): boolean => spec.command === "sh";
     const { context, events } = interruptible(test, gate, killed);
-    expect(await depart(context)).toBe(1);
+    expect(await deliver(context)).toBe(1);
     expect(existsSync(join(test.app.busDir, "gate-failed", head))).toBe(false);
     expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
     expect(gitSync(test.repo, "worktree", "list", "--porcelain")).not.toContain("gate-");
-    expect(events.list.map(([kind]) => kind)).toEqual(["attempt", "attempt-captured"]);
+    expect(events.list.map(([kind]) => kind)).toEqual(["attempt_captured"]);
     expect(originMain(test)).not.toBe(head);
   });
 });
@@ -756,7 +825,7 @@ describe("the wake of a repeated failure", () => {
   const gitCall = (spec: ExecSpec, name: string): boolean =>
     spec.command === "git" && spec.args.includes(name);
 
-  /** Hourly departures of an app whose next child results `fault` replaces; an Error rejects. */
+  /** Hourly deliveries of an app whose next child results `fault` replaces; an Error rejects. */
   function hourly(deploys = false) {
     const test = makeApp((config) => {
       if (deploys) {
@@ -782,11 +851,11 @@ describe("the wake of a repeated failure", () => {
         return result === undefined ? base(spec) : Promise.resolve(result);
       },
     });
-    /** The next departure's report: whether its message wakes, or "none" without a message. */
+    /** The next delivery's report: whether its message wakes, or "none" without a message. */
     const next = async (): Promise<"none" | "quiet" | "wake"> => {
       clock.time += 3600;
       const queued = new Set(pendingMessages(context.paths).map(({ key }) => key));
-      await depart(context);
+      await deliver(context);
       const added = pendingMessages(context.paths).filter(({ key }) => !queued.has(key));
       expect(added.length).toBeLessThanOrEqual(1);
       return added[0] === undefined ? "none" : added[0].fyi ? "quiet" : "wake";
@@ -795,9 +864,9 @@ describe("the wake of a repeated failure", () => {
   }
 
   it.each([
-    ["blocked-main", (spec: ExecSpec) => gitCall(spec, "rev-parse")],
-    ["blocked-fetch", (spec: ExecSpec) => gitCall(spec, "ls-remote")],
-    ["blocked-push", (spec: ExecSpec) => gitCall(spec, "push")],
+    ["main_blocked", (spec: ExecSpec) => gitCall(spec, "rev-parse")],
+    ["fetch_blocked", (spec: ExecSpec) => gitCall(spec, "ls-remote")],
+    ["push_blocked", (spec: ExecSpec) => gitCall(spec, "push")],
   ])("wakes once for %s, logs each repeat and wakes again after a success", async (type, fails) => {
     const { child, context, next, test } = hourly();
     const fault = (spec: ExecSpec) => (fails(spec) ? failure("fatal: unavailable") : undefined);
@@ -934,7 +1003,7 @@ describe("the wake of a repeated failure", () => {
     const { child, context, next } = hourly();
     child.fault = (spec) => (gitCall(spec, "ls-remote") ? failure("down") : undefined);
     writeFileSync(context.paths.outboxDir, "");
-    await depart(context);
+    await deliver(context);
     expect(context.lines.at(-1)).toContain("not recorded");
     rmSync(context.paths.outboxDir);
     expect(await next()).toBe("wake");
@@ -949,24 +1018,23 @@ describe("the wake of a repeated failure", () => {
   });
 });
 
-describe("unexpected departure errors", () => {
-  it("reports blocked-departure for the attempt and gates the same SHA at the next delivery", async () => {
+describe("unexpected delivery errors", () => {
+  it("reports delivery_error for the attempt and gates the same SHA at the next delivery", async () => {
     const { context, events, exec, test } = setup();
     const head = mergeFastForward(test, "feature");
     const failing: Exec = (spec) =>
       spec.command === "git" && spec.args.includes("worktree") && spec.args.includes("add")
         ? Promise.reject(new Error("no space left on device"))
         : exec(spec);
-    expect(await depart({ ...context, exec: failing })).toBe(1);
-    const attempt = events.list.find(([kind]) => kind === "attempt")?.[1];
+    expect(await deliver({ ...context, exec: failing })).toBe(1);
     expect(events.list.at(-1)).toEqual([
-      "blocked-departure",
-      attempt,
+      "delivery_error",
+      String(context.clock.now()),
       expect.stringContaining("no space left on device"),
     ]);
     expect(events.list.at(-1)?.[2]).toMatch(/the next delivery retries it/);
     expect(existsSync(join(test.app.busDir, "gate-failed"))).toBe(false);
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(originMain(test)).toBe(head);
   });
 
@@ -977,7 +1045,7 @@ describe("unexpected departure errors", () => {
       spec.command === "git" && spec.args.includes("--porcelain=v1")
         ? Promise.reject(new Error("status unavailable"))
         : exec(spec);
-    expect(await depart({ ...context, exec: failing })).toBe(1);
+    expect(await deliver({ ...context, exec: failing })).toBe(1);
     expect(events.list.at(-1)?.[2]).toContain("status unavailable");
     expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
     expect(gitSync(test.repo, "worktree", "list", "--porcelain")).not.toContain("gate-");
@@ -991,7 +1059,7 @@ describe("a gate that a crash ended", () => {
     const left = join(test.app.busDir, `gate-${old}`);
     gitSync(test.repo, "worktree", "add", "-q", "--detach", left, old);
     const head = mergeFastForward(test, "next");
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(originMain(test)).toBe(head);
     expect(existsSync(left)).toBe(false);
     expect(gitSync(test.repo, "worktree", "list", "--porcelain")).not.toContain("gate-");
@@ -1003,17 +1071,17 @@ describe("forbidden tracked paths", () => {
     const { context, events, gates, test } = setup();
     const before = originMain(test);
     const head = mergeFastForward(test, "settings", ".env");
-    expect(await depart(context)).toBe(1);
+    expect(await deliver(context)).toBe(1);
     expect(gates()).toBe(0);
     expect(originMain(test)).toBe(before);
     expect(readFileSync(join(test.app.busDir, "gate-failed", head), "utf8")).toContain(
       "forbidden tracked path: .env",
     );
-    expect(events.list.at(-1)?.[0]).toBe("blocked-gate");
+    expect(events.list.at(-1)?.[0]).toBe("gate_blocked");
     expect(events.list.at(-1)?.[2]).toContain("forbidden tracked path: .env");
     expect(events.list.at(-1)?.[2]).toMatch(/a fix merged on main is required\.$/);
     const count = events.list.length;
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(gates()).toBe(0);
     expect(events.list.slice(count)).toEqual([]);
   });
@@ -1022,7 +1090,7 @@ describe("forbidden tracked paths", () => {
 describe("push intent", () => {
   const intent = (test: TestApp): string => join(test.app.busDir, "push-intent.json");
 
-  it("records a push that landed before an interrupted departure recorded it", async () => {
+  it("records a push that landed before an interrupted delivery recorded it", async () => {
     const { context, events, exec, kinds, started, test } = setup();
     const head = mergeFastForward(test, "feature");
     const interrupted: Exec = async (spec) => {
@@ -1031,14 +1099,14 @@ describe("push intent", () => {
         ? { signal: "SIGTERM", status: null, stderr: "", stdout: "" }
         : result;
     };
-    expect(await depart({ ...context, exec: interrupted })).toBe(1);
+    expect(await deliver({ ...context, exec: interrupted })).toBe(1);
     expect(originMain(test)).toBe(head);
     expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
     expect(existsSync(context.paths.lastPushSha)).toBe(false);
     expect(kinds()).not.toContain("push");
     expect(existsSync(intent(test))).toBe(true);
 
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
     expect(events.list.filter(([kind]) => kind === "push")).toEqual([
       ["push", head, expect.stringContaining(head)],
@@ -1061,14 +1129,14 @@ describe("push intent", () => {
       pushes.push(spec);
       return { signal: "SIGKILL", status: null, stderr: "", stdout: "", timedOut: true };
     };
-    expect(await depart({ ...context, exec: timedOut }, { signal: shutdown.signal })).toBe(1);
+    expect(await deliver({ ...context, exec: timedOut }, { signal: shutdown.signal })).toBe(1);
     expect(pushes).toEqual([
       expect.objectContaining({ processGroup: true, signal: shutdown.signal, timeoutMs: 600_000 }),
     ]);
     expect(originMain(test)).toBe(head);
-    expect(events.list.filter(([kind]) => kind === "blocked-push")).toEqual([
+    expect(events.list.filter(([kind]) => kind === "push_blocked")).toEqual([
       [
-        "blocked-push",
+        "push_blocked",
         expect.any(String),
         expect.stringContaining(
           `push of main ${head} timed out after 10 minutes and was stopped; the next delivery ` +
@@ -1079,7 +1147,7 @@ describe("push intent", () => {
     expect(existsSync(context.paths.lastPushSha)).toBe(false);
     expect(existsSync(intent(test))).toBe(true);
 
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(readFileSync(context.paths.lastPushSha, "utf8")).toBe(`${head}\n`);
     expect(events.list.filter(([kind]) => kind === "push")).toHaveLength(1);
     expect(started).toEqual([head]);
@@ -1093,7 +1161,7 @@ describe("push intent", () => {
       intent(test),
       `${JSON.stringify({ deploy: true, gated: true, key: "1", schema: 1, sha: "b".repeat(40) })}\n`,
     );
-    expect(await depart(context)).toBe(0);
+    expect(await deliver(context)).toBe(0);
     expect(existsSync(intent(test))).toBe(false);
     expect(kinds()).not.toContain("push");
     expect(started).toEqual([]);

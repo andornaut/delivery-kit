@@ -1,5 +1,5 @@
 // The push of an exact SHA to the remote main and what follows it: the push report, the staged or
-// skipped deployment and the CI watch. A push intent, written first, lets the next departure record
+// skipped deployment and the CI watch. A push intent, written first, lets the next delivery record
 // a push that an interrupted one did not.
 import { assertNotInterrupted, rethrowInterrupted } from "../../lib/exec.ts";
 import { readTrimmed } from "../../lib/files.ts";
@@ -28,7 +28,7 @@ export function nonFastForward(
   return blocked(
     context,
     attempt,
-    "push",
+    "push_blocked",
     `non-fast-forward: the remote main${remote === undefined ? "" : ` ${remote}`} is not in ` +
       `local main ${head}; nothing pushed`,
     REMEDY.merge,
@@ -77,7 +77,7 @@ export async function pushHead(
     return blocked(
       context,
       attempt,
-      "push",
+      "push_blocked",
       `push of main ${head} timed out after ${PUSH_TIMEOUT_MINUTES} minutes and was stopped; ` +
         "the next delivery records it if it landed",
       `otherwise ${REMEDY.retry}; an operator fix is required if the push keeps timing out`,
@@ -91,7 +91,7 @@ export async function pushHead(
     return blocked(
       context,
       attempt,
-      "push",
+      "push_blocked",
       `push of main ${head} failed: ${push.stderr.trim() || "no diagnostic"}`,
       `${REMEDY.retry}; an operator fix is required if the push keeps failing`,
     );
@@ -102,7 +102,7 @@ export async function pushHead(
 
 const DOCS_REASON = `every changed path is under ${DOCS_PREFIX}`;
 
-/** Report a push; a recovered push is one an interrupted departure did not record. */
+/** Report a push; a recovered push is one an interrupted delivery did not record. */
 function reportPush(
   context: BusContext,
   attempt: Attempt,
@@ -115,14 +115,14 @@ function reportPush(
     "push",
     head,
     recovered
-      ? `${stamped} recovered exact pushed SHA ${head}: main; its departure stopped before ` +
+      ? `${stamped} recovered exact pushed SHA ${head}: main; its delivery stopped before ` +
           `recording the push; ${outcome}`
       : `${stamped} delivered exact pushed SHA ${head}: main; ${outcome}`,
   );
   context.log(`${attempt.when} bus: ${recovered ? "recovered the push of" : "pushed"} ${head}`);
 }
 
-/** Watch the CI of a push, unless an interrupted departure already started the watch. */
+/** Watch the CI of a push, unless an interrupted delivery already started the watch. */
 function watchPush(context: BusContext, head: string, recovered: boolean): void {
   if (!recovered || readTrimmed(ciStatusFile(context.paths, head)) === undefined) {
     context.startCi(head);
@@ -191,7 +191,7 @@ export async function finishGatedPush(
 }
 
 /**
- * A push intent left by an interrupted departure: when the remote main holds its SHA, record the
+ * A push intent left by an interrupted delivery: when the remote main holds its SHA, record the
  * push as if it had just completed; otherwise discard it.
  */
 export async function reconcilePushIntent(
@@ -232,7 +232,7 @@ export async function pushDocs(
 ): Promise<number> {
   context.log(`${attempt.when} bus delivers main ${head}; ${DOCS_REASON}: no gate, no deployment`);
   context.events.emit(
-    "attempt-captured",
+    "attempt_captured",
     attempt.key,
     `${attempt.when} captured main ${head} for a docs-only pinned push.`,
     head,

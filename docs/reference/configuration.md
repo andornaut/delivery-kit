@@ -11,8 +11,12 @@ apply a change.
 
 ## App `delivery-kit.json`
 
-See the [solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)
-or the [coordinated delivery example](https://github.com/andornaut/delivery-kit/blob/main/examples/delivery-kit.json).
+See the [basic
+example](https://github.com/andornaut/delivery-kit/blob/main/examples/basic/delivery-kit.json) or
+the [Cloudflare
+example](https://github.com/andornaut/delivery-kit/tree/main/examples/cloudflare-delivery), which
+has the configuration and its caller workflow ([Set up Cloudflare
+delivery](../guides/cloudflare.md)).
 
 The file names no app. Its app is the one that Coordination Kit `crew list` reports with the
 directory holding the file as its `path`; each app path holds at most one app, and `check`
@@ -24,20 +28,18 @@ app and is ignored.
   Set to `false` to start paused. The app runner still observes CI and deployment, and
   `delivery resume APP` can enable it without a runner replacement. Existing desired control
   survives restarts and takes precedence over this default.
-- `cron` (optional): one standard 5-field cron expression of scheduled deliveries in the system time zone,
-  such as `"0 * * * *"` for minute 00 of each hour. The fields are minute (0 to 59), hour (0 to
-  23), day of month (1 to 31), month (1 to 12) and day of week (0 to 7, where 0 and 7
-  are Sunday). Each field takes numbers, `*`, ranges `a-b`, lists `a,b` and `/` steps on `*`
-  or a range, such as `*/15` or `9-17/2`; names such as `JAN` or `MON`, `@` nicknames and a
-  seconds field are rejected, as is an expression that matches no date. When both day fields are
-  restricted, a day matches if either matches. As in Vixie cron and cronie, a day field that starts
-  with `*` (such as `*/2`) is unrestricted for this rule, so `0 0 */2 * 1` runs on odd days of the
-  month that are Mondays. A local time that a daylight
-  saving change skips does not run, and a matching minute of a repeated hour runs once. Apps of
-  one root with schedules must not share a minute of the week on any date, including initially
-  paused apps; `check` reports the first shared
-  minute. Omit `cron` for one-off-only delivery via `delivery ship APP --key KEY`; the runner still
-  observes CI and deployment.
+- `cron` (optional): one standard 5-field cron expression of scheduled deliveries in the system time
+  zone, such as `"0 * * * *"` for minute 00 of each hour. The fields are minute (0 to 59), hour (0
+  to 23), day of month (1 to 31), month (1 to 12) and day of week (0 to 7, where 0 and 7 are
+  Sunday). Each field takes numbers, `*`, ranges `a-b`, lists `a,b` and `/` steps on `*` or a range,
+  such as `*/15` or `9-17/2`; names such as `JAN` or `MON`, `@` nicknames and a seconds field are
+  rejected, as is an expression that matches no date. When both day fields are restricted, a day
+  matches if either matches. As in Vixie cron and cronie, a day field that starts with `*` (such as
+  `*/2`) is unrestricted for this rule, so `0 0 */2 * 1` runs on odd days of the month that are
+  Mondays. A local time that a daylight saving change skips does not run, and a matching minute of a
+  repeated hour runs once. Apps of one root with schedules must not share a minute of the week on
+  any date, including initially paused apps; `check` reports the first shared minute. Omit `cron`
+  for one-off-only delivery via `delivery ship APP`; the runner still observes CI and deployment.
 - `gate` (required): a non-empty list of shell commands, such as `["make lint", "make test"]`. Each runs in
   list order with `sh -c` on the host in a detached worktree of the exact commit, after source
   admission, and the first failure stops the gate ([Gate](runner.md#gate)). Delivery Kit runs no
@@ -47,10 +49,10 @@ app and is ignored.
   and the protected build in hosted CI when the local gate is a subset.
 - `loadLimit` (optional): a number above 0, with no maximum, that controls admission. A delivery
   starts only while the one-minute load average is below it, waiting up to 15 minutes before it
-  reports `blocked-load` ([Deliveries](runner.md#deliveries), step 4). Without it, the limit is
+  reports `load_blocked` ([Deliveries](runner.md#deliveries), step 4). Without it, the limit is
   twice the machine's CPU count (`os.availableParallelism()`), read when the runner loads the
-  configuration. `check` and `status` report the effective limit and whether it is `configured`
-  or the `default`.
+  configuration. `status` reports the effective limit and whether it is `configured` or the
+  `default`.
 - `ci` (optional): `pollSeconds` (1 to 3600, default 60) and `timeoutSeconds` (1 to 86400,
   default 1800) of the CI watch, which waits for every push workflow run on the pushed commit
   ([Deliveries](runner.md#deliveries)). No check names are configured.

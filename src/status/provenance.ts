@@ -11,7 +11,6 @@ interface Evidence {
 interface Attestation {
   readonly identity: Record<string, unknown> | null;
   readonly identityStatus: string;
-  readonly loopHeld: boolean;
 }
 
 export interface ProvenanceReport {
@@ -31,15 +30,15 @@ function evidence(cliSha256: unknown, sourceCommit: unknown, version: unknown): 
 
 /**
  * The resident runner's startup evidence from runner.json, attested only while the identity is
- * current and the loop lock is held, beside the installed package's evidence.
+ * current, beside the installed package's evidence.
  */
 export function provenanceReport(
   toolRoot: string | undefined,
   attestation: Attestation,
 ): ProvenanceReport {
-  const { identity, identityStatus, loopHeld } = attestation;
+  const { identity, identityStatus } = attestation;
   const startup = evidence(identity?.cli_sha256, identity?.source_commit, identity?.version);
-  const attested = identityStatus === "current" && loopHeld && startup.cliSha256 !== null;
+  const attested = identityStatus === "current" && startup.cliSha256 !== null;
   const current = toolRoot === undefined ? null : packageIdentity(toolRoot);
   return {
     installed: evidence(current?.cliSha256, current?.sourceCommit, current?.version),

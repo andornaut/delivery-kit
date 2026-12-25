@@ -1,10 +1,9 @@
 // The read-only singleton, idle and drain report. The report never reads /proc: the singleton
-// test is a non-blocking flock on the same lock files.
+// test is a non-blocking flock on the same lock file.
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { fileSha256, readRecord, readText, readTrimmed } from "../lib/files.ts";
-import type { Problem } from "../lib/problems.ts";
 import { errnoCode } from "../lib/values.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
 import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/control.ts";
@@ -44,7 +43,6 @@ function configStatus(identity: Record<string, unknown>): "changed" | "loaded" |
 }
 
 interface StatusReport {
-  readonly deploymentReceiptBlockers: readonly Problem[];
   readonly configStatus: "changed" | "loaded" | "unknown" | null;
   readonly control: ControlReport;
   readonly idle: boolean;
@@ -106,17 +104,16 @@ function reportedIdentity(
   return identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null };
 }
 
-/** A runner's locks and identity record, as the reports compare them. */
+/** A runner's lock and identity record, as the reports compare them. */
 interface Attestation {
   readonly identity: Record<string, unknown> | null;
   readonly identityStatus: IdentityStatus;
-  readonly loopHeld: boolean;
   readonly running: boolean;
   /** The token runner.lock holds. */
   readonly lockToken: string | undefined;
 }
 
-/** Read the locks and runner.json of the runner whose state is in `paths`. */
+/** Read the lock and runner.json of the runner whose state is in `paths`. */
 function readAttestation(paths: BusPaths): Attestation {
   const running = lockHeld(paths.runnerLock);
   const read = readIdentity(paths);
@@ -125,7 +122,6 @@ function readAttestation(paths: BusPaths): Attestation {
     identity: read === "unreadable" ? null : read,
     identityStatus: identityStatus(running, lockToken, read),
     lockToken,
-    loopHeld: lockHeld(paths.loopLock),
     running,
   };
 }
@@ -150,7 +146,7 @@ export function controlReport(
   attestation: Attestation,
   control: ControlRecord | "invalid" | "missing",
 ): ControlReport {
-  const { identity, identityStatus: status, lockToken, loopHeld, running } = attestation;
+  const { identity, identityStatus: status, lockToken, running } = attestation;
   if (control === "missing" || control === "invalid") {
     const missing = control === "missing";
     return {
@@ -188,17 +184,16 @@ export function controlReport(
   const matches = typeof token === "string" && token !== "" && observed.runnerToken === token;
   // A stopped observation remains provable after shutdown, while idle and active observations
   // require a current singleton. The lock's retained token binds the shutdown to that identity.
-  const stopped =
-    !running && !loopHeld && observed.state === "stopped" && matches && token === lockToken;
-  const live = running && loopHeld && status === "current" && matches;
+  const stopped = !running && observed.state === "stopped" && matches && token === lockToken;
+  const current = running && status === "current";
+  const live = current && matches;
   if (!live && !stopped) {
     return {
       ...common,
       draining: false,
       mismatch: null,
       mismatchReason: "observation_unattested",
-      observedStatus:
-        running && loopHeld && status === "current" && !matches ? "stale" : "unattested",
+      observedStatus: current && !matches ? "stale" : "unattested",
     };
   }
   const active =
@@ -225,18 +220,16 @@ export function runnerReport(
 ): {
   readonly identity: { readonly pid: number | null } | null;
   readonly identityStatus: IdentityStatus;
-  readonly loopLockHeld: boolean;
   readonly notify: readonly string[] | null;
   readonly provenance: ProvenanceReport;
   readonly runnerLockHeld: boolean;
   readonly status: "not running" | "running";
 } {
   const attestation = readAttestation(paths);
-  const { identity, identityStatus: status, loopHeld, running } = attestation;
+  const { identity, identityStatus: status, running } = attestation;
   return {
     identity: reportedIdentity(identity),
     identityStatus: status,
-    loopLockHeld: loopHeld,
     notify: status === "current" && identity !== null ? recordedNotify(identity) : null,
     provenance: provenanceReport(toolRoot, attestation),
     runnerLockHeld: running,
@@ -281,16 +274,17 @@ function pushBlockers(paths: BusPaths): string[] {
 
 /**
  * The app status report, read only from its bus. The last push needs a CI record, because every
- * app watches CI.
+ * app watches CI. The app runner runs in the root runner's process, whose report holds the
+ * identity.
  */
 export function statusReport(paths: BusPaths): StatusReport {
   const attestation = readAttestation(paths);
-  const { identity, identityStatus: status, loopHeld, running } = attestation;
+  const { identity, identityStatus: status, running } = attestation;
   const blockers: string[] = [];
   if (status === "unreadable") {
     blockers.push("identity_unreadable");
   }
-  if (readTrimmed(paths.activeDeparture)) {
+  if (readTrimmed(paths.activeDelivery)) {
     blockers.push("active_delivery");
   }
   const deployment = deploymentReceipts(paths);
@@ -305,38 +299,27 @@ export function statusReport(paths: BusPaths): StatusReport {
   }
   for (const name of requests ?? []) {
     const stem = name.slice(0, -".json".length);
-    // A readable receipt is named by its key; an unreadable one by its file stem.
     let value: string;
-    let label = stem;
     try {
-      const record = parseRequestReceipt(readText(join(paths.requestsDir, name)) ?? "", stem);
-      value = record.state;
-      label = record.key;
+      value = parseRequestReceipt(readText(join(paths.requestsDir, name)) ?? "", stem).state;
     } catch {
       value = "unreadable";
     }
     if (value === "pending" || value === "started" || value === "unreadable") {
-      blockers.push(`request_${value}:${label}`);
+      blockers.push(`request_${value}:${stem}`);
     }
   }
-  const gateFailed = namesEnding(paths.gateFailedDir, "");
-  if (gateFailed === null) {
+  if (namesEnding(paths.gateFailedDir, "") === null) {
     blockers.push("gate_failed_dir_unreadable");
   }
   const config = status === "current" && identity !== null ? configStatus(identity) : null;
   return {
     configStatus: config,
     control: controlReport(attestation, readControl(paths)),
-    deploymentReceiptBlockers: deployment.problems,
-    gateFailed: gateFailed ?? [],
-    identity: reportedIdentity(identity),
-    identityStatus: status,
     idle: blockers.length === 0,
     idleBlockers: blockers,
-    loopLockHeld: loopHeld,
     outboxParked: parkedCount(paths),
     outboxPending: pendingCount(paths),
-    runnerLockHeld: running,
     status: running ? "running" : "not running",
   };
 }

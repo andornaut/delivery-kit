@@ -64,11 +64,11 @@ source commit it prints as the install pin.
 
 ## Configure an app
 
-Commit a [`delivery-kit.json`](../reference/configuration.md) in the app's checkout. Set the gate
-commands, an optional `cron` schedule and, to deploy, `deploy` for the actual project. Coordination Kit
-`crew list` names the app by the checkout path. Add
-`.delivery-kit/` (or `/.*-kit/` for every kit's state) to the root's `.gitignore`; the root
-runner and each app's bus live there ([State](../reference/state.md)).
+Write a [`delivery-kit.json`](../reference/configuration.md) in the app's checkout. Set the gate
+commands, an optional `cron` schedule and, to deploy, `deploy` for the actual project. Coordination
+Kit `crew list` names the app by the checkout path. Add `.delivery-kit/` (or `/.*-kit/` for every
+kit's state) to the root's `.gitignore`; the root runner and each app's bus live there
+([State](../reference/state.md)).
 
 ### A lone repository
 
@@ -85,27 +85,22 @@ The checkout of a project with Coordination Kit is a one-app root, so its config
 
 Use the app's own commands in `gate`. After a push, delivery waits for every push workflow run on
 the commit to pass. Without `deploy`, nothing is deployed. `loadLimit`, `ci.pollSeconds` and
-`ci.timeoutSeconds` default when omitted
-(see the
-[solo example](https://github.com/andornaut/delivery-kit/blob/main/examples/solo/delivery-kit.json)).
+`ci.timeoutSeconds` default when omitted (see the [basic
+example](https://github.com/andornaut/delivery-kit/blob/main/examples/basic/delivery-kit.json)).
 
 ### A workspace
 
-Each app that `crew list` reports with a path can have delivery. Commit `delivery-kit.json` in
+Each app that `crew list` reports with a path can have delivery. Write `delivery-kit.json` in
 that app's checkout. Scheduled apps must have distinct scheduled minutes. Omit `cron` for
 one-off-only delivery, or set `enabled: false` to initialize delivery paused. Delivery Kit writes
 nothing into the app checkout except gate and Git metadata.
 
-Each app runner sends each delivery's final result and every failure to its app's default crew;
-only a failure that needs action wakes it.
-Add other recipients of failures, such as the workspace coordinator, with `--notify` on
-`runner start` ([Message recipients](../reference/commands.md#message-recipients)):
+### Cloudflare deployment
 
-```sh
-node node_modules/@andornaut/delivery-kit/dist/cli.js runner start --notify games-workspace
-```
+[Set up Cloudflare delivery](cloudflare.md) lists the steps for an app that deploys to Cloudflare,
+now or after its first delivery.
 
-## Validate the configuration
+## Validate and commit the configuration
 
 ```sh
 node node_modules/@andornaut/delivery-kit/dist/cli.js check example
@@ -113,12 +108,23 @@ node node_modules/@andornaut/delivery-kit/dist/cli.js check example
 
 It prints one `error:` line per problem, then the count, such as `No problems in 1 app`. Without the
 app ID, `check` validates every delivery app of the root and reports scheduled
-minutes of the week that apps share ([Commands](../reference/commands.md)).
+minutes of the week that apps share ([Commands](../reference/commands.md)). For a workflow that pins
+another Delivery Kit commit than the installed release accepts, it prints the commit to pin.
+
+Once `check` reports no problems, commit `delivery-kit.json` and any workflow in the app's checkout.
 
 ## Start
 
 ```sh
 node node_modules/@andornaut/delivery-kit/dist/cli.js runner start
+```
+
+Each app runner sends each delivery's final result and every failure to its app's default crew; only
+a failure that needs action wakes it. Add other recipients of failures with `--notify`
+([Message recipients](../reference/commands.md#message-recipients)), an app or one of its crews:
+
+```sh
+node node_modules/@andornaut/delivery-kit/dist/cli.js runner start --notify example/lead
 ```
 
 The runner starts every configured app. On first claim it initializes missing control from
@@ -139,7 +145,7 @@ such as this to the app's agent instruction file:
 ```markdown
 - Delivery Kit gates, pushes and deploys the local delivered branch on a schedule; do not push. Run
   `node node_modules/@andornaut/delivery-kit/dist/cli.js COMMAND` from the Coordination Kit root;
-  `help` lists the commands, and `delivery show APP --commit REV` tells whether a commit has shipped.
+  `help` lists the commands, and `delivery show APP [REV]` tells whether a commit has shipped.
 ```
 
 ## Next step

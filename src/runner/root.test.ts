@@ -44,12 +44,8 @@ it("hosts each loadable app, logs one that is not, and refuses a second root run
     () => testContext(test, { clock }),
   );
   const app = busPaths(test.app.busDir);
-  await until(() => lockHeld(app.loopLock));
-  expect([lockHeld(paths.runnerLock), lockHeld(paths.loopLock), lockHeld(app.runnerLock)]).toEqual([
-    true,
-    true,
-    true,
-  ]);
+  await until(() => lockHeld(app.runnerLock));
+  expect(lockHeld(paths.runnerLock)).toBe(true);
   expect(JSON.parse(readFileSync(paths.runnerJson, "utf8"))).toMatchObject({
     config: null,
     notify: ["games-workspace"],
@@ -83,7 +79,6 @@ it("stops with every app's cause once no app runner is left", async () => {
   const options = { log: () => undefined, signal: new AbortController().signal };
   const stopped = runRoot(options, paths, [missing], () => testContext(test));
   await expect(stopped).rejects.toThrow(/^no delivery app is running: missing: /u);
-  await expect(stopped).rejects.toMatchObject({ refused: false });
   await expect(runRoot(options, paths, [], () => testContext(test))).rejects.toThrow(
     new RootStopped([]),
   );
@@ -115,7 +110,7 @@ it("loads an app without loadLimit with twice the CPU count it reads at load", a
       return testContext(test);
     },
   );
-  await until(() => lockHeld(busPaths(test.app.busDir).loopLock));
+  await until(() => lockHeld(busPaths(test.app.busDir).runnerLock));
   controller.abort();
   await running;
   expect(loaded).toMatchObject([{ loadLimit: 6, loadLimitSource: "default" }]);

@@ -38,7 +38,7 @@ export const CI_EVENTS = {
   success: "ci_success",
   superseded: "ci_superseded",
   timeout: "ci_timeout",
-  unauthenticated: "ci_auth_failed",
+  unauthenticated: "ci_unauthenticated",
 } as const;
 
 /** Watch results the next delivery restarts: the runs may still finish or become readable. */
@@ -251,11 +251,6 @@ export async function watchCi(
     return "busy";
   }
   try {
-    context.events.emit(
-      "ci_pending",
-      sha,
-      `CI watch pending/running for pushed ${sha}; completion not confirmed; deployment tracked separately.`,
-    );
     const { result, state } = await poll(context, sha, options, deadlineFor(context, sha));
     if (result === "busy") {
       return result;

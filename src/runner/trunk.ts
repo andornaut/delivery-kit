@@ -4,8 +4,7 @@
 import { existsSync } from "node:fs";
 
 import { assertNotInterrupted, type Exec, type ExecSpec, git } from "../lib/exec.ts";
-import { readTrimmed, writeLines } from "../lib/files.ts";
-import { type BusPaths, gateFailedFile } from "../state/paths.ts";
+import { writeLines } from "../lib/files.ts";
 import type { BusContext } from "./context.ts";
 import { endAlerts } from "./session.ts";
 
@@ -31,7 +30,7 @@ export function mainHead(exec: Exec, repo: string, main: string): Promise<string
 export function recordPush(context: BusContext, sha: string): void {
   writeLines(context.paths.lastPush, String(context.clock.now()));
   writeLines(context.paths.lastPushSha, sha);
-  endAlerts(context, "departure", "push");
+  endAlerts(context, "delivery_error", "push_blocked");
 }
 
 /**
@@ -49,13 +48,13 @@ export async function remoteMain(
     ["ls-remote", remote, `refs/heads/${main}`],
     remoteRead(signal),
   );
-  endAlerts(context, "fetch");
+  endAlerts(context, "fetch_blocked");
   const sha = line.split(/\s+/)[0];
   return sha === undefined || sha === "" ? undefined : sha;
 }
 
 /**
- * The documentation path prefix. A departure whose every changed path starts with it pushes
+ * The documentation path prefix. A delivery whose every changed path starts with it pushes
  * without a gate and never deploys.
  */
 export const DOCS_PREFIX = "docs/";
@@ -91,16 +90,6 @@ export function docsOnly(paths: readonly string[] | undefined): boolean {
   return (
     paths !== undefined && paths.length > 0 && paths.every((path) => path.startsWith(DOCS_PREFIX))
   );
-}
-
-export type Skip = "gate-failed" | "pushed";
-
-/** Why `head` must not depart, from local records: it was pushed last, or its gate failed. */
-export function skipReason(paths: BusPaths, head: string): Skip | undefined {
-  if (readTrimmed(paths.lastPushSha) === head) {
-    return "pushed";
-  }
-  return existsSync(gateFailedFile(paths, head)) ? "gate-failed" : undefined;
 }
 
 /** Remove the gate worktree `work`. An absent one is fine; one that stays is logged. */

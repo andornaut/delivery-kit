@@ -21,21 +21,19 @@ import {
 const PID = 4242;
 
 const STOPPED: RunnerStatus = {
-  deploymentReceiptBlockers: [],
+  receiptProblems: [],
   identity: null,
   identityStatus: "stale",
   idle: true,
-  loopLockHeld: false,
   runnerLockHeld: false,
 };
 
 function runningStatus(fields: Partial<RunnerStatus> = {}): RunnerStatus {
   return {
-    deploymentReceiptBlockers: [],
+    receiptProblems: [],
     identity: { pid: PID, token: "t" },
     identityStatus: "current",
     idle: true,
-    loopLockHeld: true,
     runnerLockHeld: true,
     ...fields,
   };
@@ -98,7 +96,6 @@ describe("runner stop", () => {
     const lifecycle = fake();
     expect(await stopRunner(lifecycle, target())).toEqual({
       failure: null,
-      locksFree: true,
       method: "none",
       pid: null,
       problems: [],
@@ -109,7 +106,7 @@ describe("runner stop", () => {
     expect(lifecycle.calls).toEqual([]);
   });
 
-  it("waits until idle, then signals the identity holder and waits for the locks", async () => {
+  it("waits until idle, then signals the identity holder and waits for the lock", async () => {
     let polls = 0;
     const lifecycle = fake({
       onKill: (self) => {
@@ -120,7 +117,7 @@ describe("runner stop", () => {
         if (self.calls.length > 0) {
           return self.current;
         }
-        // A departure and then a CI watch keep it busy for the first polls.
+        // A delivery and then a CI watch keep it busy for the first polls.
         if (polls <= 4) {
           return runningStatus({ idle: false });
         }
@@ -130,7 +127,6 @@ describe("runner stop", () => {
     const result = await stopRunner(lifecycle, target());
     expect(result).toEqual({
       failure: null,
-      locksFree: true,
       method: "signal",
       pid: PID,
       problems: [],
@@ -147,7 +143,6 @@ describe("runner stop", () => {
     lifecycle.current = runningStatus({ idle: false });
     expect(await stopRunner(lifecycle, target(), 60)).toEqual({
       failure: "not-idle",
-      locksFree: false,
       method: "none",
       pid: PID,
       problems: [],
@@ -170,7 +165,6 @@ describe("runner stop", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await stopRunner(lifecycle, target())).toMatchObject({
         failure: "identity",
-        locksFree: false,
         method: "none",
         pid: PID,
         stopped: false,
@@ -192,8 +186,7 @@ describe("runner stop", () => {
     const lifecycle = fake();
     lifecycle.current = runningStatus();
     expect(await stopRunner(lifecycle, target())).toMatchObject({
-      failure: "locks",
-      locksFree: false,
+      failure: "lock",
       method: "signal",
       stopped: false,
     });
@@ -253,20 +246,18 @@ describe("deployment receipt drain", () => {
       const problem = { code: `deploy-receipt-${state}`, message: expect.any(String), path: file };
       const report = statusReport(t.paths);
       expect(report).toMatchObject({
-        deploymentReceiptBlockers: [problem],
         idle: false,
         idleBlockers: [blocker],
       });
       const lifecycle = fake({
         status: (self) => ({
           ...self.current,
-          deploymentReceiptBlockers: deploymentReceipts(t.paths).problems,
+          receiptProblems: deploymentReceipts(t.paths).problems,
         }),
       });
       lifecycle.current = runningStatus();
       expect(await stopRunner(lifecycle, t)).toMatchObject({
         failure: "receipts",
-        locksFree: false,
         method: "none",
         problems: [problem],
         stopped: false,
@@ -274,7 +265,6 @@ describe("deployment receipt drain", () => {
       });
       lifecycle.current = STOPPED;
       expect(await stopRunner(lifecycle, t)).toMatchObject({
-        locksFree: true,
         problems: [problem],
         stopped: false,
       });
@@ -307,12 +297,8 @@ describe("deployment receipt drain", () => {
 });
 
 describe("runner start", () => {
-  it("refuses while either lock is held and starts nothing", async () => {
-    for (const status of [
-      runningStatus(),
-      { ...STOPPED, runnerLockHeld: true },
-      { ...STOPPED, loopLockHeld: true },
-    ]) {
+  it("refuses while the runner lock is held and starts nothing", async () => {
+    for (const status of [runningStatus(), { ...STOPPED, runnerLockHeld: true }]) {
       const t = startTarget();
       const lifecycle = fake({ files: [t.spawn.cliPath] });
       lifecycle.current = status;

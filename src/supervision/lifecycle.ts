@@ -10,23 +10,22 @@ import type { BusPaths } from "../state/paths.ts";
 
 /** Default `runner stop --timeout`, in seconds. */
 export const STOP_TIMEOUT_SECONDS = 900;
-/** How long `runner start` waits for the runner to hold its locks and record runner.json. */
+/** How long `runner start` waits for the runner to hold its lock and record runner.json. */
 export const START_WAIT_SECONDS = 30;
-/** How long a stop waits for both runner locks to be released. */
+/** How long a stop waits for the runner lock to be released. */
 export const EXIT_WAIT_SECONDS = 150;
 const POLL_MS = 1000;
 
 /**
- * The summary each status poll needs: the root runner's locks and identity, and every app's
- * idleness.
+ * The summary each status poll needs: the root runner's lock and identity, and every app's
+ * idleness and deployment receipt problems.
  */
 export interface RunnerStatus {
   readonly runnerLockHeld: boolean;
-  readonly loopLockHeld: boolean;
   readonly identityStatus: string;
   readonly identity: Record<string, unknown> | null;
   readonly idle: boolean;
-  readonly deploymentReceiptBlockers: readonly Problem[];
+  readonly receiptProblems: readonly Problem[];
 }
 
 export interface Lifecycle {
@@ -58,10 +57,6 @@ export interface Target {
   readonly paths: BusPaths;
 }
 
-function running(report: RunnerStatus): boolean {
-  return report.runnerLockHeld || report.loopLockHeld;
-}
-
 /** The PID runner.json records, or null when it is absent or unreadable. */
 function recordedPid(paths: BusPaths): number | null {
   try {
@@ -87,7 +82,6 @@ interface StopResult {
   readonly pid: number | null;
   readonly method: "signal" | "none";
   readonly stopped: boolean;
-  readonly locksFree: boolean;
   /** The unreadable or invalid deployment receipts that refused the stop. */
   readonly problems: readonly Problem[];
   readonly warnings: readonly Problem[];
@@ -95,18 +89,18 @@ interface StopResult {
 
 /**
  * Why a stop failed: the runner was not idle before the timeout (`not-idle`), no recorded PID holds
- * the runner identity (`identity`), the signalled runner kept its locks (`locks`), or a deployment
+ * the runner identity (`identity`), the signalled runner kept its lock (`lock`), or a deployment
  * receipt is unreadable or invalid (`receipts`).
  */
-export type StopFailure = "identity" | "locks" | "not-idle" | "receipts";
+export type StopFailure = "identity" | "lock" | "not-idle" | "receipts";
 
 /** The printed stop result with the failure, which is not printed; null when the stop succeeded. */
 export type StopOutcome = StopResult & { readonly failure: StopFailure | null };
 
-/** Poll until both locks are free or the deadline passes; whether they are free. */
-async function locksFreed(lifecycle: Lifecycle, deadline: number): Promise<boolean> {
+/** Poll until the runner lock is free or the deadline passes; whether it is free. */
+async function lockFreed(lifecycle: Lifecycle, deadline: number): Promise<boolean> {
   for (;;) {
-    if (!running(lifecycle.status())) {
+    if (!lifecycle.status().runnerLockHeld) {
       return true;
     }
     if (lifecycle.now() >= deadline) {
@@ -118,10 +112,10 @@ async function locksFreed(lifecycle: Lifecycle, deadline: number): Promise<boole
 }
 
 /**
- * Wait until the runner is idle, then send SIGTERM to the PID in runner.json, and wait for both
- * locks to be free. On a timeout, or when the PID no longer holds the runner identity, the runner
- * is left untouched. An unreadable or invalid deployment receipt refuses the stop immediately,
- * including when both locks are already free.
+ * Wait until the runner is idle, then send SIGTERM to the PID in runner.json, and wait for the
+ * runner lock to be free. On a timeout, or when the PID no longer holds the runner identity, the
+ * runner is left untouched. An unreadable or invalid deployment receipt refuses the stop
+ * immediately, also when no runner runs.
  */
 export async function stopRunner(
   lifecycle: Lifecycle,
@@ -136,24 +130,22 @@ export async function stopRunner(
   const deadline = lifecycle.now() + timeoutSeconds * 1000;
   let report = lifecycle.status();
   for (;;) {
-    const blockers = report.deploymentReceiptBlockers;
+    const blockers = report.receiptProblems;
     if (blockers.length > 0) {
       return result({
         failure: "receipts",
-        locksFree: !running(report),
         method: "none",
-        pid: running(report) ? recordedPid(paths) : null,
+        pid: report.runnerLockHeld ? recordedPid(paths) : null,
         problems: blockers,
         stopped: false,
       });
     }
-    if (!running(report) || report.idle) {
+    if (!report.runnerLockHeld || report.idle) {
       break;
     }
     if (lifecycle.now() >= deadline) {
       return result({
         failure: "not-idle",
-        locksFree: false,
         method: "none",
         pid: recordedPid(paths),
         stopped: false,
@@ -164,21 +156,20 @@ export async function stopRunner(
     report = lifecycle.status();
   }
   const pid = recordedPid(paths);
-  if (!running(report)) {
-    return result({ locksFree: true, method: "none", pid: null, stopped: true });
+  if (!report.runnerLockHeld) {
+    return result({ method: "none", pid: null, stopped: true });
   }
   if (pid === null || !holdsIdentity(report, pid)) {
-    return result({ failure: "identity", locksFree: false, method: "none", pid, stopped: false });
+    return result({ failure: "identity", method: "none", pid, stopped: false });
   }
   try {
     lifecycle.kill(pid, "SIGTERM");
   } catch {
     // It exited between the check and the signal; the lock check below decides.
   }
-  const freed = await locksFreed(lifecycle, lifecycle.now() + EXIT_WAIT_SECONDS * 1000);
+  const freed = await lockFreed(lifecycle, lifecycle.now() + EXIT_WAIT_SECONDS * 1000);
   return result({
-    failure: freed ? null : "locks",
-    locksFree: freed,
+    failure: freed ? null : "lock",
     method: "signal",
     pid,
     stopped: freed,
@@ -197,9 +188,10 @@ interface StartResult {
 }
 
 /**
- * Throw a Refusal while either root lock is held, and a ProblemsError when a deployment receipt is
- * unreadable or invalid or the root check reports a problem. Otherwise spawn the given CLI detached. Resolve once
- * both locks and a current runner.json record attest startup, within START_WAIT_SECONDS.
+ * Throw a Refusal while the root lock is held, and a ProblemsError when a deployment receipt is
+ * unreadable or invalid or the root check reports a problem. Otherwise spawn the given CLI
+ * detached. Resolve once the held lock and a current runner.json record attest startup, within
+ * START_WAIT_SECONDS.
  */
 export async function startRunner(
   lifecycle: Lifecycle,
@@ -211,10 +203,10 @@ export async function startRunner(
 ): Promise<StartResult> {
   const { paths } = target;
   const report = lifecycle.status();
-  if (running(report)) {
+  if (report.runnerLockHeld) {
     throw new Refusal("runner-active", "the root runner is already running; nothing started");
   }
-  const blockers = report.deploymentReceiptBlockers;
+  const blockers = report.receiptProblems;
   if (blockers.length > 0) {
     throw new ProblemsError(blockers);
   }
@@ -231,11 +223,7 @@ export async function startRunner(
     const report = lifecycle.status();
     const pid = recordedPid(paths);
     const up =
-      report.runnerLockHeld &&
-      report.loopLockHeld &&
-      pid !== null &&
-      holdsIdentity(report, pid) &&
-      child.pid === pid;
+      report.runnerLockHeld && pid !== null && holdsIdentity(report, pid) && child.pid === pid;
     if (up) {
       return {
         method: "spawn",
