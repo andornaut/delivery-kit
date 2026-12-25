@@ -31,7 +31,7 @@ Initially paused apps still host the runner and observer; runtime control govern
 The runner logs every delivery event and sends two kinds as Coordination Kit messages. A result
 that needs no action goes to the app with `--fyi`, which wakes nobody: the app reads it at its next
 inbox check. A failure that needs action goes to the app and every `--notify` address, and wakes
-them. A [repeated `blocked-*` failure](#repeated-failures) goes to the app alone with `--fyi`.
+them. A [repeated `blocked-*` failure](#repeated-failures) goes at most to the app, with `--fyi`.
 The [event table](#events) names the recipients of each type. It sends through the
 installed CLI at the Coordination Kit root. It runs the running Node binary with the CLI file and
 an argument array, without a shell:
@@ -102,7 +102,8 @@ No action needed.
 
 The first `blocked-*` failure of a cause wakes its recipients. Each repeat is logged and goes to the
 app alone with `--fyi`, until the cause ends. The runner keeps this in memory, so a restart wakes them
-again, as does a failure whose first message could not be queued.
+again, as does a failure whose first message could not be queued. A repeat for a request that cannot be
+read is only logged, since without a schedule it recurs every 60 seconds.
 
 | Cause                                             | Ends when                                        |
 | ------------------------------------------------- | ------------------------------------------------ |
@@ -153,7 +154,7 @@ message texts live in `src/state/events.ts`.
   Coordination Kit stores once.
 
 `app` in the last column is a message without a wake. A
-[repeated `blocked-*` failure](#repeated-failures) is also sent that way.
+[repeated `blocked-*` failure](#repeated-failures) is sent that way or only logged.
 
 | `type`                                               | `kind`    | `status`  | Sent to            |
 | ---------------------------------------------------- | --------- | --------- | ------------------ |

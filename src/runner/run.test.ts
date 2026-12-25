@@ -234,7 +234,11 @@ describe("one-off delivery", () => {
     };
     await departureLoop(context, controller.signal);
     expect(seen).toEqual([1, 1, 2]);
-    expect(pendingMessages(context.paths).filter(({ fyi }) => fyi).length).toBeGreaterThan(2);
+    // Repeats are logged and queue no message.
+    expect(pendingMessages(context.paths).filter(({ fyi }) => fyi)).toEqual([]);
+    expect(
+      context.lines.filter((line) => line.includes('"type":"blocked-departure"')).length,
+    ).toBeGreaterThan(3);
     expect(gitSync(test.origin, "rev-parse", "main") === head).toBe(scheduled);
   });
 

@@ -193,7 +193,7 @@ the problem. No error prints the usage.
 
 Each app runner sends the final result of each delivery, and every failure, to its app, as a bare
 app address, which reaches that app's default crew. A result that needs no action wakes nobody, nor
-does a [repeated `blocked-*` failure](runner.md#repeated-failures), which goes to the app alone.
+does a [repeated `blocked-*` failure](runner.md#repeated-failures), which goes at most to the app.
 Other events are only logged. `runner run` and `runner start` accept repeatable `--notify ADDRESS`
 for other recipients of every app's failures, such as `--notify games-workspace`. Each `runner
 start` takes the complete set; without `--notify` there are no other recipients. The `APP/CREW` form
