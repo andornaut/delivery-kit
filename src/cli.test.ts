@@ -308,7 +308,7 @@ describe("app resolution", () => {
     writeFileSync(
       join(root, COORDINATION_KIT_CLI),
       [
-        'if (process.argv.includes("--version")) console.log(\'{"interface":3,"version":"30.0.0"}\');',
+        'if (process.argv.includes("--version")) console.log(\'{"interface":5,"version":"34.0.0"}\');',
         'else { console.error(\'{"error":"registry-invalid"}\'); process.exitCode = 3; }',
       ].join("\n"),
     );
@@ -325,7 +325,7 @@ describe("app resolution", () => {
     expect(await run(root, "status", "--format=text")).toEqual({
       code: EXIT_REFUSED,
       err:
-        "delivery-kit: Coordination Kit 30.0.0 has interface 1, not 3 or 4; " +
+        "delivery-kit: Coordination Kit 34.0.0 has interface 1, not 5; " +
         "install a Delivery Kit release that supports it (kit-unsupported)\n",
       out: "",
     });
@@ -370,7 +370,7 @@ describe("app resolution", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(root, "runner", "run", "--notify", address)).toMatchObject({
         code: EXIT_USAGE,
-        err: expect.stringContaining("delivery-kit: --notify must be APP or APP/CREW\n"),
+        err: expect.stringContaining("delivery-kit: --notify must be APP or APP/ROLE\n"),
       });
     }
     expect(await run(root, "status", APP, "--notify", "games-workspace")).toMatchObject({
@@ -440,7 +440,7 @@ describe("dispatcher", () => {
       ["--reason needs a value", "delivery", "pause", APP, "--reason", "-SECRET"],
       ["unexpected argument", "delivery", "pause", APP, "--reason", "hold", "SECRET"],
       ["--timeout must be a positive whole number", "runner", "stop", "--timeout=SECRET"],
-      ["--notify must be APP or APP/CREW", "runner", "start", "--notify=SECRET"],
+      ["--notify must be APP or APP/ROLE", "runner", "start", "--notify=SECRET"],
       ["--format must be text or json", "status", "--format=SECRET"],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop

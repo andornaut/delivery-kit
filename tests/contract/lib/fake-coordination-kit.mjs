@@ -1,10 +1,10 @@
 // A fake Coordination Kit CLI for contract cases, installed at the coordination root's
 // node_modules/@andornaut/coordination-kit/dist/cli.js. It reads DK_FAKE_DIR/coordination-kit.json
 // on every invocation: `fail` (sends left to fail with exit 1) and `hang` (seconds a send waits
-// before storing). `crew list` reports the apps in DK_FAKE_DIR/coordination-kit-apps.json (app ID
+// before storing). `session list` reports the apps in DK_FAKE_DIR/coordination-kit-apps.json (app ID
 // to absolute path or null).
 // Each invocation appends its argv, body, PID and any agent
-// session variables to coordination-kit-calls.jsonl. Like Coordination Kit 30, it refuses
+// session variables to coordination-kit-calls.jsonl. Like Coordination Kit 34, it refuses
 // `--version --json` and `--default-crew` as unknown options. Sends store each key once in
 // coordination-kit-store.json and report a repeated key as a duplicate.
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -53,21 +53,21 @@ if (removed !== undefined) {
 }
 if (args[2] === "--version") {
   if (option("--format") !== "json") {
-    process.stdout.write("30.0.0\n");
+    process.stdout.write("34.0.0\n");
     process.exit(0);
   }
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), interface: 3, version: "30.0.0" })}\n`,
+    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), interface: 5, version: "34.0.0" })}\n`,
   );
   process.exit(0);
 }
-if (args[2] === "crew" && args[3] === "list") {
+if (args[2] === "session" && args[3] === "list") {
   const root = args[1];
   const apps = Object.entries(readJson(join(dir, "coordination-kit-apps.json"), {}))
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([app, path]) => ({ app, name: app, path }));
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, revision: 1, root, stateDir: join(root, "var"), codexControlSocket: null, apps, crews: [] })}\n`,
+    `${JSON.stringify({ schema: 1, revision: 1, root, stateDir: join(root, "var"), codexControlSocket: null, apps })}\n`,
   );
   process.exit(0);
 }

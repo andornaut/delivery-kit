@@ -410,7 +410,7 @@ export class Workspace {
     writeJson(join(pkg, "package.json"), {
       name: "@andornaut/coordination-kit",
       type: "module",
-      version: "30.0.0",
+      version: "34.0.0",
     });
     mkdirSync(join(pkg, "dist"), { recursive: true });
     writeFileSync(
@@ -421,7 +421,7 @@ export class Workspace {
     this.coordinationKit(control);
   }
 
-  /** The apps `crew list` reports: app ID to checkout path, or null for an app without one. */
+  /** The apps `session list` reports: app ID to checkout path, or null for an app without one. */
   listApps(apps: Record<string, string | null>): void {
     writeJson(join(this.fakeDir, "coordination-kit-apps.json"), apps);
   }

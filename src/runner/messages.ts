@@ -2,7 +2,7 @@
 // the event's app without a wake, a failure that does also to every `--notify` address and with a
 // wake, and any other event only to the log. Each is sent through the installed Coordination Kit
 // CLI of the resolved root, once per address: `msg send --from delivery-kit --to ADDRESS --key KEY
-// --body-file FILE --format json [--fyi]`. A bare `APP` address reaches the app's default crew.
+// --body-file FILE --format json [--fyi]`. A bare `APP` address reaches the app's default role.
 // The runner records each message in the bus outbox first and a background loop sends it, retrying
 // with bounded backoff. A usage error (exit 2) or refusal (exit 3) is permanent: the runner parks
 // that message instead.

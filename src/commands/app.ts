@@ -103,12 +103,12 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
     }
   }
   if (!notifyAddresses(values).every((address) => MESSAGE_ADDRESS.test(address))) {
-    throw new UsageError("--notify must be APP or APP/CREW");
+    throw new UsageError("--notify must be APP or APP/ROLE");
   }
   return { app: apps.length === 1 ? apps[0] : undefined, apps, revision, values };
 }
 
-/** The Coordination Kit at a root and its `crew list`. */
+/** The Coordination Kit at a root and its `session list`. */
 export interface OpenRoot {
   readonly kit: CoordinationKit;
   readonly listing: AppListing;

@@ -40,7 +40,7 @@ suite("cli", () => {
     expect(ws.effects()).toEqual([]);
     const calls = ws.coordinationKitCalls();
     expect(calls.length).toBeGreaterThan(0);
-    expect(calls.every(({ args }) => args.includes("--version") || args.includes("crew"))).toBe(
+    expect(calls.every(({ args }) => args.includes("--version") || args.includes("session"))).toBe(
       true,
     );
   });

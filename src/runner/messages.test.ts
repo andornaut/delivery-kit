@@ -111,7 +111,7 @@ describe("cliSend", () => {
     "json",
   ];
 
-  it("sends an APP/CREW address as written, without session environment", async () => {
+  it("sends an APP/ROLE address as written, without session environment", async () => {
     const root = fakeRoot();
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: SESSION, root });
     const signal = new AbortController().signal;
@@ -123,7 +123,7 @@ describe("cliSend", () => {
     expect(call?.env).toEqual({});
   });
 
-  it("sends a bare APP address to the app's default crew", async () => {
+  it("sends a bare APP address to the app's default role", async () => {
     const root = fakeRoot();
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
     const signal = new AbortController().signal;

@@ -9,7 +9,7 @@ replayed. Events go through a durable outbox with a background send loop, so del
 never wait for Coordination Kit.
 
 `src/lib/coordination.ts` reads the root and the app checkouts through Coordination Kit
-`crew list`, and `src/lib/app.ts` selects the delivery apps and locates their configuration and
+`session list`, and `src/lib/app.ts` selects the delivery apps and locates their configuration and
 bus. `src/lib/project-config.ts` validates each app's `delivery-kit.json`.
 
 The gate lives in `src/gate/gate.ts`, which runs the app's gate commands on the host, and

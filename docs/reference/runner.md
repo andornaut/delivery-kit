@@ -9,7 +9,7 @@ authorized one-off against the exact local HEAD of the delivered branch. Omit `c
 one-off-only delivery. Initially paused apps still host the runner and observer; runtime control
 governs delivery admission.
 
-- **App set:** the root runner reads `crew list` once, at startup. Apps added to or removed from
+- **App set:** the root runner reads `session list` once, at startup. Apps added to or removed from
   it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
   there is no live reload.
 - **Isolation:** an app whose configuration fails to load or whose app lock is held is logged in the
@@ -41,17 +41,17 @@ node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
   msg send --from delivery-kit --to APP --key KEY --body-file FILE --format json [--fyi]
 ```
 
-A bare app address reaches the app's default crew
+A bare app address reaches the app's default role
 ([Message recipients](commands.md#message-recipients)).
 
 The child inherits the runner's environment without the agent session variables
-`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `PI_ROAM_SESSION_ID` and `PI_SESSION_ID`, so the store
+`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `PI_ROAM_SESSION_ID`, `PI_SESSION_ID` and `VIBE_SESSION`, so the store
 attributes each message to the `delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
   CLI file exists and that `--root <root> --version --format json` reports a
-  [supported release](../guides/getting-started.md#prerequisites): a `version` from 30.0.0 on
-  whose `interface` is 3 or 4. It then reads the apps with `crew list`; otherwise it exits without
+  [supported release](../guides/getting-started.md#prerequisites): a `version` from 34.0.0 on
+  whose `interface` is 5. It then reads the apps with `session list`; otherwise it exits without
   starting ([Commands](commands.md)). Each app runner logs
   `bus: Coordination Kit VERSION messaging on; failures go to ...`.
 - **Recipients:** the app for a result, and the app and each `--notify` address for a failure

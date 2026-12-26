@@ -35,11 +35,11 @@ delivery-kit delivery show APP [REV]
 
 Prints whether the commit, by default the local HEAD of the delivered branch, is unmerged, merged,
 failed by its gate, pushed or deployed, with the CI and deployment of the push that shipped it
-([Command semantics](../reference/commands.md#command-semantics)). Any crew can run it.
+([Command semantics](../reference/commands.md#command-semantics)). Any session can run it.
 
 ## Work in the checkout during a delivery
 
-Crews can commit and merge at any time, also at an app's scheduled minute. The runner never changes
+Sessions can commit and merge at any time, also at an app's scheduled minute. The runner never changes
 the checked-out files or the local branch: it takes the delivered branch's HEAD and gates that exact
 commit in a separate worktree ([Deliveries](../reference/runner.md#deliveries)). A later commit goes
 with the next delivery. Everything on the local delivered branch can ship, so merge only finished
@@ -73,7 +73,7 @@ starts rejects the request, and the app gets a message: run it again for the new
 ## Replace the runner
 
 Replace the root runner in a quiet window to apply a changed `delivery-kit.json`, to add or
-remove an app, or to change the installed release. The runner reads `crew list` and each app's
+remove an app, or to change the installed release. The runner reads `session list` and each app's
 configuration once, at startup. Each app's bus and control state stay in place.
 
 1. `delivery-kit runner stop` waits until every app is idle (`--timeout 15m` by default), then

@@ -1,4 +1,4 @@
-// A fake Coordination Kit installation for unit tests: `--version --format json` and `crew list`
+// A fake Coordination Kit installation for unit tests: `--version --format json` and `session list`
 // answer from fake-coordination-kit.json at the root, as Coordination Kit prints them.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -12,14 +12,14 @@ const FAKE_CLI = [
   "const args = process.argv.slice(4);",
   'if (args.join(" ") === "--version --format json") {',
   '  console.log(JSON.stringify({ schema: 1, version: fake.version, interface: fake.interface, distSha256: "0" }));',
-  '} else if (args[0] === "crew" && args[1] === "list") {',
+  '} else if (args[0] === "session" && args[1] === "list") {',
   '  if (!existsSync(new URL("coordination-kit.json", root))) {',
   '    process.stderr.write(JSON.stringify({ error: "config-missing", reason: "no config" }) + "\\n");',
   "    process.exit(3);",
   "  }",
   "  const rootPath = process.argv[3];",
   "  console.log(JSON.stringify({ schema: 1, revision: 1, root: rootPath, stateDir: rootPath,",
-  "    codexControlSocket: null, apps: fake.apps, crews: [] }));",
+  "    codexControlSocket: null, apps: fake.apps }));",
   "} else {",
   '  process.stderr.write("coordination-kit: unknown command\\nHint: run coordination-kit --help\\n");',
   "  process.exit(2);",
@@ -27,7 +27,7 @@ const FAKE_CLI = [
   "",
 ].join("\n");
 
-export const TEST_KIT_VERSION = "30.0.0";
+export const TEST_KIT_VERSION = "34.0.0";
 
 /**
  * Install a fake Coordination Kit at `root` that reports `version` and lists `apps` (app ID to
@@ -38,7 +38,7 @@ export function installFakeCoordinationKit(
   apps: Readonly<Record<string, string | null>>,
   options: {
     readonly version?: string;
-    /** The reported interface; 3 by default, null for none. */
+    /** The reported interface; 5 by default, null for none. */
     readonly interface?: number | null;
     /** Leave out coordination-kit.json. */
     readonly bare?: boolean;
@@ -54,7 +54,7 @@ export function installFakeCoordinationKit(
     join(root, "fake-coordination-kit.json"),
     JSON.stringify({
       apps: Object.entries(apps).map(([app, path]) => ({ app, name: app, path })),
-      interface: options.interface === null ? undefined : (options.interface ?? 3),
+      interface: options.interface === null ? undefined : (options.interface ?? 5),
       version: options.version ?? TEST_KIT_VERSION,
     }),
   );

@@ -7,8 +7,8 @@ that root. To take it out again, see [Remove Delivery Kit](operations.md#remove-
 
 ## Prerequisites
 
-- A Coordination Kit root with Coordination Kit 30.0.0 or later whose `--version --format json`
-  reports `interface` 3 or 4, installed in `node_modules/@andornaut/coordination-kit/`. See
+- A Coordination Kit root with Coordination Kit 34.0.0 or later whose `--version --format json`
+  reports `interface` 5, installed in `node_modules/@andornaut/coordination-kit/`. See
   [Coordination Kit getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
   Commands that read the apps refuse any other version or interface with `kit-unsupported`.
 - Node.js 24.24.0 or later, Git and `flock`.
@@ -80,7 +80,7 @@ global one. Coordination Kit must be installed in the root either way.
 
 Write a [`delivery-kit.json`](../reference/configuration.md) in the app's checkout. Set the gate
 commands, an optional `cron` schedule and, to deploy, `deploy` for the actual project. Coordination
-Kit `crew list` names the app by the checkout path. Add `.delivery-kit/` (or `/.*-kit/` for every
+Kit `session list` names the app by the checkout path. Add `.delivery-kit/` (or `/.*-kit/` for every
 kit's state) to the root's `.gitignore`; the root runner and each app's bus live there
 ([State](../reference/state.md)).
 
@@ -104,7 +104,7 @@ example](https://github.com/andornaut/delivery-kit/blob/main/examples/basic/deli
 
 ### A workspace
 
-Each app that `crew list` reports with a path can have delivery. Write `delivery-kit.json` in
+Each app that `session list` reports with a path can have delivery. Write `delivery-kit.json` in
 that app's checkout. Scheduled apps must have distinct scheduled minutes. Omit `cron` for
 one-off-only delivery, or set `enabled: false` to initialize delivery paused. Delivery Kit writes
 nothing into the app checkout except gate and Git metadata.
@@ -133,9 +133,9 @@ Once `check` reports no problems, commit `delivery-kit.json` and any workflow in
 node node_modules/@andornaut/delivery-kit/dist/cli.js runner start
 ```
 
-Each app runner sends each delivery's final result and every failure to its app's default crew; only
+Each app runner sends each delivery's final result and every failure to its app's default role; only
 a failure that needs action wakes it. Add other recipients of failures with `--notify`
-([Message recipients](../reference/commands.md#message-recipients)), an app or one of its crews:
+([Message recipients](../reference/commands.md#message-recipients)), an app or one of its roles:
 
 ```sh
 node node_modules/@andornaut/delivery-kit/dist/cli.js runner start --notify example/lead
@@ -166,5 +166,5 @@ such as this to the app's agent instruction file:
 
 In a workspace, Workspace Kit can start and stop the runner with the sessions: see `delivery.managed`
 in its [configuration](https://github.com/andornaut/workspace-kit/blob/main/docs/reference/configuration.md).
-To run agent sessions for the crews of these apps, start with
+To run agent sessions for these apps, start with
 [Workspace Kit getting started](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/getting-started.md).

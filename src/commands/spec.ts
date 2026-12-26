@@ -5,7 +5,7 @@ import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
 const NOTIFY = { notify: { multiple: true, type: "string" } } as const;
 const NOTIFY_DETAILS =
-  "Results and failures go to each app's default crew. Each --notify ADDRESS (APP or APP/CREW)\n" +
+  "Results and failures go to each app's default role. Each --notify ADDRESS (APP or APP/ROLE)\n" +
   "also gets every app's failures.";
 
 /**

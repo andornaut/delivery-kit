@@ -1,5 +1,5 @@
 // The Coordination Kit installation Delivery Kit requires: its root, its CLI and the app checkouts
-// its `crew list` reports. Delivery Kit addresses apps by ID and never by path.
+// its `session list` reports. Delivery Kit addresses apps by ID and never by path.
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { join, resolve } from "node:path";
 
@@ -10,12 +10,12 @@ import { errorMessage, isRecord } from "./values.ts";
 
 export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
 /** The first supported major version. */
-const FIRST_MAJOR = 30;
+const FIRST_MAJOR = 34;
 /**
- * The Coordination Kit interfaces Delivery Kit works with. Coordination Kit changes the number when
- * its interface changes incompatibly; 4 renames a harness value, which Delivery Kit does not read.
+ * The Coordination Kit interface Delivery Kit works with. Coordination Kit changes the number when
+ * its interface changes incompatibly.
  */
-const COORDINATION_INTERFACES: readonly unknown[] = [3, 4];
+const COORDINATION_INTERFACE = 5;
 const TIMEOUT_MS = 30_000;
 /** The Coordination Kit CLI exit for a refusal, with a JSON `{"error": CODE}` stderr line. */
 export const EXIT_REFUSED = 3;
@@ -26,6 +26,7 @@ const SESSION_ENV: ReadonlySet<string> = new Set([
   "CODEX_THREAD_ID",
   "PI_ROAM_SESSION_ID",
   "PI_SESSION_ID",
+  "VIBE_SESSION",
 ]);
 
 /** The environment of a Coordination Kit child: the caller's, without session identity. */
@@ -39,10 +40,10 @@ export function unsupported(version: string, contract: unknown): string | undefi
   if (match === null || Number(match[1]) < FIRST_MAJOR) {
     return `Coordination Kit ${version} is not a release from ${String(FIRST_MAJOR)}.0.0 on`;
   }
-  return COORDINATION_INTERFACES.includes(contract)
+  return contract === COORDINATION_INTERFACE
     ? undefined
     : `Coordination Kit ${version} has interface ${JSON.stringify(contract) ?? "none"}, ` +
-        `not ${COORDINATION_INTERFACES.join(" or ")}; install a Delivery Kit release that supports it`;
+        `not ${String(COORDINATION_INTERFACE)}; install a Delivery Kit release that supports it`;
 }
 
 /**
@@ -140,40 +141,42 @@ export function refusalOf(
   return undefined;
 }
 
-/** One app `crew list` reports: its ID and checkout, or null without one. */
+/** One app `session list` reports: its ID and checkout, or null without one. */
 export interface ListedApp {
   readonly app: string;
   readonly path: string | null;
 }
 
-/** What Delivery Kit reads from `crew list`: the real root path and its apps. */
+/** What Delivery Kit reads from `session list`: the real root path and its apps. */
 export interface AppListing {
   readonly root: string;
   readonly apps: readonly ListedApp[];
 }
 
 /**
- * The root's `crew list`, with each app path resolved against the reported `root` when relative.
+ * The root's `session list`, with each app path resolved against the reported `root` when relative.
  * A Coordination Kit refusal such as `config-missing` throws a Refusal with its code and reason;
  * any other failure throws an Error.
  */
 export function listApps(env: NodeJS.ProcessEnv, kit: CoordinationKit): AppListing {
-  const result = runCli(env, kit, ["crew", "list", "--format", "json"]);
+  const result = runCli(env, kit, ["session", "list", "--format", "json"]);
   if (result.status === EXIT_REFUSED) {
     const refused = refusalOf(result.stderr);
     throw new Refusal(
       refused?.code ?? "kit-refused",
-      refused === undefined ? "Coordination Kit crew list refused without a code" : refused.reason,
+      refused === undefined
+        ? "Coordination Kit session list refused without a code"
+        : refused.reason,
     );
   }
   if (result.status !== 0) {
-    throw failure("crew list", result);
+    throw failure("session list", result);
   }
   let listed: unknown;
   try {
     listed = JSON.parse(result.stdout);
   } catch (error) {
-    throw new Error(`Coordination Kit crew list printed no JSON: ${errorMessage(error)}`, {
+    throw new Error(`Coordination Kit session list printed no JSON: ${errorMessage(error)}`, {
       cause: error,
     });
   }
@@ -183,7 +186,7 @@ export function listApps(env: NodeJS.ProcessEnv, kit: CoordinationKit): AppListi
     listed.root === "" ||
     !Array.isArray(listed.apps)
   ) {
-    throw new Error("Coordination Kit crew list reported no root and apps");
+    throw new Error("Coordination Kit session list reported no root and apps");
   }
   const root = listed.root;
   const apps = listed.apps.filter(isRecord).flatMap((entry): ListedApp[] => {

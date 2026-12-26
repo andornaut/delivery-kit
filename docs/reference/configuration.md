@@ -1,7 +1,7 @@
 # Configuration
 
 Each delivery app has one `delivery-kit.json`, in its checkout: the `path` that Coordination Kit
-`crew list` reports for the app ([Commands](commands.md)). In a single-app root the checkout is
+`session list` reports for the app ([Commands](commands.md)). In a single-app root the checkout is
 the root, so the file is `<root>/delivery-kit.json`. Commit it with the app. Delivery Kit has no
 root or workspace configuration; its state lives in `<root>/.delivery-kit/` ([State](state.md)).
 Configuration contains paths and settings. Use existing local Git and GitHub authentication for
@@ -18,7 +18,7 @@ example](https://github.com/andornaut/delivery-kit/tree/main/examples/cloudflare
 has the configuration and its caller workflow ([Set up Cloudflare
 delivery](../guides/cloudflare.md)).
 
-The file names no app. Its app is the one that Coordination Kit `crew list` reports with the
+The file names no app. Its app is the one that Coordination Kit `session list` reports with the
 directory holding the file as its `path`; each app path holds at most one app, and `check`
 reports apps that share a path. A `delivery-kit.json` outside every listed app path belongs to no
 app and is ignored.

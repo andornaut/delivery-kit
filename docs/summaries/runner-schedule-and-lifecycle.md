@@ -44,7 +44,7 @@ design](../design/runner.md) and the [runner reference](../reference/runner.md).
 - The runner starts the CLI installed at the root with its own Node binary, never through `npx`. A
   send has a time limit, does not hold `delivery.lock` and never delays a delivery (dk-0022,
   dk-0120).
-- Delivery Kit assumes no crew or role names: messages go to the app, and failures that need action
+- Delivery Kit assumes no role names: messages go to the app, and failures that need action
   also to the `--notify` addresses, except a repeated failure of a delivery (dk-0054, dk-0151,
   dk-0152, [delivery messages](../reference/runner.md#delivery-messages)).
 

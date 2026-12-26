@@ -80,7 +80,7 @@ export const USAGE = [
   "  -h, --help          The help of the command or topic the other words name.",
   "  --version           The version; with --format json, {schema, version, distSha256}.",
   "",
-  "APP is a Coordination Kit app ID whose checkout, from coordination-kit crew list,",
+  "APP is a Coordination Kit app ID whose checkout, from coordination-kit session list,",
   "holds delivery-kit.json. One runner per Coordination Kit root runs every such app.",
   "",
 ].join("\n");

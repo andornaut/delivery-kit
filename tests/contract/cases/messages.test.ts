@@ -130,7 +130,7 @@ suite("messages", () => {
     expect(calls[1]!.args).toEqual([
       "--root",
       ws.coordinationRoot,
-      "crew",
+      "session",
       "list",
       "--format",
       "json",
@@ -169,7 +169,7 @@ suite("messages", () => {
       );
     }
     expect(runner.output().stdout).toContain(
-      `bus: Coordination Kit 30.0.0 messaging on; failures go to ${recipients.join(", ")}`,
+      `bus: Coordination Kit 34.0.0 messaging on; failures go to ${recipients.join(", ")}`,
     );
     expect(ws.list("outbox")).toEqual([]);
     expect(await status(ws)).toMatchObject({ idle: true, outboxPending: 0 });
