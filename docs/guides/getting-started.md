@@ -1,7 +1,7 @@
 # Getting started
 
-Delivery Kit is an optional add-on to a project with Coordination Kit or to a workspace that also has
-Workspace Kit. It runs at the Coordination Kit root and delivers each project that has a
+Delivery Kit is an optional add-on to a workspace with Coordination Kit, of one project or several. It
+runs at the Coordination Kit root and delivers each project that has a
 `delivery-kit.json` in its checkout; other projects need nothing. The examples run the installed CLI from
 that root. To take it out again, see [Remove Delivery Kit](operations.md#remove-delivery-kit).
 
@@ -22,17 +22,17 @@ that root. To take it out again, see [Remove Delivery Kit](operations.md#remove-
 
 The root runner uses the Delivery Kit installed at the Coordination Kit root; projects do not pin
 it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For
-[Delivery Kit 32.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v32.0.0), install
+[Delivery Kit 33.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v33.0.0), install
 the release asset:
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v32.0.0/delivery-kit-32.0.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v33.0.0/delivery-kit-33.0.0.tgz
 ```
 
 ### Install without npm
 
 From the Coordination Kit root, keep `node_modules/` ignored. This example installs the
-[Delivery Kit 32.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v32.0.0) and
+[Delivery Kit 33.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v33.0.0) and
 replaces any existing package directory; stop the root runner first when one is running
 ([Replace the runner](operations.md#replace-the-runner)). Retain the version and the SHA-256 and
 source commit it prints as the install pin.
@@ -40,7 +40,7 @@ source commit it prints as the install pin.
 ```bash
 (
   set -eu
-  dk_version=32.0.0
+  dk_version=33.0.0
   dk_tmp=$(mktemp -d)
   trap 'rm -r -- "$dk_tmp"' EXIT
   dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
@@ -67,7 +67,7 @@ source commit it prints as the install pin.
 To call the kit by name in any root, also install the release globally, with the same archive URL:
 
 ```bash
-npm install --global --ignore-scripts https://github.com/andornaut/delivery-kit/releases/download/v32.0.0/delivery-kit-32.0.0.tgz
+npm install --global --ignore-scripts https://github.com/andornaut/delivery-kit/releases/download/v33.0.0/delivery-kit-33.0.0.tgz
 cd /path/to/project && delivery-kit status
 delivery-kit status --root /path/to/workspace
 ```
@@ -84,9 +84,9 @@ Kit `session list` names the project by the checkout path. Add `.delivery-kit/` 
 kit's state) to the root's `.gitignore`; the root runner and each project's bus live there
 ([State](../reference/state.md)).
 
-### A lone repository
+### A workspace of one project
 
-The checkout of a project with Coordination Kit is a one-project root, so its configuration is
+The project's checkout is the root, so its configuration is
 `<root>/delivery-kit.json`:
 
 ```json
@@ -153,8 +153,7 @@ does not start again after a reboot: run `runner start` again.
 
 ## Tell the agents
 
-Workspace Kit gives agent sessions the Delivery Kit command when they start. Without it, add a line
-such as this to the project's agent instruction file:
+Add a line such as this to the project's agent instruction file:
 
 ```markdown
 - Delivery Kit gates, pushes and deploys the local delivered branch on a schedule; do not push. Run
@@ -164,7 +163,5 @@ such as this to the project's agent instruction file:
 
 ## Next step
 
-In a workspace, Workspace Kit can start and stop the runner with the sessions: see `delivery.managed`
-in its [configuration](https://github.com/andornaut/workspace-kit/blob/main/docs/reference/configuration.md).
-To run agent sessions for these projects, start with
-[Workspace Kit getting started](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/getting-started.md).
+Coordination Kit can start and stop the runner with the agent sessions: see
+[its delivery guide](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/delivery.md).

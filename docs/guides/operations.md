@@ -109,7 +109,7 @@ for good.
 1. `delivery-kit runner stop`.
 2. Delete `delivery-kit.json` from each project's checkout, with any call of the
    [protected delivery workflow](../reference/cloudflare-delivery.md), and commit.
-3. In a workspace with Workspace Kit, delete `delivery` from `workspace-kit.json`.
+3. Delete `launch.delivery` from `coordination-kit.json`, if it is there.
 4. Remove the package and its pin from the root, such as with `npm uninstall @andornaut/delivery-kit`,
    and any line about Delivery Kit from the agents' instructions.
 5. Delete `<root>/.delivery-kit/`. This removes every record Delivery Kit keeps

@@ -10,23 +10,21 @@ records hosted CI and deployment outcomes.
 
 ## Choose the kits
 
-| You want                                                         | Install                                                                                                                           |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| One project whose agents track work, messages and decisions      | [Coordination Kit](https://github.com/andornaut/coordination-kit)                                                                 |
-| Several projects run together, with their agent sessions in tmux | [Coordination Kit](https://github.com/andornaut/coordination-kit) and [Workspace Kit](https://github.com/andornaut/workspace-kit) |
-| Scheduled, checked delivery as well                              | add **[Delivery Kit](https://github.com/andornaut/delivery-kit)** to either                                                       |
+| You want                                                                        | Install                                                           |
+| ------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| One or more projects whose agents run in tmux, track work and exchange messages | [Coordination Kit](https://github.com/andornaut/coordination-kit) |
+| Scheduled, checked delivery as well                                             | add **[Delivery Kit](https://github.com/andornaut/delivery-kit)** |
 
 ## Get started
 
-Delivery Kit is an optional add-on to a project with Coordination Kit or to a workspace. Install it
+Delivery Kit is an optional add-on to a workspace with Coordination Kit, of one project or several. Install it
 at the Coordination Kit root, commit a `delivery-kit.json` in the checkout of each project to deliver and
 start the [root runner](docs/reference/runner.md).
 [Getting started](docs/guides/getting-started.md) walks through each step, and
 [Remove Delivery Kit](docs/guides/operations.md#remove-delivery-kit) takes it out again.
 
 To have an agent add Delivery Kit, give it this README. To have it set up a workspace first, use the
-[workspace-kit-setup
-skill](https://github.com/andornaut/workspace-kit/blob/main/skills/workspace-kit-setup/SKILL.md).
+[setup skill](https://github.com/andornaut/coordination-kit/blob/main/skills/coordination-kit-setup/SKILL.md).
 
 ## Documentation
 

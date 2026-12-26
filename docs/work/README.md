@@ -11,7 +11,6 @@ in this directory by request ID or return to the [documentation index](../README
 | `title`      | A short imperative title.                                                |
 | `status`     | `proposed`, `approved`, `declined`, `done`, `cancelled` or `superseded`. |
 | `approved`   | A short approval reference, such as `user, 2026-11-18`.                  |
-| `crew`       | The owning crew, `delivery-kit`.                                         |
 | `related`    | A list of related work IDs.                                              |
 | `supersedes` | The ID of the item this one replaces; omitted otherwise.                 |
 

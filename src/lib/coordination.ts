@@ -24,6 +24,7 @@ const ERROR_CODE = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const SESSION_ENV: ReadonlySet<string> = new Set([
   "CLAUDE_CODE_SESSION_ID",
   "CODEX_THREAD_ID",
+  "COORDINATION_KIT_VIBE_ADDRESS",
   "PI_ROAM_SESSION_ID",
   "PI_SESSION_ID",
   "VIBE_SESSION",
