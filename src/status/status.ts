@@ -289,7 +289,7 @@ export function statusReport(paths: BusPaths): StatusReport {
   }
   const deployment = deploymentReceipts(paths);
   if (deployment.pending) {
-    blockers.push("deploy_retry_pending");
+    blockers.push("deploy_pending");
   }
   blockers.push(...deployment.blockers);
   blockers.push(...pushBlockers(paths));

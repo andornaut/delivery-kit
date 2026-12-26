@@ -243,7 +243,7 @@ describe("status report", () => {
       idle: false,
       idleBlockers: [
         "active_delivery",
-        "deploy_retry_pending",
+        "deploy_pending",
         `ci_watch:${"b".repeat(40)}`,
         `ci_watch_unrecorded:${"a".repeat(40)}`,
         `request_pending:${"d".repeat(40)}`,

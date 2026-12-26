@@ -323,7 +323,7 @@ and missing deployment receipts are allowed.
 | `ci_watch:SHA`                                                               | A CI watch is pending or running.                                                                                 |
 | `ci_watch_unrecorded:SHA`                                                    | The last push has no CI record.                                                                                   |
 | `last_push_unreadable: PATH (REASON)`, `ci_status_unreadable: PATH (REASON)` | `last-push` or `last-push.sha`, or a `ci/<sha>.status`, exists but cannot be read.                                |
-| `deploy_retry_pending`                                                       | A valid `deploy-pending` receipt awaits its deployment.                                                           |
+| `deploy_pending`                                                             | A valid `deploy-pending` receipt awaits its deployment.                                                           |
 | `deploy_KIND_STATE: PATH (REASON)`                                           | `deploy/prepared.json` (`prepared`) or `deploy-pending` (`pending`) is `unreadable` or `invalid`.                 |
 | `identity_unreadable`                                                        | The app's `runner.json` cannot be read.                                                                           |
 | `ci_dir_unreadable`, `requests_dir_unreadable`, `gate_failed_dir_unreadable` | The `ci/`, `requests/` or `gate-failed/` directory cannot be read. An unreadable directory never counts as empty. |
