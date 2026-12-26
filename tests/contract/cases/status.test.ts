@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
 
-import { appCommand, execute, type Resident, startRunner } from "../lib/adapter.ts";
+import { projectCommand, execute, type Resident, startRunner } from "../lib/adapter.ts";
 import { contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
 import { at } from "../lib/time.ts";
 import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
@@ -31,18 +31,18 @@ function quiet(ws: Workspace): void {
 }
 
 interface RootReport {
-  apps: Report[];
+  projects: Report[];
   runner: Record<string, unknown>;
 }
 
 async function rootReport(ws: Workspace): Promise<RootReport> {
-  const result = await execute(appCommand(ws, ["status"]));
+  const result = await execute(projectCommand(ws, ["status"]));
   expect(result.code, result.stderr).toBe(0);
   return JSON.parse(result.stdout) as RootReport;
 }
 
 async function report(ws: Workspace): Promise<Report> {
-  return (await rootReport(ws)).apps[0]!;
+  return (await rootReport(ws)).projects[0]!;
 }
 
 async function started(ws: Workspace): Promise<Resident> {
@@ -59,7 +59,7 @@ suite("status", () => {
     quiet(ws);
     ws.hostCpus = 6;
     const limits = async () => {
-      const checked = await execute(appCommand(ws, ["check"]));
+      const checked = await execute(projectCommand(ws, ["check"]));
       const reported = await report(ws);
       return { check: checked.code, status: [reported.loadLimit, reported.loadLimitSource] };
     };
@@ -83,7 +83,7 @@ suite("status", () => {
       expect(identity.state_dir).toBe(ws.state);
       expect(identity.started_at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
       const result = await rootReport(ws);
-      expect(result.apps[0]!.status).toBe("running");
+      expect(result.projects[0]!.status).toBe("running");
       expect(result.runner).toMatchObject({
         identity: { pid: runner.child.pid },
         identityStatus: "current",

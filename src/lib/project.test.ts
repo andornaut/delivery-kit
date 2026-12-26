@@ -1,0 +1,126 @@
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { FIXTURE_CPUS, initCheckout, projectConfig } from "../testing/fixtures.ts";
+import { Refusal } from "./problems.ts";
+import { deliveryProjects, kitStateDir, loadProject, namedProject } from "./project.ts";
+
+function scratch(): string {
+  return realpathSync(mkdtempSync(join(tmpdir(), "delivery-kit-project-")));
+}
+
+function listing() {
+  const root = scratch();
+  const project = (name: string, config: boolean): string => {
+    const path = join(root, name);
+    mkdirSync(path);
+    initCheckout(path);
+    if (config) {
+      writeFileSync(join(path, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
+    }
+    return path;
+  };
+  return {
+    projects: [
+      { project: "zeta", path: project("zeta", true) },
+      { project: "archies-dog-walks", path: project("archie", true) },
+      { project: "plain", path: project("plain", false) },
+      { project: "no-path", path: null },
+      { project: "Bad_ID", path: project("bad", true) },
+    ],
+    root,
+  };
+}
+
+/** A root whose two listed projects share one checkout path. */
+function sharedListing() {
+  const root = scratch();
+  const path = join(root, "shared");
+  mkdirSync(path);
+  initCheckout(path);
+  writeFileSync(join(path, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
+  return {
+    projects: [
+      { project: "one", path },
+      { project: "two", path: join(root, ".", "shared") },
+    ],
+    root,
+  };
+}
+
+describe("delivery projects", () => {
+  it("keep state in <root>/.delivery-kit and list only checkouts with delivery-kit.json", () => {
+    const listed = listing();
+    const state = (id: string) => join(listed.root, ".delivery-kit", "projects", id, "bus");
+    expect(kitStateDir(listed)).toBe(join(listed.root, ".delivery-kit"));
+    expect(deliveryProjects(listed)).toEqual([
+      {
+        config: join(listed.root, "archie", "delivery-kit.json"),
+        id: "archies-dog-walks",
+        repo: join(listed.root, "archie"),
+        sharedWith: [],
+        state: state("archies-dog-walks"),
+      },
+      {
+        config: join(listed.root, "zeta", "delivery-kit.json"),
+        id: "zeta",
+        repo: join(listed.root, "zeta"),
+        sharedWith: [],
+        state: state("zeta"),
+      },
+    ]);
+  });
+
+  it("refuse an unknown or pathless named project and reject one without delivery-kit.json", () => {
+    const listed = listing();
+    const code = (project: string) => {
+      try {
+        namedProject(listed, project);
+        return undefined;
+      } catch (error) {
+        return error instanceof Refusal ? error.code : String(error);
+      }
+    };
+    expect(code("unknown")).toBe("project-unknown");
+    expect(code("no-path")).toBe("project-path-missing");
+    expect(code("plain")).toContain("plain is not a delivery project");
+    expect(namedProject(listed, "zeta").id).toBe("zeta");
+  });
+
+  it("take the project of a delivery-kit.json from the listed project whose path holds it", () => {
+    const listed = listing();
+    expect(loadProject(FIXTURE_CPUS, namedProject(listed, "archies-dog-walks"))).toMatchObject({
+      project: { id: "archies-dog-walks", repo: join(listed.root, "archie") },
+      config: { git: { github: "owner/game", main: "main", remote: "origin" } },
+    });
+    // The same file content belongs to whichever listed project holds it.
+    expect(loadProject(FIXTURE_CPUS, namedProject(listed, "zeta")).project).toMatchObject({
+      id: "zeta",
+      repo: join(listed.root, "zeta"),
+    });
+  });
+
+  it("ignore a delivery-kit.json outside every listed project path", () => {
+    const listed = listing();
+    writeFileSync(join(listed.root, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
+    expect(deliveryProjects(listed).map((location) => location.id)).toEqual([
+      "archies-dog-walks",
+      "zeta",
+    ]);
+  });
+
+  it("refuse to load a project whose path another listed project shares", () => {
+    const listed = sharedListing();
+    const path = join(listed.root, "shared");
+    expect(deliveryProjects(listed).map(({ id, sharedWith }) => [id, sharedWith])).toEqual([
+      ["one", ["two"]],
+      ["two", ["one"]],
+    ]);
+    expect(() => loadProject(FIXTURE_CPUS, namedProject(listed, "two"))).toThrow(
+      `${path}: is the path of Coordination Kit projects one, two; each project path holds at most one project`,
+    );
+  });
+});

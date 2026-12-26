@@ -50,7 +50,7 @@ export async function pushHead(
   intent: Pick<PushIntent, "deploy" | "gated" | "sha">,
   admit = false,
 ): Promise<number | undefined> {
-  const { app, config } = context;
+  const { config, project } = context;
   const head = intent.sha;
   const signal = attempt.signal ?? context.signal;
   writePushIntent(context.paths, { ...intent, key: attempt.key });
@@ -59,7 +59,7 @@ export async function pushHead(
     await context.exec({
       args: [
         "-C",
-        app.repo,
+        project.repo,
         "push",
         "--porcelain",
         ...(admit ? ["--atomic", "--no-follow-tags"] : []),

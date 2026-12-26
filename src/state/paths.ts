@@ -1,4 +1,4 @@
-// The bus state directory layout. File names and encodings are persisted app
+// The bus state directory layout. File names and encodings are persisted project
 // state.
 import { join } from "node:path";
 

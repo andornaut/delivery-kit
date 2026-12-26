@@ -6,7 +6,7 @@ updated: 2026-12-25
 
 ## Current state
 
-At a scheduled minute, or for a `delivery ship` request, an app runner reads the local HEAD of the
+At a scheduled minute, or for a `delivery ship` request, a project runner reads the local HEAD of the
 delivered branch, gates that exact commit in a detached worktree and pushes it by fast-forward. It
 then watches the other push workflow runs of the commit and observes its hosted deployment, if it has
 one. A failed gate is recorded, and the commit is not gated again while that record is kept, for

@@ -32,7 +32,7 @@ function section(config: Json, key: string): Json {
 }
 
 describe("validateProjectConfig", () => {
-  it("accepts the documented app configuration", () => {
+  it("accepts the documented project configuration", () => {
     expect(validateProjectConfig(CPUS, projectConfig()).gate).toEqual([
       "test -f README.md",
       "echo checked",

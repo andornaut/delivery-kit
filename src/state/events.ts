@@ -14,11 +14,11 @@ type EventKind = "attempt" | "ci" | "deploy" | "gate" | "push" | "runner";
 type EventStatus = "blocked" | "failed" | "ok" | "skipped" | "timeout";
 
 /**
- * Who gets an event as a message, besides its runner log line: nobody (`log`); the app, without a
- * wake, for a result that needs no repair (`app`); or the app and every `--notify` address, with a
+ * Who gets an event as a message, besides its runner log line: nobody (`log`); the project, without a
+ * wake, for a result that needs no repair (`project`); or the project and every `--notify` address, with a
  * wake, for a failure that does (`all`).
  */
-export type Audience = "all" | "app" | "log";
+export type Audience = "all" | "project" | "log";
 
 interface EventFamily {
   readonly kind: EventKind;
@@ -47,24 +47,24 @@ export const EVENT_TYPES = {
   attempt_captured: { kind: "attempt", status: null, to: "log" },
   ci_failure: { kind: "ci", status: "failed", to: "all" },
   ci_success: { kind: "ci", status: "ok", to: "log" },
-  ci_superseded: { kind: "ci", status: "skipped", to: "app" },
+  ci_superseded: { kind: "ci", status: "skipped", to: "project" },
   ci_timeout: { kind: "ci", status: "timeout", to: "all" },
   ci_unauthenticated: { kind: "ci", status: "blocked", to: "all" },
   delivery_error: { kind: "attempt", status: "blocked", to: "all" },
   deploy_failure: { kind: "deploy", status: "failed", to: "all" },
-  deploy_skipped: { kind: "deploy", status: "skipped", to: "app" },
-  deploy_success: { kind: "deploy", status: "ok", to: "app" },
-  deploy_superseded: { kind: "deploy", status: "skipped", to: "app" },
+  deploy_skipped: { kind: "deploy", status: "skipped", to: "project" },
+  deploy_success: { kind: "deploy", status: "ok", to: "project" },
+  deploy_superseded: { kind: "deploy", status: "skipped", to: "project" },
   fetch_blocked: { kind: "attempt", status: "blocked", to: "all" },
   gate_blocked: { kind: "gate", status: "blocked", to: "all" },
   gate_failed: { kind: "gate", status: "failed", to: "all" },
   gate_passed: { kind: "gate", status: "ok", to: "log" },
   gate_skipped: { kind: "gate", status: "skipped", to: "log" },
-  load_blocked: { kind: "attempt", status: "blocked", to: "app" },
+  load_blocked: { kind: "attempt", status: "blocked", to: "project" },
   main_blocked: { kind: "attempt", status: "blocked", to: "all" },
   push: { kind: "push", status: "ok", to: "log" },
   push_blocked: { kind: "push", status: "blocked", to: "all" },
-  request_rejected: { kind: "attempt", status: "skipped", to: "app" },
+  request_rejected: { kind: "attempt", status: "skipped", to: "project" },
   runner_started: { kind: "runner", status: null, to: "log" },
 } as const satisfies Record<BlockedEvent | (string & {}), EventFamily>;
 
@@ -76,8 +76,8 @@ type SentType = {
 }[EventType];
 
 /**
- * The first line of each message, after the app ID. COMMIT stands for the short commit SHA and APP
- * for the app ID.
+ * The first line of each message, after the project ID. COMMIT stands for the short commit SHA and PROJECT
+ * for the project ID.
  */
 const HEADLINES: Readonly<Record<SentType, string>> = {
   ci_failure: "CI failed for COMMIT.",
@@ -96,7 +96,7 @@ const HEADLINES: Readonly<Record<SentType, string>> = {
   main_blocked: "the delivery stopped: the local branch could not be read.",
   push_blocked: "the push did not succeed.",
   request_rejected:
-    "the request for COMMIT was dropped because the branch moved; run `delivery ship APP` again " +
+    "the request for COMMIT was dropped because the branch moved; run `delivery ship PROJECT` again " +
     "for the new commit.",
 };
 
@@ -109,15 +109,15 @@ export function completesCommit(type: string): boolean {
   return type === "deploy_success" || type === "deploy_skipped";
 }
 
-/** At most one event per (app, type, key). */
-export function eventId(appId: string, type: string, key: string): string {
-  return createHash("sha256").update(`${appId}\n${type}\n${key}`, "utf8").digest("hex");
+/** At most one event per (project, type, key). */
+export function eventId(projectId: string, type: string, key: string): string {
+  return createHash("sha256").update(`${projectId}\n${type}\n${key}`, "utf8").digest("hex");
 }
 
 export interface RunnerEvent {
   readonly schema: typeof EVENT_SCHEMA;
   readonly id: string;
-  readonly appId: string;
+  readonly projectId: string;
   readonly kind: EventKind;
   readonly type: string;
   readonly key: string;
@@ -147,7 +147,7 @@ export function messageAddress(key: string): string | undefined {
 
 export function makeEvent(
   fields: {
-    readonly appId: string;
+    readonly projectId: string;
     readonly at: string;
     readonly detail: string;
     readonly sha: string | null;
@@ -161,8 +161,8 @@ export function makeEvent(
   /* eslint-disable sort-keys */
   return {
     schema: EVENT_SCHEMA,
-    id: eventId(fields.appId, type, key),
-    appId: fields.appId,
+    id: eventId(fields.projectId, type, key),
+    projectId: fields.projectId,
     kind: family.kind,
     type,
     key,
@@ -226,8 +226,8 @@ export function messageText(type: EventType, event: RunnerEvent): string | undef
   }
   const headline = HEADLINES[type]
     .replace("COMMIT", event.sha?.slice(0, 12) ?? "the commit")
-    .replace("APP", event.appId);
-  const quiet = EVENT_TYPES[type].to === "app" && type !== "request_rejected";
+    .replace("PROJECT", event.projectId);
+  const quiet = EVENT_TYPES[type].to === "project" && type !== "request_rejected";
   const after = [
     ...(event.work === null || event.work.length === 0
       ? []
@@ -235,7 +235,7 @@ export function messageText(type: EventType, event: RunnerEvent): string | undef
     ...(quiet ? ["No action needed."] : []),
   ];
   return fitted(event, (detail) =>
-    [`${event.appId}: ${headline}`, detail, ...after, ""].join("\n"),
+    [`${event.projectId}: ${headline}`, detail, ...after, ""].join("\n"),
   );
 }
 

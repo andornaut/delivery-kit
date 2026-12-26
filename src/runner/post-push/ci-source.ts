@@ -103,7 +103,7 @@ export async function listAll(
 }
 
 /**
- * Whether `ancestor` is an ancestor of `descendant`: from Git in the app checkout, or from the
+ * Whether `ancestor` is an ancestor of `descendant`: from Git in the project checkout, or from the
  * GitHub comparison when the checkout does not have both commits.
  */
 export async function commitDescends(
@@ -118,7 +118,7 @@ export async function commitDescends(
   const local = assertNotInterrupted(
     "git merge-base",
     await context.exec({
-      args: ["-C", context.app.repo, "merge-base", "--is-ancestor", ancestor, descendant],
+      args: ["-C", context.project.repo, "merge-base", "--is-ancestor", ancestor, descendant],
       command: "git",
     }),
   );

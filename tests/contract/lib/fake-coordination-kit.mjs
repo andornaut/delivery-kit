@@ -1,7 +1,7 @@
 // A fake Coordination Kit CLI for contract cases, installed at the coordination root's
 // node_modules/@andornaut/coordination-kit/dist/cli.js. It reads DK_FAKE_DIR/coordination-kit.json
 // on every invocation: `fail` (sends left to fail with exit 1) and `hang` (seconds a send waits
-// before storing). `session list` reports the apps in DK_FAKE_DIR/coordination-kit-apps.json (app ID
+// before storing). `session list` reports the projects in DK_FAKE_DIR/coordination-kit-projects.json (project ID
 // to absolute path or null).
 // Each invocation appends its argv, body, PID and any agent
 // session variables to coordination-kit-calls.jsonl. Like Coordination Kit 34, it refuses
@@ -63,11 +63,11 @@ if (args[2] === "--version") {
 }
 if (args[2] === "session" && args[3] === "list") {
   const root = args[1];
-  const apps = Object.entries(readJson(join(dir, "coordination-kit-apps.json"), {}))
+  const projects = Object.entries(readJson(join(dir, "coordination-kit-projects.json"), {}))
     .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([app, path]) => ({ app, name: app, path }));
+    .map(([project, path]) => ({ project, name: project, path }));
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, revision: 1, root, stateDir: join(root, "var"), codexControlSocket: null, apps })}\n`,
+    `${JSON.stringify({ schema: 1, revision: 1, root, stateDir: join(root, "var"), codexControlSocket: null, projects })}\n`,
   );
   process.exit(0);
 }

@@ -1,4 +1,4 @@
-// Start the root's one detached runner, or signal it once every app is idle.
+// Start the root's one detached runner, or signal it once every project is idle.
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -17,7 +17,7 @@ export const EXIT_WAIT_SECONDS = 150;
 const POLL_MS = 1000;
 
 /**
- * The summary each status poll needs: the root runner's lock and identity, and every app's
+ * The summary each status poll needs: the root runner's lock and identity, and every project's
  * idleness and deployment receipt problems.
  */
 export interface RunnerStatus {
@@ -196,7 +196,7 @@ interface StartResult {
 export async function startRunner(
   lifecycle: Lifecycle,
   target: Target & {
-    /** The root check: the problems `check` reports for every app and the root. */
+    /** The root check: the problems `check` reports for every project and the root. */
     readonly check: () => readonly Problem[];
     readonly spawn: Omit<SpawnSpec, "output">;
   },

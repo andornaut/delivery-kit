@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect } from "vitest";
 
 import {
-  appCommand,
+  projectCommand,
   cli,
   execute,
   offer,
@@ -264,11 +264,11 @@ suite("delivery", () => {
   });
 
   contract(
-    "run accepts no delivery arguments and enforces singleton root and app runner locks",
+    "run accepts no delivery arguments and enforces singleton root and project runner locks",
     async () => {
       const ws = workspace();
       bus(ws);
-      expect((await execute(appCommand(ws, ["runner", "run", "--now"]))).code).toBe(2);
+      expect((await execute(projectCommand(ws, ["runner", "run", "--now"]))).code).toBe(2);
       ws.setClock(at(30), 1);
       ws.write("runner.lock", "");
       const runner = await hold(ws.path("runner.lock"));
@@ -276,12 +276,12 @@ suite("delivery", () => {
         const result = await execute(runCommand(ws), { timeoutMs: 10_000 });
         expect(result.code).toBe(EXIT_INVALID);
         expect(result.stderr).toContain(
-          `no delivery app is running: ${ws.app}: a runner is already active`,
+          `no delivery project is running: ${ws.project}: a runner is already active`,
         );
       } finally {
         await runner.release();
       }
-      // The root runner's own lock refuses a second root runner before any app starts.
+      // The root runner's own lock refuses a second root runner before any project starts.
       mkdirSync(ws.rootState, { recursive: true });
       const root = await hold(join(ws.rootState, "runner.lock"));
       try {

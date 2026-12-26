@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { makeApp, manualClock, recordingEvents, testContext } from "../../testing/app.ts";
+import { makeProject, manualClock, recordingEvents, testContext } from "../../testing/project.ts";
 import { observer } from "./observer.ts";
 
 // 22:20 EST.
@@ -10,7 +10,7 @@ describe("observer", () => {
   it("refreshes once a minute and reports nothing at a scheduled minute", async () => {
     const clock = manualClock(TWENTY - 120);
     const events = recordingEvents();
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       (config as Record<string, unknown>).cron = "20 * * * *";
     });
     const context = testContext(test, { clock, events });

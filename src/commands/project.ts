@@ -1,19 +1,25 @@
 // Argument parsing and root resolution shared by every command: the Coordination Kit root lists
-// the apps, and each APP positional names one of them.
+// the projects, and each PROJECT positional names one of them.
 import { realpathSync } from "node:fs";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 
-import { type AppLocation, type DeliveryApp, deliveryApps, loadApp, namedApp } from "../lib/app.ts";
 import { type Io, UsageError } from "../lib/cli.ts";
 import {
-  type AppListing,
   type CoordinationKit,
-  listApps,
+  listProjects,
   openCoordinationKit,
+  type ProjectListing,
 } from "../lib/coordination.ts";
 import { cpuCount } from "../lib/overrides.ts";
 import { Refusal } from "../lib/problems.ts";
-import { APP_ID, type ProjectConfig } from "../lib/project-config.ts";
+import {
+  type DeliveryProject,
+  deliveryProjects,
+  loadProject,
+  namedProject,
+  type ProjectLocation,
+} from "../lib/project.ts";
+import { PROJECT_ID, type ProjectConfig } from "../lib/project-config.ts";
 import { compareText, MESSAGE_ADDRESS } from "../lib/values.ts";
 import { toolRootOf } from "../state/pin.ts";
 import { type Command, type OptionCheck, SPECS } from "./spec.ts";
@@ -22,12 +28,12 @@ export type Values = Readonly<Record<string, string | readonly string[] | boolea
 
 export interface ParsedArgs {
   /**
-   * The one APP positional, or undefined when the command takes none or is given none or several.
+   * The one PROJECT positional, or undefined when the command takes none or is given none or several.
    */
-  readonly app: string | undefined;
-  /** The APP positionals, once each in the order given; empty selects every delivery app. */
-  readonly apps: readonly string[];
-  /** The REV positional after APP, for a command that takes one. */
+  readonly project: string | undefined;
+  /** The PROJECT positionals, once each in the order given; empty selects every delivery project. */
+  readonly projects: readonly string[];
+  /** The REV positional after PROJECT, for a command that takes one. */
   readonly revision: string | undefined;
   readonly values: Values;
 }
@@ -68,23 +74,23 @@ function parsedArgs(command: Command, args: string[]) {
 }
 
 /**
- * Parse a command's options and its APP and REV positionals, if it takes any, and apply the
+ * Parse a command's options and its PROJECT and REV positionals, if it takes any, and apply the
  * command's required options and value checks. Throws a UsageError.
  */
 export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
   const spec = SPECS[command];
   const { positionals, values } = parsedArgs(command, args);
-  const limit = { many: Infinity, none: 0, required: 1 }[spec.app];
+  const limit = { many: Infinity, none: 0, required: 1 }[spec.project];
   // The argument can be the rest of an unquoted option value, so it is not printed.
   if (positionals.length > limit + ("revision" in spec ? 1 : 0)) {
     throw new UsageError("unexpected argument");
   }
-  if (positionals.length === 0 && spec.app === "required") {
-    throw new UsageError("APP is required");
+  if (positionals.length === 0 && spec.project === "required") {
+    throw new UsageError("PROJECT is required");
   }
-  const apps = [...new Set(positionals.slice(0, limit))];
-  if (!apps.every((app) => APP_ID.test(app))) {
-    throw new UsageError("APP must be an app ID");
+  const projects = [...new Set(positionals.slice(0, limit))];
+  if (!projects.every((project) => PROJECT_ID.test(project))) {
+    throw new UsageError("PROJECT must be a project ID");
   }
   const revision = positionals[limit];
   if (revision !== undefined && !REVISION.test(revision)) {
@@ -103,18 +109,18 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
     }
   }
   if (!notifyAddresses(values).every((address) => MESSAGE_ADDRESS.test(address))) {
-    throw new UsageError("--notify must be APP or APP/ROLE");
+    throw new UsageError("--notify must be PROJECT or PROJECT/ROLE");
   }
-  return { app: apps.length === 1 ? apps[0] : undefined, apps, revision, values };
+  return { project: projects.length === 1 ? projects[0] : undefined, projects, revision, values };
 }
 
 /** The Coordination Kit at a root and its `session list`. */
 export interface OpenRoot {
   readonly kit: CoordinationKit;
-  readonly listing: AppListing;
+  readonly listing: ProjectListing;
 }
 
-/** Parse a command and open its root. A refusal of the root names the command's one app. */
+/** Parse a command and open its root. A refusal of the root names the command's one project. */
 export function parseAndOpen(
   io: Io,
   root: string,
@@ -124,42 +130,52 @@ export function parseAndOpen(
   const parsed = parseCommandArgs(command, args);
   try {
     const kit = openCoordinationKit(io.env, root);
-    return { ...parsed, kit, listing: listApps(io.env, kit) };
+    return { ...parsed, kit, listing: listProjects(io.env, kit) };
   } catch (error) {
-    if (error instanceof Refusal && parsed.app !== undefined) {
-      throw new Refusal(error.code, error.reason, { app: parsed.app });
+    if (error instanceof Refusal && parsed.project !== undefined) {
+      throw new Refusal(error.code, error.reason, { project: parsed.project });
     }
     throw error;
   }
 }
 
-export interface LocatedApp extends OpenRoot {
-  readonly app: string;
+export interface LocatedProject extends OpenRoot {
+  readonly project: string;
   readonly revision: string | undefined;
   readonly values: Values;
-  readonly location: AppLocation;
+  readonly location: ProjectLocation;
 }
 
-export interface ResolvedApp extends LocatedApp {
-  readonly deliveryApp: DeliveryApp;
+export interface ResolvedProject extends LocatedProject {
+  readonly deliveryProject: DeliveryProject;
   readonly config: ProjectConfig;
 }
 
 /**
- * Parse a command with a required APP and find that app in the Coordination Kit app list without
+ * Parse a command with a required PROJECT and find that project in the Coordination Kit project list without
  * loading its delivery-kit.json or Git settings.
  */
-export function locateApp(io: Io, root: string, command: Command, args: string[]): LocatedApp {
+export function locateProject(
+  io: Io,
+  root: string,
+  command: Command,
+  args: string[],
+): LocatedProject {
   const opened = parseAndOpen(io, root, command, args);
-  const app = opened.app as string;
-  return { ...opened, app, location: namedApp(opened.listing, app) };
+  const project = opened.project as string;
+  return { ...opened, location: namedProject(opened.listing, project), project };
 }
 
-/** Parse a command with a required APP and load that app. */
-export function resolveApp(io: Io, root: string, command: Command, args: string[]): ResolvedApp {
-  const located = locateApp(io, root, command, args);
-  const { app: deliveryApp, config } = loadApp(cpuCount(io.env), located.location);
-  return { ...located, config, deliveryApp };
+/** Parse a command with a required PROJECT and load that project. */
+export function resolveProject(
+  io: Io,
+  root: string,
+  command: Command,
+  args: string[],
+): ResolvedProject {
+  const located = locateProject(io, root, command, args);
+  const { config, project: deliveryProject } = loadProject(cpuCount(io.env), located.location);
+  return { ...located, config, deliveryProject };
 }
 
 /** The package directory of the running CLI, or undefined when it is unknown. */
@@ -174,10 +190,15 @@ export function runningToolRoot(io: Io): string | undefined {
   }
 }
 
-/** The named apps in app ID order, or every delivery app without a name. */
-export function selectedApps(listing: AppListing, apps: readonly string[]): AppLocation[] {
-  if (apps.length === 0) {
-    return deliveryApps(listing);
+/** The named projects in project ID order, or every delivery project without a name. */
+export function selectedProjects(
+  listing: ProjectListing,
+  projects: readonly string[],
+): ProjectLocation[] {
+  if (projects.length === 0) {
+    return deliveryProjects(listing);
   }
-  return apps.map((app) => namedApp(listing, app)).sort((a, b) => compareText(a.id, b.id));
+  return projects
+    .map((project) => namedProject(listing, project))
+    .sort((a, b) => compareText(a.id, b.id));
 }

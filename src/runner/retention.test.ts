@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import { writeLines } from "../lib/files.ts";
-import { makeApp, manualClock, testContext } from "../testing/app.ts";
+import { makeProject, manualClock, testContext } from "../testing/project.ts";
 import { dailyRetention, pruneRecords, RETENTION_DAYS } from "./retention.ts";
 
 const NOW = 1_800_000_000;
@@ -13,7 +13,7 @@ const sha = (digit: string): string => digit.repeat(40);
 
 function setup() {
   const clock = manualClock(NOW);
-  const context = testContext(makeApp(), { clock });
+  const context = testContext(makeProject(), { clock });
   const { ciDir, deployDir, gateFailedDir, gateLogsDir } = context.paths;
   for (const directory of [ciDir, deployDir, gateFailedDir, gateLogsDir]) {
     mkdirSync(directory, { recursive: true });

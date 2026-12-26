@@ -3,7 +3,7 @@
 | Page                                          | Covers                                                                             |
 | --------------------------------------------- | ---------------------------------------------------------------------------------- |
 | [Commands](commands.md)                       | CLI syntax, output, exit codes, message recipients and status fields               |
-| [Configuration](configuration.md)             | Each app's `delivery-kit.json` and the Git settings read from its checkout         |
+| [Configuration](configuration.md)             | Each project's `delivery-kit.json` and the Git settings read from its checkout     |
 | [Runner](runner.md)                           | Delivery messages, supervision, the runner record, deliveries, the gate and status |
 | [State](state.md)                             | State layout, durable writes, delivery control and request receipts                |
 | [Cloudflare delivery](cloudflare-delivery.md) | The protected GitHub build and deploy workflow and its caller interface            |

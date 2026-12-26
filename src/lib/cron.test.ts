@@ -89,24 +89,26 @@ describe("cronDay", () => {
 
 describe("sharedWeekMinutes", () => {
   const share = (...texts: string[]) =>
-    sharedWeekMinutes(texts.map((text, index) => ({ cron: parseCron(text), id: `app-${index}` })));
+    sharedWeekMinutes(
+      texts.map((text, index) => ({ cron: parseCron(text), id: `project-${index}` })),
+    );
 
   it("reports nothing for distinct minutes", () => {
     expect(share("0 * * * *", "30 * * * *", "10 * * * *")).toEqual([]);
   });
 
-  it("names the first shared minute of the week and how many the apps share", () => {
+  it("names the first shared minute of the week and how many the projects share", () => {
     expect(share("0 * * * *", "0 */2 * * *")).toEqual([
-      { count: 84, ids: ["app-0", "app-1"], minute: "Sun 00:00" },
+      { count: 84, ids: ["project-0", "project-1"], minute: "Sun 00:00" },
     ]);
     expect(share("0 9 * * 1-5", "0 9 * * 5")).toEqual([
-      { count: 1, ids: ["app-0", "app-1"], minute: "Fri 09:00" },
+      { count: 1, ids: ["project-0", "project-1"], minute: "Fri 09:00" },
     ]);
   });
 
-  it("groups each set of apps that share minutes", () => {
+  it("groups each set of projects that share minutes", () => {
     expect(share("0 * * * *", "0 3 * * *", "0 3 * * *")).toEqual([
-      { count: 7, ids: ["app-0", "app-1", "app-2"], minute: "Sun 03:00" },
+      { count: 7, ids: ["project-0", "project-1", "project-2"], minute: "Sun 03:00" },
     ]);
   });
 
@@ -114,12 +116,12 @@ describe("sharedWeekMinutes", () => {
     expect(share("0 0 1 1 *", "0 0 2 1 *")).toEqual([]);
     expect(share("0 0 * 1 *", "0 0 * 2 *")).toEqual([]);
     expect(share("0 0 13 * *", "0 0 * * 5")).toEqual([
-      { count: 1, ids: ["app-0", "app-1"], minute: "Fri 00:00" },
+      { count: 1, ids: ["project-0", "project-1"], minute: "Fri 00:00" },
     ]);
   });
 
   it("finds the shared days a walk of the 400-year Gregorian cycle finds", () => {
-    // Every schedule runs at 00:00 only, so the apps matching a date share that minute.
+    // Every schedule runs at 00:00 only, so the projects matching a date share that minute.
     const texts = ["0 0 29 2 *", "0 0 * 2 3", "0 0 31 * 1", "0 0 13 * 5", "0 0 1 * 0,6"];
     const crons = texts.map((text) => parseCron(text));
     const weekdays = new Map<string, Set<number>>();
@@ -127,7 +129,7 @@ describe("sharedWeekMinutes", () => {
       const date = new Date(time);
       const ids = crons.flatMap((cron, index) =>
         cronDay(cron, date.getUTCDate(), date.getUTCMonth() + 1, date.getUTCDay())
-          ? [`app-${index}`]
+          ? [`project-${index}`]
           : [],
       );
       if (ids.length > 1) {

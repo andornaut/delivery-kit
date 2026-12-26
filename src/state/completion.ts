@@ -50,7 +50,7 @@ export function workDone(repo: string, base: string, sha: string): string[] | nu
 
 interface CompletionOptions {
   readonly paths: BusPaths;
-  /** The app checkout, for the work range. */
+  /** The project checkout, for the work range. */
   readonly repo: string;
   readonly log: (line: string) => void;
 }

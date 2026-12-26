@@ -9,7 +9,7 @@ import { holdLock } from "../../lib/lock.ts";
 import { readDeliveryControl } from "../../state/control.ts";
 import { preparedFile, readPending, readPrepared } from "../../state/deployment-receipts.ts";
 import { ciStatusFile } from "../../state/paths.ts";
-import { gitSync, makeApp, ok, recordingEvents, testContext } from "../../testing/app.ts";
+import { gitSync, makeProject, ok, recordingEvents, testContext } from "../../testing/project.ts";
 import {
   deployAfterCi,
   deployNeeded,
@@ -24,7 +24,7 @@ const failed: ExecResult = { status: 1, stderr: "temporarily unavailable", stdou
 const NO_RUN = ok(JSON.stringify({ total_count: 0, workflow_runs: [] }));
 
 function setup(observe: () => ExecResult | Promise<ExecResult> = () => NO_RUN) {
-  const test = makeApp();
+  const test = makeProject();
   const sha = gitSync(test.repo, "rev-parse", "main");
   const events = recordingEvents();
   const observations: string[] = [];

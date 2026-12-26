@@ -1,23 +1,23 @@
 # Resident runner
 
 Run one root runner per Coordination Kit root with `delivery-kit runner run` in the foreground or
-`delivery-kit runner start` for detached supervision. The root runner hosts one app runner per
-delivery app ([Commands](commands.md)) in its process. Each app runner loads its app's
+`delivery-kit runner start` for detached supervision. The root runner hosts one project runner per
+delivery project ([Commands](commands.md)) in its process. Each project runner loads its project's
 `delivery-kit.json` and uses its optional delivery schedule (`cron`, in the system time zone), with
-its own bus, locks, receipts, control, outbox and messages. Use `delivery ship APP` for an
+its own bus, locks, receipts, control, outbox and messages. Use `delivery ship PROJECT` for an
 authorized one-off against the exact local HEAD of the delivered branch. Omit `cron` for
-one-off-only delivery. Initially paused apps still host the runner and observer; runtime control
+one-off-only delivery. Initially paused projects still host the runner and observer; runtime control
 governs delivery admission.
 
-- **App set:** the root runner reads `session list` once, at startup. Apps added to or removed from
+- **Project set:** the root runner reads `session list` once, at startup. Projects added to or removed from
   it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
   there is no live reload.
-- **Isolation:** an app whose configuration fails to load or whose app lock is held is logged in the
-  root `runner.log` as `bus: APP: not started: ...` or `bus: APP: runner stopped: ...`, while the
-  other apps keep running. `status` lists a configuration problem in that app's `problems`. Once no
-  app runner is left, the root runner stops too ([Commands](commands.md)).
+- **Isolation:** a project whose configuration fails to load or whose project lock is held is logged in the
+  root `runner.log` as `bus: PROJECT: not started: ...` or `bus: PROJECT: runner stopped: ...`, while the
+  other projects keep running. `status` lists a configuration problem in that project's `problems`. Once no
+  project runner is left, the root runner stops too ([Commands](commands.md)).
 - **Delivery errors:** an unexpected error in one scheduled or requested delivery ends that
-  delivery only. The app runner logs it with its stack, reports `delivery_error` with the
+  delivery only. The project runner logs it with its stack, reports `delivery_error` with the
   error and keeps its schedule. After an error outside a request's delivery, such as a request
   receipt that cannot be read or written, pending requests wait for the next scheduled minute, or
   retry after 60 seconds in one-off-only mode. A runner that stops for any other reason is not
@@ -29,19 +29,19 @@ governs delivery admission.
 ## Delivery messages
 
 The runner logs every delivery event and sends two kinds as Coordination Kit messages. A result
-that needs no action goes to the app with `--fyi`, which wakes nobody: the app reads it at its next
-inbox check. A failure that needs action goes to the app and every `--notify` address, and wakes
-them. A [repeated failure](#repeated-failures) of a delivery goes at most to the app, with `--fyi`.
+that needs no action goes to the project with `--fyi`, which wakes nobody: the project reads it at its next
+inbox check. A failure that needs action goes to the project and every `--notify` address, and wakes
+them. A [repeated failure](#repeated-failures) of a delivery goes at most to the project, with `--fyi`.
 The [event table](#events) names the recipients of each type. It sends through the
 installed CLI at the Coordination Kit root. It runs the running Node binary with the CLI file and
 an argument array, without a shell:
 
 ```sh
 node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
-  msg send --from delivery-kit --to APP --key KEY --body-file FILE --format json [--fyi]
+  msg send --from delivery-kit --to PROJECT --key KEY --body-file FILE --format json [--fyi]
 ```
 
-A bare app address reaches the app's default role
+A bare project address reaches the project's default role
 ([Message recipients](commands.md#message-recipients)).
 
 The child inherits the runner's environment without the agent session variables
@@ -51,11 +51,11 @@ attributes each message to the `delivery-kit` sender alone.
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
   CLI file exists and that `--root <root> --version --format json` reports a
   [supported release](../guides/getting-started.md#prerequisites): a `version` from 34.0.0 on
-  whose `interface` is 5. It then reads the apps with `session list`; otherwise it exits without
-  starting ([Commands](commands.md)). Each app runner logs
+  whose `interface` is 5. It then reads the projects with `session list`; otherwise it exits without
+  starting ([Commands](commands.md)). Each project runner logs
   `bus: Coordination Kit VERSION messaging on; failures go to ...`.
-- **Recipients:** the app for a result, and the app and each `--notify` address for a failure
-  that needs action, once each, so a `--notify` address equal to the app ID adds no second send.
+- **Recipients:** the project for a result, and the project and each `--notify` address for a failure
+  that needs action, once each, so a `--notify` address equal to the project ID adds no second send.
 - **Keys:** one message per (event, recipient). The key is the event ID, a colon and the address
   with any `/` replaced by `.`, for example `ID:example.lead`. Coordination Kit derives the message
   ID from the sender and key, so each recipient needs its own key. Keys stay within
@@ -87,7 +87,7 @@ attributes each message to the `delivery-kit` sender alone.
 
 ### Message body
 
-Each body is text under 4096 bytes: the app ID and what happened, then the event's `detail`, which
+Each body is text under 4096 bytes: the project ID and what happened, then the event's `detail`, which
 includes any remedy. A result lists the work it completes, if any, and ends with
 `No action needed.`:
 
@@ -100,7 +100,7 @@ No action needed.
 
 ### Repeated failures
 
-The first failure of a cause below wakes its recipients. Each repeat is logged and goes to the app
+The first failure of a cause below wakes its recipients. Each repeat is logged and goes to the project
 alone with `--fyi`, until the cause ends. The runner keeps this in memory, so a restart wakes them
 again, as does a failure whose first message could not be queued. A repeat for a request that cannot
 be read is only logged, since without a schedule it recurs every 60 seconds.
@@ -124,8 +124,8 @@ be read is only logged, since without a schedule it recurs every 60 seconds.
 Each event is one schema 1 JSON object under 4096 bytes in the runner log. The schema and the
 message texts live in `src/state/events.ts`.
 
-- **Fields:** `schema`, `id`, `appId`, `kind`, `type`, `key`, `at`, `sha`, `status`,
-  `detail` and `work`. The event ID is the SHA-256 hex digest of `${appId}\n${type}\n${key}`.
+- **Fields:** `schema`, `id`, `projectId`, `kind`, `type`, `key`, `at`, `sha`, `status`,
+  `detail` and `work`. The event ID is the SHA-256 hex digest of `${projectId}\n${type}\n${key}`.
   `sha` is the key when the key is a commit SHA. The runner sets it explicitly for
   `attempt_captured` and for `deploy_failure` keys that add a run suffix. `at` is
   UTC to the second. `detail` carries the operator-facing text; one that does not fit is cut at
@@ -137,7 +137,7 @@ message texts live in `src/state/events.ts`.
   Delivery Kit.
 - **`work`:** on a deploy event with status `ok` or `skipped`, the work IDs whose
   `docs/work/<id>.md` front matter is `status: done` at this SHA but not at the last complete SHA,
-  from `git` in the app checkout; `[]` when none, null when either commit is unknown. A commit is
+  from `git` in the project checkout; `[]` when none, null when either commit is unknown. A commit is
   complete at its `deploy_success` or `deploy_skipped`, which follow passing CI; the runner keeps
   the last one in `bus/last-complete.sha`. Elsewhere `work` is null. A superseded commit's items
   appear on the later commit's event.
@@ -152,31 +152,31 @@ message texts live in `src/state/events.ts`.
   before it records it, so a crash between the two repeats the event under the same key, which
   Coordination Kit stores once.
 
-`app` in the last column is a message without a wake. A [repeated failure](#repeated-failures) of a
+`project` in the last column is a message without a wake. A [repeated failure](#repeated-failures) of a
 delivery is sent that way or only logged.
 
-| `type`                                            | `kind`    | `status`  | Sent to            |
-| ------------------------------------------------- | --------- | --------- | ------------------ |
-| `attempt_captured`                                | `attempt` | null      | log only           |
-| `main_blocked`, `fetch_blocked`, `delivery_error` | `attempt` | `blocked` | app and `--notify` |
-| `load_blocked`                                    | `attempt` | `blocked` | app                |
-| `request_rejected`                                | `attempt` | `skipped` | app                |
-| `gate_passed`                                     | `gate`    | `ok`      | log only           |
-| `gate_skipped`                                    | `gate`    | `skipped` | log only           |
-| `gate_blocked`                                    | `gate`    | `blocked` | app and `--notify` |
-| `gate_failed`                                     | `gate`    | `failed`  | app and `--notify` |
-| `push`                                            | `push`    | `ok`      | log only           |
-| `push_blocked`                                    | `push`    | `blocked` | app and `--notify` |
-| `ci_success`                                      | `ci`      | `ok`      | log only           |
-| `ci_superseded`                                   | `ci`      | `skipped` | app                |
-| `ci_failure`                                      | `ci`      | `failed`  | app and `--notify` |
-| `ci_unauthenticated`                              | `ci`      | `blocked` | app and `--notify` |
-| `ci_timeout`                                      | `ci`      | `timeout` | app and `--notify` |
-| `deploy_success`                                  | `deploy`  | `ok`      | app                |
-| `deploy_failure`                                  | `deploy`  | `failed`  | app and `--notify` |
-| `deploy_skipped`                                  | `deploy`  | `skipped` | app                |
-| `deploy_superseded`                               | `deploy`  | `skipped` | app                |
-| `runner_started`                                  | `runner`  | null      | log only           |
+| `type`                                            | `kind`    | `status`  | Sent to                |
+| ------------------------------------------------- | --------- | --------- | ---------------------- |
+| `attempt_captured`                                | `attempt` | null      | log only               |
+| `main_blocked`, `fetch_blocked`, `delivery_error` | `attempt` | `blocked` | project and `--notify` |
+| `load_blocked`                                    | `attempt` | `blocked` | project                |
+| `request_rejected`                                | `attempt` | `skipped` | project                |
+| `gate_passed`                                     | `gate`    | `ok`      | log only               |
+| `gate_skipped`                                    | `gate`    | `skipped` | log only               |
+| `gate_blocked`                                    | `gate`    | `blocked` | project and `--notify` |
+| `gate_failed`                                     | `gate`    | `failed`  | project and `--notify` |
+| `push`                                            | `push`    | `ok`      | log only               |
+| `push_blocked`                                    | `push`    | `blocked` | project and `--notify` |
+| `ci_success`                                      | `ci`      | `ok`      | log only               |
+| `ci_superseded`                                   | `ci`      | `skipped` | project                |
+| `ci_failure`                                      | `ci`      | `failed`  | project and `--notify` |
+| `ci_unauthenticated`                              | `ci`      | `blocked` | project and `--notify` |
+| `ci_timeout`                                      | `ci`      | `timeout` | project and `--notify` |
+| `deploy_success`                                  | `deploy`  | `ok`      | project                |
+| `deploy_failure`                                  | `deploy`  | `failed`  | project and `--notify` |
+| `deploy_skipped`                                  | `deploy`  | `skipped` | project                |
+| `deploy_superseded`                               | `deploy`  | `skipped` | project                |
+| `runner_started`                                  | `runner`  | null      | log only               |
 
 `gate_failed` is a failed gate: the SHA is not gated again while its [record](state.md#retention)
 exists. `gate_blocked` is a gate that could not run, or a passing gate whose deployment intent could
@@ -184,7 +184,7 @@ not be recorded; a forbidden tracked path refusal also records the SHA as failed
 `delivery_error` is an unexpected error that ended one delivery; the next delivery tries again.
 `request_rejected` is a `delivery ship` request whose commit is no longer the local HEAD.
 `deploy_skipped` reports a push that passed CI and is never deployed, with the reason in its detail:
-every changed path matches `deploy.skipPattern`, every changed path is under `docs/`, or the app has
+every changed path matches `deploy.skipPattern`, every changed path is under `docs/`, or the project has
 no `deploy`. `deploy_superseded` reports a commit that passed CI and whose deployment a later push
 replaced. `ci_superseded` reports a commit whose push runs a later push cancelled; the later
 commit's delivery decides. A `ci_success` after a `ci_failure` for the same SHA reports a [CI
@@ -200,26 +200,26 @@ when starts race. See [Replace the runner](../guides/operations.md#replace-the-r
 
 ## Runner record
 
-At startup, while holding its `runner.lock`, the root runner, and each app runner in its bus, writes
+At startup, while holding its `runner.lock`, the root runner, and each project runner in its bus, writes
 one record, `runner.json`, then writes its `token` into `runner.lock`:
 
-| Field                                 | Content                                                                               |
-| ------------------------------------- | ------------------------------------------------------------------------------------- |
-| `schema`                              | `2`.                                                                                  |
-| `pid`, `token`                        | The runner process and its instance token, `PID:UUID`.                                |
-| `started_at`                          | The start time in ISO seconds.                                                        |
-| `version`, `source_commit`            | The loaded Delivery Kit version and its `SOURCE_COMMIT`, or null.                     |
-| `cli_path`, `cli_sha256`, `tool_root` | The loaded `dist/cli.js`, its SHA-256 at startup, and its package directory.          |
-| `config`, `config_sha256`             | The app's `delivery-kit.json` and its SHA-256 as loaded, or null for the root runner. |
-| `notify`                              | The root runner's `--notify` addresses, or null for an app runner.                    |
-| `state_dir`                           | The directory that holds the record.                                                  |
+| Field                                 | Content                                                                                   |
+| ------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `schema`                              | `2`.                                                                                      |
+| `pid`, `token`                        | The runner process and its instance token, `PID:UUID`.                                    |
+| `started_at`                          | The start time in ISO seconds.                                                            |
+| `version`, `source_commit`            | The loaded Delivery Kit version and its `SOURCE_COMMIT`, or null.                         |
+| `cli_path`, `cli_sha256`, `tool_root` | The loaded `dist/cli.js`, its SHA-256 at startup, and its package directory.              |
+| `config`, `config_sha256`             | The project's `delivery-kit.json` and its SHA-256 as loaded, or null for the root runner. |
+| `notify`                              | The root runner's `--notify` addresses, or null for a project runner.                     |
+| `state_dir`                           | The directory that holds the record.                                                      |
 
 `status` attests the record only while `runner.lock` is held with its `token`. The runner reads
-no app pin: it runs only the package installed in the root.
+no project pin: it runs only the package installed in the root.
 
 ## Recent delivery status
 
-Each `apps[]` entry of the `status` response includes `delivery` for that app.
+Each `projects[]` entry of the `status` response includes `delivery` for that project.
 
 | Field                    | Recorded value                                                                                             |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------- |
@@ -230,7 +230,7 @@ Each `apps[]` entry of the `status` response includes `delivery` for that app.
 | `lastDeployedSha`        | The latest successful deployment stamp, which may precede `pushSha`.                                       |
 
 Each value is null when its evidence is unavailable. An unreadable push or CI record is also an
-[idle blocker](commands.md#app-status). The text output states the time since
+[idle blocker](commands.md#project-status). The text output states the time since
 `deploymentPendingSince`, such as `deployment pending for 3 h`. CI and deployment for the
 last push are independent. An older successful deployment can remain current
 while CI or deployment for a newer push is pending or failed.
@@ -262,7 +262,7 @@ runner replacement or scheduling action.
 
 ## Deliveries
 
-Delivery is trunk-based. The app maintainer merges each reviewed feature branch into the app's
+Delivery is trunk-based. The project maintainer merges each reviewed feature branch into the project's
 local delivered branch ([Git settings](configuration.md#git-settings)), as a real merge or a
 fast-forward, and never pushes. There is no queue, batch merge, cherry-pick, rewrite or revert. Each
 scheduled or requested delivery, under `delivery.lock`:
@@ -283,7 +283,7 @@ scheduled or requested delivery, under `delivery.lock`:
    `load_blocked`; the next delivery reads the branch again. A runner shutdown ends the wait
    without a report.
 5. Stops with `push_blocked` when the remote branch's head is known locally and is not an
-   ancestor of HEAD. Nothing is gated or pushed; the app maintainer merges the remote branch into
+   ancestor of HEAD. Nothing is gated or pushed; the project maintainer merges the remote branch into
    the local one.
 6. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
    records `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
@@ -332,7 +332,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   - the worktree fingerprint changes during a passing gate;
   - the deployment intent cannot be recorded after a passing gate.
 - **CI:** polls the GitHub Actions workflow runs of the exact pushed commit through the existing
-  `gh` login. It waits for every `push` run of that commit on the delivered branch in the app's
+  `gh` login. It waits for every `push` run of that commit on the delivered branch in the project's
   repository, except the hosted delivery workflow `.github/workflows/delivery-artifact.yml`, taking
   the newest run of each workflow and that run's latest attempt. The watch fails once a run, or any
   job of its attempt, completes with a conclusion other than `success` or `skipped`, and passes once
@@ -351,7 +351,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   superseded when its workflow (same workflow ID and path) has a newer push run on the delivered
   branch for another commit that descends from the watched one, as when a later push cancels runs
   in a `cancel-in-progress` concurrency group. The watch reads the first page of that workflow's
-  push runs on the branch and checks ancestry with `git merge-base --is-ancestor` in the app
+  push runs on the branch and checks ancestry with `git merge-base --is-ancestor` in the project
   checkout, or with the GitHub comparison when the checkout lacks a commit. When every run that
   did not pass is superseded, the watch ends with `ci/<sha>.status` `superseded` and
   `ci_superseded`, and the pending deployment of that commit moves to `deploy/<sha>.superseded`
@@ -359,8 +359,8 @@ metadata when adding or removing a gate worktree and can update the remote-track
   a newer run, one whose newer run is on an unrelated commit, another branch or another workflow,
   a failed lookup, or any other failed run beside it, fails the watch with `ci_failure`; the
   detail names why the cancellation is not superseded. Delivery Kit never reruns a run.
-- **CI recheck:** [`delivery recheck APP`](commands.md#command-semantics) records a request that the
-  app runner performs at its next observer minute. The runner re-reads, once, the push runs of
+- **CI recheck:** [`delivery recheck PROJECT`](commands.md#command-semantics) records a request that the
+  project runner performs at its next observer minute. The runner re-reads, once, the push runs of
   the last push whose `ci/<sha>.status` is `failure`, with the watch's rules: the newest run of
   each workflow and its latest attempt, the delivered branch, the hosted delivery workflow left
   out and the same listing limits. When every run has completed and passed, it rewrites
@@ -396,9 +396,9 @@ metadata when adding or removing a gate worktree and can update the remote-track
 
 ## Gate
 
-The gate runs the app's own `gate` commands on the host. Delivery Kit adds no container, image
-or sandbox; the commands provide any isolation the app needs, for example Make targets that build
-and run the app's own container.
+The gate runs the project's own `gate` commands on the host. Delivery Kit adds no container, image
+or sandbox; the commands provide any isolation the project needs, for example Make targets that build
+and run the project's own container.
 
 - The delivery adds a detached worktree of the exact commit at `<bus>/gate-<sha>`.
 - Source admission runs first. The worktree must hold the commit's complete tracked tree at

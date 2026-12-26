@@ -1,12 +1,12 @@
-// Everything a bus mechanism needs: the resolved app, its configuration, its state paths
+// Everything a bus mechanism needs: the resolved project, its configuration, its state paths
 // and the injectable process, clock, event and log dependencies.
 import { appendFileSync } from "node:fs";
 import { loadavg } from "node:os";
 
-import type { DeliveryApp } from "../lib/app.ts";
 import { type Clock, systemClock } from "../lib/clock.ts";
 import type { CoordinationKit } from "../lib/coordination.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
+import type { DeliveryProject } from "../lib/project.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
 import { systemTimeZone } from "../lib/time.ts";
 import { errorMessage } from "../lib/values.ts";
@@ -31,14 +31,14 @@ export interface Events {
   started(key: string, started: RunnerStarted): void;
 }
 
-/** The Coordination Kit that sends delivery messages, and the recipients after the app. */
+/** The Coordination Kit that sends delivery messages, and the recipients after the project. */
 export interface MessageRouting {
   readonly kit: CoordinationKit;
   readonly notify: readonly string[];
 }
 
 export interface BusContext {
-  readonly app: DeliveryApp;
+  readonly project: DeliveryProject;
   readonly config: ProjectConfig;
   readonly paths: BusPaths;
   readonly exec: Exec;
@@ -105,28 +105,27 @@ interface ContextOptions {
 export function busContext(
   options: ContextOptions,
   routing: MessageRouting,
-  app: DeliveryApp,
+  project: DeliveryProject,
   config: ProjectConfig,
 ): BusContext {
-  const paths = busPaths(app.busDir);
+  const paths = busPaths(project.busDir);
   const log = options.log ?? fileLog(paths.runnerLog);
   const clock = options.clock ?? systemClock;
   return {
-    app,
     clock,
     config,
     events:
       options.events ??
       busEvents(
         new DeliveryMessages({
-          appId: app.id,
           clock,
           env: options.env ?? process.env,
           kit: routing.kit,
           log,
           notify: routing.notify,
           paths,
-          repo: app.repo,
+          projectId: project.id,
+          repo: project.repo,
           ...(options.signal === undefined ? {} : { signal: options.signal }),
         }),
       ),
@@ -134,6 +133,7 @@ export function busContext(
     loadAverage: options.loadAverage ?? defaultLoad,
     log,
     paths,
+    project,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     startCi: options.startCi ?? ((sha) => log(`bus: no CI watcher in this process for ${sha}`)),
     timezone: options.timezone ?? systemTimeZone(),

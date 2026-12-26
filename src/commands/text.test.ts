@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { renderText } from "./text.ts";
 
 describe("renderText", () => {
-  it("summarizes each app's status with its last push, blockers and problems", () => {
+  it("summarizes each project's status with its last push, blockers and problems", () => {
     const report = {
-      apps: [
+      projects: [
         {
-          appId: "a",
+          projectId: "a",
           control: { desired: { reason: "hold", state: "paused" } },
           initialEnabled: true,
           delivery: { ci: "success", deployment: null, pushSha: "0123456789abcdef" },
@@ -47,7 +47,7 @@ describe("renderText", () => {
         deploymentPendingSince: since,
         pushSha: "0123456789abcdef",
       };
-      const report = { apps: [{ delivery }], runner: {} };
+      const report = { projects: [{ delivery }], runner: {} };
       return renderText("status", "/root", JSON.stringify(report)).split("\n").at(-1);
     };
     const push = "  last push 0123456789ab: CI success, deployment pending";
@@ -67,8 +67,8 @@ describe("renderText", () => {
 
   it("adds no line to a healthy status and one line per exception", () => {
     const digest = (letter: string) => letter.repeat(64);
-    const app = {
-      appId: "a",
+    const project = {
+      projectId: "a",
       configStatus: "loaded",
       control: { desired: { reason: "resumed", state: "enabled" }, mismatchReason: null },
       delivery: { ci: null, deployment: null, pushSha: null },
@@ -102,12 +102,12 @@ describe("renderText", () => {
     };
     const text = (report: object) =>
       renderText("status", "/root", JSON.stringify(report)).split("\n");
-    expect(text({ apps: [app], runner, schema: 1 })).toEqual([
+    expect(text({ projects: [project], runner, schema: 1 })).toEqual([
       "runner: running, idle, notify ops, b/lead",
       "a: running, delivery enabled, mode one-off, idle, load limit 8 (default)",
     ]);
     const next = (headSkipped: string | null, nextDelivery: string | null) =>
-      text({ apps: [{ ...app, headSkipped, nextDelivery }], runner, schema: 1 }).slice(2);
+      text({ projects: [{ ...project, headSkipped, nextDelivery }], runner, schema: 1 }).slice(2);
     expect(next("gate-failed", null)).toEqual([
       "  nothing to deliver: the gate failed for the local HEAD; merge a fix",
     ]);
@@ -125,14 +125,14 @@ describe("renderText", () => {
       runnerLockHeld: false,
       status: "not running",
     };
-    expect(text({ apps: [], runner: stopped, schema: 1 })).toEqual([
+    expect(text({ projects: [], runner: stopped, schema: 1 })).toEqual([
       "runner: not running, idle",
-      "no delivery apps",
+      "no delivery projects",
     ]);
     const unhealthy = {
-      apps: [
+      projects: [
         {
-          ...app,
+          ...project,
           control: { desired: null, mismatchReason: "control_invalid" },
           outboxParked: null,
         },
@@ -146,7 +146,9 @@ describe("renderText", () => {
       schema: 1,
     };
     const unattested = { ...runner, identityStatus: "unattested", notify: null };
-    expect(text({ apps: [app], runner: unattested, schema: 1 })[1]).toBe("  identity unattested");
+    expect(text({ projects: [project], runner: unattested, schema: 1 })[1]).toBe(
+      "  identity unattested",
+    );
     expect(text(unhealthy)).toEqual([
       "runner: running, idle",
       "  identity unreadable",
@@ -173,9 +175,9 @@ describe("renderText", () => {
   });
 
   it("prints each check problem with its subject, then one count line", () => {
-    const passing = { appId: "a", problems: [], warnings: [] };
+    const passing = { projectId: "a", problems: [], warnings: [] };
     const failing = {
-      appId: "b",
+      projectId: "b",
       problems: [
         { code: "x", message: "x" },
         { code: "y", message: "y", path: "/b" },
@@ -184,7 +186,7 @@ describe("renderText", () => {
     };
     const shared = { code: "schedule-shared", message: "shared" };
     const text = (result: object) => renderText("check", "/root", JSON.stringify(result));
-    expect(text({ apps: [passing, failing], problems: [shared], warnings: [] })).toBe(
+    expect(text({ projects: [passing, failing], problems: [shared], warnings: [] })).toBe(
       [
         "error: /root: shared (schedule-shared)",
         "error: b: x (x)",
@@ -193,8 +195,10 @@ describe("renderText", () => {
         "3 problems, 1 warning",
       ].join("\n"),
     );
-    expect(text({ apps: [passing], problems: [], warnings: [] })).toBe("No problems in 1 app");
-    expect(text({ apps: [{ ...failing, problems: [] }], problems: [], warnings: [] })).toBe(
+    expect(text({ projects: [passing], problems: [], warnings: [] })).toBe(
+      "No problems in 1 project",
+    );
+    expect(text({ projects: [{ ...failing, problems: [] }], problems: [], warnings: [] })).toBe(
       "warning: b: z (z)\nNo problems, 1 warning",
     );
   });

@@ -1,8 +1,8 @@
-// The root status: the root runner's singleton and identity report plus each delivery app's
-// read-only bus report. The runner is idle when every app is.
-import type { AppLocation } from "../lib/app.ts";
+// The root status: the root runner's singleton and identity report plus each delivery project's
+// read-only bus report. The runner is idle when every project is.
 import { cronOf } from "../lib/cron.ts";
 import type { Problem } from "../lib/problems.ts";
+import type { ProjectLocation } from "../lib/project.ts";
 import { deliveryMode, type ProjectConfig, type ProjectSettings } from "../lib/project-config.ts";
 import { nextSlot, systemTimeZone } from "../lib/time.ts";
 import { isoSeconds } from "../lib/values.ts";
@@ -13,19 +13,19 @@ import { commitSha } from "./commit.ts";
 import { deliverySummary } from "./delivery.ts";
 import { runnerReport, statusReport } from "./status.ts";
 
-/** A delivery app to report; `settings` is undefined with the problems that loading them found. */
-export interface ReportedApp {
+/** A delivery project to report; `settings` is undefined with the problems that loading them found. */
+export interface ReportedProject {
   /** The loaded configuration with its Git settings, or undefined with any problem. */
   readonly config: Pick<ProjectConfig, "git"> | undefined;
-  readonly location: AppLocation;
+  readonly location: ProjectLocation;
   readonly settings:
     Pick<ProjectSettings, "cron" | "enabled" | "loadLimit" | "loadLimitSource"> | undefined;
   readonly problems: readonly Problem[];
 }
 
 /** Why the runner skips the delivered branch's local HEAD; null when it does not or is unknown. */
-function skippedHead(app: ReportedApp, paths: BusPaths): Skip | null {
-  const { config, location } = app;
+function skippedHead(project: ReportedProject, paths: BusPaths): Skip | null {
+  const { config, location } = project;
   const head = config && commitSha(location.repo, `refs/heads/${config.git.main}`);
   return (head && skipReason(paths, head)) || null;
 }
@@ -56,17 +56,16 @@ export function nextDelivery(
 }
 
 /**
- * One app's status object: its bus report, paths, recent delivery, next scheduled delivery,
+ * One project's status object: its bus report, paths, recent delivery, next scheduled delivery,
  * effective load limit and configuration problems. `now` is in epoch seconds.
  */
-export function appReport(app: ReportedApp, now = Math.floor(Date.now() / 1000)) {
-  const { location, problems, settings } = app;
+export function projectReport(project: ReportedProject, now = Math.floor(Date.now() / 1000)) {
+  const { location, problems, settings } = project;
   const paths = busPaths(location.state);
   const report = statusReport(paths);
-  const headSkipped = skippedHead(app, paths);
+  const headSkipped = skippedHead(project, paths);
   return {
     ...report,
-    appId: location.id,
     config: location.config,
     delivery: deliverySummary(paths),
     deliveryMode: settings === undefined ? null : deliveryMode(settings),
@@ -76,30 +75,31 @@ export function appReport(app: ReportedApp, now = Math.floor(Date.now() / 1000))
     loadLimitSource: settings?.loadLimitSource ?? null,
     nextDelivery: nextDelivery({ ...report, headSkipped }, settings?.cron, now),
     problems,
+    projectId: location.id,
     repo: location.repo,
     state: location.state,
     warnings: [],
   };
 }
 
-export type AppReport = ReturnType<typeof appReport>;
+export type ProjectReport = ReturnType<typeof projectReport>;
 
-/** The root runner report, with `idle` over `apps`. */
+/** The root runner report, with `idle` over `projects`. */
 export function rootRunnerReport(
   paths: BusPaths,
   toolRoot: string | undefined,
-  apps: readonly AppReport[],
+  projects: readonly ProjectReport[],
 ) {
   return {
     ...runnerReport(paths, toolRoot),
-    idle: apps.every((app) => app.idle),
+    idle: projects.every((project) => project.idle),
     state: paths.dir,
   };
 }
 
-/** The deployment receipt problems of `apps`, each with its app as subject. */
-export function receiptProblems(apps: readonly AppLocation[]): Problem[] {
-  return apps.flatMap(({ id, state }) =>
+/** The deployment receipt problems of `projects`, each with its project as subject. */
+export function receiptProblems(projects: readonly ProjectLocation[]): Problem[] {
+  return projects.flatMap(({ id, state }) =>
     deploymentReceipts(busPaths(state)).problems.map((problem) => ({ ...problem, subject: id })),
   );
 }
@@ -114,17 +114,17 @@ const UNREADABLE_BLOCKER = /^(?:[a-z_]+_unreadable|deploy_(?:prepared|pending)_i
  */
 export function sourceUnreadable(
   runner: Pick<ReturnType<typeof rootRunnerReport>, "identityStatus">,
-  apps: readonly AppReport[],
+  projects: readonly ProjectReport[],
 ): boolean {
   return (
     runner.identityStatus === "unreadable" ||
-    apps.some(
-      (app) =>
-        app.control.mismatchReason === "control_invalid" ||
-        app.outboxPending === null ||
-        app.outboxParked === null ||
-        app.idleBlockers.some((blocker) => UNREADABLE_BLOCKER.test(blocker)) ||
-        app.problems.some(({ code }) => code.endsWith("-unreadable")),
+    projects.some(
+      (project) =>
+        project.control.mismatchReason === "control_invalid" ||
+        project.outboxPending === null ||
+        project.outboxParked === null ||
+        project.idleBlockers.some((blocker) => UNREADABLE_BLOCKER.test(blocker)) ||
+        project.problems.some(({ code }) => code.endsWith("-unreadable")),
     )
   );
 }

@@ -1,12 +1,12 @@
-// Apps of a Coordination Kit root: one root runner delivers each app at its configured minute with
-// its bus in <root>/.delivery-kit/apps/<id>/bus and writes nothing into the app checkout.
+// Projects of a Coordination Kit root: one root runner delivers each project at its configured minute with
+// its bus in <root>/.delivery-kit/projects/<id>/bus and writes nothing into the project checkout.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
 
 import {
-  appCommand,
+  projectCommand,
   bareCommand,
   cli,
   deliveryConfig,
@@ -20,7 +20,7 @@ import { at, sleep } from "../lib/time.ts";
 import { githubCheckout, SHA, type Workspace, writeJson } from "../lib/workspace.ts";
 
 function configure(ws: Workspace, cron: string): void {
-  ws.setGithub(`fixture/${ws.app}`);
+  ws.setGithub(`fixture/${ws.project}`);
   ws.config.cron = cron;
   delete ws.config.deploy;
 }
@@ -34,7 +34,7 @@ async function enable(ws: Workspace, reason: string): Promise<void> {
 async function status(ws: Workspace): Promise<Record<string, unknown>> {
   const result = await cli(ws, ["status"]);
   expect(result.code, result.stderr).toBe(0);
-  return (JSON.parse(result.stdout) as { apps: Record<string, unknown>[] }).apps[0]!;
+  return (JSON.parse(result.stdout) as { projects: Record<string, unknown>[] }).projects[0]!;
 }
 
 function pushes(ws: Workspace) {
@@ -60,28 +60,28 @@ function expectDelivery(ws: Workspace, head: string, deployed: boolean): void {
     .filter((event) =>
       ["gate_passed", "push", "ci_success", deployEvent].includes(String(event.type)),
     )
-    .map((event) => [event.appId, event.sha, event.type]);
+    .map((event) => [event.projectId, event.sha, event.type]);
   const types = ["gate_passed", "push", "ci_success", deployEvent];
-  expect(outcomes).toEqual(types.map((type) => [ws.app, head, type]));
+  expect(outcomes).toEqual(types.map((type) => [ws.project, head, type]));
 }
 
-suite("apps", () => {
+suite("projects", () => {
   const workspace = workspaces();
 
   contract("an operator resumes delivery at the configured minute", async () => {
-    const ws = workspace({ deliveryState: null, app: "catalog" });
-    expect(ws.state).toBe(join(ws.coordinationRoot, ".delivery-kit", "apps", "catalog", "bus"));
-    ws.listApps({ catalog: ws.repo });
+    const ws = workspace({ deliveryState: null, project: "catalog" });
+    expect(ws.state).toBe(join(ws.coordinationRoot, ".delivery-kit", "projects", "catalog", "bus"));
+    ws.listProjects({ catalog: ws.repo });
     configure(ws, "17 * * * *");
     ws.config.deploy = { mode: "cloudflare" };
     const head = commitWorkflow(ws);
     serveDeployment(ws, head);
-    const check = await execute(appCommand(ws, ["check"]));
+    const check = await execute(projectCommand(ws, ["check"]));
     expect(check.code, check.stderr).toBe(0);
     expect(JSON.parse(check.stdout)).toEqual({
-      apps: [
+      projects: [
         {
-          appId: "catalog",
+          projectId: "catalog",
           config: join(ws.repo, "delivery-kit.json"),
           problems: [],
           warnings: [],
@@ -97,7 +97,7 @@ suite("apps", () => {
     expect(missing.stderr).toContain("--reason is required");
     await enable(ws, "publisher window");
     expect(await status(ws)).toMatchObject({
-      appId: "catalog",
+      projectId: "catalog",
       config: join(ws.repo, "delivery-kit.json"),
       repo: ws.repo,
       state: ws.state,
@@ -119,7 +119,7 @@ suite("apps", () => {
   });
 
   contract(
-    "an initially paused one-off app resumes without restarting and preserves the override",
+    "an initially paused one-off project resumes without restarting and preserves the override",
     async () => {
       const ws = workspace({ deliveryState: null });
       configure(ws, "0 * * * *");
@@ -176,7 +176,7 @@ suite("apps", () => {
   );
 
   contract(
-    "the root runner starts and stops without writing into the app checkout",
+    "the root runner starts and stops without writing into the project checkout",
     async () => {
       const ws = workspace();
       configure(ws, "0 * * * *");
@@ -185,7 +185,7 @@ suite("apps", () => {
       try {
         const started = await cli(ws, ["runner", "start"]);
         expect(started.code, started.stderr).toBe(0);
-        // The app runner logs its start once its state is in place.
+        // The project runner logs its start once its state is in place.
         const deadline = Date.now() + 60_000;
         while (
           !ws.events().some((event) => event.type === "runner_started") &&
@@ -208,7 +208,7 @@ suite("apps", () => {
       }
       expect(ws.exists("runner.json")).toBe(true);
       expect(await status(ws)).toMatchObject({ state: ws.state });
-      // Only the app's own delivery-kit.json, which its maintainers commit, is new in the checkout.
+      // Only the project's own delivery-kit.json, which its maintainers commit, is new in the checkout.
       expect(ws.git("status", "--porcelain", "--ignored", "--untracked-files=all")).toBe(
         "?? delivery-kit.json",
       );
@@ -217,27 +217,27 @@ suite("apps", () => {
   );
 
   contract(
-    "one root runner hosts every delivery app and a broken app leaves the others running",
+    "one root runner hosts every delivery project and a broken project leaves the others running",
     async () => {
       const ws = workspace();
       configure(ws, "0 * * * *");
       writeJson(ws.configFile, deliveryConfig(ws));
-      // A second delivery app shares minute 00; a listed app without delivery-kit.json is ignored.
+      // A second delivery project shares minute 00; a listed project without delivery-kit.json is ignored.
       const second = join(ws.root, "second");
       const plain = join(ws.root, "plain");
       mkdirSync(plain);
       githubCheckout(second, "fixture/second");
       writeJson(join(second, "delivery-kit.json"), deliveryConfig(ws));
-      ws.listApps({ [ws.app]: ws.repo, plain, second });
+      ws.listProjects({ [ws.project]: ws.repo, plain, second });
       const shared =
-        `schedule minute Sun 00:00 of the week is used by ${ws.app}, second` +
+        `schedule minute Sun 00:00 of the week is used by ${ws.project}, second` +
         " (168 shared minutes of the week)";
       const check = await execute(bareCommand(ws, ["check", "--format", "json"]));
       expect(check.code).toBe(EXIT_INVALID);
       expect(JSON.parse(check.stdout)).toMatchObject({
-        apps: [
-          { appId: ws.app, problems: [] },
-          { appId: "second", problems: [] },
+        projects: [
+          { projectId: ws.project, problems: [] },
+          { projectId: "second", problems: [] },
         ],
         ok: false,
         problems: [{ code: "schedule-shared", message: shared }],
@@ -248,23 +248,23 @@ suite("apps", () => {
       const runner = startRunner(ws);
       try {
         await runner.armed();
-        // The first app can be armed before the root runner loads the second.
+        // The first project can be armed before the root runner loads the second.
         const failed = new RegExp(
-          `delivery apps: ${ws.app}, second\n.*bus: second: not started: `,
+          `delivery projects: ${ws.project}, second\n.*bus: second: not started: `,
           "su",
         );
         await runner.until(() => failed.test(readFileSync(rootLog, "utf8")));
         const report = await execute(bareCommand(ws, ["status", "--format", "json"]));
         expect(report.code, report.stderr).toBe(0);
-        const { apps, runner: root } = JSON.parse(report.stdout) as {
-          apps: Record<string, unknown>[];
+        const { projects, runner: root } = JSON.parse(report.stdout) as {
+          projects: Record<string, unknown>[];
           runner: Record<string, unknown>;
         };
         expect(root).toMatchObject({ runnerLockHeld: true, state: ws.rootState });
-        expect(apps).toMatchObject([
-          { appId: ws.app, problems: [], status: "running" },
+        expect(projects).toMatchObject([
+          { projectId: ws.project, problems: [], status: "running" },
           {
-            appId: "second",
+            projectId: "second",
             problems: expect.arrayContaining([
               {
                 code: "config-invalid",
@@ -277,7 +277,7 @@ suite("apps", () => {
       } finally {
         await runner.stop();
       }
-      expect(readFileSync(rootLog, "utf8")).toContain(`bus: ${ws.app}: stopped`);
+      expect(readFileSync(rootLog, "utf8")).toContain(`bus: ${ws.project}: stopped`);
     },
     CASE_TIMEOUT_MS,
   );

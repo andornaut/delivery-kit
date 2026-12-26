@@ -7,8 +7,14 @@ import { readTrimmed, writeLines } from "../../lib/files.ts";
 import { holdLock } from "../../lib/lock.ts";
 import { readRecheck, writeRecheck } from "../../state/ci-recheck.ts";
 import { ciStatusFile } from "../../state/paths.ts";
-import { fakeExec, makeApp, manualClock, recordingEvents, testContext } from "../../testing/app.ts";
 import { FIXTURE_GITHUB } from "../../testing/fixtures.ts";
+import {
+  fakeExec,
+  makeProject,
+  manualClock,
+  recordingEvents,
+  testContext,
+} from "../../testing/project.ts";
 import { NO_RUNS_SETTLE_SECONDS, resumeStoppedCi, unfinishedCi, watchCi } from "./ci.ts";
 import { recheckCi } from "./ci-recheck.ts";
 import { pushRuns, type RunJob } from "./ci-runs.ts";
@@ -89,7 +95,7 @@ function source(
 function setup() {
   const clock = manualClock(1_800_000_000);
   const events = recordingEvents();
-  const context = testContext(makeApp(), { clock, events });
+  const context = testContext(makeProject(), { clock, events });
   return {
     clock,
     context,
@@ -169,7 +175,7 @@ describe("watchCi", () => {
     expect(
       detail.endsWith(
         "merge a fix on main, or, once GitHub reruns pass, run " +
-          `\`delivery-kit delivery recheck ${jobFailed.context.app.id}\``,
+          `\`delivery-kit delivery recheck ${jobFailed.context.project.id}\``,
       ),
     ).toBe(true);
     const runFailed = setup();
@@ -260,14 +266,14 @@ describe("watchCi", () => {
         : { total_count: runs.length, workflow_runs: runs };
       return { status: 0, stderr: "", stdout: JSON.stringify(body) };
     });
-    const context = testContext(makeApp(), { exec });
+    const context = testContext(makeProject(), { exec });
     const offline = fakeExec(() => ({
       status: 1,
       stderr: "error connecting to api.github.com\ncheck your internet connection\n",
       stdout: "",
     }));
     const events = recordingEvents();
-    const failing = testContext(makeApp(), { events, exec: offline });
+    const failing = testContext(makeProject(), { events, exec: offline });
     // The delivery workflow's own run is left out, so it does not hold the watch.
     expect(await watchCi(context, SHA)).toBe("success");
     const api = (path: string) => [
@@ -309,7 +315,7 @@ describe("watchCi", () => {
 
   it("restarts a timed-out or unauthenticated watch and leaves the others", () => {
     const started: string[] = [];
-    const context = testContext(makeApp(), { startCi: (sha) => started.push(sha) });
+    const context = testContext(makeProject(), { startCi: (sha) => started.push(sha) });
     mkdirSync(context.paths.ciDir, { recursive: true });
     const shas = ["a", "b", "c", "d"].map((letter) => letter.repeat(40));
     ["timeout", "unauthenticated", "failure", "running"].forEach((value, index) =>

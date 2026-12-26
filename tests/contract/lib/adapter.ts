@@ -1,5 +1,5 @@
-// Command lines for the built CLI: `node dist/cli.js COMMAND [APP] [options]` from the Coordination
-// Kit root, whose fake Coordination Kit lists the app's checkout. App commands get the fixture app;
+// Command lines for the built CLI: `node dist/cli.js COMMAND [PROJECT] [options]` from the Coordination
+// Kit root, whose fake Coordination Kit lists the project's checkout. Project commands get the fixture project;
 // `run`, `start` and `stop` act on the root runner, and `run` and `start` also get the case's
 // --notify options.
 //
@@ -11,7 +11,7 @@
 // - DELIVERY_KIT_TEST_LOADAVG: 0, so the host load never blocks a delivery.
 // - DELIVERY_KIT_TEST_CPUS: the CPU count an omitted loadLimit doubles, ws.hostCpus (4 by default).
 // - TZ is America/Toronto, the system time zone of scheduled minutes and log stamps.
-// - The app checkout holds only what the case commits plus delivery-kit.json; Delivery Kit runs
+// - The project checkout holds only what the case commits plus delivery-kit.json; Delivery Kit runs
 //   from the built bundle, the root's one installation.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -50,23 +50,24 @@ export function deliveryConfig(ws: Workspace): Record<string, unknown> {
   return c;
 }
 
-/** The top-level commands that take the fixture app as APP; the runner commands take none. */
-const APP_COMMANDS = new Set(["check", "status"]);
+/** The top-level commands that take the fixture project as PROJECT; the runner commands take none. */
+const PROJECT_COMMANDS = new Set(["check", "status"]);
 
 /**
- * A command with the app's configuration and state context. The fixture app follows `status`,
+ * A command with the project's configuration and state context. The fixture project follows `status`,
  * `check` and each `delivery` verb.
  */
-export function appCommand(ws: Workspace, words: string[]): Command {
+export function projectCommand(ws: Workspace, words: string[]): Command {
   writeJson(ws.configFile, deliveryConfig(ws));
   const noun = words[0] === "delivery" || words[0] === "runner";
   const command = words.slice(0, noun ? 2 : 1);
   const rest = words.slice(command.length);
   const runner =
     words[0] === "runner" && ["run", "start"].includes(words[1] ?? "") ? ws.runnerOptions : [];
-  const app = APP_COMMANDS.has(words[0] ?? "") || words[0] === "delivery" ? [ws.app] : [];
+  const project =
+    PROJECT_COMMANDS.has(words[0] ?? "") || words[0] === "delivery" ? [ws.project] : [];
   return {
-    argv: [process.execPath, CLI, "--format", "json", ...command, ...app, ...rest, ...runner],
+    argv: [process.execPath, CLI, "--format", "json", ...command, ...project, ...rest, ...runner],
     cwd: ws.coordinationRoot,
     env: {
       ...ws.baseEnv(),
@@ -83,7 +84,7 @@ export function bareCommand(ws: Workspace, words: string[]): Command {
 
 /** The foreground root runner, whose output is its runner.log. */
 export function runCommand(ws: Workspace): Command {
-  return { ...appCommand(ws, ["runner", "run"]), logFile: join(ws.state, "runner.log") };
+  return { ...projectCommand(ws, ["runner", "run"]), logFile: join(ws.state, "runner.log") };
 }
 
 /**
@@ -120,9 +121,9 @@ export function execute(command: Command, options: { timeoutMs?: number } = {}):
   });
 }
 
-/** Run an app command. */
+/** Run a project command. */
 export function cli(ws: Workspace, words: string[]): Promise<Result> {
-  return execute(appCommand(ws, words));
+  return execute(projectCommand(ws, words));
 }
 
 export interface Resident {
@@ -222,7 +223,7 @@ export interface Runner extends Resident {
 }
 
 /**
- * Start the resident runner. It re-reads its clock file on every clock reading. The app runner
+ * Start the resident runner. It re-reads its clock file on every clock reading. The project runner
  * starts its observer, whose first pass reads the clock and begins its sleep, before the
  * delivery loop; the loop logs its schedule or one-off mode after its own first clock reading.
  * That line, replayed from this run's runner.log, is the armed signal.

@@ -1,5 +1,5 @@
-// The Coordination Kit installation Delivery Kit requires: its root, its CLI and the app checkouts
-// its `session list` reports. Delivery Kit addresses apps by ID and never by path.
+// The Coordination Kit installation Delivery Kit requires: its root, its CLI and the project checkouts
+// its `session list` reports. Delivery Kit addresses projects by ID and never by path.
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { join, resolve } from "node:path";
 
@@ -141,24 +141,24 @@ export function refusalOf(
   return undefined;
 }
 
-/** One app `session list` reports: its ID and checkout, or null without one. */
-export interface ListedApp {
-  readonly app: string;
+/** One project `session list` reports: its ID and checkout, or null without one. */
+export interface ListedProject {
+  readonly project: string;
   readonly path: string | null;
 }
 
-/** What Delivery Kit reads from `session list`: the real root path and its apps. */
-export interface AppListing {
+/** What Delivery Kit reads from `session list`: the real root path and its projects. */
+export interface ProjectListing {
   readonly root: string;
-  readonly apps: readonly ListedApp[];
+  readonly projects: readonly ListedProject[];
 }
 
 /**
- * The root's `session list`, with each app path resolved against the reported `root` when relative.
+ * The root's `session list`, with each project path resolved against the reported `root` when relative.
  * A Coordination Kit refusal such as `config-missing` throws a Refusal with its code and reason;
  * any other failure throws an Error.
  */
-export function listApps(env: NodeJS.ProcessEnv, kit: CoordinationKit): AppListing {
+export function listProjects(env: NodeJS.ProcessEnv, kit: CoordinationKit): ProjectListing {
   const result = runCli(env, kit, ["session", "list", "--format", "json"]);
   if (result.status === EXIT_REFUSED) {
     const refused = refusalOf(result.stderr);
@@ -184,17 +184,17 @@ export function listApps(env: NodeJS.ProcessEnv, kit: CoordinationKit): AppListi
     !isRecord(listed) ||
     typeof listed.root !== "string" ||
     listed.root === "" ||
-    !Array.isArray(listed.apps)
+    !Array.isArray(listed.projects)
   ) {
-    throw new Error("Coordination Kit session list reported no root and apps");
+    throw new Error("Coordination Kit session list reported no root and projects");
   }
   const root = listed.root;
-  const apps = listed.apps.filter(isRecord).flatMap((entry): ListedApp[] => {
-    if (typeof entry.app !== "string") {
+  const projects = listed.projects.filter(isRecord).flatMap((entry): ListedProject[] => {
+    if (typeof entry.project !== "string") {
       return [];
     }
     const path = typeof entry.path === "string" && entry.path !== "" ? entry.path : null;
-    return [{ app: entry.app, path: path === null ? null : resolve(root, path) }];
+    return [{ path: path === null ? null : resolve(root, path), project: entry.project }];
   });
-  return { apps, root: resolve(root) };
+  return { projects, root: resolve(root) };
 }

@@ -12,13 +12,13 @@ import {
   githubDeployment,
   gitSync,
   hostGate,
-  makeApp,
+  makeProject,
   manualClock,
   mergeFastForward,
   ok,
   recordingEvents,
   testContext,
-} from "../testing/app.ts";
+} from "../testing/project.ts";
 import { until } from "../testing/wait.ts";
 import { deliver } from "./delivery/deliver.ts";
 import { captureRequest, claimRequest, requestStore } from "./delivery/requests.ts";
@@ -57,45 +57,45 @@ function runnerFile(base: string): string {
 
 describe("delivery admission", () => {
   it("blocks a direct paused delivery before retry, remote reads or gate work", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const head = mergeFastForward(test, "feature");
     const context = testContext(test, { exec: vi.fn(() => Promise.resolve(ok())) });
-    desired(test.app.busDir, "paused");
+    desired(test.project.busDir, "paused");
     writeFileSync(
       context.paths.deployPending,
       `${JSON.stringify({ attempt: "first", schema: 2, sha: head })}\n`,
     );
     expect(await deliver(context)).toBe(1);
     expect(context.exec).not.toHaveBeenCalled();
-    expect(readDeliveryControl({ dir: test.app.busDir }).desired.state).toBe("paused");
+    expect(readDeliveryControl({ dir: test.project.busDir }).desired.state).toBe("paused");
   });
 
   it("blocks invalid control without enabling it", async () => {
-    const test = makeApp();
-    writeFileSync(join(test.app.busDir, "delivery-control.json"), "invalid\n");
+    const test = makeProject();
+    writeFileSync(join(test.project.busDir, "delivery-control.json"), "invalid\n");
     const context = testContext(test, { exec: vi.fn(() => Promise.resolve(ok())) });
     expect(await deliver(context)).toBe(1);
     expect(context.exec).not.toHaveBeenCalled();
-    expect(() => readDeliveryControl({ dir: test.app.busDir })).toThrow();
+    expect(() => readDeliveryControl({ dir: test.project.busDir })).toThrow();
   });
 
   it("enables missing control on the first claim and delivers", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
-    unlinkSync(join(test.app.busDir, "delivery-control.json"));
+    unlinkSync(join(test.project.busDir, "delivery-control.json"));
     const context = testContext(test, { exec: fakeExec(hostGate()) });
     expect(await deliver(context)).toBe(0);
     expect(gitSync(test.origin, "rev-parse", "main")).toBe(head);
-    expect(readDeliveryControl({ dir: test.app.busDir }).desired).toMatchObject({
+    expect(readDeliveryControl({ dir: test.project.busDir }).desired).toMatchObject({
       reason: "enabled on first claim",
       state: "enabled",
     });
   });
 
   it("finishes an admitted gate and push after pause, then blocks the next delivery", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
@@ -103,7 +103,7 @@ describe("delivery admission", () => {
     let paused = false;
     const exec = fakeExec((spec) => {
       if (spec.command === "sh" && !paused) {
-        desired(test.app.busDir, "paused");
+        desired(test.project.busDir, "paused");
         paused = true;
       }
       return gate(spec);
@@ -121,7 +121,7 @@ describe("delivery admission", () => {
 
 describe("paused resident runner", () => {
   it("records a fatal loop failure and stops backgrounds before releasing the singleton lock", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const context = testContext(test);
     // The loop cannot replace a directory with its state file.
     mkdirSync(context.paths.activeDelivery);
@@ -134,21 +134,21 @@ describe("paused resident runner", () => {
         () => context,
       ),
     ).rejects.toThrow("EISDIR");
-    expect(readDeliveryControl({ dir: test.app.busDir }).observed?.state).toBe("failed");
+    expect(readDeliveryControl({ dir: test.project.busDir }).observed?.state).toBe("failed");
     expect(lockHeld(context.paths.runnerLock)).toBe(false);
   });
 
   it("honours a reservation when pause occurs before the request is claimed", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
     const context = testContext(test, { clock: pastClock(), exec: fakeExec(hostGate()) });
     await captureRequest(requestStore(context));
     vi.mocked(claimRequest).mockImplementationOnce(async (store) => {
-      const record = readDeliveryControl({ dir: test.app.busDir });
+      const record = readDeliveryControl({ dir: test.project.busDir });
       expect(Object.keys(record.activities)).toHaveLength(1);
-      desired(test.app.busDir, "paused");
+      desired(test.project.busDir, "paused");
       const actual =
         await vi.importActual<typeof import("./delivery/requests.ts")>("./delivery/requests.ts");
       return actual.claimRequest(store);
@@ -165,7 +165,7 @@ describe("paused resident runner", () => {
         ),
       );
       expect(gitSync(test.origin, "rev-parse", "main")).toBe(head);
-      expect(readDeliveryControl({ dir: test.app.busDir }).desired.state).toBe("paused");
+      expect(readDeliveryControl({ dir: test.project.busDir }).desired.state).toBe("paused");
     } finally {
       stop.abort();
       await running;
@@ -173,11 +173,11 @@ describe("paused resident runner", () => {
   });
 
   it("keeps requests pending across scheduled slots and restart, then serves them on resume", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
-    desired(test.app.busDir, "paused");
+    desired(test.project.busDir, "paused");
     const clock = manualClock(Date.UTC(2026, 10, 9, 21, 19, 55) / 1000);
     const exec = fakeExec(hostGate());
     const events = recordingEvents();
@@ -200,9 +200,9 @@ describe("paused resident runner", () => {
         // eslint-disable-next-line no-await-in-loop
         await running;
       }
-      expect(readDeliveryControl({ dir: test.app.busDir }).observed?.state).toBe("stopped");
+      expect(readDeliveryControl({ dir: test.project.busDir }).observed?.state).toBe("stopped");
     }
-    desired(test.app.busDir, "enabled");
+    desired(test.project.busDir, "enabled");
     const stop = new AbortController();
     const running = runRunner({ cliPath, signal: stop.signal }, () => context);
     try {
@@ -217,12 +217,12 @@ describe("paused resident runner", () => {
   it.each(["failure"] as const)(
     "resumes recorded CI while paused and records %s with its exact SHA",
     async (result) => {
-      const test = makeApp();
+      const test = makeProject();
       const head = gitSync(test.repo, "rev-parse", "main");
       const context = testContext(test);
       mkdirSync(context.paths.ciDir, { recursive: true });
       writeFileSync(join(context.paths.ciDir, `${head}.status`), "running\n");
-      desired(test.app.busDir, "paused");
+      desired(test.project.busDir, "paused");
       vi.mocked(watchCi).mockResolvedValueOnce(result);
       const stop = new AbortController();
       const running = runRunner(
@@ -231,9 +231,9 @@ describe("paused resident runner", () => {
       );
       try {
         await until(
-          () => readDeliveryControl({ dir: test.app.busDir }).observed?.state === "failed",
+          () => readDeliveryControl({ dir: test.project.busDir }).observed?.state === "failed",
         );
-        expect(readDeliveryControl({ dir: test.app.busDir }).observed?.sha).toBe(head);
+        expect(readDeliveryControl({ dir: test.project.busDir }).observed?.sha).toBe(head);
       } finally {
         stop.abort();
         await running;
@@ -242,7 +242,7 @@ describe("paused resident runner", () => {
   );
 
   it("keeps another CI activity current when an older watch fails", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const first = gitSync(test.repo, "rev-parse", "main");
     const second = mergeFastForward(test, "feature");
     const context = testContext(test);
@@ -250,7 +250,7 @@ describe("paused resident runner", () => {
     for (const sha of [first, second]) {
       writeFileSync(join(context.paths.ciDir, `${sha}.status`), "running\n");
     }
-    desired(test.app.busDir, "paused");
+    desired(test.project.busDir, "paused");
     let finishFirst: (value: "failure") => void = () => undefined;
     let finishSecond: (value: "success") => void = () => undefined;
     const older = new Promise<"failure">((resolve) => {
@@ -269,17 +269,19 @@ describe("paused resident runner", () => {
       await until(() => vi.mocked(watchCi).mock.calls.length === 2);
       finishFirst("failure");
       await until(
-        () => Object.keys(readDeliveryControl({ dir: test.app.busDir }).activities).length === 1,
+        () =>
+          Object.keys(readDeliveryControl({ dir: test.project.busDir }).activities).length === 1,
       );
-      expect(readDeliveryControl({ dir: test.app.busDir }).observed).toMatchObject({
+      expect(readDeliveryControl({ dir: test.project.busDir }).observed).toMatchObject({
         sha: second,
         state: "checking",
       });
       finishSecond("success");
       await until(
-        () => Object.keys(readDeliveryControl({ dir: test.app.busDir }).activities).length === 0,
+        () =>
+          Object.keys(readDeliveryControl({ dir: test.project.busDir }).activities).length === 0,
       );
-      expect(readDeliveryControl({ dir: test.app.busDir }).observed).toMatchObject({
+      expect(readDeliveryControl({ dir: test.project.busDir }).observed).toMatchObject({
         sha: first,
         state: "failed",
       });
@@ -293,7 +295,7 @@ describe("paused resident runner", () => {
   });
 
   it("finishes a pushed pending deployment after CI while paused", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy!.skipPattern;
     });
     const head = mergeFastForward(test, "feature");
@@ -303,18 +305,18 @@ describe("paused resident runner", () => {
     );
     const context = testContext(test, { exec });
     expect(await deliver(context)).toBe(0);
-    desired(test.app.busDir, "paused");
+    desired(test.project.busDir, "paused");
     mkdirSync(context.paths.ciDir, { recursive: true });
     writeFileSync(ciStatusFile(context.paths, head), "success\n");
     await deployAfterCi(context, head);
     expect(readFileSync(context.paths.lastDeploySha, "utf8")).toBe(`${head}\n`);
-    expect(readDeliveryControl({ dir: test.app.busDir }).observed?.state).toBe("idle");
+    expect(readDeliveryControl({ dir: test.project.busDir }).observed?.state).toBe("idle");
   });
 });
 
 describe("delivery errors", () => {
   it("reports an unreadable request receipt found at startup once and keeps the schedule", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
@@ -361,7 +363,7 @@ describe("delivery errors", () => {
   });
 
   it("reports a scheduled delivery whose state cannot be written and keeps the schedule", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
@@ -397,7 +399,7 @@ describe("delivery errors", () => {
   });
 
   it("reports an unexpected request failure as delivery_error and keeps the runner", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");

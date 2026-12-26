@@ -43,11 +43,11 @@ function item(indent: string, label: string, text: unknown): string {
   return `${indent}${label}: ${word(text).replaceAll("\n", `\n${indent}  `)}`;
 }
 
-/** One line per problem, each app's own naming the app when it has no path. */
-function problemLines(root: string, report: Fields, app?: string): string[] {
+/** One line per problem, each project's own naming the project when it has no path. */
+function problemLines(root: string, report: Fields, project?: string): string[] {
   return (["error", "warning"] as const).flatMap((level) =>
     list(level === "error" ? report.problems : report.warnings).map((found) =>
-      problemLine(level, app ?? root, found as Problem),
+      problemLine(level, project ?? root, found as Problem),
     ),
   );
 }
@@ -99,30 +99,31 @@ const SKIPPED: Readonly<Record<string, string>> = {
 
 function statusText(report: Fields, root: string): string[] {
   const lines = runnerText(fields(report.runner));
-  const apps = list(report.apps).map(fields);
-  if (apps.length === 0) {
-    lines.push("no delivery apps");
+  const projects = list(report.projects).map(fields);
+  if (projects.length === 0) {
+    lines.push("no delivery projects");
   }
-  for (const app of apps) {
-    const control = fields(app.control);
+  for (const project of projects) {
+    const control = fields(project.control);
     const desired = fields(control.desired);
     lines.push(
-      `${word(app.appId)}: ${word(app.status)}, delivery ${word(desired.state)}, mode ${word(app.deliveryMode)}, ` +
-        `${app.idle === true ? "idle" : "not idle"}, ${loadLimit(app.loadLimit, app.loadLimitSource)}`,
+      `${word(project.projectId)}: ${word(project.status)}, delivery ${word(desired.state)}, ` +
+        `mode ${word(project.deliveryMode)}, ` +
+        `${project.idle === true ? "idle" : "not idle"}, ${loadLimit(project.loadLimit, project.loadLimitSource)}`,
     );
     if (desired.state === "paused") {
       lines.push(item("  ", "paused", desired.reason));
     }
     if (control.mismatchReason === "control_invalid") {
       lines.push("  control record invalid");
-    } else if (desired.state === undefined && typeof app.initialEnabled === "boolean") {
-      // The configured default matters only until the app has a control record.
-      lines.push(`  initial delivery ${app.initialEnabled ? "enabled" : "paused"}`);
+    } else if (desired.state === undefined && typeof project.initialEnabled === "boolean") {
+      // The configured default matters only until the project has a control record.
+      lines.push(`  initial delivery ${project.initialEnabled ? "enabled" : "paused"}`);
     }
-    if (app.configStatus === "changed") {
+    if (project.configStatus === "changed") {
       lines.push("  configuration changed; replace the runner to apply it");
     }
-    const delivery = fields(app.delivery);
+    const delivery = fields(project.delivery);
     if (typeof delivery.pushSha === "string") {
       const since = delivery.deploymentPendingSince;
       const waited = typeof since === "string" ? ` for ${elapsed(since)}` : "";
@@ -131,40 +132,42 @@ function statusText(report: Fields, root: string): string[] {
           `deployment ${word(delivery.deployment, "none")}${waited}`,
       );
     }
-    const skipped = SKIPPED[word(app.headSkipped)];
+    const skipped = SKIPPED[word(project.headSkipped)];
     if (skipped !== undefined) {
       lines.push(`  nothing to deliver: ${skipped}`);
     }
-    if (typeof app.nextDelivery === "string") {
-      const at = stamp(systemTimeZone(), Date.parse(app.nextDelivery) / 1000);
+    if (typeof project.nextDelivery === "string") {
+      const at = stamp(systemTimeZone(), Date.parse(project.nextDelivery) / 1000);
       lines.push(`  next delivery ${at}`);
     }
-    if (app.outboxPending === null || app.outboxParked === null) {
+    if (project.outboxPending === null || project.outboxParked === null) {
       lines.push("  outbox unreadable");
     }
-    if (typeof app.outboxParked === "number" && app.outboxParked > 0) {
-      lines.push(`  ${count(app.outboxParked, "message")} refused and parked in outbox/parked/`);
+    if (typeof project.outboxParked === "number" && project.outboxParked > 0) {
+      lines.push(
+        `  ${count(project.outboxParked, "message")} refused and parked in outbox/parked/`,
+      );
     }
     lines.push(
-      ...list(app.idleBlockers).map((blocker) => item("  ", "blocker", blocker)),
-      ...problemLines(root, app, word(app.appId)).map((line) => `  ${line}`),
+      ...list(project.idleBlockers).map((blocker) => item("  ", "blocker", blocker)),
+      ...problemLines(root, project, word(project.projectId)).map((line) => `  ${line}`),
     );
   }
   return lines;
 }
 
 function checkText(result: Fields, root: string): string[] {
-  const apps = list(result.apps).map(fields);
+  const projects = list(result.projects).map(fields);
   const total = (key: "problems" | "warnings") =>
-    [result, ...apps].reduce((sum, holder) => sum + list(holder[key]).length, 0);
+    [result, ...projects].reduce((sum, holder) => sum + list(holder[key]).length, 0);
   const problems = total("problems");
   const warnings = total("warnings");
   return [
     ...problemLines(root, result),
-    ...apps.flatMap((app) => problemLines(root, app, word(app.appId))),
+    ...projects.flatMap((project) => problemLines(root, project, word(project.projectId))),
     (problems === 0 ? "No problems" : count(problems, "problem")) +
       (warnings === 0 ? "" : `, ${count(warnings, "warning")}`) +
-      (problems + warnings === 0 ? ` in ${count(apps.length, "app")}` : ""),
+      (problems + warnings === 0 ? ` in ${count(projects.length, "project")}` : ""),
   ];
 }
 

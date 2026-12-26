@@ -1,6 +1,6 @@
-// delivery-kit command dispatcher. `status` and `check` are top-level verbs that take APP
-// positionals, Coordination Kit app IDs; the per-app delivery actions are
-// `delivery ship|show|pause|resume|recheck APP`, and the runner commands are
+// delivery-kit command dispatcher. `status` and `check` are top-level verbs that take PROJECT
+// positionals, Coordination Kit project IDs; the per-project delivery actions are
+// `delivery ship|show|pause|resume|recheck PROJECT`, and the runner commands are
 // `runner start|stop|run` and act on the root's one runner. The global options go anywhere before
 // --. Handlers write JSON results, printed here as text unless --format is json, and throw what
 // they cannot do: this module is the one owner of how a refusal or failure is printed.
@@ -32,7 +32,7 @@ import { coordinationRoot } from "./lib/coordination.ts";
 import { sortedJson } from "./lib/json.ts";
 import { problemLine, ProblemsError, Refusal } from "./lib/problems.ts";
 import { errorMessage } from "./lib/values.ts";
-const APP_COMMANDS = ["status", "check"] as const;
+const PROJECT_COMMANDS = ["status", "check"] as const;
 const DELIVERY_COMMANDS = [
   "delivery ship",
   "delivery show",
@@ -60,10 +60,10 @@ function commandLines(commands: readonly Command[]): string[] {
 
 /** Help text, generated from each command's parser options. */
 export const USAGE = [
-  "usage: delivery-kit [GLOBAL] COMMAND [APP...] [options]",
+  "usage: delivery-kit [GLOBAL] COMMAND [PROJECT...] [options]",
   "",
-  "App operations:",
-  ...commandLines(APP_COMMANDS),
+  "Project operations:",
+  ...commandLines(PROJECT_COMMANDS),
   "",
   "Delivery:",
   ...commandLines(DELIVERY_COMMANDS),
@@ -80,8 +80,8 @@ export const USAGE = [
   "  -h, --help          The help of the command or topic the other words name.",
   "  --version           The version; with --format json, {schema, version, distSha256}.",
   "",
-  "APP is a Coordination Kit app ID whose checkout, from coordination-kit session list,",
-  "holds delivery-kit.json. One runner per Coordination Kit root runs every such app.",
+  "PROJECT is a Coordination Kit project ID whose checkout, from coordination-kit session list,",
+  "holds delivery-kit.json. One runner per Coordination Kit root runs every such project.",
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {

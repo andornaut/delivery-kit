@@ -1,6 +1,6 @@
 # Protected Cloudflare delivery
 
-An app's caller workflow, .github/workflows/delivery-artifact.yml, builds and deploys the commits
+A project's caller workflow, .github/workflows/delivery-artifact.yml, builds and deploys the commits
 that Delivery Kit pushes. [Set up Cloudflare delivery](../guides/cloudflare.md) lists the steps to
 add it. The caller pins the full commit of a Delivery Kit release that
 [`check`](commands.md#problems) accepts; the pin stays valid until a release changes the hosted
@@ -13,10 +13,10 @@ Cloudflare.
 
 ## Caller interface
 
-| Input         | Meaning                                                                                                                                                              |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| build_command | Locked install and release build, run in the exact app checkout without production credentials. It writes the Build Output to .cloudflare/output/v1 in the checkout. |
-| worker_name   | Optional Worker name, by default the caller repository's name. The Build Output must declare exactly this name.                                                      |
+| Input         | Meaning                                                                                                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| build_command | Locked install and release build, run in the exact project checkout without production credentials. It writes the Build Output to .cloudflare/output/v1 in the checkout. |
+| worker_name   | Optional Worker name, by default the caller repository's name. The Build Output must declare exactly this name.                                                          |
 
 Every other push run on the admitted commit must pass before upload: the newest exact-commit
 push run of each workflow in the repository, except the delivery caller and this callable
@@ -61,7 +61,7 @@ cf starts. [GitHub reusable workflow secret bindings](https://docs.github.com/en
 
 The callable reads the repository's current default branch from GitHub for each check and
 verifies the push, its workflow runs and the branch head against it. The admission action takes
-it from the push event. Neither needs app configuration.
+it from the push event. Neither needs project configuration.
 
 Each GitHub API read by the callable retries twice, after 2 and 5 seconds, on a 5xx status, a
 network error or its 25-second timeout. A 4xx status fails at once. The admission action reads
@@ -127,9 +127,9 @@ for this read-only probe so that an unexpected probe failure also leaves the
 build check in place. The production workflow applies its own stricter admission
 and check verification before upload.
 
-## Docker for app workflows
+## Docker for project workflows
 
-An app's own workflows can use the composite action `.github/actions/setup-delivery-docker`, pinned
+A project's own workflows can use the composite action `.github/actions/setup-delivery-docker`, pinned
 to a Delivery Kit release commit that `check` accepts. It installs Docker 29.10.2 and Buildx 0.39.1
 with the Docker driver, takes no inputs and needs no permissions. The protected build job runs the
 same action, so tests and the delivery build use one toolchain:
@@ -140,8 +140,8 @@ same action, so tests and the delivery build use one toolchain:
 
 ## Deployable data and tools
 
-The uncredentialed build job runs [`setup-delivery-docker`](#docker-for-app-workflows) for capped
-app builds. The app's build_command runs its locked install and its Vite build with
+The uncredentialed build job runs [`setup-delivery-docker`](#docker-for-project-workflows) for capped
+project builds. The project's build_command runs its locked install and its Vite build with
 `@cloudflare/vite-plugin`, which writes a Build Output v1 tree. The build job validates that tree
 and packs it. It does not run `cf build`, which reads only `.cloudflare/output` at the repository
 root.
@@ -169,14 +169,14 @@ no other top-level entries or Workers, no links, special or hard-linked files,
 and no `.env*`, `.dev.vars*`, `.cloudflare`, `.wrangler`, `.git`, `.github`,
 `.npmrc`, `node_modules`, `tsconfig.json` or `jsconfig.json` at any depth. The
 assets and bundle together hold at most 100,000 entries and 2 GiB. The Worker name check refuses a
-Worker that the plugin named after the Vite root instead of the app.
+Worker that the plugin named after the Vite root instead of the project.
 
 The protected job checks out the reusable workflow's repository at
 job.workflow_sha using GitHub's job context. It installs the checked-in lock
 for `cf` 1.1.0 with lifecycle scripts disabled. It validates the downloaded
 artifact again and moves the Build Output, on the same filesystem, into a new
-directory that contains only `.cloudflare/output/v1/`. No app files, `.env` files or package files
-reach that directory, and no app code runs in the protected job.
+directory that contains only `.cloudflare/output/v1/`. No project files, `.env` files or package files
+reach that directory, and no project code runs in the protected job.
 
 cf runs from that directory with only PATH, a new empty HOME,
 `CF_SEND_TELEMETRY=false` and, for the upload, `CLOUDFLARE_API_TOKEN`. No other

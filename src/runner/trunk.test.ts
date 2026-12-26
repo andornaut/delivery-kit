@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { spawnExec } from "../lib/exec.ts";
-import { commitFile, gitSync, makeApp } from "../testing/app.ts";
+import { commitFile, gitSync, makeProject } from "../testing/project.ts";
 import { changedPaths, docsOnly, removeWorktree } from "./trunk.ts";
 
 describe("docsOnly", () => {
@@ -20,26 +20,26 @@ describe("docsOnly", () => {
 
 describe("changedPaths", () => {
   it("lists both sides of a rename and leaves an unknown range undefined", async () => {
-    const { app } = makeApp();
-    const from = gitSync(app.repo, "rev-parse", "HEAD");
-    mkdirSync(join(app.repo, "docs"));
-    gitSync(app.repo, "mv", "README.md", "docs/README.md");
-    gitSync(app.repo, "-c", "core.hooksPath=/dev/null", "commit", "--no-verify", "-qm", "move");
-    const to = commitFile(app.repo, "docs/guide.md", "guide\n");
-    const paths = await changedPaths(spawnExec, app.repo, from, to);
+    const { project } = makeProject();
+    const from = gitSync(project.repo, "rev-parse", "HEAD");
+    mkdirSync(join(project.repo, "docs"));
+    gitSync(project.repo, "mv", "README.md", "docs/README.md");
+    gitSync(project.repo, "-c", "core.hooksPath=/dev/null", "commit", "--no-verify", "-qm", "move");
+    const to = commitFile(project.repo, "docs/guide.md", "guide\n");
+    const paths = await changedPaths(spawnExec, project.repo, from, to);
     expect(paths?.sort()).toEqual(["README.md", "docs/README.md", "docs/guide.md"]);
     expect(docsOnly(paths)).toBe(false);
-    expect(await changedPaths(spawnExec, app.repo, undefined, to)).toBeUndefined();
-    expect(await changedPaths(spawnExec, app.repo, "f".repeat(40), to)).toBeUndefined();
+    expect(await changedPaths(spawnExec, project.repo, undefined, to)).toBeUndefined();
+    expect(await changedPaths(spawnExec, project.repo, "f".repeat(40), to)).toBeUndefined();
   });
 });
 
 describe("removeWorktree", () => {
   it("logs a directory that stays and says nothing for an absent path", async () => {
-    const { app } = makeApp();
+    const { project } = makeProject();
     const lines: string[] = [];
-    const context = { app, exec: spawnExec, log: (line: string) => lines.push(line) };
-    const work = join(app.repo, "..", "gate-left");
+    const context = { project, exec: spawnExec, log: (line: string) => lines.push(line) };
+    const work = join(project.repo, "..", "gate-left");
     await removeWorktree(context, work);
     expect(lines).toEqual([]);
     // A directory Git does not know as a worktree cannot be removed.

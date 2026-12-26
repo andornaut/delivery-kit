@@ -19,7 +19,7 @@ const FAKE_CLI = [
   "  }",
   "  const rootPath = process.argv[3];",
   "  console.log(JSON.stringify({ schema: 1, revision: 1, root: rootPath, stateDir: rootPath,",
-  "    codexControlSocket: null, apps: fake.apps }));",
+  "    codexControlSocket: null, projects: fake.projects }));",
   "} else {",
   '  process.stderr.write("coordination-kit: unknown command\\nHint: run coordination-kit --help\\n");',
   "  process.exit(2);",
@@ -30,12 +30,12 @@ const FAKE_CLI = [
 export const TEST_KIT_VERSION = "34.0.0";
 
 /**
- * Install a fake Coordination Kit at `root` that reports `version` and lists `apps` (app ID to
+ * Install a fake Coordination Kit at `root` that reports `version` and lists `projects` (project ID to
  * absolute checkout path, or null), with coordination-kit.json unless `bare` is true.
  */
 export function installFakeCoordinationKit(
   root: string,
-  apps: Readonly<Record<string, string | null>>,
+  projects: Readonly<Record<string, string | null>>,
   options: {
     readonly version?: string;
     /** The reported interface; 5 by default, null for none. */
@@ -53,8 +53,12 @@ export function installFakeCoordinationKit(
   writeFileSync(
     join(root, "fake-coordination-kit.json"),
     JSON.stringify({
-      apps: Object.entries(apps).map(([app, path]) => ({ app, name: app, path })),
       interface: options.interface === null ? undefined : (options.interface ?? 5),
+      projects: Object.entries(projects).map(([project, path]) => ({
+        name: project,
+        path,
+        project,
+      })),
       version: options.version ?? TEST_KIT_VERSION,
     }),
   );

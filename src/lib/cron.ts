@@ -133,12 +133,12 @@ export function cronOf(text: string): Cron {
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** A minute of the week several schedules share: the first of the minutes those apps share. */
+/** A minute of the week several schedules share: the first of the minutes those projects share. */
 export interface SharedMinute {
   /** For example `Sun 00:00`. */
   readonly minute: string;
   readonly ids: readonly string[];
-  /** How many minutes of the week these apps share. */
+  /** How many minutes of the week these projects share. */
   readonly count: number;
 }
 
@@ -150,7 +150,7 @@ function weekMinuteLabel(minute: number): string {
 
 /**
  * The minutes of the week that two or more schedules share on some calendar date, grouped by the
- * apps that share them, ordered by the first shared minute. Schedules that only meet on different
+ * projects that share them, ordered by the first shared minute. Schedules that only meet on different
  * dates do not share a minute. Each month, day and weekday combination is checked: every one,
  * 29 February included, occurs in the 400-year Gregorian cycle.
  */
@@ -171,7 +171,7 @@ export function sharedWeekMinutes(
       }
     }
   }
-  const byApps = new Map<string, { ids: string[]; minutes: Set<number> }>();
+  const byProjects = new Map<string, { ids: string[]; minutes: Set<number> }>();
   for (const { members, weekday: on } of dayGroups.values()) {
     for (let minute = 0; minute < 1440; minute += 1) {
       const hour = Math.floor(minute / 60);
@@ -182,13 +182,13 @@ export function sharedWeekMinutes(
       if (users.length > 1) {
         const ids = users.map((at) => (schedules[at] as { id: string }).id).sort();
         const key = ids.join(",");
-        const group = byApps.get(key) ?? { ids, minutes: new Set<number>() };
+        const group = byProjects.get(key) ?? { ids, minutes: new Set<number>() };
         group.minutes.add(on * 1440 + minute);
-        byApps.set(key, group);
+        byProjects.set(key, group);
       }
     }
   }
-  return [...byApps.values()]
+  return [...byProjects.values()]
     .map(({ ids, minutes }) => ({ count: minutes.size, first: Math.min(...minutes), ids }))
     .sort((a, b) => a.first - b.first || (a.ids.join() < b.ids.join() ? -1 : 1))
     .map(({ count, first, ids }) => ({ count, ids, minute: weekMinuteLabel(first) }));

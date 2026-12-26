@@ -32,13 +32,13 @@ export interface WatchedRun extends PushRun {
   readonly jobs?: readonly RunJob[];
 }
 
-/** The delivered branch of the app's GitHub repository. */
+/** The delivered branch of the project's GitHub repository. */
 interface DeliveredBranch {
   readonly repository: string;
   readonly branch: string;
 }
 
-/** The delivered branch that an app's Git settings name. */
+/** The delivered branch that a project's Git settings name. */
 export function deliveredBranch(git: {
   readonly github: string;
   readonly main: string;
@@ -242,7 +242,7 @@ export function timeoutDetail(state: RunsState): string {
 
 /** The event detail for a finished watch of the pushed `sha`. */
 export function ciOutcomeDetail(
-  appId: string,
+  projectId: string,
   timeoutSeconds: number,
   sha: string,
   result: CiOutcome,
@@ -257,7 +257,7 @@ export function ciOutcomeDetail(
         ...(state.notSuperseded === undefined ? [] : [`not superseded: ${state.notSuperseded};`]),
         "watch stopped on red; deployment state tracked separately; Delivery Kit does not rerun",
         "CI. Inspect the runs and merge a fix on main, or, once GitHub reruns pass, run",
-        `\`delivery-kit delivery recheck ${appId}\``,
+        `\`delivery-kit delivery recheck ${projectId}\``,
       ].join(" ");
     case "superseded":
       return [

@@ -24,7 +24,7 @@ import {
   pendingMessages,
 } from "../state/outbox.ts";
 import { busPaths } from "../state/paths.ts";
-import { APP, makeApp, manualClock, TEST_KIT } from "../testing/app.ts";
+import { makeProject, manualClock, PROJECT, TEST_KIT } from "../testing/project.ts";
 import { until } from "../testing/wait.ts";
 import {
   cliSend,
@@ -111,7 +111,7 @@ describe("cliSend", () => {
     "json",
   ];
 
-  it("sends an APP/ROLE address as written, without session environment", async () => {
+  it("sends a PROJECT/ROLE address as written, without session environment", async () => {
     const root = fakeRoot();
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: SESSION, root });
     const signal = new AbortController().signal;
@@ -123,7 +123,7 @@ describe("cliSend", () => {
     expect(call?.env).toEqual({});
   });
 
-  it("sends a bare APP address to the app's default role", async () => {
+  it("sends a bare PROJECT address to the project's default role", async () => {
     const root = fakeRoot();
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
     const signal = new AbortController().signal;
@@ -240,11 +240,11 @@ interface Harness {
 }
 
 function harness(notify: readonly string[] = ["games-workspace"]): Harness {
-  const test = makeApp();
+  const test = makeProject();
   const lines: string[] = [];
   const sent: PendingMessage[] = [];
   const outcomes: (SendOutcome | Promise<SendOutcome>)[] = [];
-  const paths = busPaths(test.app.busDir);
+  const paths = busPaths(test.project.busDir);
   const clock = manualClock(1_800_000_000);
   const send: Send = async (message) => {
     sent.push(message);
@@ -255,7 +255,7 @@ function harness(notify: readonly string[] = ["games-workspace"]): Harness {
     lines,
     messages: (options = {}) =>
       new DeliveryMessages({
-        appId: APP,
+        projectId: PROJECT,
         clock,
         env: {},
         log: (line) => lines.push(line),
@@ -274,7 +274,7 @@ function harness(notify: readonly string[] = ["games-workspace"]): Harness {
 
 describe("DeliveryMessages", () => {
   it("records a failure once per recipient and sends each from the outbox", async () => {
-    const h = harness(["games-workspace", APP, "games-workspace/game-coordinator"]);
+    const h = harness(["games-workspace", PROJECT, "games-workspace/game-coordinator"]);
     const stop = new AbortController();
     const messages = h.messages({ signal: stop.signal });
     messages.open();
@@ -283,21 +283,21 @@ describe("DeliveryMessages", () => {
     await until(() => h.sent.length === 3 && pendingMessages(h.paths).length === 0);
     stop.abort();
     await messages.delivering;
-    const id = eventId(APP, "ci_failure", SHA);
+    const id = eventId(PROJECT, "ci_failure", SHA);
     expect(h.sent.map(({ key, to }) => [key, to])).toEqual([
-      [messageKey(id, APP), APP],
+      [messageKey(id, PROJECT), PROJECT],
       [messageKey(id, "games-workspace"), "games-workspace"],
       [messageKey(id, "games-workspace/game-coordinator"), "games-workspace/game-coordinator"],
     ]);
-    const recipients = `${APP}, games-workspace, games-workspace/game-coordinator`;
+    const recipients = `${PROJECT}, games-workspace, games-workspace/game-coordinator`;
     expect(h.lines[0]).toBe(
       `bus: Coordination Kit ${TEST_KIT.version} messaging on; failures go to ${recipients}`,
     );
     expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(1);
-    expect(h.lines).toContain(`bus: message ${messageKey(id, APP)} to ${APP} sent`);
+    expect(h.lines).toContain(`bus: message ${messageKey(id, PROJECT)} to ${PROJECT} sent`);
   });
 
-  it("sends a final result to the app alone and only logs progress", () => {
+  it("sends a final result to the project alone and only logs progress", () => {
     const h = harness(["games-workspace"]);
     const messages = h.messages();
     for (const type of ["push", "gate_passed", "ci_success"] as const) {
@@ -306,20 +306,20 @@ describe("DeliveryMessages", () => {
     expect(pendingMessages(h.paths)).toEqual([]);
     expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(3);
     messages.emit("deploy_skipped", SHA, "skipped");
-    expect(pendingMessages(h.paths).map(({ fyi, to }) => [fyi, to])).toEqual([[true, APP]]);
+    expect(pendingMessages(h.paths).map(({ fyi, to }) => [fyi, to])).toEqual([[true, PROJECT]]);
     messages.emit("ci_failure", SHA, "failed");
     expect(
       pendingMessages(h.paths)
         .filter(({ fyi }) => !fyi)
         .map(({ to }) => to)
         .sort(),
-    ).toEqual([APP, "games-workspace"].sort());
+    ).toEqual([PROJECT, "games-workspace"].sort());
   });
 
-  it("sends a failure given the app audience to the app alone, without a wake", () => {
+  it("sends a failure given the project audience to the project alone, without a wake", () => {
     const h = harness(["games-workspace"]);
-    h.messages().emit("fetch_blocked", "1", "unreadable", undefined, "app");
-    expect(pendingMessages(h.paths).map(({ fyi, to }) => [fyi, to])).toEqual([[true, APP]]);
+    h.messages().emit("fetch_blocked", "1", "unreadable", undefined, "project");
+    expect(pendingMessages(h.paths).map(({ fyi, to }) => [fyi, to])).toEqual([[true, PROJECT]]);
   });
 
   it("retries a failed send with bounded backoff and treats a duplicate as stored", async () => {
@@ -331,13 +331,13 @@ describe("DeliveryMessages", () => {
     await until(() => h.sent.length === 3 && pendingMessages(h.paths).length === 0);
     stop.abort();
     await messages.delivering;
-    const key = messageKey(eventId(APP, "deploy_success", SHA), APP);
+    const key = messageKey(eventId(PROJECT, "deploy_success", SHA), PROJECT);
     expect(h.sent.map((message) => message.key)).toEqual([key, key, key]);
     expect(h.lines).toEqual(
       expect.arrayContaining([
-        `bus: message ${key} to ${APP} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS)} s`,
-        `bus: message ${key} to ${APP} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS * 2)} s`,
-        `bus: message ${key} to ${APP} already stored`,
+        `bus: message ${key} to ${PROJECT} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS)} s`,
+        `bus: message ${key} to ${PROJECT} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS * 2)} s`,
+        `bus: message ${key} to ${PROJECT} already stored`,
       ]),
     );
     expect(h.clock.time).toBeGreaterThanOrEqual(1_800_000_000 + RETRY_MIN_SECONDS * 3);
@@ -345,8 +345,8 @@ describe("DeliveryMessages", () => {
 
   it("parks a refused message once and keeps delivering the others", async () => {
     const h = harness(["games-workspace/missing", "games-workspace"]);
-    const id = eventId(APP, "ci_failure", SHA);
-    const keys = [APP, "games-workspace/missing", "games-workspace"].map((to) =>
+    const id = eventId(PROJECT, "ci_failure", SHA);
+    const keys = [PROJECT, "games-workspace/missing", "games-workspace"].map((to) =>
       messageKey(id, to),
     );
     const [delivered, refused, usage] = keys as [string, string, string];
@@ -385,7 +385,7 @@ describe("DeliveryMessages", () => {
     });
     expect(h.lines).toEqual(
       expect.arrayContaining([
-        `bus: message ${delivered} to ${APP} sent`,
+        `bus: message ${delivered} to ${PROJECT} sent`,
         `bus: message ${refused} to games-workspace/missing parked: recipient-unknown`,
         `bus: message ${usage} to games-workspace parked: exit 2`,
       ]),
@@ -422,12 +422,12 @@ describe("DeliveryMessages", () => {
     expect(messages.emit("ci_failure", SHA, "pushed")).toBe(false);
     rmSync(h.paths.outboxDir);
     expect(messages.emit("ci_failure", SHA, "pushed")).toBe(true);
-    const id = eventId(APP, "ci_failure", SHA);
+    const id = eventId(PROJECT, "ci_failure", SHA);
     expect(
       pendingMessages(h.paths)
         .map((message) => message.key)
         .sort(),
-    ).toEqual([messageKey(id, APP), messageKey(id, "games-workspace")].sort());
+    ).toEqual([messageKey(id, PROJECT), messageKey(id, "games-workspace")].sort());
     expect(messages.emit("ci_failure", SHA, "pushed")).toBe(false);
   });
 
@@ -435,7 +435,7 @@ describe("DeliveryMessages", () => {
     const h = harness([]);
     // A runner without a send loop stops between writing the outbox and sending.
     h.messages().emit("ci_failure", SHA, "pushed");
-    const key = messageKey(eventId(APP, "ci_failure", SHA), APP);
+    const key = messageKey(eventId(PROJECT, "ci_failure", SHA), PROJECT);
     expect(pendingMessages(h.paths).map((message) => message.key)).toEqual([key]);
     const body = readFileSync(pendingMessages(h.paths)[0]?.file ?? "", "utf8");
     const stop = new AbortController();
@@ -445,7 +445,7 @@ describe("DeliveryMessages", () => {
     stop.abort();
     await restarted.delivering;
     expect(h.sent.map((message) => message.key)).toEqual([key]);
-    expect(body).toBe(`${APP}: CI failed for ${SHA.slice(0, 12)}.\npushed\n`);
+    expect(body).toBe(`${PROJECT}: CI failed for ${SHA.slice(0, 12)}.\npushed\n`);
   });
 
   it("stops at shutdown during a send and keeps the message pending", async () => {

@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { expect } from "vitest";
 
-import { appCommand, bareCommand, execute } from "../lib/adapter.ts";
+import { projectCommand, bareCommand, execute } from "../lib/adapter.ts";
 import { contract, suite, workspaces } from "../lib/cases.ts";
 import { KIT_ROOT } from "../lib/workspace.ts";
 
@@ -30,10 +30,10 @@ suite("cli", () => {
     },
   );
 
-  contract("check reads only Git settings and the app list, nothing remote", async () => {
+  contract("check reads only Git settings and the project list, nothing remote", async () => {
     const ws = workspace();
     ws.config = { schema: 1, cron: "0 * * * *", gate: ["true"], loadLimit: 24 };
-    const result = await execute(appCommand(ws, ["check"]));
+    const result = await execute(projectCommand(ws, ["check"]));
     expect(result.code, result.stderr).toBe(0);
     // The lookups ran, so the empty lists below are not an idle fake.
     expect(ws.calls("git").length).toBeGreaterThan(0);

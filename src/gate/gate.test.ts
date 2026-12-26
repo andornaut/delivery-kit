@@ -18,18 +18,18 @@ import {
   fakeExec,
   gitSync,
   hostGate,
-  makeApp,
+  makeProject,
   mergeWithCommit,
   testContext,
-} from "../testing/app.ts";
+} from "../testing/project.ts";
 import { runGate } from "./gate.ts";
 
 /** A verification that keeps every passing gate. */
 const noVerification = (): Promise<undefined> => Promise.resolve(undefined);
 
-/** An app whose detached worktree of HEAD gates with `gate`, its sh calls recorded. */
+/** A project whose detached worktree of HEAD gates with `gate`, its sh calls recorded. */
 function setup(gate: string[], step?: (spec: ExecSpec) => ExecResult | undefined) {
-  const test = makeApp();
+  const test = makeProject();
   const exec = fakeExec(hostGate(step));
   const context = testContext(test, { exec });
   const sha = gitSync(test.repo, "rev-parse", "HEAD");
@@ -69,7 +69,7 @@ describe("runGate", () => {
   });
 
   it("gates a merge commit as it is", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const head = mergeWithCommit(test, "feature");
     const work = join(test.base, "gate-merge");
     gitSync(test.repo, "worktree", "add", "-q", "--detach", work, head);
@@ -167,7 +167,7 @@ describe("runGate", () => {
   });
 
   it("refuses a forbidden tracked path before any command runs", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const head = commitFile(test.repo, ".env", "SECRET=x\n");
     const work = join(test.base, "gate-env");
     gitSync(test.repo, "worktree", "add", "-q", "--detach", work, head);
@@ -218,11 +218,11 @@ describe("runGate", () => {
   });
 
   /**
-   * An app whose HEAD tracks a symbolic link `link`, a gitlink `submodule` with its `.gitmodules`,
+   * A project whose HEAD tracks a symbolic link `link`, a gitlink `submodule` with its `.gitmodules`,
    * and a `.claude/skills` skill that `.codex/skills` links to, in a worktree.
    */
   function linkedWorktree() {
-    const test = makeApp();
+    const test = makeProject();
     symlinkSync("README.md", join(test.repo, "link"));
     writeFileSync(
       join(test.repo, ".gitmodules"),

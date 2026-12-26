@@ -273,8 +273,8 @@ function pushBlockers(paths: BusPaths): string[] {
 }
 
 /**
- * The app status report, read only from its bus. The last push needs a CI record, because every
- * app watches CI. The app runner runs in the root runner's process, whose report holds the
+ * The project status report, read only from its bus. The last push needs a CI record, because every
+ * project watches CI. The project runner runs in the root runner's process, whose report holds the
  * identity.
  */
 export function statusReport(paths: BusPaths): StatusReport {

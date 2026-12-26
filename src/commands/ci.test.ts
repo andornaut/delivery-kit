@@ -9,16 +9,16 @@ import { holdLock } from "../lib/lock.ts";
 import { readRecheck, writeRecheck } from "../state/ci-recheck.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
 import { runAt as run } from "../testing/cli.ts";
-import { fixtureApp, makeFixture } from "../testing/fixtures.ts";
+import { fixtureProject, makeFixture } from "../testing/fixtures.ts";
 import { until } from "../testing/wait.ts";
 
-const APP = "archies-dog-walks";
+const PROJECT = "archies-dog-walks";
 const SHA = "c".repeat(40);
 
-/** A fixture app whose last push is SHA with the CI result `recorded`, when given. */
+/** A fixture project whose last push is SHA with the CI result `recorded`, when given. */
 function fixture(recorded?: string) {
   const { repos, root } = makeFixture();
-  const paths = busPaths(fixtureApp(root, repos[APP]).busDir);
+  const paths = busPaths(fixtureProject(root, repos[PROJECT]).busDir);
   mkdirSync(paths.ciDir, { recursive: true });
   if (recorded !== undefined) {
     writeLines(paths.lastPushSha, SHA);
@@ -30,18 +30,18 @@ function fixture(recorded?: string) {
 describe("delivery recheck", () => {
   it("refuses without a recorded failure of the last push and records no request", async () => {
     const none = fixture();
-    expect(await run(none.root, "delivery", "recheck", APP)).toEqual({
+    expect(await run(none.root, "delivery", "recheck", PROJECT)).toEqual({
       code: EXIT_REFUSED,
-      err: `{"app":"${APP}","error":"ci-not-failed","reason":"${APP} has no recorded push"}\n`,
+      err: `{"error":"ci-not-failed","project":"${PROJECT}","reason":"${PROJECT} has no recorded push"}\n`,
       out: "",
     });
     for (const recorded of ["success", "superseded", "timeout", "running"]) {
       const test = fixture(recorded);
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(test.root, "delivery", "recheck", APP), recorded).toEqual({
+      expect(await run(test.root, "delivery", "recheck", PROJECT), recorded).toEqual({
         code: EXIT_REFUSED,
         err:
-          `{"app":"${APP}","error":"ci-not-failed",` +
+          `{"error":"ci-not-failed","project":"${PROJECT}",` +
           `"reason":"CI for the last push is ${recorded}, not failure","sha":"${SHA}"}\n`,
         out: "",
       });
@@ -56,7 +56,7 @@ describe("delivery recheck", () => {
       rmSync(file);
       mkdirSync(file);
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, "delivery", "recheck", APP), record).toEqual({
+      expect(await run(root, "delivery", "recheck", PROJECT), record).toEqual({
         code: EXIT_INVALID,
         err: expect.stringContaining("EISDIR"),
         out: "",
@@ -65,11 +65,11 @@ describe("delivery recheck", () => {
     }
   });
 
-  it("records a pending request and exits 1 when no app runner runs", async () => {
+  it("records a pending request and exits 1 when no project runner runs", async () => {
     const { paths, root } = fixture("failure");
-    expect(await run(root, "delivery", "recheck", APP)).toEqual({
+    expect(await run(root, "delivery", "recheck", PROJECT)).toEqual({
       code: EXIT_INVALID,
-      err: `delivery-kit: no app runner is running; the next runner start rechecks ${SHA}\n`,
+      err: `delivery-kit: no project runner is running; the next runner start rechecks ${SHA}\n`,
       out: `{"schema":1,"sha":"${SHA}","state":"pending"}\n`,
     });
     expect(readRecheck(paths)).toEqual({ schema: 1, sha: SHA, state: "pending" });
@@ -92,7 +92,7 @@ describe("delivery recheck", () => {
       const { paths, root } = fixture("failure");
       const runner = holdLock(paths.runnerLock);
       try {
-        const result = run(root, "delivery", "recheck", APP, "--format", format);
+        const result = run(root, "delivery", "recheck", PROJECT, "--format", format);
         // eslint-disable-next-line no-await-in-loop
         await until(() => readRecheck(paths)?.state === "pending");
         writeRecheck(paths, { schema: 1, sha: SHA, ...outcome });

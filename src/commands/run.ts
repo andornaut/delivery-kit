@@ -1,14 +1,14 @@
-// runner run: the root runner for every delivery app of the Coordination Kit root, in the
+// runner run: the root runner for every delivery project of the Coordination Kit root, in the
 // foreground.
-import { deliveryApps, kitStateDir } from "../lib/app.ts";
 import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { cpuCount, testOptions } from "../lib/overrides.ts";
 import { Refusal } from "../lib/problems.ts";
+import { deliveryProjects, kitStateDir } from "../lib/project.ts";
 import { busContext } from "../runner/context.ts";
 import { runRoot } from "../runner/root.ts";
 import { RunnerRefused } from "../runner/run.ts";
 import { busPaths } from "../state/paths.ts";
-import { notifyAddresses, parseAndOpen } from "./app.ts";
+import { notifyAddresses, parseAndOpen } from "./project.ts";
 
 export const run: Handler = async (io, root, args) => {
   const { kit, listing, values } = parseAndOpen(io, root, "runner run", args);
@@ -27,9 +27,14 @@ export const run: Handler = async (io, root, args) => {
     await runRoot(
       { cpus: () => cpuCount(io.env), notify: routing.notify, signal: controller.signal },
       busPaths(kitStateDir(listing)),
-      deliveryApps(listing),
-      (app, config, startCi, signal) =>
-        busContext({ ...testOptions(io.env), env: io.env, signal, startCi }, routing, app, config),
+      deliveryProjects(listing),
+      (project, config, startCi, signal) =>
+        busContext(
+          { ...testOptions(io.env), env: io.env, signal, startCi },
+          routing,
+          project,
+          config,
+        ),
     );
   } catch (error) {
     if (error instanceof RunnerRefused) {

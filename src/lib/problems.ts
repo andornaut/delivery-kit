@@ -2,7 +2,7 @@
 // refusal by code, or a failure whose causes are problems.
 
 /**
- * A stable kebab-case code, a message for people, and the file or directory (`path`) and app ID
+ * A stable kebab-case code, a message for people, and the file or directory (`path`) and project ID
  * (`subject`) it concerns.
  */
 export interface Problem {
@@ -22,7 +22,7 @@ const POINTER = /^\/(.*?): (?=\S)/u;
 
 /**
  * A problem as one line, `error: SUBJECT: MESSAGE (CODE)`. SUBJECT is the path, with the JSON
- * pointer in a configuration file, else the app, else `root`.
+ * pointer in a configuration file, else the project, else `root`.
  */
 export function problemLine(level: "error" | "warning", root: string, problem: Problem): string {
   const { code, message, path, subject } = problem;
@@ -32,7 +32,7 @@ export function problemLine(level: "error" | "warning", root: string, problem: P
   return `${level}: ${at}: ${text} (${code})`;
 }
 
-/** A refusal (exit 3): a kebab-case code, its reason and the app or commit it concerns. */
+/** A refusal (exit 3): a kebab-case code, its reason and the project or commit it concerns. */
 export class Refusal extends Error {
   readonly code: string;
   readonly reason: string | undefined;

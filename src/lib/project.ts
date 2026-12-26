@@ -1,16 +1,16 @@
-// The delivery apps of a Coordination Kit root: each listed app whose checkout holds
-// delivery-kit.json. The file names no app: its app is the listed app whose path holds it.
+// The delivery projects of a Coordination Kit root: each listed project whose checkout holds
+// delivery-kit.json. The file names no project: its project is the listed project whose path holds it.
 // Delivery Kit keeps all its state in `<root>/.delivery-kit/`: the root runner's identity and
-// locks there, and each app's bus in `apps/<id>/bus/`.
+// locks there, and each project's bus in `projects/<id>/bus/`.
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { checkoutGit } from "./checkout.ts";
-import type { AppListing, ListedApp } from "./coordination.ts";
+import type { ListedProject, ProjectListing } from "./coordination.ts";
 import { type Problem, ProblemsError, Refusal } from "./problems.ts";
 import {
-  APP_ID,
   loadProjectConfig,
+  PROJECT_ID,
   type ProjectConfig,
   type ProjectSettings,
 } from "./project-config.ts";
@@ -19,28 +19,28 @@ import { compareText, errorMessage } from "./values.ts";
 
 export const CONFIG_FILE = "delivery-kit.json";
 
-export interface DeliveryApp {
-  /** The Coordination Kit app ID. */
+export interface DeliveryProject {
+  /** The Coordination Kit project ID. */
   readonly id: string;
-  /** The real path of the app checkout. */
+  /** The real path of the project checkout. */
   readonly repo: string;
   readonly configFile: string;
   /** The bus state directory: runner state, locks, outbox and receipts. */
   readonly busDir: string;
 }
 
-/** An app's ID and absolute checkout, configuration and state paths. */
-export interface AppLocation {
+/** A project's ID and absolute checkout, configuration and state paths. */
+export interface ProjectLocation {
   readonly id: string;
   readonly repo: string;
   readonly config: string;
   readonly state: string;
-  /** The other listed apps whose path is this checkout; a delivery app's path holds only it. */
+  /** The other listed projects whose path is this checkout; a delivery project's path holds only it. */
   readonly sharedWith: readonly string[];
 }
 
 /** Delivery Kit's state directory: `.delivery-kit` in the Coordination Kit root. */
-export function kitStateDir(listing: Pick<AppListing, "root">): string {
+export function kitStateDir(listing: Pick<ProjectListing, "root">): string {
   return join(listing.root, ".delivery-kit");
 }
 
@@ -52,50 +52,62 @@ function realPath(path: string): string {
   return exists(path) ? realpathSync(path) : path;
 }
 
-function location(listing: AppListing, listed: ListedApp, checkout: string): AppLocation {
+function location(
+  listing: ProjectListing,
+  listed: ListedProject,
+  checkout: string,
+): ProjectLocation {
   const repo = realPath(checkout);
   return {
     config: join(repo, CONFIG_FILE),
-    id: listed.app,
+    id: listed.project,
     repo,
-    sharedWith: listing.apps
-      .filter(({ app, path }) => app !== listed.app && path !== null && realPath(path) === repo)
-      .map(({ app }) => app),
-    state: join(kitStateDir(listing), "apps", listed.app, "bus"),
+    sharedWith: listing.projects
+      .filter(
+        ({ path, project }) =>
+          project !== listed.project && path !== null && realPath(path) === repo,
+      )
+      .map(({ project }) => project),
+    state: join(kitStateDir(listing), "projects", listed.project, "bus"),
   };
 }
 
 /**
- * The delivery apps, sorted by ID: listed apps with a valid ID and a checkout that holds
- * delivery-kit.json. Apps without a path or without that file are not delivery apps.
+ * The delivery projects, sorted by ID: listed projects with a valid ID and a checkout that holds
+ * delivery-kit.json. Projects without a path or without that file are not delivery projects.
  */
-export function deliveryApps(listing: AppListing): AppLocation[] {
-  return listing.apps
-    .filter(({ app, path }) => APP_ID.test(app) && path !== null && exists(join(path, CONFIG_FILE)))
+export function deliveryProjects(listing: ProjectListing): ProjectLocation[] {
+  return listing.projects
+    .filter(
+      ({ path, project }) =>
+        PROJECT_ID.test(project) && path !== null && exists(join(path, CONFIG_FILE)),
+    )
     .map((listed) => location(listing, listed, listed.path as string))
     .sort((a, b) => compareText(a.id, b.id));
 }
 
 /**
- * The named app. An unlisted app (`app-unknown`) and one without a path (`app-path-missing`)
+ * The named project. An unlisted project (`project-unknown`) and one without a path (`project-path-missing`)
  * throw a Refusal; a checkout without delivery-kit.json throws an Error.
  */
-export function namedApp(listing: AppListing, app: string): AppLocation {
-  const entry = listing.apps.find((listed) => listed.app === app);
+export function namedProject(listing: ProjectListing, project: string): ProjectLocation {
+  const entry = listing.projects.find((listed) => listed.project === project);
   if (entry === undefined) {
-    throw new Refusal("app-unknown", `Coordination Kit does not list ${app}`, { app });
+    throw new Refusal("project-unknown", `Coordination Kit does not list ${project}`, { project });
   }
   if (entry.path === null) {
-    throw new Refusal("app-path-missing", `Coordination Kit lists ${app} without a path`, { app });
+    throw new Refusal("project-path-missing", `Coordination Kit lists ${project} without a path`, {
+      project,
+    });
   }
   const found = location(listing, entry, entry.path);
   if (!exists(found.config)) {
-    throw new Error(`${app} is not a delivery app: ${found.config} is missing`);
+    throw new Error(`${project} is not a delivery project: ${found.config} is missing`);
   }
   return found;
 }
 
-/** The problems with an app's delivery-kit.json, one per validation issue. */
+/** The problems with a project's delivery-kit.json, one per validation issue. */
 function configProblems(path: string, error: unknown): Problem[] {
   return error instanceof ValidationError
     ? error.issues.map((message) => ({ code: "config-invalid", message, path }))
@@ -103,13 +115,13 @@ function configProblems(path: string, error: unknown): Problem[] {
 }
 
 /**
- * An app's delivery-kit.json settings, undefined when the file does not load, and its
+ * A project's delivery-kit.json settings, undefined when the file does not load, and its
  * configuration as loaded, undefined with any problem, with every problem: the file, other listed
- * apps sharing its path and the checkout's Git settings.
+ * projects sharing its path and the checkout's Git settings.
  */
-export function appProblems(
+export function projectProblems(
   cpuCount: number,
-  location: AppLocation,
+  location: ProjectLocation,
 ): {
   readonly config: ProjectConfig | undefined;
   readonly problems: Problem[];
@@ -125,8 +137,8 @@ export function appProblems(
   if (location.sharedWith.length > 0) {
     const ids = [location.id, ...location.sharedWith].sort().join(", ");
     problems.push({
-      code: "app-path-shared",
-      message: `is the path of Coordination Kit apps ${ids}; each app path holds at most one app`,
+      code: "project-path-shared",
+      message: `is the path of Coordination Kit projects ${ids}; each project path holds at most one project`,
       path: location.repo,
     });
   }
@@ -140,27 +152,27 @@ export function appProblems(
 }
 
 /**
- * Load the app's delivery-kit.json, with an omitted loadLimit derived from `cpuCount`, and derive
+ * Load the project's delivery-kit.json, with an omitted loadLimit derived from `cpuCount`, and derive
  * its checkout's Git settings; throws a ProblemsError with every problem when any is found.
  */
-export function loadApp(
+export function loadProject(
   cpuCount: number,
-  location: AppLocation,
+  location: ProjectLocation,
 ): {
-  readonly app: DeliveryApp;
+  readonly project: DeliveryProject;
   readonly config: ProjectConfig;
 } {
-  const { config, problems } = appProblems(cpuCount, location);
+  const { config, problems } = projectProblems(cpuCount, location);
   if (config === undefined) {
     throw new ProblemsError(problems);
   }
   return {
-    app: {
+    config,
+    project: {
       busDir: location.state,
       configFile: location.config,
       id: location.id,
       repo: location.repo,
     },
-    config,
   };
 }

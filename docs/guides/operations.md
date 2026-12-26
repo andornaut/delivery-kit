@@ -7,30 +7,30 @@ write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`
 
 ## Read the state
 
-`delivery-kit status [APP...]` prints the root runner and each app's report without changing
-anything: for each app its state, last pushed commit, CI, deployment and how long it has been
+`delivery-kit status [PROJECT...]` prints the root runner and each project's report without changing
+anything: for each project its state, last pushed commit, CI, deployment and how long it has been
 pending, next delivery or why the local HEAD will not be delivered, blockers and problems. A line is
 added only for an exception: a runner identity that is not current, a runner that runs another build
 than the installed one, a changed configuration, an invalid control record, an unreadable outbox or
 parked messages. It exits 1 when a source of the report could not be read. `--format json` prints
 the full report as one JSON line, with these fields:
 
-| Field                                     | Shows                                                                                                         |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `runner.identityStatus`, `runnerLockHeld` | Whether a current root runner holds the root lock                                                             |
-| `apps[].control`                          | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))  |
-| `apps[].delivery`                         | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status)) |
-| `apps[].nextDelivery`                     | The next scheduled delivery, or null when none is due                                                         |
-| `apps[].headSkipped`                      | Why the local HEAD will not be delivered: `gate-failed` or `pushed`                                           |
-| `apps[].idle`, `idleBlockers`             | Whether `runner stop` can proceed, and what holds it ([App status](../reference/commands.md#app-status))      |
-| `apps[].problems`                         | Configuration [problems](../reference/commands.md#problems)                                                   |
-| `apps[].configStatus`                     | Whether the loaded `delivery-kit.json` still matches the file                                                 |
-| `apps[].outboxPending`, `outboxParked`    | Delivery messages waiting to be sent, and messages Coordination Kit refused                                   |
+| Field                                      | Shows                                                                                                            |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `runner.identityStatus`, `runnerLockHeld`  | Whether a current root runner holds the root lock                                                                |
+| `projects[].control`                       | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))     |
+| `projects[].delivery`                      | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status))    |
+| `projects[].nextDelivery`                  | The next scheduled delivery, or null when none is due                                                            |
+| `projects[].headSkipped`                   | Why the local HEAD will not be delivered: `gate-failed` or `pushed`                                              |
+| `projects[].idle`, `idleBlockers`          | Whether `runner stop` can proceed, and what holds it ([Project status](../reference/commands.md#project-status)) |
+| `projects[].problems`                      | Configuration [problems](../reference/commands.md#problems)                                                      |
+| `projects[].configStatus`                  | Whether the loaded `delivery-kit.json` still matches the file                                                    |
+| `projects[].outboxPending`, `outboxParked` | Delivery messages waiting to be sent, and messages Coordination Kit refused                                      |
 
 ## See whether a commit has shipped
 
 ```sh
-delivery-kit delivery show APP [REV]
+delivery-kit delivery show PROJECT [REV]
 ```
 
 Prints whether the commit, by default the local HEAD of the delivered branch, is unmerged, merged,
@@ -39,7 +39,7 @@ failed by its gate, pushed or deployed, with the CI and deployment of the push t
 
 ## Work in the checkout during a delivery
 
-Sessions can commit and merge at any time, also at an app's scheduled minute. The runner never changes
+Sessions can commit and merge at any time, also at a project's scheduled minute. The runner never changes
 the checked-out files or the local branch: it takes the delivered branch's HEAD and gates that exact
 commit in a separate worktree ([Deliveries](../reference/runner.md#deliveries)). A later commit goes
 with the next delivery. Everything on the local delivered branch can ship, so merge only finished
@@ -48,8 +48,8 @@ work there.
 ## Pause and resume
 
 ```sh
-delivery-kit delivery pause APP --reason 'Hold for the release review'
-delivery-kit delivery resume APP
+delivery-kit delivery pause PROJECT --reason 'Hold for the release review'
+delivery-kit delivery resume PROJECT
 ```
 
 `delivery pause` stops admission of new scheduled and requested deliveries; an admitted gate, CI watch or
@@ -60,7 +60,7 @@ runner start. Explicit control changes survive restarts.
 ## Request a one-off delivery
 
 ```sh
-delivery-kit delivery ship APP
+delivery-kit delivery ship PROJECT
 ```
 
 The runner delivers the delivered branch's current local HEAD with the same gate, push and CI rules
@@ -68,15 +68,15 @@ as a scheduled delivery. A HEAD that is already pushed or failed its gate is ref
 `gate-failed`). Run it again to join a request in progress for that commit, or to retry one that
 ended without shipping it ([Delivery request
 receipts](../reference/state.md#delivery-request-receipts)). A commit merged before the delivery
-starts rejects the request, and the app gets a message: run it again for the new HEAD.
+starts rejects the request, and the project gets a message: run it again for the new HEAD.
 
 ## Replace the runner
 
 Replace the root runner in a quiet window to apply a changed `delivery-kit.json`, to add or
-remove an app, or to change the installed release. The runner reads `session list` and each app's
-configuration once, at startup. Each app's bus and control state stay in place.
+remove a project, or to change the installed release. The runner reads `session list` and each project's
+configuration once, at startup. Each project's bus and control state stay in place.
 
-1. `delivery-kit runner stop` waits until every app is idle (`--timeout 15m` by default), then
+1. `delivery-kit runner stop` waits until every project is idle (`--timeout 15m` by default), then
    stops the root runner. When it fails, stderr gives the cause, such as the blockers of a
    runner that did not become idle.
 2. To change the release, change the root's pin and lockfile and run `npm ci`, or repeat the
@@ -85,29 +85,29 @@ configuration once, at startup. Each app's bus and control state stay in place.
    release](getting-started.md#prerequisites), and apply any configuration changes its release
    notes list.
 3. `delivery-kit check`, then `delivery-kit runner start` with the same `--notify` addresses.
-4. Verify with `status` that the runner and each app are `running`, with no exception line
+4. Verify with `status` that the runner and each project are `running`, with no exception line
    ([Read the state](#read-the-state)). Observe the next scheduled delivery where configured.
 
-## Remove an app
+## Remove a project
 
-The runner keeps delivering an app with the configuration it loaded until it is replaced, even after
-the app's `delivery-kit.json` is deleted.
+The runner keeps delivering a project with the configuration it loaded until it is replaced, even after
+the project's `delivery-kit.json` is deleted.
 
-1. `delivery-kit delivery pause APP --reason 'Leaving Delivery Kit'`, while the file still exists:
-   the delivery commands refuse an app without it.
-2. `delivery-kit runner stop`, which waits until every app is idle.
-3. Delete `delivery-kit.json` from the app's checkout and commit.
-4. `delivery-kit runner start` with the same `--notify` addresses, if other delivery apps remain.
-   `status` no longer lists the app.
+1. `delivery-kit delivery pause PROJECT --reason 'Leaving Delivery Kit'`, while the file still exists:
+   the delivery commands refuse a project without it.
+2. `delivery-kit runner stop`, which waits until every project is idle.
+3. Delete `delivery-kit.json` from the project's checkout and commit.
+4. `delivery-kit runner start` with the same `--notify` addresses, if other delivery projects remain.
+   `status` no longer lists the project.
 
-The app's state stays in `<root>/.delivery-kit/apps/APP/`. Its paused control applies again if the app
-returns, until `delivery resume APP`. The root's owner can delete that directory once the app is gone
+The project's state stays in `<root>/.delivery-kit/projects/PROJECT/`. Its paused control applies again if the project
+returns, until `delivery resume PROJECT`. The root's owner can delete that directory once the project is gone
 for good.
 
 ## Remove Delivery Kit
 
 1. `delivery-kit runner stop`.
-2. Delete `delivery-kit.json` from each app's checkout, with any call of the
+2. Delete `delivery-kit.json` from each project's checkout, with any call of the
    [protected delivery workflow](../reference/cloudflare-delivery.md), and commit.
 3. In a workspace with Workspace Kit, delete `delivery` from `workspace-kit.json`.
 4. Remove the package and its pin from the root, such as with `npm uninstall @andornaut/delivery-kit`,
@@ -120,7 +120,7 @@ for good.
 ## Respond to a blocked delivery
 
 Delivery fixes forward: a commit whose gate or CI fails is not delivered again, so the next commit
-carries the fix. The first line of each message is the app ID and one of the texts below, with the
+carries the fix. The first line of each message is the project ID and one of the texts below, with the
 short commit SHA for `COMMIT`; the next line has the details. A [repeated
 failure](../reference/runner.md#repeated-failures) wakes nobody: read `runner.log` to see whether it
 goes on.
@@ -134,8 +134,8 @@ goes on.
 | the delivery stopped: the remote branch could not be read.         | The remote is unreachable or refused access                                                    | Repair remote access if it persists; the next delivery retries                 |
 | the delivery stopped on an unexpected error.                       | An error that Delivery Kit does not expect, named in the message                               | Fix the named cause if it recurs; the next delivery retries                    |
 | the delivery was skipped because the machine is busy.              | The load stayed at or above `loadLimit` for 15 minutes                                         | None; the next delivery tries again                                            |
-| the request for COMMIT was dropped because the branch moved.       | A commit was merged after `delivery ship` captured its HEAD                                    | Run `delivery ship APP` again for the new commit                               |
-| CI failed for COMMIT.                                              | A push run or job failed                                                                       | Commit a fix, or once GitHub reruns pass, run `delivery recheck APP`           |
+| the request for COMMIT was dropped because the branch moved.       | A commit was merged after `delivery ship` captured its HEAD                                    | Run `delivery ship PROJECT` again for the new commit                           |
+| CI failed for COMMIT.                                              | A push run or job failed                                                                       | Commit a fix, or once GitHub reruns pass, run `delivery recheck PROJECT`       |
 | the CI result of COMMIT is unknown: the watch timed out.           | The runs did not finish within `ci.timeoutSeconds`                                             | None; the next delivery restarts the watch                                     |
 | the CI result of COMMIT is unknown: GitHub refused authentication. | `gh` is not logged in for the runner                                                           | Repair authentication; the next delivery restarts the watch                    |
 | the deployment of COMMIT failed.                                   | The hosted deployment failed, or could not be staged                                           | Rerun it in GitHub Actions, or deliver a new commit                            |
@@ -148,7 +148,7 @@ See [Deliveries](../reference/runner.md#deliveries) for the full rules, and
 The runner parks a message that Coordination Kit refuses permanently, such as one to an
 unregistered recipient, and never retries it
 ([Delivery messages](../reference/runner.md#delivery-messages)).
-After fixing the cause, in the app's bus (`<root>/.delivery-kit/apps/APP/bus/`):
+After fixing the cause, in the project's bus (`<root>/.delivery-kit/projects/PROJECT/bus/`):
 
 1. Move `outbox/parked/KEY.txt` or `KEY.fyi` back to `outbox/`.
 2. Remove `outbox/parked/KEY.cause`.

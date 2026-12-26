@@ -330,7 +330,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
     const ref = admissionRef(prepared.sha);
     const actual = await git(
       context.exec,
-      context.app.repo,
+      context.project.repo,
       ["ls-remote", "--refs", config.git.remote, ref],
       remoteRead(context.signal),
     );

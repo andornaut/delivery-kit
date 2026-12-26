@@ -256,7 +256,7 @@ export async function watchCi(
       return result;
     }
     const detail = ciOutcomeDetail(
-      context.app.id,
+      context.project.id,
       context.config.ci.timeoutSeconds,
       sha,
       result,

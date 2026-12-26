@@ -16,13 +16,13 @@ import {
   githubDeployment,
   gitSync,
   hostGate,
-  makeApp,
+  makeProject,
   manualClock,
   mergeFastForward,
   recordingEvents,
-  type TestApp,
   testContext,
-} from "../../testing/app.ts";
+  type TestProject,
+} from "../../testing/project.ts";
 import { deployAfterCi } from "../post-push/deploy.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
 import { bindDeliveryRunner } from "../session.ts";
@@ -30,17 +30,17 @@ import { remoteMain } from "../trunk.ts";
 import { deliver, LOAD_RECHECK_SECONDS, LOAD_WAIT_SECONDS } from "./deliver.ts";
 import { captureRequest, claimRequest, finishRequest, requestStore } from "./requests.ts";
 
-function originMain(test: TestApp): string {
+function originMain(test: TestProject): string {
   return gitSync(test.origin, "rev-parse", "main");
 }
 
-type Config = Parameters<NonNullable<Parameters<typeof makeApp>[0]>>[0];
+type Config = Parameters<NonNullable<Parameters<typeof makeProject>[0]>>[0];
 
 const FIRST_STEP = "test -f README.md";
 
-/** A fixture app that deploys through Cloudflare with `deploys`, or has no `deploy`. */
+/** A fixture project that deploys through Cloudflare with `deploys`, or has no `deploy`. */
 function setup(deploys = false, parts: Pick<ContextParts, "clock" | "load"> = {}) {
-  const test = makeApp((config) => {
+  const test = makeProject((config) => {
     if (deploys) {
       delete config.deploy!.skipPattern;
     } else {
@@ -80,8 +80,8 @@ function setup(deploys = false, parts: Pick<ContextParts, "clock" | "load"> = {}
   return { context, gates, events, exec, failGate, github, kinds, started, strayFile, test };
 }
 
-function ciStatus(test: TestApp, sha: string, value: string): void {
-  const directory = join(test.app.busDir, "ci");
+function ciStatus(test: TestProject, sha: string, value: string): void {
+  const directory = join(test.project.busDir, "ci");
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, `${sha}.status`), `${value}\n`);
 }
@@ -90,7 +90,7 @@ describe("trunk-based deliveries", () => {
   it("gates a Cloudflare deployment on a delivered branch other than main", async () => {
     const { context, events, gates, test } = setup(true);
     const head = mergeFastForward(test, "feature");
-    gitSync(test.app.repo, "branch", "release", head);
+    gitSync(test.project.repo, "branch", "release", head);
 
     await deliver({
       ...context,
@@ -103,13 +103,13 @@ describe("trunk-based deliveries", () => {
   it.each([
     [
       "deployment pending",
-      "an app with deploy",
+      "a project with deploy",
       (config: Config) => delete config.deploy!.skipPattern,
     ],
-    ["no deployment", "an app without deploy", (config: Config) => delete config.deploy],
+    ["no deployment", "a project without deploy", (config: Config) => delete config.deploy],
     ["no deployment", "a range that skipPattern matches", () => true],
   ])("reports %s in the push of %s", async (outcome, _case, configure) => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       configure(config);
     });
     mergeFastForward(test, "feature", "notes.md");
@@ -149,7 +149,7 @@ describe("trunk-based deliveries", () => {
       ],
     ]);
     // Each gate command ran in order with sh -c in the exact-commit worktree.
-    const work = join(test.app.busDir, `gate-${head}`);
+    const work = join(test.project.busDir, `gate-${head}`);
     expect(
       exec.calls.filter((call) => call.command === "sh").map((call) => [call.args, call.cwd]),
     ).toEqual(context.config.gate.map((command) => [["-c", command], work]));
@@ -158,7 +158,7 @@ describe("trunk-based deliveries", () => {
       expect.stringMatching(/ {2}step 2 \(echo checked\) passed$/u),
     ]);
     // The gate worktree was detached at HEAD and is gone after a push with no deployment.
-    expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
+    expect(existsSync(join(test.project.busDir, `gate-${head}`))).toBe(false);
     expect(gitSync(test.repo, "worktree", "list", "--porcelain")).not.toContain("gate-");
     expect(gitSync(test.repo, "rev-parse", "HEAD")).toBe(head);
     expect(gitSync(test.repo, "status", "--porcelain", "--untracked-files=no")).toBe("");
@@ -203,7 +203,7 @@ describe("trunk-based deliveries", () => {
     failGate.value = true;
     expect(await deliver(context)).toBe(1);
     expect(originMain(test)).toBe(before);
-    expect(readFileSync(join(test.app.busDir, "gate-failed", broken), "utf8")).toMatch(
+    expect(readFileSync(join(test.project.busDir, "gate-failed", broken), "utf8")).toMatch(
       /\ngate\nstep 1 \(test -f README\.md\) exited 1\n$/u,
     );
     expect(kinds()).toContain("gate_failed");
@@ -228,7 +228,7 @@ describe("trunk-based deliveries", () => {
     const head = mergeFastForward(test, "feature");
     strayFile.value = true;
     expect(await deliver(context)).toBe(1);
-    expect(existsSync(join(test.app.busDir, "gate-failed"))).toBe(false);
+    expect(existsSync(join(test.project.busDir, "gate-failed"))).toBe(false);
     expect(events.list.at(-1)).toEqual([
       "gate_blocked",
       expect.any(String),
@@ -244,7 +244,7 @@ describe("trunk-based deliveries", () => {
   it("emits no capture when gate snapshot verification fails", async () => {
     const { context, exec, gates, kinds, test } = setup();
     const head = mergeFastForward(test, "feature");
-    const work = join(test.app.busDir, `gate-${head}`);
+    const work = join(test.project.busDir, `gate-${head}`);
     expect(
       await deliver({
         ...context,
@@ -280,7 +280,7 @@ describe("trunk-based deliveries", () => {
     expect(events.list.at(-1)?.[2]).toMatch(
       /merging the remote main into local main is required\.$/,
     );
-    expect(existsSync(join(test.app.busDir, "gate-failed"))).toBe(false);
+    expect(existsSync(join(test.project.busDir, "gate-failed"))).toBe(false);
   });
 
   it("delivers a fix merged after red CI, with no repair approval", async () => {
@@ -316,15 +316,15 @@ describe("trunk-based deliveries", () => {
       next,
     ]);
     expect(
-      JSON.parse(readFileSync(join(test.app.busDir, "requests", `${next}.json`), "utf8")),
+      JSON.parse(readFileSync(join(test.project.busDir, "requests", `${next}.json`), "utf8")),
     ).toMatchObject({
       reason: "main moved since the request",
       state: "rejected",
     });
   });
 
-  it("tells the app of each rejected request without waking it", async () => {
-    const test = makeApp();
+  it("tells the project of each rejected request without waking it", async () => {
+    const test = makeProject();
     const requested = mergeFastForward(test, "feature");
     mergeFastForward(test, "later");
     const clock = manualClock(1_800_000_000);
@@ -341,16 +341,16 @@ describe("trunk-based deliveries", () => {
       clock.time += 5;
       const messages = pendingMessages(paths);
       expect(messages.map(({ fyi, to }) => [fyi, to])).toEqual(
-        Array.from({ length: count }, () => [true, test.app.id]),
+        Array.from({ length: count }, () => [true, test.project.id]),
       );
       expect(readFileSync(messages[0]!.file, "utf8")).toContain(
-        `run \`delivery ship ${test.app.id}\` again`,
+        `run \`delivery ship ${test.project.id}\` again`,
       );
     }
   });
 
   it("reports each attempt at a requested commit in a message of its own", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
@@ -479,7 +479,7 @@ describe("trunk-based deliveries", () => {
   });
 });
 
-function mergeDocs(test: TestApp, name: string): string {
+function mergeDocs(test: TestProject, name: string): string {
   mkdirSync(join(test.repo, "docs"), { recursive: true });
   return mergeFastForward(test, name, `docs/${name}.md`);
 }
@@ -519,7 +519,7 @@ describe("docs-only deliveries", () => {
     expect(readFileSync(context.paths.lastDeploySkippedSha, "utf8")).toBe(`${head}\n`);
     expect(gitSync(test.origin, "tag", "--list", "delivery-kit-admitted/*")).toBe("");
     expect(existsSync(context.paths.deployPending)).toBe(false);
-    expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
+    expect(existsSync(join(test.project.busDir, `gate-${head}`))).toBe(false);
     ciStatus(test, head, "success");
     await deployAfterCi(context, head);
     expect(existsSync(context.paths.lastDeploySha)).toBe(false);
@@ -710,7 +710,7 @@ describe("deployment after CI", () => {
 });
 
 describe("shutdown", () => {
-  function interruptible(test: TestApp, when: (spec: ExecSpec) => boolean, result: ExecResult) {
+  function interruptible(test: TestProject, when: (spec: ExecSpec) => boolean, result: ExecResult) {
     const events = recordingEvents();
     const base = fakeExec(hostGate());
     const exec: Exec = (spec) => (when(spec) ? Promise.resolve(result) : base(spec));
@@ -719,7 +719,7 @@ describe("shutdown", () => {
   const killed: ExecResult = { signal: "SIGTERM", status: null, stderr: "", stdout: "" };
 
   it("ends quietly when a signal kills ls-remote, naming shutdown only during one", async () => {
-    const test = makeApp();
+    const test = makeProject();
     mergeFastForward(test, "feature");
     const { context, events } = interruptible(
       test,
@@ -739,7 +739,7 @@ describe("shutdown", () => {
   });
 
   it("still reports a genuine ls-remote failure", async () => {
-    const test = makeApp();
+    const test = makeProject();
     mergeFastForward(test, "feature");
     const failure: ExecResult = {
       status: 128,
@@ -756,7 +756,7 @@ describe("shutdown", () => {
   });
 
   it("reads no remote with nothing new, unless a push intent is left to settle", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const head = mergeFastForward(test, "feature");
     const { context, events } = interruptible(test, (spec) => spec.args.includes("ls-remote"), {
       status: 128,
@@ -807,13 +807,13 @@ describe("shutdown", () => {
   });
 
   it("records no gate failure when the shutdown signal stops the gate", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const head = mergeFastForward(test, "feature");
     const gate = (spec: ExecSpec): boolean => spec.command === "sh";
     const { context, events } = interruptible(test, gate, killed);
     expect(await deliver(context)).toBe(1);
-    expect(existsSync(join(test.app.busDir, "gate-failed", head))).toBe(false);
-    expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
+    expect(existsSync(join(test.project.busDir, "gate-failed", head))).toBe(false);
+    expect(existsSync(join(test.project.busDir, `gate-${head}`))).toBe(false);
     expect(gitSync(test.repo, "worktree", "list", "--porcelain")).not.toContain("gate-");
     expect(events.list.map(([kind]) => kind)).toEqual(["attempt_captured"]);
     expect(originMain(test)).not.toBe(head);
@@ -825,9 +825,9 @@ describe("the wake of a repeated failure", () => {
   const gitCall = (spec: ExecSpec, name: string): boolean =>
     spec.command === "git" && spec.args.includes(name);
 
-  /** Hourly deliveries of an app whose next child results `fault` replaces; an Error rejects. */
+  /** Hourly deliveries of a project whose next child results `fault` replaces; an Error rejects. */
   function hourly(deploys = false) {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       if (deploys) {
         delete config.deploy!.skipPattern;
       } else {
@@ -963,7 +963,7 @@ describe("the wake of a repeated failure", () => {
     const { child, next, test } = hourly();
     const other = join(test.base, "other");
     execFileSync("git", ["clone", "-q", test.origin, other]);
-    /** Push a commit from elsewhere that the app checkout knows and does not contain. */
+    /** Push a commit from elsewhere that the project checkout knows and does not contain. */
     const diverge = (name: string): void => {
       gitSync(other, "pull", "-q", "--ff-only");
       commitFile(other, name, "elsewhere\n");
@@ -987,14 +987,14 @@ describe("the wake of a repeated failure", () => {
       gitCall(spec, "worktree") && spec.args.includes("add") ? new Error("disk full") : undefined;
     child.fault = fault;
     expect(await next()).toBe("wake");
-    const head = gitSync(context.app.repo, "rev-parse", "main");
+    const head = gitSync(context.project.repo, "rev-parse", "main");
     writeLines(context.paths.lastPushSha, head);
     expect(await next()).toBe("none");
     rmSync(context.paths.lastPushSha);
     expect(await next()).toBe("quiet");
     child.fault = () => undefined;
     expect(await next()).toBe("none");
-    commitFile(context.app.repo, "second.txt", "second\n");
+    commitFile(context.project.repo, "second.txt", "second\n");
     child.fault = fault;
     expect(await next()).toBe("wake");
   });
@@ -1033,7 +1033,7 @@ describe("unexpected delivery errors", () => {
       expect.stringContaining("no space left on device"),
     ]);
     expect(events.list.at(-1)?.[2]).toMatch(/the next delivery retries it/);
-    expect(existsSync(join(test.app.busDir, "gate-failed"))).toBe(false);
+    expect(existsSync(join(test.project.busDir, "gate-failed"))).toBe(false);
     expect(await deliver(context)).toBe(0);
     expect(originMain(test)).toBe(head);
   });
@@ -1047,7 +1047,7 @@ describe("unexpected delivery errors", () => {
         : exec(spec);
     expect(await deliver({ ...context, exec: failing })).toBe(1);
     expect(events.list.at(-1)?.[2]).toContain("status unavailable");
-    expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
+    expect(existsSync(join(test.project.busDir, `gate-${head}`))).toBe(false);
     expect(gitSync(test.repo, "worktree", "list", "--porcelain")).not.toContain("gate-");
   });
 });
@@ -1056,7 +1056,7 @@ describe("a gate that a crash ended", () => {
   it("removes the worktree it left, also once main has moved", async () => {
     const { context, test } = setup();
     const old = mergeFastForward(test, "feature");
-    const left = join(test.app.busDir, `gate-${old}`);
+    const left = join(test.project.busDir, `gate-${old}`);
     gitSync(test.repo, "worktree", "add", "-q", "--detach", left, old);
     const head = mergeFastForward(test, "next");
     expect(await deliver(context)).toBe(0);
@@ -1074,7 +1074,7 @@ describe("forbidden tracked paths", () => {
     expect(await deliver(context)).toBe(1);
     expect(gates()).toBe(0);
     expect(originMain(test)).toBe(before);
-    expect(readFileSync(join(test.app.busDir, "gate-failed", head), "utf8")).toContain(
+    expect(readFileSync(join(test.project.busDir, "gate-failed", head), "utf8")).toContain(
       "forbidden tracked path: .env",
     );
     expect(events.list.at(-1)?.[0]).toBe("gate_blocked");
@@ -1088,7 +1088,7 @@ describe("forbidden tracked paths", () => {
 });
 
 describe("push intent", () => {
-  const intent = (test: TestApp): string => join(test.app.busDir, "push-intent.json");
+  const intent = (test: TestProject): string => join(test.project.busDir, "push-intent.json");
 
   it("records a push that landed before an interrupted delivery recorded it", async () => {
     const { context, events, exec, kinds, started, test } = setup();
@@ -1101,7 +1101,7 @@ describe("push intent", () => {
     };
     expect(await deliver({ ...context, exec: interrupted })).toBe(1);
     expect(originMain(test)).toBe(head);
-    expect(existsSync(join(test.app.busDir, `gate-${head}`))).toBe(false);
+    expect(existsSync(join(test.project.busDir, `gate-${head}`))).toBe(false);
     expect(existsSync(context.paths.lastPushSha)).toBe(false);
     expect(kinds()).not.toContain("push");
     expect(existsSync(intent(test))).toBe(true);

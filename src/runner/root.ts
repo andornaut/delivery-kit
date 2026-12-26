@@ -1,15 +1,15 @@
 // The root runner: one process per Coordination Kit root. It holds the root's runner.lock
-// in `<root>/.delivery-kit/`, records its identity there, and hosts one app runner
-// (runner/run.ts) per delivery app in-process, each with its own bus, locks, receipts, control,
-// outbox and messages. An app whose configuration fails to load, or whose runner stops, is logged
-// and leaves the other apps running; once no app runner is left, the root runner stops too. The
-// app set is read once, at startup.
+// in `<root>/.delivery-kit/`, records its identity there, and hosts one project runner
+// (runner/run.ts) per delivery project in-process, each with its own bus, locks, receipts, control,
+// outbox and messages. A project whose configuration fails to load, or whose runner stops, is logged
+// and leaves the other projects running; once no project runner is left, the root runner stops too. The
+// project set is read once, at startup.
 import { realpathSync } from "node:fs";
 import { availableParallelism } from "node:os";
 
 import { VERSION } from "../compatibility.ts";
-import { type AppLocation, type DeliveryApp, loadApp } from "../lib/app.ts";
 import { ensureDir } from "../lib/files.ts";
+import { type DeliveryProject, loadProject, type ProjectLocation } from "../lib/project.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { recordIdentity } from "../state/identity.ts";
@@ -18,11 +18,11 @@ import { loadedIdentity, toolRootOf } from "../state/pin.ts";
 import { type BusContext, fileLog } from "./context.ts";
 import { holdSingleton, runRunner } from "./run.ts";
 
-/** Every app runner stopped, or none started, without a shutdown request. */
+/** Every project runner stopped, or none started, without a shutdown request. */
 export class RootStopped extends Error {
   constructor(failures: readonly { readonly id: string; readonly error: unknown }[]) {
     const detail = failures.map(({ error, id }) => `${id}: ${errorMessage(error)}`).join("; ");
-    super(`no delivery app is running${detail === "" ? "" : `: ${detail}`}`);
+    super(`no delivery project is running${detail === "" ? "" : `: ${detail}`}`);
   }
 }
 
@@ -35,29 +35,29 @@ interface RootOptions {
   /** The `--notify` addresses, recorded in runner.json. */
   readonly notify?: readonly string[];
   /**
-   * The CPU count an omitted loadLimit doubles, read when the apps load; defaults to
+   * The CPU count an omitted loadLimit doubles, read when the projects load; defaults to
    * os.availableParallelism().
    */
   readonly cpus?: () => number;
 }
 
-/** Each app runner's context, built from its loaded configuration. */
-export type AppContext = (
-  app: DeliveryApp,
+/** Each project runner's context, built from its loaded configuration. */
+export type ProjectContext = (
+  project: DeliveryProject,
   config: ProjectConfig,
   startCi: (sha: string) => void,
   signal: AbortSignal,
 ) => BusContext;
 
 /**
- * Hold the root lock, record the root identity, then run every delivery app until aborted. Throws
- * RootStopped when no app runner is left before the abort.
+ * Hold the root lock, record the root identity, then run every delivery project until aborted. Throws
+ * RootStopped when no project runner is left before the abort.
  */
 export async function runRoot(
   options: RootOptions,
   paths: BusPaths,
-  apps: readonly AppLocation[],
-  makeContext: AppContext,
+  projects: readonly ProjectLocation[],
+  makeContext: ProjectContext,
 ): Promise<void> {
   ensureDir(paths.dir);
   const log = options.log ?? fileLog(paths.runnerLog);
@@ -81,29 +81,28 @@ export async function runRoot(
         `bus: root runner record unavailable: ${errorMessage(error)}; status reports it unattested`,
       );
     }
-    log(
-      `bus: root runner ${VERSION} started; delivery apps: ${apps.map((app) => app.id).join(", ") || "none"}`,
-    );
+    const ids = projects.map((project) => project.id).join(", ") || "none";
+    log(`bus: root runner ${VERSION} started; delivery projects: ${ids}`);
     const failures: { id: string; error: unknown }[] = [];
     const cpus = (options.cpus ?? availableParallelism)();
-    const running = apps.flatMap((location) => {
-      let loadedApp: ReturnType<typeof loadApp>;
+    const running = projects.flatMap((location) => {
+      let loadedProject: ReturnType<typeof loadProject>;
       try {
-        loadedApp = loadApp(cpus, location);
+        loadedProject = loadProject(cpus, location);
       } catch (error) {
         log(`bus: ${location.id}: not started: ${errorMessage(error)}`);
         failures.push({ error, id: location.id });
         return [];
       }
-      const { app, config } = loadedApp;
+      const { config, project } = loadedProject;
       return [
         runRunner({ cliPath, signal: options.signal }, (startCi, signal) =>
-          makeContext(app, config, startCi, signal),
+          makeContext(project, config, startCi, signal),
         ).then(
-          () => log(`bus: ${app.id}: stopped`),
+          () => log(`bus: ${project.id}: stopped`),
           (error: unknown) => {
-            log(`bus: ${app.id}: runner stopped: ${errorMessage(error)}`);
-            failures.push({ error, id: app.id });
+            log(`bus: ${project.id}: runner stopped: ${errorMessage(error)}`);
+            failures.push({ error, id: project.id });
           },
         ),
       ];

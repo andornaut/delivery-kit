@@ -1,62 +1,66 @@
-// check [APP...]: validate each delivery app's delivery-kit.json, the Git settings of its
-// checkout and its hosted workflow pins, and the schedule across the root's apps. The handler
+// check [PROJECT...]: validate each delivery project's delivery-kit.json, the Git settings of its
+// checkout and its hosted workflow pins, and the schedule across the root's projects. The handler
 // writes the outcome as one JSON line; the CLI prints it as text unless --format json is given.
-import { type AppLocation, appProblems } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
-import type { AppListing } from "../lib/coordination.ts";
+import type { ProjectListing } from "../lib/coordination.ts";
 import { cronOf, sharedWeekMinutes } from "../lib/cron.ts";
 import { sortedJson } from "../lib/json.ts";
 import { cpuCount } from "../lib/overrides.ts";
 import type { Problem } from "../lib/problems.ts";
+import { type ProjectLocation, projectProblems } from "../lib/project.ts";
 import type { ProjectSettings } from "../lib/project-config.ts";
 import { hostedCommits } from "../state/pin.ts";
-import { parseAndOpen, runningToolRoot, selectedApps } from "./app.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
+import { parseAndOpen, runningToolRoot, selectedProjects } from "./project.ts";
 
 interface Checked {
-  readonly location: AppLocation;
+  readonly location: ProjectLocation;
   readonly config: ProjectSettings | undefined;
   readonly problems: Problem[];
 }
 
-function checkApp(cpus: number, hosted: ReadonlySet<string>, location: AppLocation): Checked {
-  const { problems, settings } = appProblems(cpus, location);
+function checkProject(
+  cpus: number,
+  hosted: ReadonlySet<string>,
+  location: ProjectLocation,
+): Checked {
+  const { problems, settings } = projectProblems(cpus, location);
   if (settings !== undefined) {
     problems.push(...hostedPinProblems(hosted, location.repo));
   }
   return { config: settings, location, problems };
 }
 
-/** The outcome of checking a root: each selected app's problems and the root problems. */
+/** The outcome of checking a root: each selected project's problems and the root problems. */
 export interface RootCheck {
-  readonly apps: readonly {
-    readonly appId: string;
+  readonly projects: readonly {
+    readonly projectId: string;
     readonly config: string;
     readonly problems: readonly Problem[];
     readonly warnings: readonly Problem[];
   }[];
   readonly problems: readonly Problem[];
-  /** Every root and app problem, root problems first, each app problem with its app as subject. */
+  /** Every root and project problem, root problems first, each project problem with its project as subject. */
   readonly every: readonly Problem[];
 }
 
 /**
- * Check the named apps, or every delivery app without a name, and the schedule across the root's
- * apps. A root that lists no delivery apps is a root problem. Throws for a named app that does not
+ * Check the named projects, or every delivery project without a name, and the schedule across the root's
+ * projects. A root that lists no delivery projects is a root problem. Throws for a named project that does not
  * resolve. Reads files and the local Git configuration only; nothing reaches the network.
  */
-export function checkRoot(io: Io, listing: AppListing, named: readonly string[]): RootCheck {
-  const selected = selectedApps(listing, named);
-  const all = selectedApps(listing, []);
+export function checkRoot(io: Io, listing: ProjectListing, named: readonly string[]): RootCheck {
+  const selected = selectedProjects(listing, named);
+  const all = selectedProjects(listing, []);
   const toolRoot = runningToolRoot(io);
   const hosted = toolRoot === undefined ? new Set<string>() : hostedCommits(toolRoot);
   const cpus = cpuCount(io.env);
-  const checked = all.map((location) => checkApp(cpus, hosted, location));
+  const checked = all.map((location) => checkProject(cpus, hosted, location));
   const ids = new Set(selected.map((location) => location.id));
   const schedules = checked.flatMap(({ config, location }) =>
     config?.cron === undefined ? [] : [{ cron: cronOf(config.cron), id: location.id }],
   );
-  // One root problem per set of apps sharing minutes of the week, naming the first shared minute.
+  // One root problem per set of projects sharing minutes of the week, naming the first shared minute.
   const problems: Problem[] = sharedWeekMinutes(schedules)
     .filter((shared) => named.length === 0 || shared.ids.some((id) => ids.has(id)))
     .map(({ count, ids: users, minute }) => {
@@ -66,37 +70,37 @@ export function checkRoot(io: Io, listing: AppListing, named: readonly string[])
     });
   if (all.length === 0) {
     problems.push({
-      code: "apps-none",
-      message: "lists no delivery apps: no listed app checkout holds delivery-kit.json",
+      code: "projects-none",
+      message: "lists no delivery projects: no listed project checkout holds delivery-kit.json",
       path: listing.root,
     });
   }
-  const apps = checked
+  const projects = checked
     .filter(({ location }) => ids.has(location.id))
     .map(({ location, problems: found }) => ({
-      appId: location.id,
       config: location.config,
       problems: found,
+      projectId: location.id,
       warnings: [],
     }));
   const every = [
     ...problems,
-    ...apps.flatMap(({ appId, problems: found }) =>
-      found.map((problem) => ({ ...problem, subject: appId })),
+    ...projects.flatMap(({ problems: found, projectId }) =>
+      found.map((problem) => ({ ...problem, subject: projectId })),
     ),
   ];
-  return { apps, every, problems };
+  return { every, problems, projects };
 }
 
 /**
- * Write `{schema, apps: [{appId, config, problems, warnings}], ok, problems, warnings}` as one JSON
- * line. Top-level problems concern the root, such as a scheduled minute two apps share or a root
- * without delivery apps. Any problem exits 1.
+ * Write `{schema, projects: [{projectId, config, problems, warnings}], ok, problems, warnings}` as one JSON
+ * line. Top-level problems concern the root, such as a scheduled minute two projects share or a root
+ * without delivery projects. Any problem exits 1.
  */
 export const check: Handler = (io, root, args) => {
-  const { apps: named, listing } = parseAndOpen(io, root, "check", args);
-  const { apps, every, problems } = checkRoot(io, listing, named);
+  const { listing, projects: named } = parseAndOpen(io, root, "check", args);
+  const { every, problems, projects } = checkRoot(io, listing, named);
   const ok = every.length === 0;
-  io.out(`${sortedJson({ apps, ok, problems, schema: 1, warnings: [] })}\n`);
+  io.out(`${sortedJson({ ok, problems, projects, schema: 1, warnings: [] })}\n`);
   return ok ? EXIT_OK : EXIT_INVALID;
 };

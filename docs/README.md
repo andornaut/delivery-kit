@@ -1,7 +1,7 @@
 # Delivery Kit documentation
 
-Start with [Getting started](guides/getting-started.md) to install Delivery Kit and configure an
-app, then read the [architecture](design/architecture.md) for the delivery model and the parts of it
+Start with [Getting started](guides/getting-started.md) to install Delivery Kit and configure a
+project, then read the [architecture](design/architecture.md) for the delivery model and the parts of it
 that Coordination Kit provides.
 
 | Section                                                                                   | Covers                                                               |

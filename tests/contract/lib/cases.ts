@@ -1,7 +1,7 @@
 // Shared helpers for every contract file. Each case drives the built CLI (dist/cli.js).
 import { afterEach, describe, it } from "vitest";
 
-import { type AppOptions, Workspace } from "./workspace.ts";
+import { type ProjectOptions, Workspace } from "./workspace.ts";
 
 export const suite = describe;
 
@@ -20,7 +20,7 @@ export const EXIT_INVALID = 1;
 export const EXIT_REFUSED = 3;
 
 /** A fresh workspace per case, removed afterwards. */
-export function workspaces(): (options?: AppOptions) => Workspace {
+export function workspaces(): (options?: ProjectOptions) => Workspace {
   const created: Workspace[] = [];
   afterEach(() => {
     for (const ws of created.splice(0)) ws.cleanup();

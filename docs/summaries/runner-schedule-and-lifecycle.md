@@ -7,9 +7,9 @@ updated: 2026-12-25
 ## Current state
 
 `runner start` spawns one detached root runner per Coordination Kit root. It holds the root lock,
-records its identity and runs one app runner per delivery app in its process. Each app runner has
+records its identity and runs one project runner per delivery project in its process. Each project runner has
 its own lock, a delivery loop and an observer that wakes every minute. `runner stop` waits until
-every app is idle, signals the runner and waits for the lock. See the [runner
+every project is idle, signals the runner and waits for the lock. See the [runner
 design](../design/runner.md) and the [runner reference](../reference/runner.md).
 
 ## Decisions
@@ -34,7 +34,7 @@ design](../design/runner.md) and the [runner reference](../reference/runner.md).
   untouched (dk-0028).
 - `runner start` succeeds only when the lock is held and the record names the process it spawned,
   for the same reason (dk-0028).
-- Neither command changes an app's existing enabled or paused state (dk-0028).
+- Neither command changes a project's existing enabled or paused state (dk-0028).
 - The wait for the lock after the signal must stay longer than the time a stopped gate command gets
   before it is killed (dk-0123, [gate](../../src/gate/gate.ts),
   [lifecycle](../../src/supervision/lifecycle.ts)).
@@ -44,7 +44,7 @@ design](../design/runner.md) and the [runner reference](../reference/runner.md).
 - The runner starts the CLI installed at the root with its own Node binary, never through `npx`. A
   send has a time limit, does not hold `delivery.lock` and never delays a delivery (dk-0022,
   dk-0120).
-- Delivery Kit assumes no role names: messages go to the app, and failures that need action
+- Delivery Kit assumes no role names: messages go to the project, and failures that need action
   also to the `--notify` addresses, except a repeated failure of a delivery (dk-0054, dk-0151,
   dk-0152, [delivery messages](../reference/runner.md#delivery-messages)).
 

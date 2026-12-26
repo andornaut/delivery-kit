@@ -6,21 +6,21 @@ import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../lib/cli.ts";
 import { writeLines } from "../lib/files.ts";
 import { outcomeFile } from "../state/deployment-receipts.ts";
 import { busPaths, ciStatusFile, gateFailedFile } from "../state/paths.ts";
-import { APP, commitFile, gitSync } from "../testing/app.ts";
 import { runAt as run } from "../testing/cli.ts";
-import { fixtureApp, makeFixture } from "../testing/fixtures.ts";
+import { fixtureProject, makeFixture } from "../testing/fixtures.ts";
+import { commitFile, gitSync, PROJECT } from "../testing/project.ts";
 
-/** A fixture app with three commits on main, in order. */
+/** A fixture project with three commits on main, in order. */
 function fixture() {
   const { repos, root } = makeFixture();
-  const repo = repos[APP];
-  const paths = busPaths(fixtureApp(root, repo).busDir);
+  const repo = repos[PROJECT];
+  const paths = busPaths(fixtureProject(root, repo).busDir);
   mkdirSync(paths.ciDir, { recursive: true });
   mkdirSync(paths.deployDir, { recursive: true });
   mkdirSync(paths.gateFailedDir, { recursive: true });
   const commits = ["1", "2", "3"].map((text) => commitFile(repo, "a.txt", text));
   const show = async (commit: string): Promise<Record<string, unknown>> => {
-    const result = await run(root, "delivery", "show", APP, commit);
+    const result = await run(root, "delivery", "show", PROJECT, commit);
     expect(result, result.err).toMatchObject({ code: EXIT_OK, err: "" });
     return JSON.parse(result.out) as Record<string, unknown>;
   };
@@ -36,7 +36,7 @@ describe("delivery show", () => {
     const nothing = { ci: null, deployment: null, push: null, schema: 1 };
     expect(await show("feature")).toEqual({
       ...nothing,
-      appId: APP,
+      projectId: PROJECT,
       sha: feature,
       state: "unmerged",
     });
@@ -44,7 +44,7 @@ describe("delivery show", () => {
     gitSync(repo, "update-ref", "refs/remotes/origin/main", first);
     expect(await show(first)).toMatchObject({ ...nothing, state: "pushed" });
     // Without REV, the local HEAD of main, whichever branch is checked out.
-    const head = await run(root, "delivery", "show", APP);
+    const head = await run(root, "delivery", "show", PROJECT);
     expect(head).toMatchObject({ code: EXIT_OK, err: "" });
     expect(JSON.parse(head.out)).toMatchObject({ sha: third, state: "merged" });
     expect(await show(second.slice(0, 10))).toMatchObject({
@@ -102,7 +102,7 @@ describe("delivery show", () => {
     mkdirSync(status);
     writeLines(paths.lastPushSha, third);
     const refused = { code: EXIT_INVALID, out: "" };
-    const show = () => run(root, "delivery", "show", APP, first);
+    const show = () => run(root, "delivery", "show", PROJECT, first);
     expect(await show()).toMatchObject({ ...refused, err: expect.stringContaining("EISDIR") });
     rmSync(status, { recursive: true });
     rmSync(paths.lastPushSha);
@@ -112,14 +112,14 @@ describe("delivery show", () => {
 
   it("refuses a revision that names no commit or could be an option", async () => {
     const { repo, root } = fixture();
-    expect(await run(root, "delivery", "show", APP, "missing")).toEqual({
+    expect(await run(root, "delivery", "show", PROJECT, "missing")).toEqual({
       code: EXIT_INVALID,
       err: `delivery-kit: REV names no commit in ${repo}\n`,
       out: "",
     });
     for (const argv of [["--", "-x"], [""], ["a b"], ["main", "extra"]]) {
       // eslint-disable-next-line no-await-in-loop
-      const refused = await run(root, "delivery", "show", APP, ...argv);
+      const refused = await run(root, "delivery", "show", PROJECT, ...argv);
       expect(refused, argv.join()).toMatchObject({ code: EXIT_USAGE, out: "" });
     }
   });

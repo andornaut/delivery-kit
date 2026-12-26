@@ -1,5 +1,5 @@
 // Runner start spawns the root runner from the running CLI, detached, with the absolute
-// Coordination Kit root. Runner stop signals it once every app is idle.
+// Coordination Kit root. Runner stop signals it once every project is idle.
 import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -98,16 +98,16 @@ suite("runner lifecycle", () => {
           warnings: [],
         });
         stoppedCleanly = true;
-        // The app runner ran in the root runner's process with its own identity in its bus.
+        // The project runner ran in the root runner's process with its own identity in its bus.
         expect(ws.readJson("runner.json").pid).toBe(pid);
         // A start is logged and sends nothing.
         expect(ws.events().map((event) => event.type)).toContain("runner_started");
         expect(ws.coordinationKitStore()).toEqual({});
         const report = JSON.parse((await cli(ws, ["status"])).stdout) as {
-          apps: Record<string, unknown>[];
+          projects: Record<string, unknown>[];
           runner: Record<string, unknown>;
         };
-        const status = report.apps[0]!;
+        const status = report.projects[0]!;
         expect(status.status).toBe("not running");
         expect(report.runner).toMatchObject({
           runnerLockHeld: false,

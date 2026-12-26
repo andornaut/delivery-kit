@@ -1,4 +1,4 @@
-// delivery recheck APP: ask the app runner to re-read, once, the push runs of the last push whose
+// delivery recheck PROJECT: ask the project runner to re-read, once, the push runs of the last push whose
 // recorded CI result is failure. The runner, the only writer of CI state, records the outcome in
 // ci/recheck.json; the command waits a bounded time for it.
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
@@ -15,7 +15,7 @@ import {
 } from "../state/ci-recheck.ts";
 import { type BusPaths, busPaths, ciStatusFile } from "../state/paths.ts";
 import { lockHeld } from "../status/locks.ts";
-import { locateApp } from "./app.ts";
+import { locateProject } from "./project.ts";
 import { RECHECK_WAIT_SECONDS } from "./spec.ts";
 
 const POLL_MS = 1000;
@@ -62,23 +62,27 @@ function report(io: Io, record: RecheckRecord, problem: string | undefined): num
 }
 
 export const recheck: Handler = async (io, root, args) => {
-  const { app, location } = locateApp(io, root, "delivery recheck", args);
+  const { location, project } = locateProject(io, root, "delivery recheck", args);
   const paths = busPaths(location.state);
   const sha = readRecord(paths.lastPushSha);
   if (sha === undefined || !SHA_PATTERN.test(sha)) {
-    throw new Refusal("ci-not-failed", `${app} has no recorded push`, { app });
+    throw new Refusal("ci-not-failed", `${project} has no recorded push`, { project });
   }
   const recorded = readRecord(ciStatusFile(paths, sha));
   if (recorded !== "failure") {
     throw new Refusal(
       "ci-not-failed",
       `CI for the last push is ${recorded ?? "unrecorded"}, not failure`,
-      { app, sha },
+      { project, sha },
     );
   }
   const pending = await request(paths, sha);
   if (!lockHeld(paths.runnerLock)) {
-    return report(io, pending, `no app runner is running; the next runner start rechecks ${sha}`);
+    return report(
+      io,
+      pending,
+      `no project runner is running; the next runner start rechecks ${sha}`,
+    );
   }
   const record = await outcome(paths, sha, Date.now() + RECHECK_WAIT_SECONDS * 1000);
   if (record.sha !== sha) {

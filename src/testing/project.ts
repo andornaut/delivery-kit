@@ -1,12 +1,12 @@
-// Test fixtures for the bus: a scratch app that is a real Git checkout with a bare origin, fake
+// Test fixtures for the bus: a scratch project that is a real Git checkout with a bare origin, fake
 // gate commands and gh children, recorded events and a manual clock.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CONFIG_FILE, type DeliveryApp, loadApp } from "../lib/app.ts";
 import type { Clock } from "../lib/clock.ts";
 import { type Exec, type ExecResult, type ExecSpec, spawnExec } from "../lib/exec.ts";
+import { CONFIG_FILE, type DeliveryProject, loadProject } from "../lib/project.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
 import { type BusContext, busContext, type Events } from "../runner/context.ts";
 import {
@@ -21,12 +21,12 @@ import { TEST_KIT_VERSION } from "./coordination.ts";
 import {
   FIXTURE_CPUS,
   FIXTURE_GITHUB_URL,
-  fixtureApp,
+  fixtureProject,
   makeFixture,
   projectConfig,
 } from "./fixtures.ts";
 
-export const APP = "archies-dog-walks";
+export const PROJECT = "archies-dog-walks";
 
 /** A Coordination Kit for contexts that never send: they have no send loop. */
 export const TEST_KIT = {
@@ -186,55 +186,55 @@ export function hostGate(step: (spec: ExecSpec) => ExecResult | undefined = () =
     spec.command === "sh" ? (step(spec) ?? spawnExec(spec)) : ok();
 }
 
-export interface TestApp {
+export interface TestProject {
   readonly base: string;
-  /** The Coordination Kit root, listing the app. */
+  /** The Coordination Kit root, listing the project. */
   readonly root: string;
-  readonly app: DeliveryApp;
+  readonly project: DeliveryProject;
   readonly config: ProjectConfig;
   readonly origin: string;
-  /** The app checkout the bus integrates in. */
+  /** The project checkout the bus integrates in. */
   readonly repo: string;
 }
 
-export function makeApp(
+export function makeProject(
   overrides: (config: Record<string, Record<string, unknown>>) => void = () => undefined,
-): TestApp {
+): TestProject {
   const { base, repos, root } = makeFixture();
   const config = projectConfig() as Record<string, Record<string, unknown>>;
   overrides(config);
-  const app = fixtureApp(root, repos[APP]);
-  writeFileSync(app.configFile, `${JSON.stringify(config, null, 2)}\n`);
+  const project = fixtureProject(root, repos[PROJECT]);
+  writeFileSync(project.configFile, `${JSON.stringify(config, null, 2)}\n`);
   const origin = join(base, "origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
-  gitSync(app.repo, "add", "--", "delivery-kit.json");
+  gitSync(project.repo, "add", "--", "delivery-kit.json");
   if (config.deploy !== undefined) {
-    const workflows = join(app.repo, ".github/workflows");
+    const workflows = join(project.repo, ".github/workflows");
     mkdirSync(workflows, { recursive: true });
     writeFileSync(join(workflows, "delivery-artifact.yml"), "name: Fixture producer\n");
-    gitSync(app.repo, "add", "--", ".github/workflows/delivery-artifact.yml");
+    gitSync(project.repo, "add", "--", ".github/workflows/delivery-artifact.yml");
   }
-  commitFile(app.repo, "README.md", "game\n", "initial");
+  commitFile(project.repo, "README.md", "game\n", "initial");
   // The remote names its GitHub repository; Git reaches it at the scratch bare origin.
-  gitSync(app.repo, "config", `url.${origin}.insteadOf`, FIXTURE_GITHUB_URL);
-  gitSync(app.repo, "push", "-q", "origin", "main");
-  gitSync(app.repo, "fetch", "-q", "origin");
-  mkdirSync(app.busDir, { recursive: true });
+  gitSync(project.repo, "config", `url.${origin}.insteadOf`, FIXTURE_GITHUB_URL);
+  gitSync(project.repo, "push", "-q", "origin", "main");
+  gitSync(project.repo, "fetch", "-q", "origin");
+  mkdirSync(project.busDir, { recursive: true });
   setDesiredDelivery(
-    { dir: app.busDir },
+    { dir: project.busDir },
     {
       reason: "explicit test fixture adoption",
       state: "enabled",
     },
   );
-  const loaded = loadApp(FIXTURE_CPUS, {
-    config: join(app.repo, CONFIG_FILE),
-    id: app.id,
-    repo: app.repo,
+  const loaded = loadProject(FIXTURE_CPUS, {
+    config: join(project.repo, CONFIG_FILE),
+    id: project.id,
+    repo: project.repo,
     sharedWith: [],
-    state: app.busDir,
+    state: project.busDir,
   });
-  return { app, base, config: loaded.config, origin, repo: app.repo, root };
+  return { base, config: loaded.config, origin, project, repo: project.repo, root };
 }
 
 export interface ContextParts {
@@ -248,7 +248,7 @@ export interface ContextParts {
 }
 
 export function testContext(
-  test: TestApp,
+  test: TestProject,
   parts: ContextParts = {},
 ): BusContext & { lines: string[] } {
   const lines: string[] = [];
@@ -265,7 +265,7 @@ export function testContext(
       timezone: "America/Toronto",
     },
     { kit: TEST_KIT, notify: [] },
-    test.app,
+    test.project,
     test.config,
   );
   // A direct caller stands in for the runner, which binds its session after taking its locks.
@@ -275,7 +275,7 @@ export function testContext(
 
 /** Tech's merge: a feature branch with one commit, fast-forwarded into local main. */
 export function mergeFastForward(
-  test: TestApp,
+  test: TestProject,
   name: string,
   file = `${name.replace(/\W/g, "-")}.txt`,
 ): string {
@@ -287,7 +287,7 @@ export function mergeFastForward(
 }
 
 /** Tech's merge: a feature branch merged into a main that moved meanwhile, as a merge commit. */
-export function mergeWithCommit(test: TestApp, name: string): string {
+export function mergeWithCommit(test: TestProject, name: string): string {
   gitSync(test.repo, "checkout", "-q", "-b", name, "main");
   commitFile(test.repo, `${name.replace(/\W/g, "-")}.txt`, `${name}\n`);
   gitSync(test.repo, "checkout", "-q", "main");

@@ -5,7 +5,7 @@ import { type Problem, problemLine } from "./problems.ts";
 const line = (problem: Problem) => problemLine("error", "/root", problem);
 
 describe("problemLine", () => {
-  it("names the path, with the JSON pointer in a configuration file, else the app or the root", () => {
+  it("names the path, with the JSON pointer in a configuration file, else the project or the root", () => {
     const config = { code: "config-invalid", path: "/a/delivery-kit.json", subject: "a" };
     expect(line({ ...config, message: "/gate/0: must be: a string" })).toBe(
       "error: /a/delivery-kit.json/gate/0: must be: a string (config-invalid)",

@@ -41,8 +41,8 @@ export const SHA = objectId(
 );
 const BASE = "b".repeat(40);
 
-/** The committed app `delivery-kit.json` (schema 1). Values are passed through as given. */
-export interface AppConfig {
+/** The committed project `delivery-kit.json` (schema 1). Values are passed through as given. */
+export interface ProjectConfig {
   schema?: unknown;
   /** The 5-field cron expression of scheduled deliveries. */
   cron?: unknown;
@@ -55,18 +55,18 @@ export interface AppConfig {
   /** An unknown key, which the configuration rejects. */
   extra?: unknown;
   ci?: { pollSeconds?: unknown; timeoutSeconds?: unknown };
-  /** The deployment route; omitted, the app is not deployed. */
+  /** The deployment route; omitted, the project is not deployed. */
   deploy?: { mode?: unknown; skipPattern?: unknown };
 }
 
-export interface AppOptions {
-  app?: string;
-  config?: AppConfig;
+export interface ProjectOptions {
+  project?: string;
+  config?: ProjectConfig;
   /** Explicit fixture adoption; null leaves the production control record absent. */
   deliveryState?: "enabled" | "paused" | null;
 }
 
-function defaultConfig(): AppConfig {
+function defaultConfig(): ProjectConfig {
   return {
     schema: 1,
     cron: "0,20,40 * * * *",
@@ -116,14 +116,14 @@ export class Workspace {
   readonly coordinationRoot: string;
   readonly fakeDir: string;
   readonly fakeBin: string;
-  readonly app: string;
+  readonly project: string;
   readonly repo: string;
   readonly configFile: string;
   /** The root runner's state: `.delivery-kit` in the Coordination Kit root. */
   readonly rootState: string;
-  /** The app's bus: `apps/<id>/bus` in the root runner's state. */
+  /** The project's bus: `projects/<id>/bus` in the root runner's state. */
   readonly state: string;
-  config: AppConfig;
+  config: ProjectConfig;
   /** The GitHub repository the checkout's one remote, origin, names. */
   github = "fixture/game";
   /** The bare repository Git reaches for origin, once a case attaches one. */
@@ -138,7 +138,7 @@ export class Workspace {
   /** Extra environment for every CLI invocation (test overrides and adapter variables). */
   env: Record<string, string> = {};
 
-  constructor(options: AppOptions = {}) {
+  constructor(options: ProjectOptions = {}) {
     // Short paths keep Unix socket names under the 108-byte limit.
     this.root = realpathSync(mkdtempSync(join(tmpdir(), "dk-")));
     this.home = join(this.root, "home");
@@ -146,17 +146,17 @@ export class Workspace {
     this.coordinationRoot = join(this.root, "workspace");
     this.fakeDir = join(this.root, "fakes");
     this.fakeBin = join(this.fakeDir, "bin");
-    this.app = options.app ?? "fixture-game";
-    this.repo = join(this.root, this.app);
+    this.project = options.project ?? "fixture-game";
+    this.repo = join(this.root, this.project);
     this.configFile = join(this.repo, "delivery-kit.json");
     this.rootState = join(this.coordinationRoot, ".delivery-kit");
-    this.state = join(this.rootState, "apps", this.app, "bus");
+    this.state = join(this.rootState, "projects", this.project, "bus");
     this.config = options.config ?? defaultConfig();
     for (const path of [this.xdgState, this.fakeBin, this.repo, this.state])
       mkdirSync(path, { recursive: true });
     this.installFakes();
     this.installCoordinationKit();
-    this.listApps({ [this.app]: this.repo });
+    this.listProjects({ [this.project]: this.repo });
     // CI reports one green push run unless a case scripts gh: every delivery
     // watches CI before deploying.
     const gh = { default: [{ conclusion: "success", id: 1, name: "Test", status: "completed" }] };
@@ -298,7 +298,7 @@ export class Workspace {
   // Real Git helpers for cases that integrate actual history.
   private initRealGit(): void {
     this.git("init", "-q", "-b", "main");
-    // Apps ignore build output, so the gate's dist/ does not change the Git fingerprint.
+    // Projects ignore build output, so the gate's dist/ does not change the Git fingerprint.
     writeFileSync(join(this.repo, ".gitignore"), FIXTURE_IGNORE);
     this.git("add", "--", ".gitignore");
     execFileSync("/usr/bin/git", ["-C", this.repo, "commit", "--no-verify", "-qm", "fixture"], {
@@ -359,7 +359,7 @@ export class Workspace {
     return this.git("rev-parse", "HEAD");
   }
 
-  // State helpers. Paths are relative to the app's bus state directory.
+  // State helpers. Paths are relative to the project's bus state directory.
   path(...parts: string[]): string {
     return join(this.state, ...parts);
   }
@@ -421,9 +421,9 @@ export class Workspace {
     this.coordinationKit(control);
   }
 
-  /** The apps `session list` reports: app ID to checkout path, or null for an app without one. */
-  listApps(apps: Record<string, string | null>): void {
-    writeJson(join(this.fakeDir, "coordination-kit-apps.json"), apps);
+  /** The projects `session list` reports: project ID to checkout path, or null for a project without one. */
+  listProjects(projects: Record<string, string | null>): void {
+    writeJson(join(this.fakeDir, "coordination-kit-projects.json"), projects);
   }
 
   /** Pass each address to every later `run` and `start` as `--notify`. */

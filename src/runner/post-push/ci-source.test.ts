@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { ExecResult } from "../../lib/exec.ts";
-import { makeApp, testContext } from "../../testing/app.ts";
 import { FIXTURE_GITHUB } from "../../testing/fixtures.ts";
+import { makeProject, testContext } from "../../testing/project.ts";
 import { commitDescends, listAll } from "./ci-source.ts";
 
 const SHA = "c".repeat(40);
@@ -56,7 +56,7 @@ describe("commitDescends", () => {
     const requested: string[] = [];
     const exec = (): Promise<ExecResult> =>
       Promise.resolve({ status: local, stderr: "", stdout: "" });
-    const context = testContext(makeApp(), { exec });
+    const context = testContext(makeProject(), { exec });
     const get = (path: string) => {
       requested.push(path);
       return Promise.resolve(comparison);
@@ -64,7 +64,7 @@ describe("commitDescends", () => {
     return { descends: () => commitDescends(context, get, SHA, LATER), requested };
   }
 
-  it("answers from Git in the app checkout when it has both commits", async () => {
+  it("answers from Git in the project checkout when it has both commits", async () => {
     for (const [status, expected] of [
       [0, true],
       [1, false],

@@ -5,15 +5,15 @@ import { describe, expect, it } from "vitest";
 
 import { readDeliveryControl } from "../state/control.ts";
 import { runAt as run } from "../testing/cli.ts";
-import { fixtureApp, makeFixture } from "../testing/fixtures.ts";
+import { fixtureProject, makeFixture } from "../testing/fixtures.ts";
 import { DEFAULT_RESUME_REASON } from "./control.ts";
 import { isControlReason } from "./spec.ts";
 
-const APP = "archies-dog-walks";
+const PROJECT = "archies-dog-walks";
 
 function fixture() {
   const { repos, root } = makeFixture();
-  const store = { dir: fixtureApp(root, repos[APP]).busDir };
+  const store = { dir: fixtureProject(root, repos[PROJECT]).busDir };
   return { file: join(store.dir, "delivery-control.json"), root, store };
 }
 
@@ -21,7 +21,14 @@ describe("delivery pause and resume", () => {
   it("explicitly adopts missing control and prints only validated desired JSON", async () => {
     const test = fixture();
     expect(existsSync(test.file)).toBe(false);
-    const result = await run(test.root, "delivery", "pause", APP, "--reason", "operator request");
+    const result = await run(
+      test.root,
+      "delivery",
+      "pause",
+      PROJECT,
+      "--reason",
+      "operator request",
+    );
     expect(result).toMatchObject({ code: 0, err: "" });
     const record = readDeliveryControl(test.store);
     expect(JSON.parse(result.out)).toEqual(record.desired);
@@ -38,55 +45,57 @@ describe("delivery pause and resume", () => {
 
   it("requires a pause reason, and takes an optional resume reason", async () => {
     const test = fixture();
-    const missing = await run(test.root, "delivery", "pause", APP);
+    const missing = await run(test.root, "delivery", "pause", PROJECT);
     expect(missing).toMatchObject({ code: 2, out: "" });
     expect(missing.err).toContain("--reason is required");
-    expect((await run(test.root, "delivery", "pause", APP, "--reason", " ")).code).toBe(2);
-    expect((await run(test.root, "delivery", "pause", "--reason", "no app")).code).toBe(2);
+    expect((await run(test.root, "delivery", "pause", PROJECT, "--reason", " ")).code).toBe(2);
+    expect((await run(test.root, "delivery", "pause", "--reason", "no project")).code).toBe(2);
     expect(existsSync(test.file)).toBe(false);
-    expect((await run(test.root, "delivery", "resume", APP)).code).toBe(0);
+    expect((await run(test.root, "delivery", "resume", PROJECT)).code).toBe(0);
     expect(readDeliveryControl(test.store).desired).toMatchObject({
       reason: DEFAULT_RESUME_REASON,
       state: "enabled",
     });
-    expect((await run(test.root, "delivery", "resume", APP, "--reason", "window open")).code).toBe(
-      0,
-    );
+    expect(
+      (await run(test.root, "delivery", "resume", PROJECT, "--reason", "window open")).code,
+    ).toBe(0);
     expect(readDeliveryControl(test.store).desired.reason).toBe("window open");
   });
 
-  it("writes control in the root's .delivery-kit/apps/<id>/bus and nothing in the checkout", async () => {
+  it("writes control in the root's .delivery-kit/projects/<id>/bus and nothing in the checkout", async () => {
     const { repos, root } = makeFixture();
-    const bus = join(root, ".delivery-kit", "apps", APP, "bus");
-    expect((await run(root, "delivery", "pause", APP)).code).toBe(2);
+    const bus = join(root, ".delivery-kit", "projects", PROJECT, "bus");
+    expect((await run(root, "delivery", "pause", PROJECT)).code).toBe(2);
     expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
-    expect((await run(root, "delivery", "pause", APP, "--reason", "hold")).code).toBe(0);
+    expect((await run(root, "delivery", "pause", PROJECT, "--reason", "hold")).code).toBe(0);
     expect(readDeliveryControl({ dir: bus }).desired).toMatchObject({
       state: "paused",
     });
-    expect(readdirSync(repos[APP]).sort()).toEqual([".git", "delivery-kit.json"]);
+    expect(readdirSync(repos[PROJECT]).sort()).toEqual([".git", "delivery-kit.json"]);
   });
 
-  it("pauses and resumes an app whose delivery-kit.json and Git checkout cannot be loaded", async () => {
+  it("pauses and resumes a project whose delivery-kit.json and Git checkout cannot be loaded", async () => {
     const { repos, root } = makeFixture();
-    const repo = repos[APP];
+    const repo = repos[PROJECT];
     writeFileSync(join(repo, "delivery-kit.json"), "{\n");
     rmSync(join(repo, ".git"), { force: true, recursive: true });
-    const bus = { dir: join(root, ".delivery-kit", "apps", APP, "bus") };
-    expect(await run(root, "delivery", "pause", APP, "--reason", "config broken")).toMatchObject({
+    const bus = { dir: join(root, ".delivery-kit", "projects", PROJECT, "bus") };
+    expect(
+      await run(root, "delivery", "pause", PROJECT, "--reason", "config broken"),
+    ).toMatchObject({
       code: 0,
       err: "",
     });
     expect(readDeliveryControl(bus).desired.state).toBe("paused");
-    expect((await run(root, "delivery", "resume", APP)).code).toBe(0);
+    expect((await run(root, "delivery", "resume", PROJECT)).code).toBe(0);
     expect(readDeliveryControl(bus).desired.state).toBe("enabled");
   });
 
   it("increments revisions on explicit updates and refuses to overwrite a corrupt pause", async () => {
     const test = fixture();
-    await run(test.root, "delivery", "pause", APP, "--reason", "hold");
+    await run(test.root, "delivery", "pause", PROJECT, "--reason", "hold");
     const paused = readDeliveryControl(test.store);
-    const enabled = await run(test.root, "delivery", "resume", APP);
+    const enabled = await run(test.root, "delivery", "resume", PROJECT);
     expect(enabled.code).toBe(0);
     expect(JSON.parse(enabled.out)).toMatchObject({
       state: "enabled",
@@ -94,7 +103,7 @@ describe("delivery pause and resume", () => {
     });
     const corrupt = '{"desired":{"state":"paused"}}\n';
     writeFileSync(test.file, corrupt);
-    expect(await run(test.root, "delivery", "resume", APP)).toMatchObject({ code: 1, out: "" });
+    expect(await run(test.root, "delivery", "resume", PROJECT)).toMatchObject({ code: 1, out: "" });
     expect(readFileSync(test.file, "utf8")).toBe(corrupt);
   });
 });

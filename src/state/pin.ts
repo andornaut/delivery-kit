@@ -1,7 +1,7 @@
 // The identity of a Delivery Kit package: its version, the sha256 of its dist/cli.js and its
 // SOURCE_COMMIT. The root runner records the loaded package in runner.json at startup; status
 // compares it with the package on disk. There is one Delivery Kit per Coordination Kit root, so
-// apps pin no Delivery Kit of their own.
+// projects pin no Delivery Kit of their own.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 

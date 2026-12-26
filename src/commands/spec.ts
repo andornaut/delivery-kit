@@ -5,14 +5,14 @@ import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
 const NOTIFY = { notify: { multiple: true, type: "string" } } as const;
 const NOTIFY_DETAILS =
-  "Results and failures go to each app's default role. Each --notify ADDRESS (APP or APP/ROLE)\n" +
-  "also gets every app's failures.";
+  "Results and failures go to each project's default role. Each --notify ADDRESS (PROJECT or PROJECT/ROLE)\n" +
+  "also gets every project's failures.";
 
 /**
- * Whether a command takes APP positionals: exactly one, any number (none selects every app), or
+ * Whether a command takes PROJECT positionals: exactly one, any number (none selects every project), or
  * none.
  */
-export type AppArity = "many" | "none" | "required";
+export type ProjectArity = "many" | "none" | "required";
 
 /** An option value check: the problem with a given value, or undefined when it is valid. */
 export type OptionCheck = (value: string) => string | undefined;
@@ -39,93 +39,92 @@ const REASON_CHECK: OptionCheck = (value) =>
   isControlReason(value) ? undefined : "must have 1 to 4096 characters, not blank";
 
 /**
- * `status` and `check` are top-level verbs; the per-app delivery actions and the runner commands
- * are verbs of the `delivery` and `runner` nouns. APP is a Coordination Kit app ID; the runner
- * commands act on the one root runner and take no APP. The parser rejects a missing required
+ * `status` and `check` are top-level verbs; the per-project delivery actions and the runner commands
+ * are verbs of the `delivery` and `runner` nouns. PROJECT is a Coordination Kit project ID; the runner
+ * commands act on the one root runner and take no PROJECT. The parser rejects a missing required
  * option or a value that fails its check as a usage error, before the Coordination Kit root is
  * opened.
  */
 export const SPECS = {
   check: {
-    app: "many",
-    arguments: "[APP...]",
+    arguments: "[PROJECT...]",
     details:
-      "With no APP, check every delivery app of the root and the schedule across scheduled apps.\n" +
+      "With no PROJECT, check every delivery project of the root and the schedule across scheduled projects.\n" +
       "Reads local files and Git settings only; makes no network call.",
     options: {},
+    project: "many",
     summary: "validate delivery-kit.json and hosted workflow pins",
   },
   "delivery pause": {
-    app: "required",
-    arguments: "APP --reason TEXT",
+    arguments: "PROJECT --reason TEXT",
     checks: { reason: REASON_CHECK },
     details:
-      "Admitted work finishes; the runner starts no new delivery for the app until delivery resume.",
+      "Admitted work finishes; the runner starts no new delivery for the project until delivery resume.",
     options: { reason: { type: "string" } },
+    project: "required",
     required: ["reason"],
-    summary: "pause new deliveries for the app without stopping the runner",
+    summary: "pause new deliveries for the project without stopping the runner",
   },
   "delivery recheck": {
-    app: "required",
-    arguments: "APP",
+    arguments: "PROJECT",
     details:
-      "Run it once GitHub reruns of the last push's failed CI have passed. The app runner\n" +
+      "Run it once GitHub reruns of the last push's failed CI have passed. The project runner\n" +
       "re-reads the push runs once and records success only when every run now passes;\n" +
       "otherwise CI stays failure and the output gives the reason.\n" +
       `Waits up to ${RECHECK_WAIT_SECONDS} s for the runner; run it again to wait for the same request.`,
     options: {},
+    project: "required",
     summary: "re-read the failed CI of the last push and record success if every run passes",
   },
   "delivery resume": {
-    app: "required",
-    arguments: "APP [--reason TEXT]",
+    arguments: "PROJECT [--reason TEXT]",
     checks: { reason: REASON_CHECK },
     details:
-      "The runner admits deliveries for the app again, including an app initially paused by configuration.",
+      "The runner admits deliveries for the project again, including a project initially paused by configuration.",
     options: { reason: { type: "string" } },
-    summary: "resume deliveries for the app",
+    project: "required",
+    summary: "resume deliveries for the project",
   },
   "delivery ship": {
-    app: "required",
-    arguments: "APP",
+    arguments: "PROJECT",
     details:
       "Run it again to join the request in progress for that commit, or to retry one that ended\n" +
       "without shipping it. A HEAD that is already pushed or failed its gate is refused.\n" +
       "Omit cron for one-off-only delivery.",
     options: {},
+    project: "required",
     summary: "record a user-authorized one-off delivery of the delivered branch's local HEAD",
   },
   "delivery show": {
-    app: "required",
-    arguments: "APP [REV]",
+    arguments: "PROJECT [REV]",
     details:
       "REV is a commit SHA, branch or tag, by default the local HEAD of the delivered branch.\n" +
       "The state is unmerged, merged (on the local delivered branch), gate-failed, pushed or deployed.\n" +
       "Reads the checkout and the runner's records only; makes no network call. A commit that was cherry-picked\n" +
       "or rebased has a new SHA: give the one on the delivered branch.",
     options: {},
+    project: "required",
     revision: true,
     summary: "print whether a commit is merged, pushed, passed CI and deployed",
   },
   "runner run": {
-    app: "none",
     arguments: "[--notify ADDRESS]...",
     details: NOTIFY_DETAILS,
     options: NOTIFY,
-    summary: "run the root runner for every delivery app in the foreground",
+    project: "none",
+    summary: "run the root runner for every delivery project in the foreground",
   },
   "runner start": {
-    app: "none",
     arguments: "[--notify ADDRESS]...",
     details:
       `${NOTIFY_DETAILS}\nWithout --notify, the runner has no other recipients.\n` +
       "The detached runner gets the absolute --root and those --notify values.\n" +
-      "Nothing starts while check reports a problem. An app with enabled false starts paused on first claim.",
+      "Nothing starts while check reports a problem. A project with enabled false starts paused on first claim.",
     options: NOTIFY,
+    project: "none",
     summary: "start the detached root runner",
   },
   "runner stop": {
-    app: "none",
     arguments: "[--timeout DURATION]",
     checks: {
       timeout: (value) =>
@@ -135,20 +134,21 @@ export const SPECS = {
     },
     details: `The default timeout is ${STOP_TIMEOUT_SECONDS / 60}m.`,
     options: { timeout: { type: "string" } },
-    summary: "wait until every app is idle, then stop the root runner",
+    project: "none",
+    summary: "wait until every project is idle, then stop the root runner",
   },
   status: {
-    app: "many",
-    arguments: "[APP...]",
-    details: "With no APP, report every delivery app of the root.",
+    arguments: "[PROJECT...]",
+    details: "With no PROJECT, report every delivery project of the root.",
     options: {},
+    project: "many",
     summary: "print the read-only runner and delivery status",
   },
 } as const satisfies Readonly<
   Record<
     string,
     {
-      readonly app: AppArity;
+      readonly project: ProjectArity;
       readonly arguments: string;
       /** Value checks the parser applies to given options. */
       readonly checks?: Readonly<Record<string, OptionCheck>>;
@@ -156,7 +156,7 @@ export const SPECS = {
       readonly options: NonNullable<ParseArgsConfig["options"]>;
       /** Options the parser requires. */
       readonly required?: readonly string[];
-      /** Whether a REV positional may follow APP. */
+      /** Whether a REV positional may follow PROJECT. */
       readonly revision?: true;
       readonly summary: string;
     }

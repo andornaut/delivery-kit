@@ -1,5 +1,5 @@
 // Print the commits whose hosted workflow code equals COMMIT's, one per line: COMMIT and every
-// release tagged since that code last changed. An app may pin its hosted references to any of them.
+// release tagged since that code last changed. A project may pin its hosted references to any of them.
 // Usage: node scripts/hosted-commits.mjs COMMIT (in a clone with full history and tags).
 import { execFileSync } from "node:child_process";
 

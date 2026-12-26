@@ -10,7 +10,7 @@ import { endAlerts } from "./session.ts";
 
 const REMOTE_READ_TIMEOUT_MS = 25_000;
 
-/** One bounded read of the app remote, in its own process group, cancelled by `signal`. */
+/** One bounded read of the project remote, in its own process group, cancelled by `signal`. */
 export function remoteRead(
   signal: AbortSignal | undefined,
 ): Pick<ExecSpec, "processGroup" | "signal" | "timeoutMs"> {
@@ -34,7 +34,7 @@ export function recordPush(context: BusContext, sha: string): void {
 }
 
 /**
- * The app remote's main SHA, or undefined when the remote has no such branch. A successful
+ * The project remote's main SHA, or undefined when the remote has no such branch. A successful
  * read, a deployment's included, ends a reported remote outage.
  */
 export async function remoteMain(
@@ -44,7 +44,7 @@ export async function remoteMain(
   const { main, remote } = context.config.git;
   const line = await git(
     context.exec,
-    context.app.repo,
+    context.project.repo,
     ["ls-remote", remote, `refs/heads/${main}`],
     remoteRead(signal),
   );
@@ -94,11 +94,11 @@ export function docsOnly(paths: readonly string[] | undefined): boolean {
 
 /** Remove the gate worktree `work`. An absent one is fine; one that stays is logged. */
 export async function removeWorktree(
-  context: Pick<BusContext, "app" | "exec" | "log">,
+  context: Pick<BusContext, "project" | "exec" | "log">,
   work: string,
 ): Promise<void> {
   const removed = await context.exec({
-    args: ["-C", context.app.repo, "worktree", "remove", "--force", work],
+    args: ["-C", context.project.repo, "worktree", "remove", "--force", work],
     command: "git",
   });
   if (removed.status !== 0 && existsSync(work)) {

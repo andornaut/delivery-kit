@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { makeApp } from "../testing/app.ts";
+import { makeProject } from "../testing/project.ts";
 import { eventId, messageKey } from "./events.ts";
 import {
   enqueueMessage,
@@ -17,11 +17,11 @@ import {
 } from "./outbox.ts";
 import { busPaths } from "./paths.ts";
 
-const ID = eventId("app", "push", "a".repeat(40));
+const ID = eventId("project", "push", "a".repeat(40));
 
 describe("the message outbox", () => {
   it("writes each key once, keeping the first body, without temporary files", () => {
-    const paths = busPaths(makeApp().app.busDir);
+    const paths = busPaths(makeProject().project.busDir);
     expect(pendingCount(paths)).toBe(0);
     const key = messageKey(ID, "games-workspace/game-coordinator");
     expect(enqueueMessage(paths, key, "first\n")).toBe(true);
@@ -35,8 +35,8 @@ describe("the message outbox", () => {
   });
 
   it("lists pending messages oldest first and ignores other names", () => {
-    const paths = busPaths(makeApp().app.busDir);
-    const newer = messageKey(ID, "app");
+    const paths = busPaths(makeProject().project.busDir);
+    const newer = messageKey(ID, "project");
     const older = messageKey(ID, "games-workspace");
     enqueueMessage(paths, newer, "{}\n");
     enqueueMessage(paths, older, "{}\n");
@@ -51,11 +51,11 @@ describe("the message outbox", () => {
   });
 
   it("parks a refused message unchanged beside its cause and never queues its key again", () => {
-    const paths = busPaths(makeApp().app.busDir);
+    const paths = busPaths(makeProject().project.busDir);
     expect(parkedCount(paths)).toBe(0);
     const refused = messageKey(ID, "games-workspace/missing");
     const usage = messageKey(ID, "games-workspace");
-    const kept = messageKey(ID, "app");
+    const kept = messageKey(ID, "project");
     enqueueMessage(paths, refused, '{"type":"push"}\n');
     enqueueMessage(paths, usage, "{}\n");
     enqueueMessage(paths, kept, "{}\n");
@@ -94,12 +94,12 @@ describe("the message outbox", () => {
   });
 
   it("marks an information-only message by its file name and queues its key once", () => {
-    const paths = busPaths(makeApp().app.busDir);
-    const key = messageKey(ID, "app");
+    const paths = busPaths(makeProject().project.busDir);
+    const key = messageKey(ID, "project");
     expect(enqueueMessage(paths, key, "quiet\n", true)).toBe(true);
     expect(enqueueMessage(paths, key, "loud\n")).toBe(false);
     const file = `${paths.outboxDir}/${key}.fyi`;
-    expect(pendingMessages(paths)).toEqual([{ file, fyi: true, key, to: "app" }]);
+    expect(pendingMessages(paths)).toEqual([{ file, fyi: true, key, to: "project" }]);
     const [message] = pendingMessages(paths) as [PendingMessage];
     parkMessage(paths, message, { at: "x", error: null, exit: 2, stderr: null });
     expect([pendingCount(paths), parkedCount(paths)]).toEqual([0, 1]);

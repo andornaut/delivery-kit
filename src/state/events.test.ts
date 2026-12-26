@@ -22,9 +22,9 @@ import {
   workStatus,
 } from "./events.ts";
 
-const APP = "archies-dog-walks";
+const PROJECT = "archies-dog-walks";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
-const FIELDS = { appId: APP, at: "x", sha: null, work: null };
+const FIELDS = { projectId: PROJECT, at: "x", sha: null, work: null };
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 
 function sources(directory: string): string[] {
@@ -77,7 +77,7 @@ describe("the event type table", () => {
     expect(EVENT_TYPES.ci_superseded).toMatchObject({ kind: "ci", status: "skipped" });
   });
 
-  it("sends failures that need action to all, other results to the app and logs the rest", () => {
+  it("sends failures that need action to all, other results to the project and logs the rest", () => {
     const failed = new Set<string | null>(["blocked", "failed", "timeout"]);
     const audiences = Object.entries(EVENT_TYPES).map(([type, { status, to }]) => ({
       status,
@@ -88,7 +88,7 @@ describe("the event type table", () => {
       // A load skip clears by itself.
       expect(to === "all", type).toBe(failed.has(status) && type !== "load_blocked");
     }
-    expect(audiences.filter(({ to }) => to === "app").map(({ type }) => type)).toEqual([
+    expect(audiences.filter(({ to }) => to === "project").map(({ type }) => type)).toEqual([
       "ci_superseded",
       "deploy_skipped",
       "deploy_success",
@@ -104,24 +104,24 @@ function parse(line: string): RunnerEvent {
 }
 
 describe("message bodies", () => {
-  it("derives the ID from app ID, type and key", () => {
-    expect(eventId(APP, "push", SHA)).toBe(
-      createHash("sha256").update(`${APP}\npush\n${SHA}`).digest("hex"),
+  it("derives the ID from project ID, type and key", () => {
+    expect(eventId(PROJECT, "push", SHA)).toBe(
+      createHash("sha256").update(`${PROJECT}\npush\n${SHA}`).digest("hex"),
     );
-    expect(eventId(APP, "push", SHA)).not.toBe(eventId(APP, "ci_success", SHA));
+    expect(eventId(PROJECT, "push", SHA)).not.toBe(eventId(PROJECT, "ci_success", SHA));
   });
 
   it("writes every field in the documented order", () => {
     const event = makeEvent(
-      { appId: APP, at: "2026-11-18T21:30:00Z", detail: "pushed", sha: SHA, work: null },
+      { projectId: PROJECT, at: "2026-11-18T21:30:00Z", detail: "pushed", sha: SHA, work: null },
       "push",
       SHA,
     );
     expect(parse(formatLine(event))).toEqual({
-      appId: APP,
+      projectId: PROJECT,
       at: "2026-11-18T21:30:00Z",
       detail: "pushed",
-      id: eventId(APP, "push", SHA),
+      id: eventId(PROJECT, "push", SHA),
       key: SHA,
       kind: "push",
       schema: 1,
@@ -133,7 +133,7 @@ describe("message bodies", () => {
     expect(Object.keys(event)).toEqual([
       "schema",
       "id",
-      "appId",
+      "projectId",
       "kind",
       "type",
       "key",
@@ -177,7 +177,7 @@ describe("message text", () => {
     const done = event("deploy_success", SHA, "Run 1 succeeded.", ["at-0001", "at-0002"]);
     expect(messageText("deploy_success", done)).toBe(
       [
-        `${APP}: delivered ${SHA.slice(0, 12)}: CI passed, deployed.`,
+        `${PROJECT}: delivered ${SHA.slice(0, 12)}: CI passed, deployed.`,
         "Run 1 succeeded.",
         "Work done: at-0001, at-0002.",
         "No action needed.",
@@ -192,15 +192,15 @@ describe("message text", () => {
   it("states a failure and its detail, and never that it needs no action", () => {
     const failed = event("gate_failed", SHA, "Step 1 failed; a fix is required.");
     expect(messageText("gate_failed", failed)).toBe(
-      `${APP}: the gate failed; nothing was pushed.\nStep 1 failed; a fix is required.\n`,
+      `${PROJECT}: the gate failed; nothing was pushed.\nStep 1 failed; a fix is required.\n`,
     );
   });
 
   it("names the command that requests the new commit after a rejected request", () => {
     const rejected = event("request_rejected", SHA, "main moved.");
     expect(messageText("request_rejected", rejected)).toBe(
-      `${APP}: the request for ${SHA.slice(0, 12)} was dropped because the branch moved; ` +
-        `run \`delivery ship ${APP}\` again for the new commit.\nmain moved.\n`,
+      `${PROJECT}: the request for ${SHA.slice(0, 12)} was dropped because the branch moved; ` +
+        `run \`delivery ship ${PROJECT}\` again for the new commit.\nmain moved.\n`,
     );
   });
 
@@ -209,9 +209,9 @@ describe("message text", () => {
       const text = messageText(type, event(type, SHA, "detail"));
       expect(text === undefined, type).toBe(to === "log");
       expect(text ?? "", type).not.toContain("COMMIT");
-      expect(text ?? "", type).not.toContain("APP");
+      expect(text ?? "", type).not.toContain("PROJECT");
       expect(text?.includes("No action needed.") ?? false, type).toBe(
-        to === "app" && type !== "request_rejected",
+        to === "project" && type !== "request_rejected",
       );
     }
   });
@@ -224,24 +224,30 @@ describe("message text", () => {
 });
 
 describe("message keys", () => {
-  const id = eventId(APP, "push", SHA);
+  const id = eventId(PROJECT, "push", SHA);
 
   it("gives each recipient its own key within the Coordination Kit key charset", () => {
-    const app = messageKey(id, APP);
+    const project = messageKey(id, PROJECT);
     const role = messageKey(id, "games-workspace/game-coordinator");
-    expect(app).toBe(`${id}:${APP}`);
+    expect(project).toBe(`${id}:${PROJECT}`);
     expect(role).toBe(`${id}:games-workspace.game-coordinator`);
-    for (const key of [app, role, messageKey(id, `${"a".repeat(64)}/${"b".repeat(64)}`)]) {
+    for (const key of [project, role, messageKey(id, `${"a".repeat(64)}/${"b".repeat(64)}`)]) {
       expect(key).toMatch(/^[A-Za-z0-9._:-]{1,256}$/u);
     }
   });
 
   it("reads the recipient back from a key and rejects any other name", () => {
-    expect(messageAddress(messageKey(id, APP))).toBe(APP);
+    expect(messageAddress(messageKey(id, PROJECT))).toBe(PROJECT);
     expect(messageAddress(messageKey(id, "games-workspace/game-coordinator"))).toBe(
       "games-workspace/game-coordinator",
     );
-    for (const key of [`${id}`, `${id}:`, `${id}:a.b.c`, `${id.slice(1)}:app`, `${id}:App`]) {
+    for (const key of [
+      `${id}`,
+      `${id}:`,
+      `${id}:a.b.c`,
+      `${id.slice(1)}:project`,
+      `${id}:Project`,
+    ]) {
       expect(messageAddress(key)).toBeUndefined();
     }
   });

@@ -1,8 +1,8 @@
 // Final results and failures as Coordination Kit messages: a result that needs no action goes to
-// the event's app without a wake, a failure that does also to every `--notify` address and with a
+// the event's project without a wake, a failure that does also to every `--notify` address and with a
 // wake, and any other event only to the log. Each is sent through the installed Coordination Kit
 // CLI of the resolved root, once per address: `msg send --from delivery-kit --to ADDRESS --key KEY
-// --body-file FILE --format json [--fyi]`. A bare `APP` address reaches the app's default role.
+// --body-file FILE --format json [--fyi]`. A bare `PROJECT` address reaches the project's default role.
 // The runner records each message in the bus outbox first and a background loop sends it, retrying
 // with bounded backoff. A usage error (exit 2) or refusal (exit 3) is permanent: the runner parks
 // that message instead.
@@ -167,13 +167,13 @@ export function cliSend(context: {
 }
 
 interface MessagesOptions {
-  readonly appId: string;
+  readonly projectId: string;
   readonly paths: BusPaths;
-  /** The app checkout, for the work range. */
+  /** The project checkout, for the work range. */
   readonly repo: string;
   /** The Coordination Kit whose CLI sends each message. */
   readonly kit: CoordinationKit;
-  /** Recipients of failures in addition to the app itself. */
+  /** Recipients of failures in addition to the project itself. */
   readonly notify: readonly string[];
   readonly clock: Clock;
   readonly env: NodeJS.ProcessEnv;
@@ -201,11 +201,11 @@ export class DeliveryMessages {
 
   /** The addresses an audience names, once each. */
   recipients(audience: Audience): string[] {
-    const { appId, notify } = this.#options;
+    const { notify, projectId } = this.#options;
     if (audience === "log") {
       return [];
     }
-    return audience === "app" ? [appId] : [...new Set([appId, ...notify])];
+    return audience === "project" ? [projectId] : [...new Set([projectId, ...notify])];
   }
 
   /** Start the send loop once, at runner start. */
@@ -238,19 +238,19 @@ export class DeliveryMessages {
     sha?: string | null,
     audience: Audience = EVENT_TYPES[type].to,
   ): boolean {
-    const { appId, clock, log, paths } = this.#options;
+    const { clock, log, paths, projectId } = this.#options;
     try {
       this.open();
-      const id = eventId(appId, type, key);
+      const id = eventId(projectId, type, key);
       if (this.#ids.has(id)) {
         return false;
       }
       const commit = sha ?? (SHA_PATTERN.test(key) ? key : null);
       const event = makeEvent(
         {
-          appId,
           at: isoSeconds(clock.now() * 1000),
           detail: cleanDetail(detail),
+          projectId,
           sha: commit,
           work: this.#completion.work(type, commit),
         },
@@ -261,7 +261,7 @@ export class DeliveryMessages {
       const body = messageText(type, event);
       if (body !== undefined) {
         for (const to of this.recipients(audience)) {
-          enqueueMessage(paths, messageKey(id, to), body, audience === "app");
+          enqueueMessage(paths, messageKey(id, to), body, audience === "project");
         }
       }
       // Only a fully queued event counts as sent; a failed enqueue leaves the next emit to retry.

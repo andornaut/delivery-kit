@@ -1,4 +1,4 @@
-// The delivery runner for one app, hosted in the root runner (runner/root.ts): the app's runner
+// The delivery runner for one project, hosted in the root runner (runner/root.ts): the project's runner
 // lock, identity, the serialized scheduled and requested delivery loop, the 60 s observer and the
 // in-runner CI watches. Events are logged, and final results and failures become Coordination Kit
 // messages (runner/messages.ts), whose send loop shutdown never waits for. No timer outlives the
@@ -61,7 +61,7 @@ export async function runRunner(
       const identity = recordIdentity(context.paths, {
         cliPath,
         cliSha256: loaded.cliSha256,
-        config: context.app.configFile,
+        config: context.project.configFile,
         pid: process.pid,
         sourceCommit: loaded.sourceCommit,
         toolRoot,

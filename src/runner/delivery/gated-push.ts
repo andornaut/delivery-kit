@@ -26,7 +26,7 @@ export async function gateAndPush(
   head: string,
   changed: readonly string[] | undefined,
 ): Promise<number> {
-  const { app, config, paths } = context;
+  const { config, paths, project } = context;
   const needed = deployNeeded(config.deploy?.skipPattern, changed);
   const work = gateWorktreeDir(paths, head);
   // Deliveries are serialized, so an earlier one, such as one a crash ended, left any found here.
@@ -37,7 +37,7 @@ export async function gateAndPush(
     await removeWorktree(context, stale);
   }
   try {
-    await git(context.exec, app.repo, ["worktree", "add", "-q", "--detach", work, head]);
+    await git(context.exec, project.repo, ["worktree", "add", "-q", "--detach", work, head]);
     return await gateWorktree(context, attempt, { needed, sha: head, work });
   } catch (error) {
     // A shutdown or unexpected error leaves no worktree behind; every return path removes it.

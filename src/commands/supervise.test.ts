@@ -6,15 +6,15 @@ import { describe, expect, it } from "vitest";
 import { EXIT_INVALID, EXIT_REFUSED } from "../lib/cli.ts";
 import { holdLock } from "../lib/lock.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
-import { makeApp } from "../testing/app.ts";
 import { invokeWith, runAt } from "../testing/cli.ts";
-import { parseCommandArgs } from "./app.ts";
+import { makeProject } from "../testing/project.ts";
+import { parseCommandArgs } from "./project.ts";
 import { durationSeconds } from "./spec.ts";
 import { runArguments, stopFailureText } from "./supervise.ts";
 
 describe("run refusal", () => {
   it("exits with the distinct refusal status while another runner holds the lock", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const state = join(test.root, ".delivery-kit");
     mkdirSync(state, { recursive: true });
     const holder = holdLock(busPaths(state).runnerLock);
@@ -39,7 +39,7 @@ describe("run refusal", () => {
 
 describe("start checks", () => {
   it("prints every check problem on stderr in both formats and starts nothing", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const config = join(test.repo, "delivery-kit.json");
     writeFileSync(config, '{"schema": 2, "gate": []}\n');
     for (const format of ["json", "text"]) {
@@ -99,8 +99,8 @@ describe("runner stop failure", () => {
   });
 
   it("prints problems once: in the JSON result, or as text on stderr with nothing done", async () => {
-    const test = makeApp();
-    const file = busPaths(test.app.busDir).deployPending;
+    const test = makeProject();
+    const file = busPaths(test.project.busDir).deployPending;
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, "{}\n");
     const message = "the pending deployment receipt is invalid";
@@ -118,12 +118,12 @@ describe("runner stop failure", () => {
     });
   });
 
-  it("names the idle blockers of each app after a timeout and leaves the runner running", async () => {
-    const test = makeApp();
+  it("names the idle blockers of each project after a timeout and leaves the runner running", async () => {
+    const test = makeProject();
     const state = join(test.root, ".delivery-kit");
-    const other = busPaths(join(state, "apps", "chibis-way-home", "bus"));
+    const other = busPaths(join(state, "projects", "chibis-way-home", "bus"));
     const sha = "a".repeat(40);
-    writeFileSync(busPaths(test.app.busDir).activeDelivery, "1\n");
+    writeFileSync(busPaths(test.project.busDir).activeDelivery, "1\n");
     mkdirSync(other.ciDir, { recursive: true });
     writeFileSync(ciStatusFile(other, sha), "running\n");
     const holder = holdLock(busPaths(state).runnerLock);
@@ -142,7 +142,7 @@ describe("runner stop failure", () => {
   });
 
   it("keeps a cause no result holds on stderr in both formats", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const state = join(test.root, ".delivery-kit");
     mkdirSync(state, { recursive: true });
     const holder = holdLock(busPaths(state).runnerLock);

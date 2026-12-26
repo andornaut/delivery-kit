@@ -19,21 +19,21 @@ import type { BusContext } from "../context.ts";
 import { mainHead } from "../trunk.ts";
 
 export interface RequestStore {
-  readonly appId: string;
+  readonly projectId: string;
   readonly exec: Exec;
   readonly paths: BusPaths;
-  /** The canonical app checkout whose main HEAD is captured. */
+  /** The canonical project checkout whose main HEAD is captured. */
   readonly repo: string;
   readonly main: string;
 }
 
 export function requestStore(context: BusContext): RequestStore {
   return {
-    appId: context.app.id,
     exec: context.exec,
     main: context.config.git.main,
     paths: context.paths,
-    repo: context.app.repo,
+    projectId: context.project.id,
+    repo: context.project.repo,
   };
 }
 
@@ -89,7 +89,7 @@ export function captureRequest(store: RequestStore): Promise<string> {
   return withRequests(store, async () => {
     const head = await mainHead(store.exec, store.repo, store.main);
     const skip = skipReason(store.paths, head);
-    const subject = { app: store.appId, sha: head };
+    const subject = { project: store.projectId, sha: head };
     if (skip === "pushed") {
       const reason = `main ${head} is already pushed; nothing new to deliver`;
       throw new Refusal("head-pushed", reason, subject);

@@ -20,12 +20,12 @@ import {
   pendingMessages,
 } from "../state/outbox.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
-import { makeApp } from "../testing/app.ts";
+import { makeProject } from "../testing/project.ts";
 import { deliverySummary } from "./delivery.ts";
 import { controlReport, identityStatus, runnerReport, statusReport } from "./status.ts";
 
 function paths() {
-  return busPaths(makeApp().app.busDir);
+  return busPaths(makeProject().project.busDir);
 }
 
 describe("recent delivery", () => {

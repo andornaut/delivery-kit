@@ -1,6 +1,6 @@
-// An app's committed delivery-kit.json: its delivery settings. It holds project values only: no
-// app ID, conversation IDs, absolute paths or secret material. The app ID comes from
-// Coordination Kit, by the app path that holds the file, and the Git settings from the checkout.
+// A project's committed delivery-kit.json: its delivery settings. It holds project values only: no
+// project ID, conversation IDs, absolute paths or secret material. The project ID comes from
+// Coordination Kit, by the project path that holds the file, and the Git settings from the checkout.
 import type { GitSettings } from "./checkout.ts";
 import { parseCron } from "./cron.ts";
 import { readJson } from "./durable.ts";
@@ -51,21 +51,21 @@ export function deliveryMode(settings: Pick<ProjectSettings, "cron">): DeliveryM
   return settings.cron === undefined ? "one-off" : "scheduled";
 }
 
-/** An app's delivery settings with the Git settings of its checkout. */
+/** A project's delivery settings with the Git settings of its checkout. */
 export interface ProjectConfig extends ProjectSettings {
   readonly git: GitSettings;
 }
 
-/** The one-minute load limit of an app that omits `loadLimit`: twice the CPU count. */
+/** The one-minute load limit of a project that omits `loadLimit`: twice the CPU count. */
 function defaultLoadLimit(cpuCount: number): number {
   return 2 * cpuCount;
 }
 
-/** The CI watch settings an app may omit. */
+/** The CI watch settings a project may omit. */
 const CI_DEFAULTS = { pollSeconds: 60, timeoutSeconds: 1800 } as const;
 
-/** An app ID: lowercase letters, digits and hyphens, 1 to 64 characters. */
-export const APP_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
+/** A project ID: lowercase letters, digits and hyphens, 1 to 64 characters. */
+export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 // An inline assignment of secret-like material in a command, such as `TOKEN=x npm ci`.
 const INLINE_SECRET_PATTERN =
   /(^|\s)[A-Za-z_]*(SECRET|TOKEN|PASSW|API_?KEY|CREDENTIAL)[A-Za-z_]*=/i;

@@ -1,11 +1,11 @@
-// The gate for one integrated tree: the app's `gate` commands, run in order on the host.
+// The gate for one integrated tree: the project's `gate` commands, run in order on the host.
 //
 // The delivery checks out the local main HEAD SHA it gates in a detached scratch worktree.
 // Source admission (identity.ts) first refuses a forbidden tracked path or any entry outside the
 // commit's tree. Each command then runs with `sh -c` in that worktree, in its own process group,
 // with its output in `<n>.log` of the attempt's gate-logs directory. The first nonzero exit fails
 // the gate. Delivery Kit adds no isolation: the commands, for example Make targets that run the
-// app's own container, provide any the app needs.
+// project's own container, provide any the project needs.
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";

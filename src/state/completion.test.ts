@@ -3,12 +3,12 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { APP, commitFile, gitSync, makeApp, type TestApp } from "../testing/app.ts";
+import { commitFile, gitSync, makeProject, PROJECT, type TestProject } from "../testing/project.ts";
 import { Completion, workDone } from "./completion.ts";
 import { type EventType, makeEvent } from "./events.ts";
 import { busPaths } from "./paths.ts";
 
-function workFile(test: TestApp, id: string, status: string): string {
+function workFile(test: TestProject, id: string, status: string): string {
   mkdirSync(join(test.repo, "docs", "work"), { recursive: true });
   return commitFile(
     test.repo,
@@ -19,12 +19,14 @@ function workFile(test: TestApp, id: string, status: string): string {
 
 describe("commit completion", () => {
   it("lists work files that became done since the last complete commit on deployed or skipped commits", () => {
-    const test = makeApp();
-    const paths = busPaths(test.app.busDir);
+    const test = makeProject();
+    const paths = busPaths(test.project.busDir);
     const completion = new Completion({ log: () => undefined, paths, repo: test.repo });
     const record = (type: EventType, sha: string): string[] | null => {
       const work = completion.work(type, sha);
-      completion.record(makeEvent({ appId: APP, at: "x", detail: "", sha, work }, type, sha));
+      completion.record(
+        makeEvent({ projectId: PROJECT, at: "x", detail: "", sha, work }, type, sha),
+      );
       return work;
     };
     workFile(test, "dk-0001", "approved");
@@ -49,7 +51,7 @@ describe("commit completion", () => {
   });
 
   it("is null for an unknown base and [] when nothing became done", () => {
-    const test = makeApp();
+    const test = makeProject();
     const base = workFile(test, "dk-0001", "done");
     const head = commitFile(test.repo, "README.md", "changed\n");
     expect(workDone(test.repo, base, head)).toEqual([]);

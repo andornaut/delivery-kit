@@ -9,7 +9,7 @@ import {
   childEnv,
   COORDINATION_KIT_CLI,
   coordinationRoot,
-  listApps,
+  listProjects,
   openCoordinationKit,
   unsupported,
 } from "./coordination.ts";
@@ -92,8 +92,8 @@ describe("openCoordinationKit", () => {
   });
 });
 
-describe("listApps", () => {
-  it("reads the root and each app's ID and path, resolving relative paths against the root", () => {
+describe("listProjects", () => {
+  it("reads the root and each project's ID and path, resolving relative paths against the root", () => {
     const root = scratch();
     installFakeCoordinationKit(root, {
       "no-path": null,
@@ -101,11 +101,11 @@ describe("listApps", () => {
       solo: "/s",
     });
     const kit = openCoordinationKit({}, root);
-    expect(listApps({}, kit)).toEqual({
-      apps: [
-        { app: "no-path", path: null },
-        { app: "relative", path: join(root, "games", "relative") },
-        { app: "solo", path: "/s" },
+    expect(listProjects({}, kit)).toEqual({
+      projects: [
+        { project: "no-path", path: null },
+        { project: "relative", path: join(root, "games", "relative") },
+        { project: "solo", path: "/s" },
       ],
       root,
     });
@@ -115,6 +115,6 @@ describe("listApps", () => {
     const root = scratch();
     installFakeCoordinationKit(root, { solo: "/s" }, { bare: true });
     const kit = openCoordinationKit({}, root);
-    expect(refusal(() => listApps({}, kit))).toBe("config-missing");
+    expect(refusal(() => listProjects({}, kit))).toBe("config-missing");
   });
 });

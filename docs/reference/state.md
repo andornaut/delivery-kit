@@ -13,13 +13,13 @@ that Coordination Kit `session list` reports (a real path). Ignore it in the roo
 - The root runner keeps `runner.lock`, `runner.json`, `runner.log` and `runner.out` (the output of a
   root runner that `runner start` spawned) directly in `<root>/.delivery-kit/`. `status` prints the
   path as `runner.state`.
-- Each delivery app's bus is `<root>/.delivery-kit/apps/<id>/bus/`. `status` prints the absolute
-  path as the app's `state`. The bus ignores files it does not use.
+- Each delivery project's bus is `<root>/.delivery-kit/projects/<id>/bus/`. `status` prints the absolute
+  path as the project's `state`. The bus ignores files it does not use.
 
-The app bus holds:
+The project bus holds:
 
 - `runner.lock` and `delivery.lock`, plus the [runner record](runner.md#runner-record)
-  `runner.json`. The app runner runs in the root runner's process, so it names the root runner's
+  `runner.json`. The project runner runs in the root runner's process, so it names the root runner's
   PID.
 - `active-delivery`: the running delivery's start epoch, empty when none.
 - `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`. The next gated
@@ -45,7 +45,7 @@ The app bus holds:
 - `requests/`: [delivery request receipts](#delivery-request-receipts) and `requests.lock`.
 - `delivery-control.json` and `control.lock`
   ([delivery control](#desired-and-observed-delivery-control)).
-- `runner.log`: the app runner's log. At startup its `bus: scheduled` line names the cron
+- `runner.log`: the project runner's log. At startup its `bus: scheduled` line names the cron
   expression, the time zone, the deployment route and the next scheduled delivery. For one-off-only
   delivery it logs `bus: one-off only` and the deployment route. A line that cannot be written, as
   on a full disk, goes to stderr.
@@ -63,7 +63,7 @@ interrupted gate keeps it for diagnosis.
 
 ## Retention
 
-At its start and then daily, each app runner deletes a commit's finished records once the newest
+At its start and then daily, each project runner deletes a commit's finished records once the newest
 of them is 30 days old: `ci/<sha>.*`, the terminal `deploy/<sha>.*` records, `gate-failed/<sha>`
 and the commit's `gate-logs/` directory. It keeps, whatever their age, the records of the last
 push, deployment, skipped deployment and complete commit, and of every pending deployment, push
@@ -100,14 +100,14 @@ ID or null; timestamps are ISO strings.
 
 `paused` prevents admission of new scheduled and requested deliveries. An already admitted gate,
 CI watch or deployment finishes. On restart, an existing CI watch can resume while paused;
-pause does not admit a new delivery to retry a deployment. When the runner first claims an app
+pause does not admit a new delivery to retry a deployment. When the runner first claims a project
 whose record is missing, it initializes desired control from `enabled` (default true),
 with reason `enabled on first claim` or `paused on first claim by configuration`. Explicit control
 changes survive runner replacements. An invalid or unreadable record fails closed until repaired; the runner
 never replaces it. Readiness probes, candidates and blockers remain separate from desired
 control; none creates a competing control file or implies permission to deliver.
 
-Each `apps[]` entry of `status` includes a `control` object:
+Each `projects[]` entry of `status` includes a `control` object:
 
 | Field                        | Content                                                                                  |
 | ---------------------------- | ---------------------------------------------------------------------------------------- |
@@ -128,7 +128,7 @@ and its runner token matches the identity and lock token.
 
 ## Delivery request receipts
 
-`delivery ship APP` writes `requests/<sha>.json`, one receipt per requested commit. The receipt is
+`delivery ship PROJECT` writes `requests/<sha>.json`, one receipt per requested commit. The receipt is
 one JSON line with `head` (the captured full SHA) and `state` (`pending`, `started`, `finished`,
 `rejected` or `interrupted`). A rejected receipt adds `reason`; a finished one adds `delivery_exit`,
 0 when the delivery pushed the commit or found nothing new and 1 otherwise, not its CI or
@@ -142,7 +142,7 @@ A receipt whose name is not its `head` is invalid.
 
 ## Repository writes
 
-Apart from gate runs, Delivery Kit writes nothing into an app checkout except Git metadata:
+Apart from gate runs, Delivery Kit writes nothing into a project checkout except Git metadata:
 
 - Each gated delivery adds and later removes a detached gate worktree under the bus, which writes
   Git's worktree metadata under `.git/worktrees/`.

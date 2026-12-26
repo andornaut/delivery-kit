@@ -8,7 +8,7 @@ import { holdLock } from "../../lib/lock.ts";
 import { Refusal } from "../../lib/problems.ts";
 import { busPaths } from "../../state/paths.ts";
 import { parseRequestReceipt } from "../../state/request-receipts.ts";
-import { makeApp, mergeFastForward, type TestApp } from "../../testing/app.ts";
+import { makeProject, mergeFastForward, type TestProject } from "../../testing/project.ts";
 import {
   captureRequest,
   claimRequest,
@@ -18,11 +18,11 @@ import {
   type RequestStore,
 } from "./requests.ts";
 
-function store(): RequestStore & { file: (sha: string) => string; test: TestApp } {
-  const test = makeApp();
-  const paths = busPaths(test.app.busDir);
+function store(): RequestStore & { file: (sha: string) => string; test: TestProject } {
+  const test = makeProject();
+  const paths = busPaths(test.project.busDir);
   return {
-    appId: test.app.id,
+    projectId: test.project.id,
     exec: spawnExec,
     file: (sha) => join(paths.requestsDir, `${sha}.json`),
     main: "main",
@@ -42,7 +42,7 @@ describe("one-off requests", () => {
     writeFileSync(requests.paths.lastPushSha, `${head}\n`);
     const reason = `main ${head} is already pushed; nothing new to deliver`;
     await expect(captureRequest(requests)).rejects.toThrow(
-      new Refusal("head-pushed", reason, { app: requests.appId, sha: head }),
+      new Refusal("head-pushed", reason, { project: requests.projectId, sha: head }),
     );
   });
 
@@ -106,7 +106,7 @@ describe("one-off requests", () => {
     writeFileSync(join(requests.paths.gateFailedDir, head), "failed\n");
     const reason = `the gate already failed for main ${head}; merge a fix first`;
     await expect(captureRequest(requests)).rejects.toThrow(
-      new Refusal("gate-failed", reason, { app: requests.appId, sha: head }),
+      new Refusal("gate-failed", reason, { project: requests.projectId, sha: head }),
     );
   });
 

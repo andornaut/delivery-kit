@@ -1,15 +1,20 @@
-// runner start and runner stop: start the root's one detached runner, or stop it once every app
+// runner start and runner stop: start the root's one detached runner, or stop it once every project
 // is idle.
 import { realpathSync } from "node:fs";
 
-import { deliveryApps, kitStateDir } from "../lib/app.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
-import type { AppListing } from "../lib/coordination.ts";
+import type { ProjectListing } from "../lib/coordination.ts";
 import { sortedJson } from "../lib/json.ts";
 import { ProblemsError } from "../lib/problems.ts";
+import { deliveryProjects, kitStateDir } from "../lib/project.ts";
 import { TRUNCATED } from "../state/events.ts";
 import { busPaths } from "../state/paths.ts";
-import { type AppReport, appReport, receiptProblems, rootRunnerReport } from "../status/root.ts";
+import {
+  type ProjectReport,
+  projectReport,
+  receiptProblems,
+  rootRunnerReport,
+} from "../status/root.ts";
 import {
   EXIT_WAIT_SECONDS,
   type RunnerStatus,
@@ -19,28 +24,28 @@ import {
   stopRunner,
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
-import { notifyAddresses, option, parseAndOpen, runningToolRoot } from "./app.ts";
 import { checkRoot } from "./check.ts";
+import { notifyAddresses, option, parseAndOpen, runningToolRoot } from "./project.ts";
 import { durationSeconds } from "./spec.ts";
 
-/** The status reports of the delivery apps listed when the command started. */
-function appReports(listing: AppListing): () => AppReport[] {
-  const apps = deliveryApps(listing);
+/** The status reports of the delivery projects listed when the command started. */
+function projectReports(listing: ProjectListing): () => ProjectReport[] {
+  const projects = deliveryProjects(listing);
   return () =>
-    apps.map((location) =>
-      appReport({ config: undefined, location, problems: [], settings: undefined }),
+    projects.map((location) =>
+      projectReport({ config: undefined, location, problems: [], settings: undefined }),
     );
 }
 
-/** The root runner status poll over the delivery apps listed when the command started. */
-function rootStatus(io: Io, listing: AppListing): () => RunnerStatus {
+/** The root runner status poll over the delivery projects listed when the command started. */
+function rootStatus(io: Io, listing: ProjectListing): () => RunnerStatus {
   const paths = busPaths(kitStateDir(listing));
-  const reports = appReports(listing);
+  const reports = projectReports(listing);
   const toolRoot = runningToolRoot(io);
-  const apps = deliveryApps(listing);
+  const projects = deliveryProjects(listing);
   return () => ({
     ...rootRunnerReport(paths, toolRoot, reports()),
-    receiptProblems: receiptProblems(apps),
+    receiptProblems: receiptProblems(projects),
   });
 }
 
@@ -49,7 +54,7 @@ const BLOCKERS_LIMIT = 300;
 
 /**
  * Why a stop failed, for stderr, when its result reports no problem. `blockers` are the idle
- * blockers, each with its app, of a runner that was not idle within `timeoutSeconds`.
+ * blockers, each with its project, of a runner that was not idle within `timeoutSeconds`.
  */
 export function stopFailureText(
   outcome: Pick<StopOutcome, "failure" | "pid">,
@@ -94,8 +99,8 @@ export const stop: Handler = async (io, root, args) => {
   }
   const blockers =
     failure === "not-idle"
-      ? appReports(listing)().flatMap((app) =>
-          app.idleBlockers.map((blocker) => `${app.appId}: ${blocker}`),
+      ? projectReports(listing)().flatMap((project) =>
+          project.idleBlockers.map((blocker) => `${project.projectId}: ${blocker}`),
         )
       : [];
   const problem = stopFailureText(outcome, timeout, blockers);

@@ -4,15 +4,15 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { busPaths, gateFailedFile } from "../state/paths.ts";
-import { APP, makeApp, mergeFastForward } from "../testing/app.ts";
 import { runAt as run } from "../testing/cli.ts";
+import { makeProject, mergeFastForward, PROJECT } from "../testing/project.ts";
 
 describe("delivery ship", () => {
   it("captures the main HEAD in one receipt, also for concurrent calls", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const head = mergeFastForward(test, "feature");
-    const requests = join(test.app.busDir, "requests");
-    const ship = () => run(test.root, "delivery", "ship", APP);
+    const requests = join(test.project.busDir, "requests");
+    const ship = () => run(test.root, "delivery", "ship", PROJECT);
     const [result, concurrent] = await Promise.all([ship(), ship()]);
     expect(result).toMatchObject({ code: 0, err: "" });
     expect(JSON.parse(result.out)).toEqual({ head, state: "pending" });
@@ -23,9 +23,9 @@ describe("delivery ship", () => {
   });
 
   it("refuses a HEAD that is already pushed or failed its gate and records nothing", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const head = mergeFastForward(test, "feature");
-    const paths = busPaths(test.app.busDir);
+    const paths = busPaths(test.project.busDir);
     mkdirSync(paths.gateFailedDir, { recursive: true });
     for (const [error, file] of [
       ["head-pushed", paths.lastPushSha],
@@ -33,9 +33,9 @@ describe("delivery ship", () => {
     ] as const) {
       writeFileSync(file, `${head}\n`);
       // eslint-disable-next-line no-await-in-loop
-      const refused = await run(test.root, "delivery", "ship", APP);
+      const refused = await run(test.root, "delivery", "ship", PROJECT);
       expect(refused, error).toMatchObject({ code: 3, out: "" });
-      const subject = { app: APP, sha: head };
+      const subject = { project: PROJECT, sha: head };
       expect(JSON.parse(refused.err)).toEqual({ ...subject, error, reason: expect.any(String) });
       rmSync(file);
     }

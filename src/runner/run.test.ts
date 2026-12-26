@@ -8,20 +8,20 @@ import { describe, expect, it } from "vitest";
 import { readTrimmed, writeLines } from "../lib/files.ts";
 import { pendingMessages } from "../state/outbox.ts";
 import { ciStatusFile } from "../state/paths.ts";
+import { runAt } from "../testing/cli.ts";
 import {
   fakeExec,
   githubDeployment,
   gitSync,
   hostGate,
-  makeApp,
+  makeProject,
   manualClock,
   mergeFastForward,
   ok,
   recordingEvents,
-  type TestApp,
   testContext,
-} from "../testing/app.ts";
-import { runAt } from "../testing/cli.ts";
+  type TestProject,
+} from "../testing/project.ts";
 import { until } from "../testing/wait.ts";
 import { deliveryLoop, scheduledStep } from "./delivery/loop.ts";
 import { captureRequest, recoverRequests, requestStore } from "./delivery/requests.ts";
@@ -43,7 +43,7 @@ function holdWithBash(path: string): Promise<() => void> {
   });
 }
 
-function cliFile(test: TestApp): string {
+function cliFile(test: TestProject): string {
   const path = join(test.base, "cli.js");
   writeFileSync(path, "loaded build");
   return path;
@@ -51,7 +51,7 @@ function cliFile(test: TestApp): string {
 
 describe("runRunner", () => {
   it("refuses a second runner and leaves the holder's token intact", async () => {
-    const test = makeApp();
+    const test = makeProject();
     const context = testContext(test);
     const control = readFileSync(join(context.paths.dir, "delivery-control.json"), "utf8");
     const release = await holdWithBash(context.paths.runnerLock);
@@ -69,7 +69,7 @@ describe("runRunner", () => {
   it.each([true, false])(
     "records the runner, serves a request and stops on abort (scheduled: %s)",
     async (scheduled) => {
-      const test = makeApp((config) => {
+      const test = makeProject((config) => {
         delete config.deploy;
         if (!scheduled) {
           delete config.cron;
@@ -122,7 +122,7 @@ describe("runRunner", () => {
           },
         ],
       ]);
-      // An app without deploy keeps the reason until CI passes for the pushed SHA.
+      // A project without deploy keeps the reason until CI passes for the pushed SHA.
       expect(readTrimmed(join(context.paths.deployDir, `${started[0] ?? ""}.skipped`))).toBe(
         "delivery-kit.json has no deploy",
       );
@@ -132,7 +132,7 @@ describe("runRunner", () => {
 
 describe("one-off delivery", () => {
   it("holds an explicit request while paused and delivers it after resume", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.cron;
       delete config.deploy;
     });
@@ -141,9 +141,9 @@ describe("one-off delivery", () => {
     const clock = manualClock(Date.UTC(2026, 10, 4, 3, 59, 55) / 1000);
     const context = testContext(test, { clock, exec: fakeExec(hostGate()) });
     expect(
-      (await runAt(test.root, "delivery", "pause", test.app.id, "--reason", "hold")).code,
+      (await runAt(test.root, "delivery", "pause", test.project.id, "--reason", "hold")).code,
     ).toBe(0);
-    const captured = await runAt(test.root, "delivery", "ship", test.app.id);
+    const captured = await runAt(test.root, "delivery", "ship", test.project.id);
     expect(JSON.parse(captured.out)).toEqual({ head, state: "pending" });
     const request = join(context.paths.requestsDir, `${head}.json`);
     const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
@@ -151,7 +151,7 @@ describe("one-off delivery", () => {
       await until(() => context.lines.some((line) => line.includes("one-off only")));
       expect(readTrimmed(request)).toContain('"pending"');
       expect(gitSync(test.origin, "rev-parse", "main")).not.toBe(head);
-      expect((await runAt(test.root, "delivery", "resume", test.app.id)).code).toBe(0);
+      expect((await runAt(test.root, "delivery", "resume", test.project.id)).code).toBe(0);
       await until(() => readTrimmed(request)?.includes('"finished"') === true);
       expect(JSON.parse(readFileSync(request, "utf8"))).toMatchObject({
         delivery_exit: 0,
@@ -166,7 +166,7 @@ describe("one-off delivery", () => {
   });
 
   it("never schedules a delivery and backs off after unreadable request receipts", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.cron;
     });
     mergeFastForward(test, "feature");
@@ -199,7 +199,7 @@ describe("one-off delivery", () => {
     ["at each scheduled delivery, one of which pushes", true, 3 * 3600],
     ["every 60 seconds without a schedule", false, 200],
   ])("wakes once for an unreadable receipt retried %s", async (_case, scheduled, seconds) => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy;
       if (!scheduled) {
         delete config.cron;
@@ -242,14 +242,14 @@ describe("one-off delivery", () => {
   });
 
   it("resumes existing CI and reconciles a hosted deployment while paused without a schedule", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.cron;
     });
     const paused = await runAt(
       test.root,
       "delivery",
       "pause",
-      test.app.id,
+      test.project.id,
       "--reason",
       "initial hold",
     );
@@ -286,7 +286,7 @@ describe("one-off delivery", () => {
 
 describe("requests stopped by shutdown", () => {
   it("leaves the receipt started for recovery to mark interrupted", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");
@@ -318,7 +318,7 @@ describe("requests stopped by shutdown", () => {
   });
 
   it("finishes the request when a gate step is stopped while the runner keeps running", async () => {
-    const test = makeApp((config) => {
+    const test = makeProject((config) => {
       delete config.deploy;
     });
     const head = mergeFastForward(test, "feature");

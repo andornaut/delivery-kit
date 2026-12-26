@@ -114,7 +114,7 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
   }
   let head: string;
   try {
-    head = await mainHead(context.exec, context.app.repo, config.git.main);
+    head = await mainHead(context.exec, context.project.repo, config.git.main);
   } catch (error) {
     rethrowInterrupted(error);
     return blocked(
@@ -182,7 +182,7 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
     const ancestor = assertNotInterrupted(
       "git merge-base",
       await context.exec({
-        args: ["-C", context.app.repo, "merge-base", "--is-ancestor", remote, head],
+        args: ["-C", context.project.repo, "merge-base", "--is-ancestor", remote, head],
         command: "git",
       }),
     );
@@ -195,7 +195,7 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
       endAlerts(context, "non-fast-forward");
     }
   }
-  const changed = await changedPaths(context.exec, context.app.repo, remote, head);
+  const changed = await changedPaths(context.exec, context.project.repo, remote, head);
   // A pending deployment of an earlier push is superseded by a gated push of this range.
   if (docsOnly(changed) && !deployPendingExists(context.paths)) {
     return pushDocs(context, attempt, head);

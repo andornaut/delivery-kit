@@ -62,7 +62,7 @@ function revisionProblems(
 }
 
 /**
- * Check reusable workflow and action calls in the app's hosted workflows against `hosted`, the
+ * Check reusable workflow and action calls in the project's hosted workflows against `hosted`, the
  * HOSTED_COMMITS of the Delivery Kit package running the check.
  */
 export function hostedPinProblems(hosted: ReadonlySet<string>, repo: string): Problem[] {

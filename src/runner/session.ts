@@ -1,4 +1,4 @@
-// The in-memory session of one bound app runner: its token in delivery-control.json, admission of
+// The in-memory session of one bound project runner: its token in delivery-control.json, admission of
 // delivery work under it, the observed state it reports, the failures that already woke their
 // recipients and the queue of pending-deployment operations.
 import { randomUUID } from "node:crypto";

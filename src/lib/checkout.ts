@@ -1,4 +1,4 @@
-// The Git settings of an app checkout: its only remote, the branch that remote's HEAD names and the
+// The Git settings of a project checkout: its only remote, the branch that remote's HEAD names and the
 // GitHub repository the remote's URL names. The checkout is their one source. Also the primary
 // checkout of a linked worktree.
 import { spawnSync } from "node:child_process";
