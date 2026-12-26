@@ -37,6 +37,8 @@ it("lists the commit and each release since its hosted code last changed", () =>
   expect(hosted(unreleased)).toEqual([second, third, unreleased]);
   expect(hosted(third)).toEqual([second, third]);
   expect(hosted(first)).toEqual([first]);
+  const renumbered = commit("src/cli.ts", "v0.33.0");
+  expect(hosted(renumbered)).toEqual([second, third, renumbered]);
   const changed = commit(".github/cloudflare-delivery/workflow.mjs");
   expect(hosted(changed)).toEqual([changed]);
   expect(spawnSync(process.execPath, [SCRIPT, "HEAD"], { cwd: repo }).status).not.toBe(0);

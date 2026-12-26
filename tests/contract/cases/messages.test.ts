@@ -174,7 +174,7 @@ suite("messages", () => {
       );
     }
     expect(runner.output().stdout).toContain(
-      `bus: Coordination Kit 34.0.0 messaging on; failures go to ${recipients.join(", ")}`,
+      `bus: Coordination Kit 0.37.0 messaging on; failures go to ${recipients.join(", ")}`,
     );
     expect(ws.list("outbox")).toEqual([]);
     expect(await status(ws)).toMatchObject({ idle: true, outboxPending: 0 });

@@ -113,8 +113,9 @@ has the reasons.
 ## Release
 
 `VERSION` and `package.json` carry the version, and the release build refuses a mismatch. The CLI and
-Delivery Kit's configuration and bus contracts follow semver: an incompatible change needs a major
-version.
+Delivery Kit's configuration and bus contracts follow semver: the major version is 0, so an
+incompatible change needs a minor version. Releases 1.0.0 to 32.0.0 came before the numbering
+restarted at 0.33.0.
 
 1. Set the new version in `VERSION`, `package.json` and `package-lock.json`.
 2. Update the Delivery Kit pins in [Install and pin](getting-started.md#install-and-pin).
@@ -128,7 +129,8 @@ version.
    (cd DIR && sha256sum -c SHA256SUMS)
    ```
 
-5. Tag that commit `vVERSION` and attach the three files to its GitHub release. Tag every release,
+5. Tag that commit `vVERSION` and attach the three files to its GitHub release, marked as the
+   latest (`gh release create --latest`), since older releases have higher numbers. Tag every release,
    because `HOSTED_COMMITS` is derived from the tags. A published tag is never moved.
 
 An unpacked archive hands over to the copy that a root pins, so to test it against such a root, mount

@@ -27,6 +27,5 @@ const releases = git(
   "--format=%(if)%(*objectname)%(then)%(*objectname)%(else)%(objectname)%(end)",
   "refs/tags/v*",
 );
-process.stdout.write(
-  `${[...new Set([...releases.split("\n").filter(Boolean), commit])].join("\n")}\n`,
-);
+const earlier = new Set(releases.split("\n").filter((sha) => sha !== "" && sha !== commit));
+process.stdout.write(`${[...earlier, commit].join("\n")}\n`);

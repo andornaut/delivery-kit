@@ -7,10 +7,11 @@ that root. To take it out again, see [Remove Delivery Kit](operations.md#remove-
 
 ## Prerequisites
 
-- A Coordination Kit root with Coordination Kit 34.0.0 or later whose `--version --format json`
-  reports `interface` 5, installed in `node_modules/@andornaut/coordination-kit/`. See
+- A Coordination Kit root with Coordination Kit 0.37.0 or later in the 0.x numbering, whose
+  `--version --format json` reports `interface` 5, installed in
+  `node_modules/@andornaut/coordination-kit/`. See
   [Coordination Kit getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
-  Commands that read the projects refuse any other version or interface with `kit-unsupported`.
+  Commands that read the projects refuse any other interface with `kit-unsupported`.
 - Node.js 24.24.0 or later, Git and `flock`.
 - A project checkout with exactly one remote, whose URL is a GitHub repository, and a remote HEAD
   (`git remote set-head origin --auto`). See
@@ -22,17 +23,17 @@ that root. To take it out again, see [Remove Delivery Kit](operations.md#remove-
 
 The root runner uses the Delivery Kit installed at the Coordination Kit root; projects do not pin
 it. Pin the release as a devDependency in the root and commit the manifest and lockfile. For
-[Delivery Kit 33.0.0](https://github.com/andornaut/delivery-kit/releases/tag/v33.0.0), install
+[Delivery Kit 0.33.0](https://github.com/andornaut/delivery-kit/releases/tag/v0.33.0), install
 the release asset:
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v33.0.0/delivery-kit-33.0.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v0.33.0/delivery-kit-0.33.0.tgz
 ```
 
 ### Install without npm
 
 From the Coordination Kit root, keep `node_modules/` ignored. This example installs the
-[Delivery Kit 33.0.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v33.0.0) and
+[Delivery Kit 0.33.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v0.33.0) and
 replaces any existing package directory; stop the root runner first when one is running
 ([Replace the runner](operations.md#replace-the-runner)). Retain the version and the SHA-256 and
 source commit it prints as the install pin.
@@ -40,7 +41,7 @@ source commit it prints as the install pin.
 ```bash
 (
   set -eu
-  dk_version=33.0.0
+  dk_version=0.33.0
   dk_tmp=$(mktemp -d)
   trap 'rm -r -- "$dk_tmp"' EXIT
   dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
@@ -67,7 +68,7 @@ source commit it prints as the install pin.
 To call the kit by name in any root, also install the release globally, with the same archive URL:
 
 ```bash
-npm install --global --ignore-scripts https://github.com/andornaut/delivery-kit/releases/download/v33.0.0/delivery-kit-33.0.0.tgz
+npm install --global --ignore-scripts https://github.com/andornaut/delivery-kit/releases/download/v0.33.0/delivery-kit-0.33.0.tgz
 cd /path/to/project && delivery-kit status
 delivery-kit status --root /path/to/workspace
 ```

@@ -178,7 +178,7 @@ the problem. No error prints the usage.
 | Refusal code                                     | Cause                                                      |
 | ------------------------------------------------ | ---------------------------------------------------------- |
 | `kit-missing`                                    | The root has no Coordination Kit CLI.                      |
-| `kit-unsupported`                                | Coordination Kit has another version or interface.         |
+| `kit-unsupported`                                | Coordination Kit has another interface.                    |
 | `kit-refused`                                    | `session list` refused without a code.                     |
 | `project-unknown`                                | `session list` does not list `PROJECT`.                    |
 | `project-path-missing`                           | `session list` lists `PROJECT` with a null `path`.         |

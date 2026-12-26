@@ -317,7 +317,7 @@ describe("project resolution", () => {
     writeFileSync(
       join(root, COORDINATION_KIT_CLI),
       [
-        'if (process.argv.includes("--version")) console.log(\'{"interface":5,"version":"34.0.0"}\');',
+        'if (process.argv.includes("--version")) console.log(\'{"interface":5,"version":"0.37.0"}\');',
         'else { console.error(\'{"error":"registry-invalid"}\'); process.exitCode = 3; }',
       ].join("\n"),
     );
@@ -334,7 +334,7 @@ describe("project resolution", () => {
     expect(await run(root, "status", "--format=text")).toEqual({
       code: EXIT_REFUSED,
       err:
-        "delivery-kit: Coordination Kit 34.0.0 has interface 1, not 5; " +
+        "delivery-kit: Coordination Kit 0.37.0 has interface 1, not 5; " +
         "install a Delivery Kit release that supports it (kit-unsupported)\n",
       out: "",
     });

@@ -51,8 +51,8 @@ attributes each message to the `delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the root runner starts, the command checks that the
   CLI file exists and that `--root <root> --version --format json` reports a
-  [supported release](../guides/getting-started.md#prerequisites): a `version` from 34.0.0 on
-  whose `interface` is 5. It then reads the projects with `session list`; otherwise it exits without
+  [supported release](../guides/getting-started.md#prerequisites): one whose
+  `interface` is 5. It then reads the projects with `session list`; otherwise it exits without
   starting ([Commands](commands.md)). Each project runner logs
   `bus: Coordination Kit VERSION messaging on; failures go to ...`.
 - **Recipients:** the project for a result, and the project and each `--notify` address for a failure

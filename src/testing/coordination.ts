@@ -27,7 +27,7 @@ const FAKE_CLI = [
   "",
 ].join("\n");
 
-export const TEST_KIT_VERSION = "34.0.0";
+export const TEST_KIT_VERSION = "0.37.0";
 
 /**
  * Install a fake Coordination Kit at `root` that reports `version` and lists `projects` (project ID to

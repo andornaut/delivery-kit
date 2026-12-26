@@ -9,8 +9,6 @@ import { Refusal } from "./problems.ts";
 import { errorMessage, isRecord } from "./values.ts";
 
 export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/dist/cli.js";
-/** The first supported major version. */
-const FIRST_MAJOR = 34;
 /**
  * The Coordination Kit interface Delivery Kit works with. Coordination Kit changes the number when
  * its interface changes incompatibly.
@@ -37,10 +35,6 @@ export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 /** Why an installed Coordination Kit is unsupported, or undefined when it is supported. */
 export function unsupported(version: string, contract: unknown): string | undefined {
-  const match = /^(\d+)\.\d+\.\d+$/u.exec(version);
-  if (match === null || Number(match[1]) < FIRST_MAJOR) {
-    return `Coordination Kit ${version} is not a release from ${String(FIRST_MAJOR)}.0.0 on`;
-  }
   return contract === COORDINATION_INTERFACE
     ? undefined
     : `Coordination Kit ${version} has interface ${JSON.stringify(contract) ?? "none"}, ` +
@@ -92,7 +86,7 @@ function failure(command: string, result: SpawnSyncReturns<string>): Error {
 
 /**
  * The installed CLI at `root`, checked with `--version --format json`. A missing CLI
- * (`kit-missing`) and an unsupported version or interface (`kit-unsupported`) throw a Refusal; a
+ * (`kit-missing`) and an unsupported interface (`kit-unsupported`) throw a Refusal; a
  * CLI that does not run throws an Error.
  */
 export function openCoordinationKit(env: NodeJS.ProcessEnv, root: string): CoordinationKit {

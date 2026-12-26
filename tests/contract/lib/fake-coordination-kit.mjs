@@ -53,11 +53,11 @@ if (removed !== undefined) {
 }
 if (args[2] === "--version") {
   if (option("--format") !== "json") {
-    process.stdout.write("34.0.0\n");
+    process.stdout.write("0.37.0\n");
     process.exit(0);
   }
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), interface: 5, version: "34.0.0" })}\n`,
+    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), interface: 5, version: "0.37.0" })}\n`,
   );
   process.exit(0);
 }
