@@ -1,6 +1,6 @@
 {
   "name": "@andornaut/delivery-kit",
-  "version": "31.0.0",
+  "version": "32.0.0",
   "description": "Local scheduled Git delivery with an exact-commit gate, CI watch and deployment.",
   "license": "MIT",
   "type": "module",
