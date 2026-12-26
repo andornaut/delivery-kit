@@ -25,7 +25,7 @@ function listing() {
   };
   return {
     projects: [
-      { project: "zeta", path: project("zeta", true) },
+      { project: "zeta_2", path: project("zeta_2", true) },
       { project: "archies-dog-walks", path: project("archie", true) },
       { project: "plain", path: project("plain", false) },
       { project: "no-path", path: null },
@@ -65,11 +65,11 @@ describe("delivery projects", () => {
         state: state("archies-dog-walks"),
       },
       {
-        config: join(listed.root, "zeta", "delivery-kit.json"),
-        id: "zeta",
-        repo: join(listed.root, "zeta"),
+        config: join(listed.root, "zeta_2", "delivery-kit.json"),
+        id: "zeta_2",
+        repo: join(listed.root, "zeta_2"),
         sharedWith: [],
-        state: state("zeta"),
+        state: state("zeta_2"),
       },
     ]);
   });
@@ -87,7 +87,7 @@ describe("delivery projects", () => {
     expect(code("unknown")).toBe("project-unknown");
     expect(code("no-path")).toBe("project-path-missing");
     expect(code("plain")).toContain("plain is not a delivery project");
-    expect(namedProject(listed, "zeta").id).toBe("zeta");
+    expect(namedProject(listed, "zeta_2").id).toBe("zeta_2");
   });
 
   it("take the project of a delivery-kit.json from the listed project whose path holds it", () => {
@@ -97,9 +97,9 @@ describe("delivery projects", () => {
       config: { git: { github: "owner/game", main: "main", remote: "origin" } },
     });
     // The same file content belongs to whichever listed project holds it.
-    expect(loadProject(FIXTURE_CPUS, namedProject(listed, "zeta")).project).toMatchObject({
-      id: "zeta",
-      repo: join(listed.root, "zeta"),
+    expect(loadProject(FIXTURE_CPUS, namedProject(listed, "zeta_2")).project).toMatchObject({
+      id: "zeta_2",
+      repo: join(listed.root, "zeta_2"),
     });
   });
 
@@ -108,7 +108,7 @@ describe("delivery projects", () => {
     writeFileSync(join(listed.root, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
     expect(deliveryProjects(listed).map((location) => location.id)).toEqual([
       "archies-dog-walks",
-      "zeta",
+      "zeta_2",
     ]);
   });
 

@@ -2,7 +2,7 @@
 
 export const SHA_PATTERN = /^[0-9a-f]{40}$/;
 /** A Coordination Kit message address: a project ID, or a project ID and role as `PROJECT/ROLE`. */
-export const MESSAGE_ADDRESS = /^[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})?$/u;
+export const MESSAGE_ADDRESS = /^[a-z0-9][a-z0-9_-]{0,63}(?:\/[a-z0-9][a-z0-9_-]{0,63})?$/u;
 
 /** A plain object: not null and not an array. */
 export function isRecord(value: unknown): value is Record<string, unknown> {

@@ -196,7 +196,7 @@ does a [repeated failure](runner.md#repeated-failures), which goes at most to th
 are only logged. `runner run` and `runner start` accept repeatable `--notify ADDRESS` for other
 recipients of every project's failures, such as `--notify example/lead`. Each `runner start` takes the
 complete set; without `--notify` there are no other recipients. The `PROJECT/ROLE` form names one role.
-Each name is a lowercase letter or digit followed by up to 63 lowercase letters, digits or hyphens;
+Each name is a lowercase letter or digit followed by up to 63 lowercase letters, digits, hyphens or underscores;
 another form exits 2. Repeated addresses send once, and an address equal to the event's project adds no
 second send. Messaging cannot be turned off. See [Delivery messages](runner.md#delivery-messages).
 

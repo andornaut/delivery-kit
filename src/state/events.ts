@@ -140,7 +140,7 @@ export function messageKey(id: string, address: string): string {
 
 /** The recipient a message key names, or undefined when it is not a message key. */
 export function messageAddress(key: string): string | undefined {
-  const match = /^[0-9a-f]{64}:([a-z0-9.-]+)$/u.exec(key);
+  const match = /^[0-9a-f]{64}:([a-z0-9._-]+)$/u.exec(key);
   const address = match?.[1]?.replace(".", "/");
   return address !== undefined && MESSAGE_ADDRESS.test(address) ? address : undefined;
 }

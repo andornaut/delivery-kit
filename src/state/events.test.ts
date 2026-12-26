@@ -238,8 +238,8 @@ describe("message keys", () => {
 
   it("reads the recipient back from a key and rejects any other name", () => {
     expect(messageAddress(messageKey(id, PROJECT))).toBe(PROJECT);
-    expect(messageAddress(messageKey(id, "games-workspace/game-coordinator"))).toBe(
-      "games-workspace/game-coordinator",
+    expect(messageAddress(messageKey(id, "games-workspace/game_coordinator"))).toBe(
+      "games-workspace/game_coordinator",
     );
     for (const key of [
       `${id}`,
