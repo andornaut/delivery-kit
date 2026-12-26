@@ -4,6 +4,9 @@
 // `runner start|stop|run` and act on the root's one runner. The global options go anywhere before
 // --. Handlers write JSON results, printed here as text unless --format is json, and throw what
 // they cannot do: this module is the one owner of how a refusal or failure is printed.
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
+
 import { check } from "./commands/check.ts";
 import { recheck } from "./commands/ci.ts";
 import { pause, resume } from "./commands/control.ts";
@@ -14,7 +17,7 @@ import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts"
 import { status } from "./commands/status.ts";
 import { start, stop } from "./commands/supervise.ts";
 import { renderText } from "./commands/text.ts";
-import { distSha256, VERSION } from "./compatibility.ts";
+import { distSha256, PACKAGE, VERSION } from "./compatibility.ts";
 import {
   EXIT_INVALID,
   EXIT_OK,
@@ -278,6 +281,30 @@ function failure(io: Io, command: Command, root: string, error: unknown): number
       : `delivery-kit: ${errorMessage(error)}\n`,
   );
   return EXIT_INVALID;
+}
+
+/**
+ * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
+ * than `entry`, the one that runs. That copy is the version the root pins, so a kit on PATH hands
+ * over to it. Undefined without one, and for bad options or an unreadable root, which `main`
+ * reports.
+ */
+export function pinnedCli(
+  { cwd, entry, env }: Pick<Io, "cwd" | "env"> & { readonly entry: string },
+  argv: readonly string[],
+): string | undefined {
+  const { error, root } = extractGlobals([...argv]);
+  if (error !== undefined) {
+    return undefined;
+  }
+  try {
+    const pinned = realpathSync(
+      join(coordinationRoot(env, cwd, root), "node_modules", PACKAGE, "dist", "cli.js"),
+    );
+    return pinned === realpathSync(entry) ? undefined : pinned;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function main(io: Omit<Io, "format">, argv: readonly string[]): Promise<number> {

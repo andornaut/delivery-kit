@@ -12,6 +12,9 @@ computed values and external schemas are out of scope; stored records keep their
 a migration. See [Development](../guides/development.md) for package contents, checks and release
 procedure.
 
+A copy on `PATH` hands over to the one in the root's `node_modules`, in the same process, so two
+versions never write one root's state.
+
 The source is layered, so that each module imports only its own group and lower layers
 ([Source layout](../guides/development.md#source-layout)). ESLint resolves relative import and
 re-export paths to their top-level source groups, including from nested directories and type-only

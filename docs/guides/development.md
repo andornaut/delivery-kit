@@ -131,6 +131,9 @@ version.
 5. Tag that commit `vVERSION` and attach the three files to its GitHub release. Tag every release,
    because `HOSTED_COMMITS` is derived from the tags. A published tag is never moved.
 
+An unpacked archive hands over to the copy that a root pins, so to test it against such a root, mount
+it over `node_modules/@andornaut/delivery-kit` in a container.
+
 ### Release archive
 
 `make pack` builds from `git archive` of the exact commit in an offline container with the Node image

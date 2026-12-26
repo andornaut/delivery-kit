@@ -62,6 +62,20 @@ source commit it prints as the install pin.
 )
 ```
 
+### Install on PATH
+
+To call the kit by name in any root, also install the release globally, with the same archive URL:
+
+```bash
+npm install --global --ignore-scripts https://github.com/andornaut/delivery-kit/releases/download/v31.0.0/delivery-kit-31.0.0.tgz
+cd /path/to/project && delivery-kit status
+delivery-kit status --root /path/to/workspace
+```
+
+The command works on the root in the working directory, or on the one that `--root` names, and runs
+[the version pinned there](../reference/commands.md). A root without a pinned Delivery Kit uses the
+global one. Coordination Kit must be installed in the root either way.
+
 ## Configure an app
 
 Write a [`delivery-kit.json`](../reference/configuration.md) in the app's checkout. Set the gate

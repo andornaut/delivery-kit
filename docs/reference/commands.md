@@ -18,6 +18,10 @@ that file, or with a null `path`, are ignored unless named as `APP`. One root ru
 root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](state.md) for
 `<root>/.delivery-kit/`.
 
+When the root has Delivery Kit in its own `node_modules`, that copy runs the command, whichever copy
+was called, `--version` and help included. A `delivery-kit` on `PATH` thus works at the version that
+each root pins.
+
 | Command                               | Purpose                                                                                                               |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | `status [APP...]`                     | Read-only root runner and app report.                                                                                 |

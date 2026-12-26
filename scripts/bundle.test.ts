@@ -1,6 +1,14 @@
 // Static checks on the bundles built before the unit suite, and the packed file list.
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +52,49 @@ describe("bundles", () => {
       const bad = join(fixture, "bad.js");
       writeFileSync(bad, text);
       expect(() => nodeImports(bad), text).toThrow("must import only node: builtins");
+    }
+  });
+});
+describe("dist/cli.js", () => {
+  it("hands over to the copy that the root pins, from --root, the variable or the folder", () => {
+    const base = mkdtempSync(join(tmpdir(), "dk-pinned-"));
+    try {
+      const project = join(base, "project");
+      const pinned = join(project, "node_modules/@andornaut/delivery-kit");
+      const pinnedCli = join(pinned, "dist/cli.js");
+      mkdirSync(join(pinned, "dist"), { recursive: true });
+      writeFileSync(join(pinned, "package.json"), '{"type":"module"}');
+      writeFileSync(
+        pinnedCli,
+        'console.log("pinned", ...process.argv.slice(1)); process.exitCode = 3;\n',
+      );
+      const run = (cli: string, cwd: string, args: string[], env: NodeJS.ProcessEnv = {}) => {
+        const { status, stderr, stdout } = spawnSync(process.execPath, [cli, ...args], {
+          cwd,
+          encoding: "utf8",
+          env: { PATH: process.env.PATH, ...env },
+        });
+        return [status, stdout, stderr];
+      };
+      const cli = join(root, "dist/cli.js");
+      expect(run(cli, project, ["status"])).toEqual([3, `pinned ${pinnedCli} status\n`, ""]);
+      expect(run(cli, base, ["status", "--root", "project"])).toEqual([
+        3,
+        `pinned ${pinnedCli} status --root project\n`,
+        "",
+      ]);
+      expect(run(cli, base, ["status"], { COORDINATION_KIT_ROOT: project })).toEqual([
+        3,
+        `pinned ${pinnedCli} status\n`,
+        "",
+      ]);
+      // Without a pinned copy, and as that copy itself, it runs.
+      const version = run(cli, base, ["--version"]);
+      expect(version).toEqual([0, expect.stringMatching(/^\d+\.\d+\.\d+\n$/u), ""]);
+      copyFileSync(cli, pinnedCli);
+      expect(run(pinnedCli, project, ["--version"])).toEqual(version);
+    } finally {
+      rmSync(base, { force: true, recursive: true });
     }
   });
 });
