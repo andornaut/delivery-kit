@@ -1,6 +1,6 @@
 // The gated push: the gate runs in a detached worktree of the exact commit, which is pushed only
 // after a pass. Every path removes the worktree. A failed gate is recorded, and its SHA is not
-// gated again while the record exists.
+// gated again while the record exists; a one-off request removes it.
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -92,8 +92,11 @@ async function gateFailed(
     context,
     attempt,
     type,
-    `${cause}; main stays unpushed and this SHA is not gated again`,
-    REMEDY.fix,
+    `${cause}; main stays unpushed and no scheduled delivery gates this SHA again`,
+    refused
+      ? REMEDY.fix
+      : `${REMEDY.fix}, or, when the commit is not the cause, ` +
+          `\`delivery-kit delivery ship ${context.project.id}\` gates it again`,
   );
 }
 

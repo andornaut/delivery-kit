@@ -68,7 +68,7 @@ of them is 30 days old: `ci/<sha>.*`, the terminal `deploy/<sha>.*` records, `ga
 and the commit's `gate-logs/` directory. It keeps, whatever their age, the records of the last
 push, deployment, skipped deployment and complete commit, and of every pending deployment, push
 intent, CI recheck and running CI watch. A commit whose `gate-failed` record is deleted can be
-gated again. An unreadable record stops that day's deletion with a log line. Logs, request receipts
+gated again; `delivery ship` deletes it too. An unreadable record stops that day's deletion with a log line. Logs, request receipts
 and parked messages have no limit: the operator deletes them.
 
 ## Durability

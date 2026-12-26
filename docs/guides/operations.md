@@ -64,8 +64,8 @@ delivery-kit delivery ship PROJECT
 ```
 
 The runner delivers the delivered branch's current local HEAD with the same gate, push and CI rules
-as a scheduled delivery. A HEAD that is already pushed or failed its gate is refused (`head-pushed`,
-`gate-failed`). Run it again to join a request in progress for that commit, or to retry one that
+as a scheduled delivery. It also gates a HEAD again whose gate failed, for a failure that the commit
+did not cause. A HEAD that is already pushed is refused (`head-pushed`). Run it again to join a request in progress for that commit, or to retry one that
 ended without shipping it ([Delivery request
 receipts](../reference/state.md#delivery-request-receipts)). A commit merged before the delivery
 starts rejects the request, and the project gets a message: run it again for the new HEAD.
@@ -125,19 +125,19 @@ short commit SHA for `COMMIT`; the next line has the details. A [repeated
 failure](../reference/runner.md#repeated-failures) wakes nobody: read `runner.log` to see whether it
 goes on.
 
-| Message                                                            | Meaning                                                                                        | Action                                                                         |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| the gate failed; nothing was pushed.                               | A gate command failed; the SHA is not gated again for 30 days                                  | Commit a fix to the delivered branch                                           |
-| the gate could not run or finish; nothing was pushed.              | The gate could not run, or source admission refused a tracked path                             | Fix the named cause; a refused path needs a new commit                         |
-| the push did not succeed.                                          | The remote branch's head is not an ancestor of the local HEAD, or the push failed or timed out | Merge the remote branch into the local delivered branch, or repair push access |
-| the delivery stopped: the local branch could not be read.          | The local delivered branch is missing or Git failed                                            | Repair the checkout; the next delivery retries                                 |
-| the delivery stopped: the remote branch could not be read.         | The remote is unreachable or refused access                                                    | Repair remote access if it persists; the next delivery retries                 |
-| the delivery stopped on an unexpected error.                       | An error that Delivery Kit does not expect, named in the message                               | Fix the named cause if it recurs; the next delivery retries                    |
-| the request for COMMIT was dropped because the branch moved.       | A commit was merged after `delivery ship` captured its HEAD                                    | Run `delivery ship PROJECT` again for the new commit                           |
-| CI failed for COMMIT.                                              | A push run or job failed                                                                       | Commit a fix, or once GitHub reruns pass, run `delivery recheck PROJECT`       |
-| the CI result of COMMIT is unknown: the watch timed out.           | The runs did not finish within `ci.timeoutSeconds`                                             | None; the next delivery restarts the watch                                     |
-| the CI result of COMMIT is unknown: GitHub refused authentication. | `gh` is not logged in for the runner                                                           | Repair authentication; the next delivery restarts the watch                    |
-| the deployment of COMMIT failed.                                   | The hosted deployment failed, or could not be staged                                           | Rerun it in GitHub Actions, or deliver a new commit                            |
+| Message                                                            | Meaning                                                                                        | Action                                                                                                |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| the gate failed; nothing was pushed.                               | A gate command failed; no scheduled delivery gates the SHA again for 30 days                   | Commit a fix to the delivered branch, or run `delivery ship PROJECT` when the commit is not the cause |
+| the gate could not run or finish; nothing was pushed.              | The gate could not run, or source admission refused a tracked path                             | Fix the named cause; a refused path needs a new commit                                                |
+| the push did not succeed.                                          | The remote branch's head is not an ancestor of the local HEAD, or the push failed or timed out | Merge the remote branch into the local delivered branch, or repair push access                        |
+| the delivery stopped: the local branch could not be read.          | The local delivered branch is missing or Git failed                                            | Repair the checkout; the next delivery retries                                                        |
+| the delivery stopped: the remote branch could not be read.         | The remote is unreachable or refused access                                                    | Repair remote access if it persists; the next delivery retries                                        |
+| the delivery stopped on an unexpected error.                       | An error that Delivery Kit does not expect, named in the message                               | Fix the named cause if it recurs; the next delivery retries                                           |
+| the request for COMMIT was dropped because the branch moved.       | A commit was merged after `delivery ship` captured its HEAD                                    | Run `delivery ship PROJECT` again for the new commit                                                  |
+| CI failed for COMMIT.                                              | A push run or job failed                                                                       | Commit a fix, or once GitHub reruns pass, run `delivery recheck PROJECT`                              |
+| the CI result of COMMIT is unknown: the watch timed out.           | The runs did not finish within `ci.timeoutSeconds`                                             | None; the next delivery restarts the watch                                                            |
+| the CI result of COMMIT is unknown: GitHub refused authentication. | `gh` is not logged in for the runner                                                           | Repair authentication; the next delivery restarts the watch                                           |
+| the deployment of COMMIT failed.                                   | The hosted deployment failed, or could not be staged                                           | Rerun it in GitHub Actions, or deliver a new commit                                                   |
 
 See [Deliveries](../reference/runner.md#deliveries) for the full rules, and
 [Events](../reference/runner.md#events) for the event type behind each message.

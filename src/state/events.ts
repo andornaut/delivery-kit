@@ -37,7 +37,7 @@ export type BlockedEvent =
 
 /**
  * Every event type the runner logs, with its family, status and default audience.
- * `gate_failed` is a failed gate (the SHA is not gated again while its gate-failed record exists);
+ * `gate_failed` is a failed gate (no scheduled delivery gates the SHA while its gate-failed record exists);
  * `gate_blocked` is a gate that could not run or finish, or that refused the commit;
  * `delivery_error` is an unexpected error that ended one delivery. A null status is progress or
  * a notice, not an outcome.

@@ -28,8 +28,8 @@ export const REMEDY = {
 /**
  * Report a block; returns the exit code 1. The first failure at `point` goes to the audience of its
  * event type, and each repeat to the project alone, until the point succeeds; a request error, which can
- * recur every 60 seconds, is then only logged. A gate failure is about its commit, so one for
- * another commit is not a repeat.
+ * recur every 60 seconds, is then only logged. A gate that cannot run is about its commit, so one for
+ * another commit is not a repeat. A failed gate never is: only `delivery ship` gates its commit again.
  */
 export function blocked(
   context: BusContext,
@@ -40,17 +40,18 @@ export function blocked(
   point: FailurePoint = type,
 ): number {
   const repeat = point === "requests" ? "log" : "project";
-  const commit = type === "gate_blocked" || type === "gate_failed" ? attempt.sha : undefined;
+  const commit = type === "gate_blocked" ? attempt.sha : undefined;
+  const repeatable = type !== "gate_failed";
   context.log(`${attempt.when} bus: ${type}: ${message}`);
   const recorded = context.events.emit(
     type,
     attempt.key,
     `${attempt.when} ${message}; ${remedy}.`,
     undefined,
-    alerted(context, point, commit) ? repeat : undefined,
+    repeatable && alerted(context, point, commit) ? repeat : undefined,
   );
   // A message that was not queued woke nobody.
-  if (recorded) {
+  if (recorded && repeatable) {
     recordAlert(context, point, commit);
   }
   return 1;

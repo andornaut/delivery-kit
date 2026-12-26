@@ -1,9 +1,9 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { busPaths, gateFailedFile } from "../state/paths.ts";
+import { busPaths } from "../state/paths.ts";
 import { runAt as run } from "../testing/cli.ts";
 import { makeProject, mergeFastForward, PROJECT } from "../testing/project.ts";
 
@@ -22,23 +22,20 @@ describe("delivery ship", () => {
     expect(readdirSync(requests).filter((name) => name.endsWith(".json"))).toHaveLength(1);
   });
 
-  it("refuses a HEAD that is already pushed or failed its gate and records nothing", async () => {
+  it("refuses a HEAD that is already pushed and records nothing", async () => {
     const test = makeProject();
     const head = mergeFastForward(test, "feature");
     const paths = busPaths(test.project.busDir);
-    mkdirSync(paths.gateFailedDir, { recursive: true });
-    for (const [error, file] of [
-      ["head-pushed", paths.lastPushSha],
-      ["gate-failed", gateFailedFile(paths, head)],
-    ] as const) {
-      writeFileSync(file, `${head}\n`);
-      // eslint-disable-next-line no-await-in-loop
-      const refused = await run(test.root, "delivery", "ship", PROJECT);
-      expect(refused, error).toMatchObject({ code: 3, out: "" });
-      const subject = { project: PROJECT, sha: head };
-      expect(JSON.parse(refused.err)).toEqual({ ...subject, error, reason: expect.any(String) });
-      rmSync(file);
-    }
+    mkdirSync(paths.dir, { recursive: true });
+    writeFileSync(paths.lastPushSha, `${head}\n`);
+    const refused = await run(test.root, "delivery", "ship", PROJECT);
+    expect(refused).toMatchObject({ code: 3, out: "" });
+    expect(JSON.parse(refused.err)).toEqual({
+      error: "head-pushed",
+      project: PROJECT,
+      reason: expect.any(String),
+      sha: head,
+    });
     expect(readdirSync(paths.requestsDir).filter((name) => name.endsWith(".json"))).toEqual([]);
   });
 });

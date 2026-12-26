@@ -194,7 +194,7 @@ describe("trunk-based deliveries", () => {
     expect(context.lines.at(-1)).toContain("nothing new on main; no delivery.");
   });
 
-  it("records a failed gate, never re-gates it and delivers the fix merged next", async () => {
+  it("records a failed gate, never re-gates it by schedule and delivers the fix merged next", async () => {
     const { context, events, failGate, gates, kinds, test } = setup();
     const before = originMain(test);
     const broken = mergeFastForward(test, "broken");
@@ -208,9 +208,11 @@ describe("trunk-based deliveries", () => {
     const report = events.list.find(([kind]) => kind === "gate_failed")?.[2] ?? "";
     expect(report).toContain(
       `the gate failed for main ${broken}: step 1 (test -f README.md) exited 1; main stays ` +
-        "unpushed and this SHA is not gated again",
+        "unpushed and no scheduled delivery gates this SHA again",
     );
-    expect(report).toContain("a fix merged on main is required");
+    expect(report).toMatch(
+      /a fix merged on main is required, or, .*`delivery-kit delivery ship archies-dog-walks` gates/u,
+    );
     expect(report).not.toContain("operator fix");
     failGate.value = false;
     expect(await deliver(context)).toBe(0);
@@ -219,6 +221,19 @@ describe("trunk-based deliveries", () => {
     expect(await deliver(context)).toBe(0);
     expect(originMain(test)).toBe(fixed);
     expect(gitSync(test.repo, "merge-base", "--is-ancestor", broken, fixed)).toBe("");
+  });
+
+  it("gates and delivers a commit again on request after its gate failed", async () => {
+    const { context, failGate, gates, test } = setup();
+    const head = mergeFastForward(test, "feature");
+    failGate.value = true;
+    expect(await deliver(context)).toBe(1);
+    failGate.value = false;
+    const store = requestStore(context);
+    await captureRequest(store);
+    expect(await deliver(context, { requested: await claimRequest(store) })).toBe(0);
+    expect(gates()).toBe(2);
+    expect(originMain(test)).toBe(head);
   });
 
   it("discards a gate that changes the worktree, records nothing and gates again next time", async () => {
@@ -847,6 +862,16 @@ describe("the wake of a repeated failure", () => {
     mergeFastForward(test, "second");
     expect(await next()).toBe("wake");
     mergeFastForward(test, "settings", ".env");
+    expect(await next()).toBe("wake");
+  });
+
+  it("wakes when the gate of a requested commit fails again", async () => {
+    const { child, context, next } = hourly();
+    child.fault = (spec) =>
+      spec.command === "sh" ? { status: 1, stderr: "", stdout: "" } : undefined;
+    expect(await next()).toBe("wake");
+    expect(await next()).toBe("none");
+    await captureRequest(requestStore(context));
     expect(await next()).toBe("wake");
   });
 

@@ -105,7 +105,7 @@ describe("renderText", () => {
     const next = (headSkipped: string | null, nextDelivery: string | null) =>
       text({ projects: [{ ...project, headSkipped, nextDelivery }], runner, schema: 1 }).slice(2);
     expect(next("gate-failed", null)).toEqual([
-      "  nothing to deliver: the gate failed for the local HEAD; merge a fix",
+      "  nothing to deliver: the gate failed for the local HEAD; merge a fix, or gate it again with delivery ship",
     ]);
     expect(next("pushed", null)).toEqual([
       "  nothing to deliver: the local HEAD is already pushed",

@@ -88,7 +88,7 @@ export async function deliver(context: BusContext, options: DeliverOptions = {})
 function skipped(context: BusContext, attempt: Attempt, head: string, skip: Skip): number {
   const detail =
     skip === "gate-failed"
-      ? `the gate already failed for main ${head}; waiting for a fix merged on main.`
+      ? `the gate already failed for main ${head}; waiting for a fix merged on main or a one-off request.`
       : "nothing new on main; no delivery.";
   context.log(`${attempt.when} bus: ${detail}`);
   return 0;

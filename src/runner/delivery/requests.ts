@@ -1,7 +1,7 @@
 // Durable user-authorized one-off delivery request receipts. A request delivers the local main
 // HEAD it captured, under the same rules as a scheduled delivery.
 // Mutations hold requests/requests.lock.
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { fsyncDirectory, writeDurable } from "../../lib/durable.ts";
@@ -11,7 +11,7 @@ import { sortedJson } from "../../lib/json.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
 import { Refusal } from "../../lib/problems.ts";
 import { errnoCode } from "../../lib/values.ts";
-import type { BusPaths } from "../../state/paths.ts";
+import { type BusPaths, gateFailedFile } from "../../state/paths.ts";
 import { parseRequestReceipt, type RequestRecord } from "../../state/request-receipts.ts";
 import { skipReason } from "../../state/skip.ts";
 import { lockHeld } from "../../status/locks.ts";
@@ -81,22 +81,16 @@ function inProgress(store: RequestStore, { state }: RequestRecord): boolean {
 /**
  * Request the delivery of the delivered branch's local HEAD and return its receipt. A request in
  * progress for that commit is joined; one that ended without shipping it becomes pending again. A
- * HEAD that is already pushed is refused with `head-pushed`, and one whose gate already failed with
- * `gate-failed`.
+ * new request removes the commit's gate-failed record, so its gate runs again. A HEAD that is already
+ * pushed is refused with `head-pushed`.
  */
 export function captureRequest(store: RequestStore): Promise<string> {
   ensureDir(store.paths.dir);
   return withRequests(store, async () => {
     const head = await mainHead(store.exec, store.repo, store.main);
-    const skip = skipReason(store.paths, head);
-    const subject = { project: store.projectId, sha: head };
-    if (skip === "pushed") {
+    if (skipReason(store.paths, head) === "pushed") {
       const reason = `main ${head} is already pushed; nothing new to deliver`;
-      throw new Refusal("head-pushed", reason, subject);
-    }
-    if (skip === "gate-failed") {
-      const reason = `the gate already failed for main ${head}; merge a fix first`;
-      throw new Refusal("gate-failed", reason, subject);
+      throw new Refusal("head-pushed", reason, { project: store.projectId, sha: head });
     }
     const path = recordPath(store, head);
     try {
@@ -109,6 +103,7 @@ export function captureRequest(store: RequestStore): Promise<string> {
         throw error;
       }
     }
+    rmSync(gateFailedFile(store.paths, head), { force: true });
     return writeRecord(path, { head, state: "pending" });
   });
 }

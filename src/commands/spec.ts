@@ -89,7 +89,8 @@ export const SPECS = {
     arguments: "PROJECT",
     details:
       "Run it again to join the request in progress for that commit, or to retry one that ended\n" +
-      "without shipping it. A HEAD that is already pushed or failed its gate is refused.\n" +
+      "without shipping it. The gate of a HEAD that failed it runs again. A HEAD that is already\n" +
+      "pushed is refused.\n" +
       "Omit cron for one-off-only delivery.",
     options: {},
     project: "required",

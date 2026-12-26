@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -99,15 +99,17 @@ describe("one-off requests", () => {
     expect(readFileSync(requests.file(head), "utf8")).toBe(wrong);
   });
 
-  it("refuses a HEAD whose gate already failed", async () => {
+  it("removes the failed gate of a HEAD it requests, but not while a request is in progress", async () => {
     const requests = store();
     const head = mergeFastForward(requests.test, "feature");
     mkdirSync(requests.paths.gateFailedDir, { recursive: true });
-    writeFileSync(join(requests.paths.gateFailedDir, head), "failed\n");
-    const reason = `the gate already failed for main ${head}; merge a fix first`;
-    await expect(captureRequest(requests)).rejects.toThrow(
-      new Refusal("gate-failed", reason, { project: requests.projectId, sha: head }),
-    );
+    const failed = join(requests.paths.gateFailedDir, head);
+    writeFileSync(failed, "failed\n");
+    expect(JSON.parse(await captureRequest(requests))).toEqual({ head, state: "pending" });
+    expect(existsSync(failed)).toBe(false);
+    writeFileSync(failed, "failed\n");
+    await captureRequest(requests);
+    expect(existsSync(failed)).toBe(true);
   });
 
   it("finishes only a started request", async () => {

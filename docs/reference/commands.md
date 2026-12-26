@@ -184,7 +184,6 @@ the problem. No error prints the usage.
 | `project-path-missing`                           | `session list` lists `PROJECT` with a null `path`.         |
 | `runner-active`                                  | A root runner holds the root's lock.                       |
 | `head-pushed`                                    | The delivered branch's local HEAD is already pushed.       |
-| `gate-failed`                                    | The delivered branch's local HEAD failed its gate.         |
 | `ci-not-failed`                                  | The last push has no recorded CI `failure`.                |
 | Coordination Kit codes, such as `config-missing` | `session list` refused; the code passes through unchanged. |
 
@@ -226,8 +225,8 @@ in the caller's own records.
   identifies the request, and prints its receipt `{head, state}` ([Delivery request
   receipts](state.md#delivery-request-receipts)). It joins a request for that commit that is
   `pending`, or `started` by the running runner, and makes one that ended without shipping the
-  commit `pending` again. A HEAD that is already pushed is refused with `head-pushed`, and one that
-  failed its gate with `gate-failed`, each with `project` and `sha`.
+  commit `pending` again. A new request for a HEAD whose gate failed removes that record, so the gate
+  runs again. A HEAD that is already pushed is refused with `head-pushed`, `project` and `sha`.
 - `delivery show PROJECT [REV]` reports one commit of the project's checkout from its branches and the
   runner's records. `REV` is a SHA, also abbreviated, a branch or a tag, by default the local HEAD
   of the delivered branch; one that names no commit exits 1. `state` is the furthest the commit has

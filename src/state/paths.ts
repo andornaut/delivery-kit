@@ -7,7 +7,7 @@ export interface BusPaths {
   readonly runnerLock: string;
   /** Serializes scheduled and requested deliveries: gate, push and deploy staging. */
   readonly deliveryLock: string;
-  /** One file per main SHA whose gate failed; that SHA is not gated again while its file exists. */
+  /** One file per main SHA whose gate failed; no scheduled delivery gates it while its file exists. */
   readonly gateFailedDir: string;
   readonly activeDelivery: string;
   /** Desired delivery state and token-bound runner activities. */

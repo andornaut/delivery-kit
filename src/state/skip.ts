@@ -6,7 +6,7 @@ import { type BusPaths, gateFailedFile } from "./paths.ts";
 
 export type Skip = "gate-failed" | "pushed";
 
-/** Whether the gate failed for `sha`; it is not gated again while that record exists. */
+/** Whether the gate failed for `sha`; no scheduled delivery gates it while that record exists. */
 export function gateFailed(paths: BusPaths, sha: string): boolean {
   return existsSync(gateFailedFile(paths, sha));
 }

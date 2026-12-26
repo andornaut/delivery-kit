@@ -113,7 +113,6 @@ be read is only logged, since without a schedule it recurs every 60 seconds.
 | `push_blocked`: the remote branch is not in HEAD  | HEAD contains the remote branch                  |
 | `push_blocked`: the push fails or times out       | a push succeeds                                  |
 | `gate_blocked`: the gate does not run, per commit | another commit fails, or a gate passes           |
-| `gate_failed`: the gate fails, per commit         | another commit fails                             |
 | `gate_blocked`: no deployment intent, per commit  | another commit fails, or an intent is recorded   |
 | `delivery_error`: an error in a delivery          | a push succeeds                                  |
 | `delivery_error`: a request cannot be read        | the runner handles its requests without an error |
@@ -176,8 +175,8 @@ delivery is sent that way or only logged.
 | `deploy_superseded`                               | `deploy`  | `skipped` | project                |
 | `runner_started`                                  | `runner`  | null      | log only               |
 
-`gate_failed` is a failed gate: the SHA is not gated again while its [record](state.md#retention)
-exists. `gate_blocked` is a gate that could not run, or a passing gate whose deployment intent could
+`gate_failed` is a failed gate: no scheduled delivery gates the SHA while its
+[record](state.md#retention) exists. It always wakes its recipients. `gate_blocked` is a gate that could not run, or a passing gate whose deployment intent could
 not be recorded; a forbidden tracked path refusal also records the SHA as failed.
 `delivery_error` is an unexpected error that ended one delivery; the next delivery tries again.
 `request_rejected` is a `delivery ship` request whose commit is no longer the local HEAD.
@@ -300,14 +299,15 @@ metadata when adding or removing a gate worktree and can update the remote-track
   verifies the admission ref.
 - **Fix forward:** a red gate (a gate command that exits nonzero, ends by a signal or times out)
   reports `gate_failed` naming the step and command, leaves the SHA unpushed and records
-  `gate-failed/<sha>`, so that SHA is not gated again while the record exists. Red CI also
+  `gate-failed/<sha>`, so no scheduled delivery gates that SHA while the record exists. When the
+  commit is not the cause, `delivery ship` gates it again. Red CI
   requires a new commit. A failed deployment with passing CI retains its exact attempt identity
   for retry or supersession. A hosted refusal to deploy a commit whose CI failed sends no
   `deploy_failure`, since `ci_failure` reports it: while the CI watch runs, a failed protected job
   is not reported.
 - **Forbidden tracked path:** when source admission refuses a tracked path by name (see
   [Gate](#gate)), no gate command runs. The delivery reports `gate_blocked` naming the path and
-  records `gate-failed/<sha>`, so that SHA is not gated again; the next delivery gates a new HEAD.
+  records `gate-failed/<sha>`, so no scheduled delivery gates that SHA again; the next one gates a new HEAD.
 - **Docs-only range:** when every path changed from the remote branch's head to HEAD starts with
   `docs/` (both sides of a rename count) and no deployment is pending, the delivery runs no gate.
   It pushes the exact SHA as in step 6, records `last-deploy-skipped.sha` and
@@ -375,8 +375,8 @@ metadata when adding or removing a gate worktree and can update the remote-track
   `deploy/<sha>.superseded` and reports `deploy_superseded`. Missing or ambiguous observations
   stay pending. The runner never uploads locally.
 - **`delivery ship`:** a user-authorized one-off delivery of the delivered branch's current local
-  HEAD with the same rules and receipts as a scheduled one. A HEAD that is the last pushed SHA is refused with `head-pushed`, and one that
-  failed its gate with `gate-failed`. At delivery, the runner compares the captured SHA with the
+  HEAD with the same rules and receipts as a scheduled one. A HEAD that is the last pushed SHA is refused with `head-pushed`. A request
+  removes the HEAD's `gate-failed` record, so its gate runs again. At delivery, the runner compares the captured SHA with the
   local ref and uses that exact SHA for gate and push. A changed ref rejects the request with `request_rejected`. An
   unavailable ref reports `main_blocked`. Only a request for the current HEAD is delivered, so
   pending requests start in no set order. Each attempt's capture, failure and rejection events use the key
@@ -418,7 +418,7 @@ and run the project's own container.
   waits. The report names the 1-based step and the command, cut to 120 characters, such as
   `step 2 (make test) exited 2`. No later command runs.
 - Delivery Kit does not check how busy the machine is. A command that refuses to start for that
-  reason fails the gate like any other, so make it wait instead.
+  reason fails the gate like any other: make it wait, or retry with `delivery ship`.
 - A passing gate compares Git status and the contents of the files it reports with the
   pre-gate fingerprint. A change discards the result.
 

@@ -89,7 +89,8 @@ function runnerText(runner: Fields): string[] {
 
 /** Why the runner skips the local HEAD of the delivered branch. */
 const SKIPPED: Readonly<Record<string, string>> = {
-  "gate-failed": "the gate failed for the local HEAD; merge a fix",
+  "gate-failed":
+    "the gate failed for the local HEAD; merge a fix, or gate it again with delivery ship",
   pushed: "the local HEAD is already pushed",
 };
 
