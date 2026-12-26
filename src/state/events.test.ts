@@ -85,15 +85,13 @@ describe("the event type table", () => {
       type,
     }));
     for (const { status, to, type } of audiences) {
-      // A load skip clears by itself.
-      expect(to === "all", type).toBe(failed.has(status) && type !== "load_blocked");
+      expect(to === "all", type).toBe(failed.has(status));
     }
     expect(audiences.filter(({ to }) => to === "project").map(({ type }) => type)).toEqual([
       "ci_superseded",
       "deploy_skipped",
       "deploy_success",
       "deploy_superseded",
-      "load_blocked",
       "request_rejected",
     ]);
   });

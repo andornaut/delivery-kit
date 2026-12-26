@@ -32,7 +32,7 @@ suite("cli", () => {
 
   contract("check reads only Git settings and the project list, nothing remote", async () => {
     const ws = workspace();
-    ws.config = { schema: 1, cron: "0 * * * *", gate: ["true"], loadLimit: 24 };
+    ws.config = { schema: 1, cron: "0 * * * *", gate: ["true"] };
     const result = await execute(projectCommand(ws, ["check"]));
     expect(result.code, result.stderr).toBe(0);
     // The lookups ran, so the empty lists below are not an idle fake.

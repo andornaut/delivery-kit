@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { FIXTURE_CPUS, initCheckout, projectConfig } from "../testing/fixtures.ts";
+import { initCheckout, projectConfig } from "../testing/fixtures.ts";
 import { Refusal } from "./problems.ts";
 import { deliveryProjects, kitStateDir, loadProject, namedProject } from "./project.ts";
 
@@ -92,12 +92,12 @@ describe("delivery projects", () => {
 
   it("take the project of a delivery-kit.json from the listed project whose path holds it", () => {
     const listed = listing();
-    expect(loadProject(FIXTURE_CPUS, namedProject(listed, "archies-dog-walks"))).toMatchObject({
+    expect(loadProject(namedProject(listed, "archies-dog-walks"))).toMatchObject({
       project: { id: "archies-dog-walks", repo: join(listed.root, "archie") },
       config: { git: { github: "owner/game", main: "main", remote: "origin" } },
     });
     // The same file content belongs to whichever listed project holds it.
-    expect(loadProject(FIXTURE_CPUS, namedProject(listed, "zeta_2")).project).toMatchObject({
+    expect(loadProject(namedProject(listed, "zeta_2")).project).toMatchObject({
       id: "zeta_2",
       repo: join(listed.root, "zeta_2"),
     });
@@ -119,7 +119,7 @@ describe("delivery projects", () => {
       ["one", ["two"]],
       ["two", ["one"]],
     ]);
-    expect(() => loadProject(FIXTURE_CPUS, namedProject(listed, "two"))).toThrow(
+    expect(() => loadProject(namedProject(listed, "two"))).toThrow(
       `${path}: is the path of Coordination Kit projects one, two; each project path holds at most one project`,
     );
   });

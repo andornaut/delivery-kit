@@ -1,10 +1,9 @@
-// One trunk-based delivery under delivery.lock: its admission, the checks before anything runs,
-// the load wait and the choice of a gated or docs-only push. See "Deliveries" in
+// One trunk-based delivery under delivery.lock: its admission, the checks before anything runs
+// and the choice of a gated or docs-only push. See "Deliveries" in
 // docs/reference/runner.md.
-import { cronOf } from "../../lib/cron.ts";
 import { assertNotInterrupted, Interrupted, rethrowInterrupted } from "../../lib/exec.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
-import { latestScheduledSlot, stamp } from "../../lib/time.ts";
+import { stamp } from "../../lib/time.ts";
 import { deployPendingExists } from "../../state/deployment-receipts.ts";
 import { readPushIntent } from "../../state/push-intent.ts";
 import { type Skip, skipReason } from "../../state/skip.ts";
@@ -17,17 +16,12 @@ import { gateAndPush } from "./gated-push.ts";
 import { nonFastForward, pushDocs, reconcilePushIntent } from "./push.ts";
 import { rejectRequest, requestStore } from "./requests.ts";
 
-/** Seconds after its slot (a request: after it starts) that a delivery re-checks a high load. */
-export const LOAD_WAIT_SECONDS = 15 * 60;
-/** Seconds between load re-checks while a delivery waits. */
-export const LOAD_RECHECK_SECONDS = 60;
-
 interface DeliverOptions {
   /** The SHA of a claimed one-off request; omitted for a scheduled delivery. */
   readonly requested?: string | undefined;
   /** The delivery activity the caller already began. */
   readonly admission?: string | undefined;
-  /** The runner's shutdown signal; it ends a load wait as an interruption. */
+  /** The runner's shutdown signal. */
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -50,16 +44,10 @@ export async function deliver(context: BusContext, options: DeliverOptions = {})
     }
     const now = context.clock.now();
     const { timezone } = context;
-    const slot =
-      requested === undefined && context.config.cron !== undefined
-        ? latestScheduledSlot(timezone, cronOf(context.config.cron), now)
-        : now;
     const attempt: Attempt = {
       activity,
       // Unique to the attempt, so that each reports its own outcome.
       key: requested === undefined ? String(now) : `request-${requested}-${now}`,
-      // A scheduled delivery's window opens at its slot; a request's opens when it starts.
-      loadDeadline: slot + LOAD_WAIT_SECONDS,
       when: stamp(timezone, now),
       ...(requested === undefined ? {} : { requested }),
       ...(signal === undefined ? {} : { signal }),
@@ -169,15 +157,6 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
   if (skip !== undefined) {
     return skipped(context, attempt, head, skip);
   }
-  if (!(await waitForLoad(context, attempt))) {
-    return blocked(
-      context,
-      attempt,
-      "load_blocked",
-      `load at or above ${config.loadLimit}; main retained`,
-      "this clears by itself: the next delivery starts once the load is below the limit",
-    );
-  }
   if (remote !== undefined) {
     const ancestor = assertNotInterrupted(
       "git merge-base",
@@ -201,37 +180,4 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
     return pushDocs(context, attempt, head);
   }
   return gateAndPush(context, attempt, head, changed);
-}
-
-/**
- * True once the one-minute load is below the limit, re-checked every LOAD_RECHECK_SECONDS until
- * the attempt's load deadline; false when it is still at or above the limit at the deadline.
- * The caller holds the delivery and runner locks throughout, so nothing else delivers meanwhile.
- */
-async function waitForLoad(context: BusContext, attempt: Attempt): Promise<boolean> {
-  const limit = context.config.loadLimit;
-  let announced = false;
-  for (;;) {
-    if (context.loadAverage() < limit) {
-      return true;
-    }
-    const remaining = attempt.loadDeadline - context.clock.now();
-    if (remaining <= 0) {
-      return false;
-    }
-    if (!announced) {
-      announced = true;
-      context.log(
-        `${attempt.when} bus: load at or above ${limit}; re-checking every ` +
-          `${LOAD_RECHECK_SECONDS} seconds until ` +
-          `${stamp(context.timezone, attempt.loadDeadline)}`,
-      );
-    }
-    // Sequential re-checks are the mechanism.
-    // eslint-disable-next-line no-await-in-loop
-    await context.clock.sleep(Math.min(LOAD_RECHECK_SECONDS, remaining), attempt.signal);
-    if (attempt.signal?.aborted === true) {
-      throw new Interrupted("the load wait");
-    }
-  }
 }

@@ -8,9 +8,6 @@ import { join } from "node:path";
 import { CONFIG_FILE, type DeliveryProject, kitStateDir, loadProject } from "../lib/project.ts";
 import { installFakeCoordinationKit } from "./coordination.ts";
 
-/** The CPU count fixtures load configurations with, in place of the host's. */
-export const FIXTURE_CPUS = 4;
-
 /** The IDs of the fixture projects. */
 const FIXTURE_PROJECTS = ["archies-dog-walks", "chibis-way-home"] as const;
 export type FixtureProject = (typeof FIXTURE_PROJECTS)[number];
@@ -25,7 +22,6 @@ export function projectConfig(
     deploy: { mode: "cloudflare", skipPattern: "\\.md$" },
     // Commands that pass in a fixture checkout with a README.md.
     gate: ["test -f README.md", "echo checked"],
-    loadLimit: 24,
     schema: 1,
   };
 }
@@ -87,7 +83,7 @@ export function fixtureProject(
   project: FixtureProject = "archies-dog-walks",
 ): DeliveryProject {
   const state = join(kitStateDir({ root }), "projects", project, "bus");
-  return loadProject(FIXTURE_CPUS, {
+  return loadProject({
     config: join(repo, CONFIG_FILE),
     id: project,
     repo,

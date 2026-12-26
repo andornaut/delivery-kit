@@ -8,8 +8,6 @@
 //   `clock-offsets` lines in the same directory; virtual seconds = epoch + sum(offsets) +
 //   (Date.now() - realStartMs) * speed / 1000. Timers scale by the same speed.
 // - PATH supplies fake git and gh; gate commands run with the real sh.
-// - DELIVERY_KIT_TEST_LOADAVG: 0, so the host load never blocks a delivery.
-// - DELIVERY_KIT_TEST_CPUS: the CPU count an omitted loadLimit doubles, ws.hostCpus (4 by default).
 // - TZ is America/Toronto, the system time zone of scheduled minutes and log stamps.
 // - The project checkout holds only what the case commits plus delivery-kit.json; Delivery Kit runs
 //   from the built bundle, the root's one installation.
@@ -69,11 +67,7 @@ export function projectCommand(ws: Workspace, words: string[]): Command {
   return {
     argv: [process.execPath, CLI, "--format", "json", ...command, ...project, ...rest, ...runner],
     cwd: ws.coordinationRoot,
-    env: {
-      ...ws.baseEnv(),
-      DELIVERY_KIT_TEST_CPUS: String(ws.hostCpus),
-      DELIVERY_KIT_TEST_LOADAVG: "0",
-    },
+    env: ws.baseEnv(),
   };
 }
 

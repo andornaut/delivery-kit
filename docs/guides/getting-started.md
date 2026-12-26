@@ -99,7 +99,7 @@ The project's checkout is the root, so its configuration is
 ```
 
 Use the project's own commands in `gate`. After a push, delivery waits for every push workflow run on
-the commit to pass. Without `deploy`, nothing is deployed. `loadLimit`, `ci.pollSeconds` and
+the commit to pass. Without `deploy`, nothing is deployed. `ci.pollSeconds` and
 `ci.timeoutSeconds` default when omitted (see the [basic
 example](https://github.com/andornaut/delivery-kit/blob/main/examples/basic/delivery-kit.json)).
 

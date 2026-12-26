@@ -90,16 +90,16 @@ too. The AI attributions workflow checks every push and pull request with
 layers, type-only imports and re-exports included. A group is a folder or a module directly in
 `src/`, and groups in one layer do not import each other.
 
-| Layer | Groups                    | Hold                                                                                                                                             |
-| ----- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1     | `lib/`                    | Child processes, the Coordination Kit CLI, files, the clock, zoned time, the test clock and load overrides, and the forbidden tracked path names |
-| 2     | `compatibility.ts`        | The package name, the embedded version and the digest of the running bundle                                                                      |
-| 3     | `state/`                  | The bus directory's files                                                                                                                        |
-| 4     | `status/`, `gate/`        | The read-only report, and the gate commands                                                                                                      |
-| 5     | `runner/`, `supervision/` | The resident process, deliveries, CI and deployment; detached runner start and guarded stop                                                      |
-| 6     | `commands/`               | The commands                                                                                                                                     |
-| 7     | `cli.ts`                  | The dispatch                                                                                                                                     |
-| 8     | `bin.ts`                  | The executable                                                                                                                                   |
+| Layer | Groups                    | Hold                                                                                                                                   |
+| ----- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | `lib/`                    | Child processes, the Coordination Kit CLI, files, the clock, zoned time, the test clock override, and the forbidden tracked path names |
+| 2     | `compatibility.ts`        | The package name, the embedded version and the digest of the running bundle                                                            |
+| 3     | `state/`                  | The bus directory's files                                                                                                              |
+| 4     | `status/`, `gate/`        | The read-only report, and the gate commands                                                                                            |
+| 5     | `runner/`, `supervision/` | The resident process, deliveries, CI and deployment; detached runner start and guarded stop                                            |
+| 6     | `commands/`               | The commands                                                                                                                           |
+| 7     | `cli.ts`                  | The dispatch                                                                                                                           |
+| 8     | `bin.ts`                  | The executable                                                                                                                         |
 
 `src/testing/` holds the fixtures. Shipped code never imports it, `scripts/` or `tests/`. The
 contract suite is in `tests/contract/`, and every other test is next to its module.

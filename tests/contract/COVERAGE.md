@@ -24,7 +24,6 @@ Decisions the cases assert:
 
 - CI poll interval: `ci.pollSeconds` must be at least 1; cases poll every second under the test clock.
 - Invalid configuration: `runner run` exits 1 (`EXIT_INVALID`) for a `gate` that is not an array and an unknown key before any gate; usage errors exit 2.
-- Load limit: `status` reports the effective load limit and its source: twice the CPU count (`DELIVERY_KIT_TEST_CPUS`) as `default` without `loadLimit`, an explicit value above the default as `configured`, and null for both with a `loadLimit` of 0.
 - CLI conventions: `--version --format json` prints `{"schema":1,"distSha256","version"}` with the sha256 of the built `dist/cli.js`; `check` calls no Git command beyond the checkout's Git settings, no `gh` and no Coordination Kit command beyond the version and `session list`. Several named projects and the `project-unknown` refusal are unit cases.
 - Control: `delivery pause` without `--reason` exits 2; `delivery resume` prints the desired record.
 - Message delivery: pending messages never hold back `idle` or `runner stop`; `status` reports them as `outboxPending`.

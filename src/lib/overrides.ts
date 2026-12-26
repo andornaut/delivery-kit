@@ -1,4 +1,4 @@
-// Test-only clock, load and CPU count overrides for the contract harness, never configuration.
+// The test-only clock override for the contract harness, never configuration.
 //
 // DELIVERY_KIT_TEST_CLOCK names a JSON file {epoch, realStartMs, speed, maxRealSleep?}. Virtual
 // seconds are epoch + the sum of the numbers in a `clock-offsets` file beside it (one per line)
@@ -8,7 +8,6 @@
 // re-reads the clock after each one, so a stepped clock ends it promptly; without it, it waits
 // interval / speed real seconds. Unset, the runner uses the system clock.
 import { readFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 
 import { type Clock, sleepMs } from "./clock.ts";
@@ -95,53 +94,8 @@ export function testClock(env: NodeJS.ProcessEnv): Clock | undefined {
   };
 }
 
-// DELIVERY_KIT_TEST_LOADAVG holds a one-minute load average, a finite decimal number of at least
-// 0 such as "0.5" or "30", read in place of the host's load when set, so load-limit cases do not
-// depend on the host. Unset, the runner reads the host load.
-const TEST_LOAD_VARIABLE = "DELIVERY_KIT_TEST_LOADAVG";
-
-export function testLoad(env: NodeJS.ProcessEnv): number | undefined {
-  const text = env[TEST_LOAD_VARIABLE];
-  if (text === undefined || text === "") {
-    return undefined;
-  }
-  const value = /^\d+(\.\d+)?$/.test(text.trim()) ? Number(text) : Number.NaN;
-  if (!Number.isFinite(value)) {
-    throw new Error(`${TEST_LOAD_VARIABLE} must be a decimal number of at least 0, not ${text}`);
-  }
-  return value;
-}
-
-/** Context options for the test overrides that are set: `clock` and `loadAverage`. */
-export function testOptions(env: NodeJS.ProcessEnv): {
-  readonly clock?: Clock;
-  readonly loadAverage?: () => number;
-} {
+/** Context options for the test override: `clock` when it is set. */
+export function testOptions(env: NodeJS.ProcessEnv): { readonly clock?: Clock } {
   const clock = testClock(env);
-  const load = testLoad(env);
-  return {
-    ...(clock === undefined ? {} : { clock }),
-    ...(load === undefined ? {} : { loadAverage: () => load }),
-  };
-}
-
-// DELIVERY_KIT_TEST_CPUS holds a CPU count, a positive decimal integer such as "4", read in place
-// of the host's when set, so the default loadLimit does not depend on the host. Unset, Delivery Kit
-// reads os.availableParallelism().
-const TEST_CPUS_VARIABLE = "DELIVERY_KIT_TEST_CPUS";
-
-export function testCpuCount(env: NodeJS.ProcessEnv): number | undefined {
-  const text = env[TEST_CPUS_VARIABLE];
-  if (text === undefined || text === "") {
-    return undefined;
-  }
-  if (!/^[1-9]\d*$/.test(text.trim())) {
-    throw new Error(`${TEST_CPUS_VARIABLE} must be a positive integer, not ${text}`);
-  }
-  return Number(text);
-}
-
-/** The CPU count: DELIVERY_KIT_TEST_CPUS when set, else os.availableParallelism(). */
-export function cpuCount(env: NodeJS.ProcessEnv): number {
-  return testCpuCount(env) ?? availableParallelism();
+  return clock === undefined ? {} : { clock };
 }

@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import type { ProjectLocation } from "../lib/project.ts";
-import type { ProjectConfig } from "../lib/project-config.ts";
 import { busPaths } from "../state/paths.ts";
 import { lockHeld } from "../status/locks.ts";
 import { makeProject, manualClock, testContext } from "../testing/project.ts";
@@ -83,35 +82,4 @@ it("stops with every project's cause once no project runner is left", async () =
     new RootStopped([]),
   );
   expect(lockHeld(paths.runnerLock)).toBe(false);
-});
-
-it("loads a project without loadLimit with twice the CPU count it reads at load", async () => {
-  const test = makeProject((config) => {
-    delete (config as Record<string, unknown>).loadLimit;
-  });
-  const paths = busPaths(join(test.root, ".delivery-kit"));
-  const cliPath = join(test.base, "cli.js");
-  writeFileSync(cliPath, "loaded build");
-  const location: ProjectLocation = {
-    config: test.project.configFile,
-    id: test.project.id,
-    repo: test.repo,
-    sharedWith: [],
-    state: test.project.busDir,
-  };
-  const loaded: ProjectConfig[] = [];
-  const controller = new AbortController();
-  const running = runRoot(
-    { cliPath, cpus: () => 3, log: () => undefined, signal: controller.signal },
-    paths,
-    [location],
-    (_project, config) => {
-      loaded.push(config);
-      return testContext(test);
-    },
-  );
-  await until(() => lockHeld(busPaths(test.project.busDir).runnerLock));
-  controller.abort();
-  await running;
-  expect(loaded).toMatchObject([{ loadLimit: 6, loadLimitSource: "default" }]);
 });

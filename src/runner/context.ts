@@ -1,7 +1,6 @@
 // Everything a bus mechanism needs: the resolved project, its configuration, its state paths
 // and the injectable process, clock, event and log dependencies.
 import { appendFileSync } from "node:fs";
-import { loadavg } from "node:os";
 
 import { type Clock, systemClock } from "../lib/clock.ts";
 import type { CoordinationKit } from "../lib/coordination.ts";
@@ -46,8 +45,6 @@ export interface BusContext {
   readonly events: Events;
   /** One runner log line; the runner appends it to bus/runner.log. */
   readonly log: (line: string) => void;
-  /** Load average source, injectable for tests. */
-  readonly loadAverage: () => number;
   /** The IANA time zone of scheduled minutes and log stamps: the system time zone. */
   readonly timezone: string;
   /** The resident's shutdown signal for independently grouped transports. */
@@ -96,7 +93,6 @@ interface ContextOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly events?: Events;
   readonly log?: (line: string) => void;
-  readonly loadAverage?: () => number;
   readonly startCi?: (sha: string) => void;
   readonly signal?: AbortSignal;
   readonly timezone?: string;
@@ -130,7 +126,6 @@ export function busContext(
         }),
       ),
     exec: options.exec ?? spawnExec,
-    loadAverage: options.loadAverage ?? defaultLoad,
     log,
     paths,
     project,
@@ -138,9 +133,4 @@ export function busContext(
     startCi: options.startCi ?? ((sha) => log(`bus: no CI watcher in this process for ${sha}`)),
     timezone: options.timezone ?? systemTimeZone(),
   };
-}
-
-// The one-minute load average from /proc/loadavg.
-function defaultLoad(): number {
-  return loadavg()[0] ?? 0;
 }

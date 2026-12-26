@@ -15,8 +15,6 @@ import {
 } from "./validate.ts";
 import { errorMessage, isRecord } from "./values.ts";
 
-export type LoadLimitSource = "configured" | "default";
-
 /** The settings delivery-kit.json holds. */
 export interface ProjectSettings {
   readonly schema: 1;
@@ -26,13 +24,6 @@ export interface ProjectSettings {
   readonly enabled: boolean;
   /** The gate commands, each run in order with `sh -c` in the exact-commit worktree. */
   readonly gate: readonly string[];
-  /**
-   * Deliveries start only below this one-minute load: the configured value, or twice the CPU
-   * count when delivery-kit.json omits it.
-   */
-  readonly loadLimit: number;
-  /** Whether `loadLimit` is set in delivery-kit.json (`configured`) or derived (`default`). */
-  readonly loadLimitSource: LoadLimitSource;
   /** The CI watch settings; the whole section may be omitted. */
   readonly ci: {
     /** Default 60. */
@@ -54,11 +45,6 @@ export function deliveryMode(settings: Pick<ProjectSettings, "cron">): DeliveryM
 /** A project's delivery settings with the Git settings of its checkout. */
 export interface ProjectConfig extends ProjectSettings {
   readonly git: GitSettings;
-}
-
-/** The one-minute load limit of a project that omits `loadLimit`: twice the CPU count. */
-function defaultLoadLimit(cpuCount: number): number {
-  return 2 * cpuCount;
 }
 
 /** The CI watch settings a project may omit. */
@@ -92,12 +78,6 @@ function checkCron(issues: Issues, value: unknown): void {
 function checkGate(issues: Issues, value: unknown): void {
   if (checkNonEmptyArray(issues, "/gate", value)) {
     value.forEach((command, index) => checkCommand(issues, `/gate/${index}`, command));
-  }
-}
-
-function checkLoadLimit(issues: Issues, value: unknown): void {
-  if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value <= 0)) {
-    issues.add("/loadLimit", "must be a number above 0");
   }
 }
 
@@ -140,7 +120,7 @@ function checkDeploy(issues: Issues, value: unknown): void {
 const SECTIONS = ["schema", "gate"];
 
 function checkShape(issues: Issues, value: unknown): value is Json {
-  const shape = { optional: ["ci", "cron", "deploy", "enabled", "loadLimit"], required: SECTIONS };
+  const shape = { optional: ["ci", "cron", "deploy", "enabled"], required: SECTIONS };
   if (!checkObject(issues, "", shape, value)) {
     return false;
   }
@@ -150,12 +130,8 @@ function checkShape(issues: Issues, value: unknown): value is Json {
   return true;
 }
 
-/**
- * Validate every section of the delivery configuration. An omitted `loadLimit` becomes twice
- * `cpuCount`.
- */
+/** Validate every section of the delivery configuration. */
 export function validateProjectConfig(
-  cpuCount: number,
   value: unknown,
   subject = "delivery-kit.json",
 ): ProjectSettings {
@@ -173,7 +149,6 @@ export function validateProjectConfig(
     if (present("gate")) {
       checkGate(issues, value.gate);
     }
-    checkLoadLimit(issues, value.loadLimit);
     if (present("ci")) {
       checkCi(issues, value.ci);
     }
@@ -183,16 +158,13 @@ export function validateProjectConfig(
   }
   issues.throwIfAny(subject);
   const settings = value as Json;
-  const configured = settings.loadLimit as number | undefined;
   return {
     ...settings,
     ci: { ...CI_DEFAULTS, ...(settings.ci as Json | undefined) },
     enabled: settings.enabled ?? true,
-    loadLimit: configured ?? defaultLoadLimit(cpuCount),
-    loadLimitSource: configured === undefined ? "default" : "configured",
   } as ProjectSettings;
 }
 
-export function loadProjectConfig(cpuCount: number, path: string): ProjectSettings {
-  return validateProjectConfig(cpuCount, readJson(path), path);
+export function loadProjectConfig(path: string): ProjectSettings {
+  return validateProjectConfig(readJson(path), path);
 }

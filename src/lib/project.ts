@@ -119,10 +119,7 @@ function configProblems(path: string, error: unknown): Problem[] {
  * configuration as loaded, undefined with any problem, with every problem: the file, other listed
  * projects sharing its path and the checkout's Git settings.
  */
-export function projectProblems(
-  cpuCount: number,
-  location: ProjectLocation,
-): {
+export function projectProblems(location: ProjectLocation): {
   readonly config: ProjectConfig | undefined;
   readonly problems: Problem[];
   readonly settings: ProjectSettings | undefined;
@@ -130,7 +127,7 @@ export function projectProblems(
   let settings: ProjectSettings | undefined;
   const problems: Problem[] = [];
   try {
-    settings = loadProjectConfig(cpuCount, location.config);
+    settings = loadProjectConfig(location.config);
   } catch (error) {
     problems.push(...configProblems(location.config, error));
   }
@@ -152,17 +149,14 @@ export function projectProblems(
 }
 
 /**
- * Load the project's delivery-kit.json, with an omitted loadLimit derived from `cpuCount`, and derive
- * its checkout's Git settings; throws a ProblemsError with every problem when any is found.
+ * Load the project's delivery-kit.json and derive its checkout's Git settings; throws a
+ * ProblemsError with every problem when any is found.
  */
-export function loadProject(
-  cpuCount: number,
-  location: ProjectLocation,
-): {
+export function loadProject(location: ProjectLocation): {
   readonly project: DeliveryProject;
   readonly config: ProjectConfig;
 } {
-  const { config, problems } = projectProblems(cpuCount, location);
+  const { config, problems } = projectProblems(location);
   if (config === undefined) {
     throw new ProblemsError(problems);
   }

@@ -32,7 +32,6 @@ export type BlockedEvent =
   | "fetch_blocked"
   | "gate_blocked"
   | "gate_failed"
-  | "load_blocked"
   | "main_blocked"
   | "push_blocked";
 
@@ -60,7 +59,6 @@ export const EVENT_TYPES = {
   gate_failed: { kind: "gate", status: "failed", to: "all" },
   gate_passed: { kind: "gate", status: "ok", to: "log" },
   gate_skipped: { kind: "gate", status: "skipped", to: "log" },
-  load_blocked: { kind: "attempt", status: "blocked", to: "project" },
   main_blocked: { kind: "attempt", status: "blocked", to: "all" },
   push: { kind: "push", status: "ok", to: "log" },
   push_blocked: { kind: "push", status: "blocked", to: "all" },
@@ -92,7 +90,6 @@ const HEADLINES: Readonly<Record<SentType, string>> = {
   fetch_blocked: "the delivery stopped: the remote branch could not be read.",
   gate_blocked: "the gate could not run or finish; nothing was pushed.",
   gate_failed: "the gate failed; nothing was pushed.",
-  load_blocked: "the delivery was skipped because the machine is busy.",
   main_blocked: "the delivery stopped: the local branch could not be read.",
   push_blocked: "the push did not succeed.",
   request_rejected:

@@ -123,27 +123,6 @@ export function nextSlot(timezone: string, cron: Cron, after: number): number | 
   return undefined;
 }
 
-/** The latest scheduled slot at or before `now`, or undefined within the search span. */
-function previousSlot(timezone: string, cron: Cron, now: number): number | undefined {
-  const end = now - SEARCH_SECONDS;
-  let at = now - (((now % 60) + 60) % 60);
-  while (at >= end) {
-    const then = wall(timezone, at);
-    const intoDay = then.hour * 60 + then.minute;
-    if (!cronDay(cron, then.day, then.month, then.weekday)) {
-      // Stop three hours after midnight, so a daylight saving change never skips a day end.
-      at -= (intoDay > 180 ? intoDay - 180 : then.minute + 1) * 60;
-    } else if (!cron.hours.has(then.hour)) {
-      at -= (then.minute + 1) * 60;
-    } else if (cron.minutes.has(then.minute) && !repeatedMinute(timezone, at)) {
-      return at;
-    } else {
-      at -= 60;
-    }
-  }
-  return undefined;
-}
-
 /** Seconds until the next scheduled slot after `now`. */
 export function untilNext(timezone: string, cron: Cron, now: number): number {
   return (nextSlot(timezone, cron, now) ?? now + SEARCH_SECONDS) - now;
@@ -155,9 +134,4 @@ export function untilNext(timezone: string, cron: Cron, now: number): number {
  */
 export function untilMinuteAfter(reading: number, now: number): number {
   return Math.min(60, Math.max(0, reading - (reading % 60) + 60 - now));
-}
-
-/** The most recent scheduled slot at or before `now`; `now` when there is none. */
-export function latestScheduledSlot(timezone: string, cron: Cron, now: number): number {
-  return previousSlot(timezone, cron, now) ?? now;
 }

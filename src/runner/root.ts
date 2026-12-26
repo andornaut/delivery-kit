@@ -5,7 +5,6 @@
 // and leaves the other projects running; once no project runner is left, the root runner stops too. The
 // project set is read once, at startup.
 import { realpathSync } from "node:fs";
-import { availableParallelism } from "node:os";
 
 import { VERSION } from "../compatibility.ts";
 import { ensureDir } from "../lib/files.ts";
@@ -34,11 +33,6 @@ interface RootOptions {
   readonly log?: (line: string) => void;
   /** The `--notify` addresses, recorded in runner.json. */
   readonly notify?: readonly string[];
-  /**
-   * The CPU count an omitted loadLimit doubles, read when the projects load; defaults to
-   * os.availableParallelism().
-   */
-  readonly cpus?: () => number;
 }
 
 /** Each project runner's context, built from its loaded configuration. */
@@ -84,11 +78,10 @@ export async function runRoot(
     const ids = projects.map((project) => project.id).join(", ") || "none";
     log(`bus: root runner ${VERSION} started; delivery projects: ${ids}`);
     const failures: { id: string; error: unknown }[] = [];
-    const cpus = (options.cpus ?? availableParallelism)();
     const running = projects.flatMap((location) => {
       let loadedProject: ReturnType<typeof loadProject>;
       try {
-        loadedProject = loadProject(cpus, location);
+        loadedProject = loadProject(location);
       } catch (error) {
         log(`bus: ${location.id}: not started: ${errorMessage(error)}`);
         failures.push({ error, id: location.id });

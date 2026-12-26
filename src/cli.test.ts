@@ -815,7 +815,7 @@ describe("text format", () => {
       err: "",
       out: [
         "runner: not running, idle",
-        `${CHIBI}: not running, delivery unknown, mode scheduled, idle, load limit 24 (configured)`,
+        `${CHIBI}: not running, delivery unknown, mode scheduled, idle`,
         "  initial delivery enabled",
         "",
       ].join("\n"),

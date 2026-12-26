@@ -18,8 +18,7 @@ export interface ReportedProject {
   /** The loaded configuration with its Git settings, or undefined with any problem. */
   readonly config: Pick<ProjectConfig, "git"> | undefined;
   readonly location: ProjectLocation;
-  readonly settings:
-    Pick<ProjectSettings, "cron" | "enabled" | "loadLimit" | "loadLimitSource"> | undefined;
+  readonly settings: Pick<ProjectSettings, "cron" | "enabled"> | undefined;
   readonly problems: readonly Problem[];
 }
 
@@ -56,8 +55,8 @@ export function nextDelivery(
 }
 
 /**
- * One project's status object: its bus report, paths, recent delivery, next scheduled delivery,
- * effective load limit and configuration problems. `now` is in epoch seconds.
+ * One project's status object: its bus report, paths, recent delivery, next scheduled delivery
+ * and configuration problems. `now` is in epoch seconds.
  */
 export function projectReport(project: ReportedProject, now = Math.floor(Date.now() / 1000)) {
   const { location, problems, settings } = project;
@@ -71,8 +70,6 @@ export function projectReport(project: ReportedProject, now = Math.floor(Date.no
     deliveryMode: settings === undefined ? null : deliveryMode(settings),
     headSkipped,
     initialEnabled: settings?.enabled ?? null,
-    loadLimit: settings?.loadLimit ?? null,
-    loadLimitSource: settings?.loadLimitSource ?? null,
     nextDelivery: nextDelivery({ ...report, headSkipped }, settings?.cron, now),
     problems,
     projectId: location.id,

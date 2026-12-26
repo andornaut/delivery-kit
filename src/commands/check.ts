@@ -5,7 +5,6 @@ import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import type { ProjectListing } from "../lib/coordination.ts";
 import { cronOf, sharedWeekMinutes } from "../lib/cron.ts";
 import { sortedJson } from "../lib/json.ts";
-import { cpuCount } from "../lib/overrides.ts";
 import type { Problem } from "../lib/problems.ts";
 import { type ProjectLocation, projectProblems } from "../lib/project.ts";
 import type { ProjectSettings } from "../lib/project-config.ts";
@@ -19,12 +18,8 @@ interface Checked {
   readonly problems: Problem[];
 }
 
-function checkProject(
-  cpus: number,
-  hosted: ReadonlySet<string>,
-  location: ProjectLocation,
-): Checked {
-  const { problems, settings } = projectProblems(cpus, location);
+function checkProject(hosted: ReadonlySet<string>, location: ProjectLocation): Checked {
+  const { problems, settings } = projectProblems(location);
   if (settings !== undefined) {
     problems.push(...hostedPinProblems(hosted, location.repo));
   }
@@ -54,8 +49,7 @@ export function checkRoot(io: Io, listing: ProjectListing, named: readonly strin
   const all = selectedProjects(listing, []);
   const toolRoot = runningToolRoot(io);
   const hosted = toolRoot === undefined ? new Set<string>() : hostedCommits(toolRoot);
-  const cpus = cpuCount(io.env);
-  const checked = all.map((location) => checkProject(cpus, hosted, location));
+  const checked = all.map((location) => checkProject(hosted, location));
   const ids = new Set(selected.map((location) => location.id));
   const schedules = checked.flatMap(({ config, location }) =>
     config?.cron === undefined ? [] : [{ cron: cronOf(config.cron), id: location.id }],

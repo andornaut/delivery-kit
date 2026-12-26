@@ -4,14 +4,12 @@ import { join } from "node:path";
 import { expect } from "vitest";
 
 import { projectCommand, execute, type Resident, startRunner } from "../lib/adapter.ts";
-import { contract, EXIT_INVALID, suite, workspaces } from "../lib/cases.ts";
+import { contract, suite, workspaces } from "../lib/cases.ts";
 import { at } from "../lib/time.ts";
 import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
 interface Report {
   status: string;
-  loadLimit: number | null;
-  loadLimitSource: string | null;
 }
 
 function kitVersion(): string {
@@ -24,7 +22,6 @@ function quiet(ws: Workspace): void {
     schema: 1,
     cron: "0 * * * *",
     gate: ["true"],
-    loadLimit: 24,
   };
   // No delivery is due while these cases run: the next slot is 59 virtual minutes away.
   ws.setClock(at(1), 1);
@@ -41,10 +38,6 @@ async function rootReport(ws: Workspace): Promise<RootReport> {
   return JSON.parse(result.stdout) as RootReport;
 }
 
-async function report(ws: Workspace): Promise<Report> {
-  return (await rootReport(ws)).projects[0]!;
-}
-
 async function started(ws: Workspace): Promise<Resident> {
   const runner = startRunner(ws);
   await runner.until(() => ws.exists("runner.json") && ws.read("runner.lock").trim() !== "");
@@ -53,24 +46,6 @@ async function started(ws: Workspace): Promise<Resident> {
 
 suite("status", () => {
   const workspace = workspaces();
-
-  contract("status reports the effective load limit and its source", async () => {
-    const ws = workspace();
-    quiet(ws);
-    ws.hostCpus = 6;
-    const limits = async () => {
-      const checked = await execute(projectCommand(ws, ["check"]));
-      const reported = await report(ws);
-      return { check: checked.code, status: [reported.loadLimit, reported.loadLimitSource] };
-    };
-    delete ws.config.loadLimit;
-    expect(await limits()).toEqual({ check: 0, status: [12, "default"] });
-    ws.config.loadLimit = 48;
-    expect(await limits()).toEqual({ check: 0, status: [48, "configured"] });
-    ws.config.loadLimit = 0;
-    expect(await limits()).toEqual({ check: EXIT_INVALID, status: [null, null] });
-    expect(ws.effects()).toEqual([]);
-  });
 
   contract("a held lock with the matching token is running with its record", async () => {
     const ws = workspace();

@@ -52,10 +52,6 @@ function problemLines(root: string, report: Fields, project?: string): string[] 
   );
 }
 
-function loadLimit(limit: unknown, source: unknown): string {
-  return typeof limit === "number" ? `load limit ${limit} (${word(source)})` : "load limit unknown";
-}
-
 /** The line for a runner whose identity is unreadable, or running and not current. */
 function identityText(report: Fields): string[] {
   const identity = report.identityStatus;
@@ -108,8 +104,7 @@ function statusText(report: Fields, root: string): string[] {
     const desired = fields(control.desired);
     lines.push(
       `${word(project.projectId)}: ${word(project.status)}, delivery ${word(desired.state)}, ` +
-        `mode ${word(project.deliveryMode)}, ` +
-        `${project.idle === true ? "idle" : "not idle"}, ${loadLimit(project.loadLimit, project.loadLimitSource)}`,
+        `mode ${word(project.deliveryMode)}, ${project.idle === true ? "idle" : "not idle"}`,
     );
     if (desired.state === "paused") {
       lines.push(item("  ", "paused", desired.reason));

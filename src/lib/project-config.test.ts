@@ -10,14 +10,12 @@ import { ValidationError } from "./validate.ts";
 type Json = Record<string, unknown>;
 
 const KIT_ROOT = fileURLToPath(new URL("../..", import.meta.url));
-/** The CPU count the tests pass in place of the host's. */
-const CPUS = 6;
 
 function issuesFor(mutate: (config: Json) => void): readonly string[] {
   const config = projectConfig();
   mutate(config);
   try {
-    validateProjectConfig(CPUS, config);
+    validateProjectConfig(config);
   } catch (error) {
     if (error instanceof ValidationError) {
       return error.issues;
@@ -33,7 +31,7 @@ function section(config: Json, key: string): Json {
 
 describe("validateProjectConfig", () => {
   it("accepts the documented project configuration", () => {
-    expect(validateProjectConfig(CPUS, projectConfig()).gate).toEqual([
+    expect(validateProjectConfig(projectConfig()).gate).toEqual([
       "test -f README.md",
       "echo checked",
     ]);
@@ -42,24 +40,24 @@ describe("validateProjectConfig", () => {
   it.each(["examples/basic/delivery-kit.json", "examples/cloudflare-delivery/delivery-kit.json"])(
     "accepts the shipped example %s",
     (path) => {
-      expect(() => loadProjectConfig(CPUS, join(KIT_ROOT, path))).not.toThrow();
+      expect(() => loadProjectConfig(join(KIT_ROOT, path))).not.toThrow();
     },
   );
 
   it("defaults enabled and permits a missing cron while validating retained disabled settings", () => {
     const oneOff = projectConfig();
     delete oneOff.cron;
-    expect(validateProjectConfig(CPUS, projectConfig())).toMatchObject({
+    expect(validateProjectConfig(projectConfig())).toMatchObject({
       enabled: true,
       cron: "0 * * * *",
     });
-    expect(validateProjectConfig(CPUS, oneOff)).toMatchObject({ enabled: true });
-    expect(validateProjectConfig(CPUS, oneOff).cron).toBeUndefined();
-    expect(validateProjectConfig(CPUS, { ...projectConfig(), enabled: false })).toMatchObject({
+    expect(validateProjectConfig(oneOff)).toMatchObject({ enabled: true });
+    expect(validateProjectConfig(oneOff).cron).toBeUndefined();
+    expect(validateProjectConfig({ ...projectConfig(), enabled: false })).toMatchObject({
       enabled: false,
       cron: "0 * * * *",
     });
-    expect(() => validateProjectConfig(CPUS, { ...oneOff, enabled: false, cron: "bad" })).toThrow(
+    expect(() => validateProjectConfig({ ...oneOff, enabled: false, cron: "bad" })).toThrow(
       "/cron:",
     );
   });
@@ -67,35 +65,17 @@ describe("validateProjectConfig", () => {
   it("defaults an omitted CI section, poll and timeout and keeps explicit values", () => {
     const defaults = { pollSeconds: 60, timeoutSeconds: 1800 };
     const empty: Json = { ...projectConfig(), ci: {} };
-    expect(validateProjectConfig(CPUS, empty).ci).toEqual(defaults);
+    expect(validateProjectConfig(empty).ci).toEqual(defaults);
     expect(empty.ci).toEqual({});
     const omitted: Json = projectConfig();
     delete omitted.ci;
-    expect(validateProjectConfig(CPUS, omitted).ci).toEqual(defaults);
+    expect(validateProjectConfig(omitted).ci).toEqual(defaults);
     const explicit = { pollSeconds: 5, timeoutSeconds: 240 };
-    expect(validateProjectConfig(CPUS, { ...projectConfig(), ci: explicit }).ci).toEqual(explicit);
+    expect(validateProjectConfig({ ...projectConfig(), ci: explicit }).ci).toEqual(explicit);
   });
 
   it("has no default gate", () => {
     expect(issuesFor((config) => delete config.gate)).toEqual(["/gate: is required"]);
-  });
-
-  it("defaults an omitted loadLimit to twice the CPU count", () => {
-    const omitted: Json = projectConfig();
-    delete omitted.loadLimit;
-    expect(validateProjectConfig(CPUS, omitted)).toMatchObject({
-      loadLimit: 12,
-      loadLimitSource: "default",
-    });
-    expect(validateProjectConfig(1, omitted).loadLimit).toBe(2);
-    expect(omitted).not.toHaveProperty("loadLimit");
-  });
-
-  it.each([2.5, 31, 512])("keeps an explicit loadLimit of %s over the default", (limit) => {
-    expect(validateProjectConfig(CPUS, { ...projectConfig(), loadLimit: limit })).toMatchObject({
-      loadLimit: limit,
-      loadLimitSource: "configured",
-    });
   });
 
   it.each([
@@ -122,10 +102,6 @@ describe("validateProjectConfig", () => {
         (c: Json) => (section(c, "deploy").futureSetting = true),
         "/deploy/futureSetting",
       ],
-      ["a negative load limit", (c: Json) => (c.loadLimit = -1), "/loadLimit"],
-      ["a zero load limit", (c: Json) => (c.loadLimit = 0), "/loadLimit"],
-      ["a load limit that is not a number", (c: Json) => (c.loadLimit = null), "/loadLimit"],
-      ["an infinite load limit", (c: Json) => (c.loadLimit = Infinity), "/loadLimit"],
       ["an invalid cron expression", (c: Json) => (c.cron = "60 * * * *"), "/cron"],
       ["a non-boolean enabled flag", (c: Json) => (c.enabled = "false"), "/enabled"],
       ["a deploy without a mode", (c: Json) => delete section(c, "deploy").mode, "/deploy/mode"],
@@ -171,8 +147,8 @@ describe("validateProjectConfig", () => {
   it("deploys nothing without deploy", () => {
     const omitted: Json = projectConfig();
     delete omitted.deploy;
-    expect(validateProjectConfig(CPUS, omitted).deploy).toBeUndefined();
-    expect(validateProjectConfig(CPUS, projectConfig()).deploy).toEqual({
+    expect(validateProjectConfig(omitted).deploy).toBeUndefined();
+    expect(validateProjectConfig(projectConfig()).deploy).toEqual({
       mode: "cloudflare",
       skipPattern: "\\.md$",
     });

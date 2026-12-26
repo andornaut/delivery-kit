@@ -11,7 +11,6 @@ function minimal(ws: Workspace): void {
     schema: 1,
     cron: "0 * * * *",
     gate: ["true"],
-    loadLimit: 24,
   };
 }
 

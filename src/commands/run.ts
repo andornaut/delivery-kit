@@ -1,7 +1,7 @@
 // runner run: the root runner for every delivery project of the Coordination Kit root, in the
 // foreground.
 import { EXIT_OK, type Handler } from "../lib/cli.ts";
-import { cpuCount, testOptions } from "../lib/overrides.ts";
+import { testOptions } from "../lib/overrides.ts";
 import { Refusal } from "../lib/problems.ts";
 import { deliveryProjects, kitStateDir } from "../lib/project.ts";
 import { busContext } from "../runner/context.ts";
@@ -25,7 +25,7 @@ export const run: Handler = async (io, root, args) => {
   process.once("SIGTERM", onTerm);
   try {
     await runRoot(
-      { cpus: () => cpuCount(io.env), notify: routing.notify, signal: controller.signal },
+      { notify: routing.notify, signal: controller.signal },
       busPaths(kitStateDir(listing)),
       deliveryProjects(listing),
       (project, config, startCi, signal) =>

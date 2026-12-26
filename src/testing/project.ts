@@ -18,13 +18,7 @@ import { bindDeliveryRunner } from "../runner/session.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import type { RunnerStarted } from "../state/events.ts";
 import { TEST_KIT_VERSION } from "./coordination.ts";
-import {
-  FIXTURE_CPUS,
-  FIXTURE_GITHUB_URL,
-  fixtureProject,
-  makeFixture,
-  projectConfig,
-} from "./fixtures.ts";
+import { FIXTURE_GITHUB_URL, fixtureProject, makeFixture, projectConfig } from "./fixtures.ts";
 
 export const PROJECT = "archies-dog-walks";
 
@@ -227,7 +221,7 @@ export function makeProject(
       state: "enabled",
     },
   );
-  const loaded = loadProject(FIXTURE_CPUS, {
+  const loaded = loadProject({
     config: join(project.repo, CONFIG_FILE),
     id: project.id,
     repo: project.repo,
@@ -242,8 +236,6 @@ export interface ContextParts {
   readonly clock?: Clock;
   /** Defaults to recording events; "log" uses the runner's messages, logged to `lines`. */
   readonly events?: Events | "log";
-  /** A fixed one-minute load, or a source read at every load check. */
-  readonly load?: number | (() => number);
   readonly startCi?: (sha: string) => void;
 }
 
@@ -252,13 +244,11 @@ export function testContext(
   parts: ContextParts = {},
 ): BusContext & { lines: string[] } {
   const lines: string[] = [];
-  const load = parts.load ?? 0;
   const context = busContext(
     {
       clock: parts.clock ?? manualClock(1_800_000_000),
       ...(parts.events === "log" ? {} : { events: parts.events ?? recordingEvents() }),
       exec: parts.exec ?? fakeExec(() => ok()),
-      loadAverage: typeof load === "function" ? load : () => load,
       log: (line) => lines.push(line),
       ...(parts.startCi === undefined ? {} : { startCi: parts.startCi }),
       // Unit expectations use America/Toronto stamps; the runner uses the system time zone.

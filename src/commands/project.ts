@@ -10,7 +10,6 @@ import {
   openCoordinationKit,
   type ProjectListing,
 } from "../lib/coordination.ts";
-import { cpuCount } from "../lib/overrides.ts";
 import { Refusal } from "../lib/problems.ts";
 import {
   type DeliveryProject,
@@ -174,7 +173,7 @@ export function resolveProject(
   args: string[],
 ): ResolvedProject {
   const located = locateProject(io, root, command, args);
-  const { config, project: deliveryProject } = loadProject(cpuCount(io.env), located.location);
+  const { config, project: deliveryProject } = loadProject(located.location);
   return { ...located, config, deliveryProject };
 }
 

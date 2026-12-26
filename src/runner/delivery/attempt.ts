@@ -12,8 +12,6 @@ export interface Attempt {
   /** Unique to the attempt: the key of the events that report it. */
   readonly key: string;
   readonly when: string;
-  /** Epoch seconds after which a delivery that still meets a high load is skipped. */
-  readonly loadDeadline: number;
   /** The SHA of the one-off request this attempt serves. */
   readonly requested?: string;
   readonly signal?: AbortSignal;

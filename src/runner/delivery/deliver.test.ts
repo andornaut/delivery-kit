@@ -11,7 +11,6 @@ import { pendingMessages } from "../../state/outbox.ts";
 import { writePushIntent } from "../../state/push-intent.ts";
 import {
   commitFile,
-  type ContextParts,
   fakeExec,
   githubDeployment,
   gitSync,
@@ -27,7 +26,7 @@ import { deployAfterCi } from "../post-push/deploy.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
 import { bindDeliveryRunner } from "../session.ts";
 import { remoteMain } from "../trunk.ts";
-import { deliver, LOAD_RECHECK_SECONDS, LOAD_WAIT_SECONDS } from "./deliver.ts";
+import { deliver } from "./deliver.ts";
 import { captureRequest, claimRequest, finishRequest, requestStore } from "./requests.ts";
 
 function originMain(test: TestProject): string {
@@ -39,7 +38,7 @@ type Config = Parameters<NonNullable<Parameters<typeof makeProject>[0]>>[0];
 const FIRST_STEP = "test -f README.md";
 
 /** A fixture project that deploys through Cloudflare with `deploys`, or has no `deploy`. */
-function setup(deploys = false, parts: Pick<ContextParts, "clock" | "load"> = {}) {
+function setup(deploys = false) {
   const test = makeProject((config) => {
     if (deploys) {
       delete config.deploy!.skipPattern;
@@ -68,7 +67,6 @@ function setup(deploys = false, parts: Pick<ContextParts, "clock" | "load"> = {}
       : gate(spec),
   );
   const context = testContext(test, {
-    ...parts,
     events,
     exec,
     startCi: (sha) => started.push(sha),
@@ -545,79 +543,6 @@ describe("docs-only deliveries", () => {
     expect(gates()).toBe(2);
     expect(kinds()).not.toContain("gate_skipped");
     expect(readPending(context.paths)?.sha).toBe(head);
-  });
-});
-
-describe("deliveries at high load", () => {
-  // 03:00 America/Toronto: the fixture's scheduled delivery slot. The fixture loadLimit is 24.
-  const SLOT = 1_800_000_000;
-
-  it("re-checks the load every minute and delivers once it falls within the window", async () => {
-    const clock = manualClock(SLOT);
-    const checks: number[] = [];
-    const load = (): number => {
-      checks.push(clock.time - SLOT);
-      return clock.time < SLOT + 5 * 60 ? 30 : 1;
-    };
-    const { context, gates, kinds, started, test } = setup(false, { clock, load });
-    const head = mergeFastForward(test, "feature");
-    expect(await deliver(context)).toBe(0);
-    expect(checks).toEqual([0, 60, 120, 180, 240, 300]);
-    expect(originMain(test)).toBe(head);
-    expect(gates()).toBe(1);
-    expect(started).toEqual([head]);
-    expect(kinds()).toEqual(["attempt_captured", "gate_passed", "push"]);
-    expect(context.lines).toContain(
-      "2027-01-15 03:00 EST bus: load at or above 24; re-checking every 60 seconds until " +
-        "2027-01-15 03:15 EST",
-    );
-  });
-
-  it("skips the slot, main retained, when the load stays high for the whole window", async () => {
-    const clock = manualClock(SLOT);
-    let checks = 0;
-    const load = (): number => {
-      checks += 1;
-      return 30;
-    };
-    const { context, events, gates, kinds, test } = setup(false, { clock, load });
-    const before = originMain(test);
-    mergeFastForward(test, "feature");
-    expect(await deliver(context)).toBe(1);
-    expect(clock.time).toBe(SLOT + LOAD_WAIT_SECONDS);
-    expect(checks).toBe(LOAD_WAIT_SECONDS / LOAD_RECHECK_SECONDS + 1);
-    expect(originMain(test)).toBe(before);
-    expect(gates()).toBe(0);
-    expect(kinds()).toEqual(["load_blocked"]);
-    expect(context.lines).toContain(
-      "2027-01-15 03:00 EST bus: load_blocked: load at or above 24; main retained",
-    );
-    const report = events.list.at(-1)?.[2] ?? "";
-    expect(report).toContain("load at or above 24; main retained");
-    expect(report).toContain("this clears by itself");
-    expect(report).not.toContain("operator fix");
-  });
-
-  it("stops a load wait on shutdown without a blocked report", async () => {
-    const clock = manualClock(SLOT);
-    const shutdown = new AbortController();
-    const load = (): number => {
-      if (clock.time >= SLOT + 2 * 60) {
-        shutdown.abort();
-      }
-      return 30;
-    };
-    const { context, gates, kinds, test } = setup(false, { clock, load });
-    const before = originMain(test);
-    mergeFastForward(test, "feature");
-    expect(await deliver(context, { signal: shutdown.signal })).toBe(1);
-    expect(clock.time).toBe(SLOT + 2 * 60);
-    expect(originMain(test)).toBe(before);
-    expect(gates()).toBe(0);
-    expect(kinds()).toEqual([]);
-    expect(context.lines).toContain(
-      "2027-01-15 03:00 EST bus: delivery stopped by shutdown (the load wait was interrupted)",
-    );
   });
 });
 

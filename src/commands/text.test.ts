@@ -13,8 +13,6 @@ describe("renderText", () => {
           delivery: { ci: "success", deployment: null, pushSha: "0123456789abcdef" },
           idle: false,
           idleBlockers: ["ci_watch:0123"],
-          loadLimit: null,
-          loadLimitSource: null,
           outboxParked: 1,
           nextDelivery: "2027-01-15T08:00:00Z",
           problems: [{ code: "config-invalid", message: "/gate: is required", path: "/c.json" }],
@@ -26,7 +24,7 @@ describe("renderText", () => {
     };
     expect(renderText("status", "/root", `${JSON.stringify(report)}\n`).split("\n")).toEqual([
       "runner: running, not idle",
-      "a: running, delivery paused, mode unknown, not idle, load limit unknown",
+      "a: running, delivery paused, mode unknown, not idle",
       "  paused: hold",
       "  last push 0123456789ab: CI success, deployment none",
       expect.stringMatching(/^ {2}next delivery 2027-01-1[45] \d\d:\d\d \S+$/u),
@@ -76,8 +74,6 @@ describe("renderText", () => {
       idle: true,
       idleBlockers: [],
       initialEnabled: true,
-      loadLimit: 8,
-      loadLimitSource: "default",
       nextDelivery: null,
       outboxParked: 0,
       outboxPending: 0,
@@ -104,7 +100,7 @@ describe("renderText", () => {
       renderText("status", "/root", JSON.stringify(report)).split("\n");
     expect(text({ projects: [project], runner, schema: 1 })).toEqual([
       "runner: running, idle, notify ops, b/lead",
-      "a: running, delivery enabled, mode one-off, idle, load limit 8 (default)",
+      "a: running, delivery enabled, mode one-off, idle",
     ]);
     const next = (headSkipped: string | null, nextDelivery: string | null) =>
       text({ projects: [{ ...project, headSkipped, nextDelivery }], runner, schema: 1 }).slice(2);
@@ -153,7 +149,7 @@ describe("renderText", () => {
       "runner: running, idle",
       "  identity unreadable",
       "  runs 29.0.0 (aaaaaaaaaaaa), installed is 29.1.0 (bbbbbbbbbbbb); replace the runner to apply it",
-      "a: running, delivery unknown, mode one-off, idle, load limit 8 (default)",
+      "a: running, delivery unknown, mode one-off, idle",
       "  control record invalid",
       "  outbox unreadable",
     ]);

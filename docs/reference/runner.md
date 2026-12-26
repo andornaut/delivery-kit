@@ -118,8 +118,6 @@ be read is only logged, since without a schedule it recurs every 60 seconds.
 | `delivery_error`: an error in a delivery          | a push succeeds                                  |
 | `delivery_error`: a request cannot be read        | the runner handles its requests without an error |
 
-`load_blocked` never wakes anyone.
-
 ### Events
 
 Each event is one schema 1 JSON object under 4096 bytes in the runner log. The schema and the
@@ -160,7 +158,6 @@ delivery is sent that way or only logged.
 | ------------------------------------------------- | --------- | --------- | ---------------------- |
 | `attempt_captured`                                | `attempt` | null      | log only               |
 | `main_blocked`, `fetch_blocked`, `delivery_error` | `attempt` | `blocked` | project and `--notify` |
-| `load_blocked`                                    | `attempt` | `blocked` | project                |
 | `request_rejected`                                | `attempt` | `skipped` | project                |
 | `gate_passed`                                     | `gate`    | `ok`      | log only               |
 | `gate_skipped`                                    | `gate`    | `skipped` | log only               |
@@ -277,23 +274,17 @@ scheduled or requested delivery, under `delivery.lock`:
 3. Reads the remote branch with `git ls-remote`, with a 25-second deadline that covers Git and its
    transport. A failed or timed-out read reports `fetch_blocked`. Settles a push intent, then skips
    when HEAD is the remote branch's head or meets a condition of step 2.
-4. Waits while the one-minute load is at or above `loadLimit`, re-checking it every 60 seconds
-   with `delivery.lock` and `runner.lock` held, so nothing else is delivered meanwhile. It
-   continues once the load is below the limit. A load still at or above the limit 15 minutes after
-   the scheduled minute (for a request, 15 minutes after it starts) skips that delivery with
-   `load_blocked`; the next delivery reads the branch again. A runner shutdown ends the wait
-   without a report.
-5. Stops with `push_blocked` when the remote branch's head is known locally and is not an
+4. Stops with `push_blocked` when the remote branch's head is known locally and is not an
    ancestor of HEAD. Nothing is gated or pushed; the project maintainer merges the remote branch into
    the local one.
-6. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
+5. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
    records `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
-7. Pushes the checked SHA to the remote branch by fast-forward, after durably recording it in
+6. Pushes the checked SHA to the remote branch by fast-forward, after durably recording it in
    `push-intent.json`. A deployable Cloudflare delivery also pushes its exact admission ref in the
    same atomic operation. A rejected push advances neither ref. The push runs in its own process
    group and is stopped after 10 minutes with `push_blocked`, or by a runner shutdown without a
    report.
-8. Stages observation, then watches CI and any protected GitHub deployment for that exact SHA.
+7. Stages observation, then watches CI and any protected GitHub deployment for that exact SHA.
    An eligible docs-only push writes no admission ref.
 
 The runner leaves the checked-out files and local branch untouched. Git updates worktree
@@ -319,7 +310,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   records `gate-failed/<sha>`, so that SHA is not gated again; the next delivery gates a new HEAD.
 - **Docs-only range:** when every path changed from the remote branch's head to HEAD starts with
   `docs/` (both sides of a rename count) and no deployment is pending, the delivery runs no gate.
-  It pushes the exact SHA as in step 7, records `last-deploy-skipped.sha` and
+  It pushes the exact SHA as in step 6, records `last-deploy-skipped.sha` and
   `deploy/<sha>.skipped`, watches CI as usual and reports `deploy_skipped` once CI passes; that
   range is never deployed. The `gate_skipped` event and the `push` detail say the gate was
   skipped. An unknown range (no remote branch, or a remote commit missing locally), an empty diff
@@ -384,8 +375,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   `deploy/<sha>.superseded` and reports `deploy_superseded`. Missing or ambiguous observations
   stay pending. The runner never uploads locally.
 - **`delivery ship`:** a user-authorized one-off delivery of the delivered branch's current local
-  HEAD with the same rules and receipts, including the 15-minute load wait, which starts when the
-  request starts. A HEAD that is the last pushed SHA is refused with `head-pushed`, and one that
+  HEAD with the same rules and receipts as a scheduled one. A HEAD that is the last pushed SHA is refused with `head-pushed`, and one that
   failed its gate with `gate-failed`. At delivery, the runner compares the captured SHA with the
   local ref and uses that exact SHA for gate and push. A changed ref rejects the request with `request_rejected`. An
   unavailable ref reports `main_blocked`. Only a request for the current HEAD is delivered, so
@@ -427,6 +417,8 @@ and run the project's own container.
   group, then `SIGKILL` 30 s later if any process in it remains, within the 150 s that `runner stop`
   waits. The report names the 1-based step and the command, cut to 120 characters, such as
   `step 2 (make test) exited 2`. No later command runs.
+- Delivery Kit does not check how busy the machine is. A command that refuses to start for that
+  reason fails the gate like any other, so make it wait instead.
 - A passing gate compares Git status and the contents of the files it reports with the
   pre-gate fingerprint. A change discards the result.
 
@@ -435,9 +427,8 @@ GitHub Actions builds the deployment artifact.
 
 ## Test overrides
 
-Three environment variables are test-only overrides for the contract harness, never configuration.
-`runner run` honours them, and `check`, `status` and `delivery ship` also honour
-`DELIVERY_KIT_TEST_CPUS`. An invalid value stops the command.
+One environment variable is a test-only override for the contract harness, never configuration.
+`runner run` honours it. An invalid value stops the command.
 
 - `DELIVERY_KIT_TEST_CLOCK` names a JSON file `{epoch, realStartMs, speed, maxRealSleep?}`.
   Virtual time is `epoch` plus the sum of a `clock-offsets` file beside it (one number per line)
@@ -445,7 +436,3 @@ Three environment variables are test-only overrides for the contract harness, ne
   lasts until virtual time has advanced by its full interval. With `maxRealSleep` (seconds), each
   real wait is at most that long and the clock is re-read after it, so a stepped clock ends the
   sleep promptly.
-- `DELIVERY_KIT_TEST_LOADAVG` is a one-minute load average, a decimal number of at least 0 such as
-  `0.5`, read in place of the host load.
-- `DELIVERY_KIT_TEST_CPUS` is a CPU count, a positive integer such as `4`, read in place of the
-  host's for the default `loadLimit`.

@@ -226,7 +226,6 @@ suite("messages", () => {
         schema: 1,
         cron: "0 * * * *",
         gate: ["true"],
-        loadLimit: 24,
       };
       ws.setClock(at(1), 1);
       ws.installCoordinationKit({ hang: 300 });

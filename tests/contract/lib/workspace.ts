@@ -50,8 +50,6 @@ export interface ProjectConfig {
   enabled?: unknown;
   /** The gate commands. */
   gate?: unknown;
-  /** The one-minute load limit; omitted, it defaults to twice the CPU count (hostCpus). */
-  loadLimit?: unknown;
   /** An unknown key, which the configuration rejects. */
   extra?: unknown;
   ci?: { pollSeconds?: unknown; timeoutSeconds?: unknown };
@@ -71,7 +69,6 @@ function defaultConfig(): ProjectConfig {
     schema: 1,
     cron: "0,20,40 * * * *",
     gate: ["echo check", "echo test"],
-    loadLimit: 24,
     deploy: { mode: "cloudflare", skipPattern: "(\\.md$|^art/|^gameplay/)" },
   };
 }
@@ -130,11 +127,6 @@ export class Workspace {
   private bare: string | undefined;
   /** Options every `run` and `start` gets: --notify. */
   runnerOptions: string[] = [];
-  /**
-   * Harness-only fixture value, never written to delivery-kit.json: the CPU count Delivery Kit
-   * reads in place of the host's, so the default loadLimit is twice this.
-   */
-  hostCpus = 4;
   /** Extra environment for every CLI invocation (test overrides and adapter variables). */
   env: Record<string, string> = {};
 
