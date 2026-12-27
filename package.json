@@ -41,7 +41,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "check": "node node_modules/typescript-7/bin/tsc && npm --prefix tests/contract run check",
+    "check": "node node_modules/typescript-7/bin/tsc && node node_modules/typescript-7/bin/tsc -p tests/contract",
     "contract": "node scripts/contract.ts",
     "format": "prettier --write . && eslint --fix .",
     "lint": "npm run lint:node && npm run lint:markdown && npm run lint:docs",

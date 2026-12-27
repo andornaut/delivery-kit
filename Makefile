@@ -20,35 +20,27 @@ SOURCE := git ls-files -z --cached --others --exclude-standard | \
 NODE_RUN = tests/container/admit && $(SOURCE) | \
 	$(DOCKER_RUN) --interactive --workdir /work $(NODE_IMAGE) sh -ec '\
 	tar -xf -; \
-	npm ci --ignore-scripts --no-audit --no-fund; \
-	npm --prefix tests/contract ci --ignore-scripts --no-audit --no-fund; \
-	$(1)'
-
-LINT := npm run check && npm run lint
-CONTRACT := npm run contract
-UNIT := npm test && npm run test:cloudflare-workflow
-TEST := $(CONTRACT) && $(UNIT)
-BUILD := npm run build && npm run package:check
+	sh tests/container/check $(1)'
 
 .PHONY: check lint shellcheck test unit contract build pack
 check: shellcheck
-	$(call NODE_RUN,$(LINT) && $(TEST) && npm run package:check)
+	$(call NODE_RUN,check)
 lint: shellcheck
-	$(call NODE_RUN,$(LINT))
+	$(call NODE_RUN,lint)
 shellcheck:
 	tests/container/admit && $(DOCKER_RUN) --network none \
 		--mount type=bind,src=$(CURDIR),dst=/source,readonly --workdir /source \
 		--entrypoint /bin/shellcheck $(SHELLCHECK_IMAGE) -x -P SCRIPTDIR \
-		tests/container/admit tests/container/pack
+		tests/container/admit tests/container/check tests/container/pack
 test:
-	$(call NODE_RUN,$(TEST))
+	$(call NODE_RUN,test)
 # CI runs unit and contract as parallel jobs; test runs both.
 unit:
-	$(call NODE_RUN,npm run build && $(UNIT))
+	$(call NODE_RUN,unit)
 contract:
-	$(call NODE_RUN,$(CONTRACT))
+	$(call NODE_RUN,contract)
 build:
-	$(call NODE_RUN,$(BUILD))
+	$(call NODE_RUN,build)
 
 # The release archive of the exact commit COMMIT, in the new absolute directory OUT.
 pack:

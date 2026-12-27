@@ -9,12 +9,9 @@ npm ci --ignore-scripts && npm run prepare
 ```
 
 `prepare` installs the pre-commit hook, which formats staged files with Prettier and fixes staged
-scripts with ESLint. The contract suite has its own lockfile: to run its npm scripts outside the
-`make` targets, also run `npm --prefix tests/contract ci --ignore-scripts`. The `make` targets need
-only Docker.
+scripts with ESLint. The `make` targets need only Docker.
 
-`npm run contract -- --lock` regenerates the contract lockfile. Neither lockfile may contain
-Coordination Kit.
+The root `package-lock.json` may not contain Coordination Kit.
 
 ## Checks
 
