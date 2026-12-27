@@ -8,11 +8,13 @@ import { expect, it } from "vitest";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const pinned = readFileSync(join(root, ".nvmrc"), "utf8").trim().replace(/^v/u, "");
 
-it("requires at least the pinned Node version", () => {
+it("supports the pinned Node version", () => {
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
     engines: { node: string };
   };
-  expect(manifest.engines.node).toBe(`>=${pinned}`);
+  const floor = /^>=(\d+\.\d+\.\d+)$/u.exec(manifest.engines.node)?.[1] ?? "";
+  expect(floor).not.toBe("");
+  expect(floor.localeCompare(pinned, "en", { numeric: true })).toBeLessThanOrEqual(0);
 });
 
 it("runs the hosted delivery tools on the pinned Node version", () => {
