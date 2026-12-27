@@ -12,7 +12,7 @@ that root. To take it out again, see [Remove Delivery Kit](operations.md#remove-
   `node_modules/@andornaut/coordination-kit/`. See
   [Coordination Kit getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
   Commands that read the projects refuse any other interface with `kit-unsupported`.
-- Node.js 24.24.0 or later, Git and `flock`.
+- Node.js 26.15.1 or later, Git and `flock`.
 - A project checkout with exactly one remote, whose URL is a GitHub repository, and a remote HEAD
   (`git remote set-head origin --auto`). See
   [Git settings](../reference/configuration.md#git-settings).

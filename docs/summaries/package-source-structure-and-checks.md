@@ -57,8 +57,9 @@ commands, the layer table and the release procedure.
   (dk-0135).
 - CI runs the `make` targets, so hosted and local checks share the container, the commands and the load
   check (dk-0144, dk-0145).
-- The Node version for checks is in `.nvmrc`. The hosted workflow sets its own exact version, which must be
-  changed with it (dk-0081, dk-0164,
+- The Node version for checks is in `.nvmrc`, and `engines.node` has the same version as its minimum
+  (dk-0121, dk-0164). The hosted workflow sets its own exact version, which must be changed with it
+  (dk-0081,
   [workflow](../../.github/workflows/cloudflare-delivery.yml)).
 - A push that changes only `docs/` runs lint and the attribution check. `build`, `test` and `contract`
   run unless the classification reports docs-only, so a crashed classification skips none of them
@@ -69,8 +70,6 @@ commands, the layer table and the release procedure.
 
 ## Limits
 
-- `engines.node` is lower than the version in `.nvmrc`, so no check runs on the oldest supported Node
-  (dk-0164).
 - CI also runs on `release-*` branches, so that a patch release can be tagged on a green commit, but it
   keeps the release archive only for pushes to `main`. A release from such a branch has no CI archive
   (dk-0034, [CI workflow](../../.github/workflows/ci.yml)).
