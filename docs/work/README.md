@@ -5,6 +5,10 @@ Work that gets its own branch, goes to another agent or must survive a restart i
 and milestones; live progress (assignment, blocks and acceptance) stays in the Coordination Kit store. Browse the files
 in this directory by request ID or return to the [documentation index](../README.md).
 
+Read the [summaries](../summaries/README.md) first: they state what holds now, by topic. A work file that
+closed later wins over them, and one that is not closed is planned work. Whoever changes a rule updates
+its summary in the same change.
+
 | Front matter | Content                                                                  |
 | ------------ | ------------------------------------------------------------------------ |
 | `id`         | `dk-` and a zero-padded sequence (`dk-0001`), allocated in filing order. |

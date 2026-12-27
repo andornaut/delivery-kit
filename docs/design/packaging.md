@@ -5,11 +5,11 @@ bundle imports only Node built-ins. Delivery Kit calls Coordination Kit only thr
 ([Coordination Kit boundary](architecture.md#coordination-kit-boundary)); contract cases use a
 fake CLI at that path. Public interfaces follow semver. Every Boolean that can be omitted (optional
 parameters, option-object keys, optional fields, configuration, CLI options and environment)
-defaults to false, so omitting it means false. Where true is wanted, keep the name and pass true
+defaults to false, so omitting it means false; the exception is `enabled` in `delivery-kit.json`. Where true is wanted, keep the name and pass true
 explicitly, name the other state with a positive word (`bare` instead of `config: true`) or use an
 enum; avoid `no`, `disable`, `skip` and `without` prefixes and double negatives. Required Booleans,
-computed values and external schemas are out of scope; stored records keep their names or ship with
-a migration. See [Development](../guides/development.md) for package contents, checks and release
+computed values and external schemas are out of scope; stored records keep their names or are converted once,
+outside the product. See [Development](../guides/development.md) for package contents, checks and release
 procedure.
 
 A copy on `PATH` hands over to the one in the root's `node_modules`, in the same process, so two

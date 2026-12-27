@@ -1,7 +1,7 @@
 ---
 title: Package, source structure and checks
 read-when: You add a module, dependency, command-line option, test, CI job or document
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 ## Current state
@@ -22,6 +22,11 @@ commands, the layer table and the release procedure.
   (dk-0003, dk-0015, [checks](../guides/development.md#checks)).
 - Only the documentation map lies directly under `docs/`; every other page is in a section with an
   index (dk-0058).
+- The docs describe only the current version: no upgrade guide and no notes on earlier behaviour. Changes
+  that need a step on upgrade are in the release notes (dk-0123,
+  [operations](../guides/operations.md#replace-the-runner)).
+- A release from `main` publishes the archive that CI built from the tagged commit, not a local build (dk-0133,
+  [release](../guides/development.md#release)).
 
 ### Source structure
 
@@ -35,16 +40,26 @@ commands, the layer table and the release procedure.
 - The runner is split into `delivery/`, `post-push/` and `observation/`, wired by `run.ts`, with the
   tests beside the code (dk-0056).
 - Code without a production caller is removed, with the tests that only exercise it (dk-0039).
+- The two `gh api` wrappers and the message send stay separate: they differ in arguments, paging, error
+  texts and abort handling, so merging them saves little (dk-0133).
 
 ### Command line
 
-- Help is printed without resolving the root. `--root` may stand anywhere before `--` and only once.
+- Help needs no Coordination Kit. `--root` may stand anywhere before `--` and only once.
   Usage errors go to stderr with a hint and never print an option's value (dk-0055, dk-0155).
 
 ### Tests and CI
 
 - Remove a test only when you can name what still covers the behaviour, or record the gap. There is no
   target number of tests, and required checks and timeouts stay (dk-0030).
+- Test a public behaviour at one layer: a contract case does not repeat what a unit test covers
+  (dk-0133). Tests that only show that a removed command, key or file stays absent are deleted
+  (dk-0135).
+- CI runs the `make` targets, so hosted and local checks share the container, the commands and the load
+  check (dk-0144, dk-0145).
+- The Node version for checks is in `.nvmrc`, and `engines.node` has the same version as its minimum
+  (dk-0121). The hosted workflow sets its own exact version, which must be changed with it (dk-0081,
+  [workflow](../../.github/workflows/cloudflare-delivery.yml)).
 - A push that changes only `docs/` runs lint and the attribution check. `build`, `test` and `contract`
   run unless the classification reports docs-only, so a crashed classification skips none of them
   (dk-0014, dk-0024).
@@ -57,5 +72,5 @@ commands, the layer table and the release procedure.
 - CI also runs on `release-*` branches, so that a patch release can be tagged on a green commit, but it
   keeps the release archive only for pushes to `main`. A release from such a branch has no CI archive
   (dk-0034, [CI workflow](../../.github/workflows/ci.yml)).
-- A docs-only push builds no release archive, so its commit cannot be released (dk-0014,
-  [CI workflow](../../.github/workflows/ci.yml)).
+- A docs-only push builds no release archive, so its commit cannot be released
+  ([CI workflow](../../.github/workflows/ci.yml)).

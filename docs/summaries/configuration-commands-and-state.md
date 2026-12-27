@@ -1,0 +1,54 @@
+---
+title: Configuration, commands and state
+read-when: You add or change a configuration key, command, option, output field, refusal code or state file
+updated: 2026-12-26
+---
+
+## Current state
+
+Each delivery project has one `delivery-kit.json` in its checkout. Coordination Kit names the projects
+and their paths, and the checkout supplies the Git settings. All state is in `<root>/.delivery-kit/`. See
+[configuration](../reference/configuration.md), [commands](../reference/commands.md) and
+[state](../reference/state.md).
+
+## Decisions
+
+### Configuration
+
+- A setting that another source already has is not configured. The project comes from the Coordination
+  Kit path that holds the file (dk-0129). The remote, the delivered branch and the GitHub repository come
+  from the checkout, whose URL is read before any `insteadOf` rewrite, so an alias is not resolved
+  (dk-0122).
+- `cron` is one standard 5-field expression in the system time zone, parsed without a dependency
+  (dk-0120, dk-0122). Two projects of a root may not share a minute on any date; `check` reports it
+  (dk-0122).
+- `gate` has no default. The CI watch settings have defaults, and so has `enabled` (dk-0122, dk-0147).
+- Without `deploy` Delivery Kit does not deploy; there is no mode that means "none" (dk-0129).
+- A key that is not known is an error, and an old key gets no special message (dk-0131, dk-0135).
+- Projects do not pin Delivery Kit: the version in the root is the only one (dk-0120). A project pins
+  only its [hosted workflow](hosted-cloudflare-delivery.md#maintenance).
+- Every Boolean that may be omitted defaults to false (dk-0136,
+  [packaging](../design/packaging.md)), except `enabled` and the parameter that carries it, which default to true so that configurations
+  written before it stayed enabled (dk-0147).
+
+### Commands and output
+
+- Per-project actions are verbs of `delivery`, runner actions are verbs of `runner`, and `status`,
+  `check` and `help` stand alone. A renamed command gets no alias and no hint (dk-0131, dk-0141, dk-0142).
+- Printed JSON uses camelCase keys. State files and events keep their own field names, some of them
+  snake_case (dk-0131).
+- A problem is an object with a code, a message and, where known, a path or subject (dk-0131).
+- `check` makes no network call (dk-0130).
+- Trusted local access to the root and the checkouts authorizes every command; Delivery Kit does not
+  check who calls it (dk-0112, [architecture](../design/architecture.md#coordination-kit-boundary)).
+
+### State
+
+- Delivery Kit writes its state under the root and nothing into a checkout except Git metadata and the
+  effects of gate commands (dk-0120, [state](../reference/state.md#repository-writes)).
+- The product has no migrations and reads no old formats. When a format changes, check the live state,
+  convert it once with a command outside the product, and then remove the old reader (dk-0135).
+- `delivery-control.json` rejects unknown keys, and an invalid record blocks deliveries until someone
+  repairs it. Request receipts and `push-intent.json` ignore unknown keys (dk-0135).
+- A project without a control record gets one from `enabled` when the runner first claims it.
+  `delivery pause` and `delivery resume` override the setting, also before that claim (dk-0121, dk-0147).

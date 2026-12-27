@@ -1,7 +1,7 @@
 ---
 title: Runner schedule and lifecycle
 read-when: You change the runner's clock, observer, locks, identity, start or stop, or how it calls Coordination Kit
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 ## Current state
@@ -35,21 +35,30 @@ design](../design/runner.md) and the [runner reference](../reference/runner.md).
 - `runner start` succeeds only when the lock is held and the record names the process it spawned,
   for the same reason (dk-0028).
 - Neither command changes a project's existing enabled or paused state (dk-0028).
-- The wait for the lock after the signal must stay longer than the time a stopped gate command gets
-  before it is killed (dk-0123, [gate](../../src/gate/gate.ts),
-  [lifecycle](../../src/supervision/lifecycle.ts)).
+- Each `runner start` takes the complete set of `--notify` addresses and never reuses those of the last
+  runner, so that a caller that passes an emptied list clears the recipients (dk-0124).
+- `runner start` runs the checks of `delivery-kit check` first and starts nothing when they report a
+  problem (dk-0123).
+- One root runner hosts every project of the root, and a project that fails to load or stops leaves the
+  others running (dk-0120). No service manager is supported: `runner start` spawns a detached process
+  (dk-0084).
 
 ### Coordination Kit calls
 
 - The runner starts the CLI installed at the root with its own Node binary, never through `npx`. A
   send has a time limit, does not hold `delivery.lock` and never delays a delivery (dk-0022,
   dk-0120).
+- Each recipient of an event has its own key, derived from the event and the address, so a retry after a
+  crash stores no second message (dk-0120).
+- A message that Coordination Kit refuses is parked with its cause and never retried by itself, because
+  the refusal is permanent. Transient failures are retried with a growing delay (dk-0120,
+  [delivery messages](../reference/runner.md#delivery-messages)).
 - Delivery Kit assumes no role names: messages go to the project, and failures that need action
-  also to the `--notify` addresses, except a repeated failure of a delivery (dk-0054, dk-0151,
+  also to the `--notify` addresses, except a repeated failure of a delivery other than a failed gate (dk-0054, dk-0151,
   dk-0152, [delivery messages](../reference/runner.md#delivery-messages)).
 
 ## Limits
 
-- The Coordination Kit version is checked when a command starts, not on each send. If an incompatible
-  version is installed under a running runner, a send that it refuses is parked (dk-0022,
-  [messages](../../src/runner/messages.ts)).
+- The Coordination Kit interface is checked when a command starts, not on each send. If an incompatible
+  version is installed under a running runner, a send that it refuses is parked
+  ([messages](../../src/runner/messages.ts)).
