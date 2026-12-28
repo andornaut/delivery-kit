@@ -100,7 +100,7 @@ export function pruneRecords(context: BusContext): void {
       );
     }
   } catch (error) {
-    context.log(`bus: old records not removed (${errorMessage(error)})`);
+    context.log(`bus: old records not removed (${errorMessage(error)})`, "warning");
   }
 }
 

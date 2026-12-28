@@ -29,6 +29,23 @@ the full report as one JSON line, with these fields:
 | `projects[].configStatus`                  | Whether the loaded `delivery-kit.json` still matches the file                                                    |
 | `projects[].outboxPending`, `outboxParked` | Delivery messages waiting to be sent, and messages Coordination Kit refused                                      |
 
+## Read the log
+
+A runner under a [systemd unit](../reference/runner.md#systemd-unit) logs to the systemd journal. From the
+Coordination Kit root:
+
+```sh
+unit="$(systemd-escape --path --template=delivery-kit@.service "$PWD")"
+journalctl --user -u "$unit" -f                             # follow
+journalctl --user -u "$unit" --since today --grep '^demo: ' # one project
+journalctl --user -u "$unit" -p warning                     # warnings and errors
+```
+
+journald limits the size of the journal by its own settings and removes the oldest entries. A detached
+runner logs to files that are never trimmed: `runner.log` and `runner.out` in `<root>/.delivery-kit/`, and
+`runner.log` in each project's bus. In both cases, the output of a failed gate is in the `gate-logs` file that the
+log names ([State](../reference/state.md)).
+
 ## See whether a commit has shipped
 
 ```sh
@@ -127,8 +144,8 @@ for good.
 Delivery fixes forward: a commit whose gate or CI fails is not delivered again, so the next commit
 carries the fix. The first line of each message is the project ID and one of the texts below, with the
 short commit SHA for `COMMIT`; the next line has the details. A [repeated
-failure](../reference/runner.md#repeated-failures) wakes nobody: read `runner.log` to see whether it
-goes on.
+failure](../reference/runner.md#repeated-failures) wakes nobody: [read the log](#read-the-log) to see
+whether it goes on.
 
 | Message                                                            | Meaning                                                                                        | Action                                                                                                |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |

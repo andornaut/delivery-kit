@@ -11,7 +11,7 @@ that Coordination Kit `session list` reports (a real path). Ignore it in the roo
 `.delivery-kit/`, or `/.*-kit/` for every kit's state.
 
 - The root runner keeps `runner.lock`, `runner.json`, `runner.log`, `runner.out` (the output of a
-  root runner that `runner start` or systemd started) and `runner-notify` (the `--notify` addresses
+  detached root runner) and `runner-notify` (the `--notify` addresses
   of the last `runner start`, one per line) directly in `<root>/.delivery-kit/`. `status` prints the
   path as `runner.state`.
 - Each delivery project's bus is `<root>/.delivery-kit/projects/<id>/bus/`. `status` prints the absolute
@@ -46,7 +46,7 @@ The project bus holds:
 - `requests/`: [delivery request receipts](#delivery-request-receipts) and `requests.lock`.
 - `delivery-control.json` and `control.lock`
   ([delivery control](#desired-and-observed-delivery-control)).
-- `runner.log`: the project runner's log. At startup its `bus: scheduled` line names the cron
+- `runner.log`: the project runner's log, unless it goes to the [journal](runner.md#log). At startup its `bus: scheduled` line names the cron
   expression, the time zone, the deployment route and the next scheduled delivery. For one-off-only
   delivery it logs `bus: one-off only` and the deployment route. A line that cannot be written, as
   on a full disk, goes to stderr.

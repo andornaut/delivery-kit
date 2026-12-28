@@ -1,11 +1,21 @@
 // Runner start spawns the root runner from the running CLI, detached, with the absolute
 // Coordination Kit root. Runner stop signals it once every project is idle.
-import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
 
-import { cli } from "../lib/adapter.ts";
+import { cli, projectCommand } from "../lib/adapter.ts";
 import { CASE_TIMEOUT_MS, contract, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
 import { at } from "../lib/time.ts";
 import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
@@ -121,6 +131,39 @@ suite("runner lifecycle", () => {
       } finally {
         if (!stoppedCleanly) reap(ws);
       }
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  contract(
+    "a runner whose stderr is the journal stream logs there and writes no log file",
+    async () => {
+      const ws = workspace({ deliveryState: "enabled" });
+      quiet(ws);
+      const path = join(ws.root, "journal");
+      const fd = openSync(path, "a");
+      const { dev, ino } = fstatSync(fd);
+      const { argv, cwd, env } = projectCommand(ws, ["runner", "run"]);
+      const runner = spawn(argv[0]!, argv.slice(1), {
+        cwd,
+        env: { ...env, JOURNAL_STREAM: `${dev}:${ino}` },
+        stdio: ["ignore", "ignore", fd],
+      });
+      closeSync(fd);
+      const exited = once(runner, "exit");
+      try {
+        await expect
+          .poll(() => readFileSync(path, "utf8"), { timeout: 30_000 })
+          .toContain(`\n<6>${ws.project}: bus: scheduled `);
+      } finally {
+        runner.kill("SIGTERM");
+        await exited;
+      }
+      const lines = readFileSync(path, "utf8").trimEnd().split("\n");
+      expect(lines[0]).toMatch(/^<6>bus: root runner .* started/u);
+      expect(lines.at(-1)).toBe(`<6>bus: ${ws.project}: stopped`);
+      expect(existsSync(join(ws.rootState, "runner.log"))).toBe(false);
+      expect(ws.exists("runner.log")).toBe(false);
     },
     CASE_TIMEOUT_MS,
   );

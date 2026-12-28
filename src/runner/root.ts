@@ -8,13 +8,14 @@ import { realpathSync } from "node:fs";
 
 import { VERSION } from "../compatibility.ts";
 import { ensureDir } from "../lib/files.ts";
+import { fileLog, type Log } from "../lib/log.ts";
 import { type DeliveryProject, loadProject, type ProjectLocation } from "../lib/project.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
 import { errorMessage } from "../lib/values.ts";
 import { recordIdentity } from "../state/identity.ts";
 import type { BusPaths } from "../state/paths.ts";
 import { loadedIdentity, toolRootOf } from "../state/pin.ts";
-import { type BusContext, fileLog } from "./context.ts";
+import type { BusContext } from "./context.ts";
 import { holdSingleton, runRunner } from "./run.ts";
 
 /** Every project runner stopped, or none started, without a shutdown request. */
@@ -29,8 +30,8 @@ interface RootOptions {
   readonly signal: AbortSignal;
   /** The loaded bundle, recorded in runner.json; defaults to the running script. */
   readonly cliPath?: string;
-  /** One root runner log line; defaults to appending to runner.log in the root state. */
-  readonly log?: (line: string) => void;
+  /** The root runner's log; defaults to appending to runner.log in the root state. */
+  readonly log?: Log;
   /** The `--notify` addresses, recorded in runner.json. */
   readonly notify?: readonly string[];
 }
@@ -73,6 +74,7 @@ export async function runRoot(
     } catch (error) {
       log(
         `bus: root runner record unavailable: ${errorMessage(error)}; status reports it unattested`,
+        "warning",
       );
     }
     const ids = projects.map((project) => project.id).join(", ") || "none";
@@ -83,7 +85,7 @@ export async function runRoot(
       try {
         loadedProject = loadProject(location);
       } catch (error) {
-        log(`bus: ${location.id}: not started: ${errorMessage(error)}`);
+        log(`bus: ${location.id}: not started: ${errorMessage(error)}`, "error");
         failures.push({ error, id: location.id });
         return [];
       }
@@ -94,7 +96,7 @@ export async function runRoot(
         ).then(
           () => log(`bus: ${project.id}: stopped`),
           (error: unknown) => {
-            log(`bus: ${project.id}: runner stopped: ${errorMessage(error)}`);
+            log(`bus: ${project.id}: runner stopped: ${errorMessage(error)}`, "error");
             failures.push({ error, id: project.id });
           },
         ),

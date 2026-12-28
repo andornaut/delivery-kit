@@ -67,7 +67,10 @@ export async function deliver(context: BusContext, options: DeliverOptions = {})
         // a child stopped from outside while the runner keeps running finishes the request.
         const shutdown = (signal ?? context.signal)?.aborted === true;
         const cause = shutdown ? "by shutdown" : "by a signal from outside the runner";
-        context.log(`${attempt.when} bus: delivery stopped ${cause} (${error.message})`);
+        context.log(
+          `${attempt.when} bus: delivery stopped ${cause} (${error.message})`,
+          shutdown ? undefined : "warning",
+        );
         if (requested !== undefined && shutdown) {
           throw error;
         }

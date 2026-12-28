@@ -1,14 +1,12 @@
 // Everything a bus mechanism needs: the resolved project, its configuration, its state paths
 // and the injectable process, clock, event and log dependencies.
-import { appendFileSync } from "node:fs";
-
 import { type Clock, systemClock } from "../lib/clock.ts";
 import type { CoordinationKit } from "../lib/coordination.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
+import { fileLog, type Log } from "../lib/log.ts";
 import type { DeliveryProject } from "../lib/project.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
 import { systemTimeZone } from "../lib/time.ts";
-import { errorMessage } from "../lib/values.ts";
 import {
   type Audience,
   type EventType,
@@ -43,8 +41,8 @@ export interface BusContext {
   readonly exec: Exec;
   readonly clock: Clock;
   readonly events: Events;
-  /** One runner log line; the runner appends it to bus/runner.log. */
-  readonly log: (line: string) => void;
+  /** The project's runner log. */
+  readonly log: Log;
   /** The IANA time zone of scheduled minutes and log stamps: the system time zone. */
   readonly timezone: string;
   /** The resident's shutdown signal for independently grouped transports. */
@@ -71,28 +69,14 @@ function busEvents(messages: DeliveryMessages): Events {
   };
 }
 
-/**
- * Append each line to the log at `path`. A line that cannot be written, as on a full disk, goes to
- * stderr instead of stopping the runner.
- */
-export function fileLog(path: string): (line: string) => void {
-  return (line) => {
-    try {
-      appendFileSync(path, `${line}\n`, { mode: 0o600 });
-    } catch (error) {
-      // console.error, unlike process.stderr.write, ignores a failed write.
-      console.error(`bus: ${path} not written (${errorMessage(error)}): ${line}`);
-    }
-  };
-}
-
 interface ContextOptions {
   readonly exec?: Exec;
   readonly clock?: Clock;
   /** The environment Coordination Kit children inherit, less session identity. */
   readonly env?: NodeJS.ProcessEnv;
   readonly events?: Events;
-  readonly log?: (line: string) => void;
+  /** Defaults to appending to runner.log in the bus. */
+  readonly log?: Log;
   readonly startCi?: (sha: string) => void;
   readonly signal?: AbortSignal;
   readonly timezone?: string;
@@ -130,7 +114,8 @@ export function busContext(
     paths,
     project,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
-    startCi: options.startCi ?? ((sha) => log(`bus: no CI watcher in this process for ${sha}`)),
+    startCi:
+      options.startCi ?? ((sha) => log(`bus: no CI watcher in this process for ${sha}`, "warning")),
     timezone: options.timezone ?? systemTimeZone(),
   };
 }

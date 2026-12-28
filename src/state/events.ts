@@ -3,6 +3,7 @@
 // Kit message carries. Every schema detail lives here so a contract change touches one module.
 import { createHash } from "node:crypto";
 
+import type { LogLevel } from "../lib/log.ts";
 import { MESSAGE_ADDRESS } from "../lib/values.ts";
 
 const EVENT_SCHEMA = 1;
@@ -99,6 +100,15 @@ const HEADLINES: Readonly<Record<SentType, string>> = {
 
 function isSent(type: EventType): type is SentType {
   return Object.hasOwn(HEADLINES, type);
+}
+
+/** The level of an event's log line: what failed is an error, what could not run is a warning. */
+export function eventLevel(type: EventType): LogLevel | undefined {
+  const { status } = EVENT_TYPES[type];
+  if (status === "failed" || status === "timeout") {
+    return "error";
+  }
+  return status === "blocked" ? "warning" : undefined;
 }
 
 /** Whether an event completes its commit; the runner emits both only after CI passes. */

@@ -71,6 +71,7 @@ export async function runRunner(
     } catch (error) {
       context.log(
         `bus: runner record unavailable: ${errorMessage(error)}; status reports it unattested`,
+        "warning",
       );
     }
     bindDeliveryRunner(context, runnerToken);

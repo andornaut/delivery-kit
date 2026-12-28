@@ -72,7 +72,7 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<vo
   const { config, paths } = context;
   const { sha } = pending;
   if (config.deploy === undefined) {
-    context.log(`deployment pending for ${sha}; deploy must be set before retrying`);
+    context.log(`deployment pending for ${sha}; deploy must be set before retrying`, "warning");
     return;
   }
   let current: string | undefined;
@@ -82,6 +82,7 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<vo
     rethrowInterrupted(error);
     context.log(
       `deployment pending ${sha}; remote main lookup failed (${String(error)}); retained`,
+      "warning",
     );
     return;
   }
@@ -96,7 +97,10 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<vo
     result = await observeRemoteDeployment(context, sha, pending.remote);
   } catch (error) {
     rethrowInterrupted(error);
-    context.log(`bus: hosted deployment observation deferred for ${sha}: ${String(error)}`);
+    context.log(
+      `bus: hosted deployment observation deferred for ${sha}: ${String(error)}`,
+      "warning",
+    );
     return;
   }
   if (result === undefined) {
@@ -134,7 +138,10 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<vo
       );
     }
     writeLines(paths.deployPending, JSON.stringify(observed));
-    context.log(`${detail}: ${failure ?? "failed"}; retained for exact retry or supersession`);
+    context.log(
+      `${detail}: ${failure ?? "failed"}; retained for exact retry or supersession`,
+      "error",
+    );
     return;
   }
   if (readTrimmed(ciStatusFile(paths, sha)) !== "success") {
@@ -337,6 +344,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
     if (actual !== `${prepared.sha}\t${ref}`) {
       context.log(
         `bus: deployment recovery for ${prepared.sha} is missing its exact admission ref`,
+        "warning",
       );
       return undefined;
     }
@@ -353,7 +361,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
     return prepared.sha;
   } catch (error) {
     rethrowInterrupted(error);
-    context.log(`deployment recovery for ${prepared.sha} deferred: ${String(error)}`);
+    context.log(`deployment recovery for ${prepared.sha} deferred: ${String(error)}`, "warning");
     return undefined;
   }
 }

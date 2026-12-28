@@ -64,6 +64,7 @@ async function gateFailed(
   const { sha: head, work } = gated;
   context.log(
     outcome.failure === "step" ? `${outcome.reason}; see ${outcome.log}` : outcome.reason,
+    outcome.failure === "infrastructure" ? "warning" : "error",
   );
   if (outcome.failure === "infrastructure") {
     await removeWorktree(context, work);

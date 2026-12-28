@@ -9,6 +9,7 @@ import { CI_EVENTS } from "../runner/post-push/ci.ts";
 import {
   EVENT_TYPES,
   eventId,
+  eventLevel,
   type EventType,
   formatLine,
   LINE_LIMIT,
@@ -100,6 +101,14 @@ describe("the event type table", () => {
 function parse(line: string): RunnerEvent {
   return JSON.parse(line) as RunnerEvent;
 }
+
+it("logs a failed event as an error and a blocked one as a warning", () => {
+  expect(eventLevel("gate_failed")).toBe("error");
+  expect(eventLevel("ci_timeout")).toBe("error");
+  expect(eventLevel("fetch_blocked")).toBe("warning");
+  expect(eventLevel("push")).toBeUndefined();
+  expect(eventLevel("runner_started")).toBeUndefined();
+});
 
 describe("message bodies", () => {
   it("derives the ID from project ID, type and key", () => {

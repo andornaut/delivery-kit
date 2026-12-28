@@ -249,7 +249,9 @@ export async function startRunner(
   const child =
     unit === null
       ? lifecycle.spawnRunner({ ...target.spawn, output: paths.runnerOut })
-      : startUnit(unit, paths.runnerOut);
+      : startUnit(unit);
+  // Quoted: the name of a unit has backslashes.
+  const output = unit === null ? paths.runnerOut : `journalctl --user -u '${unit.name}'`;
   const deadline = lifecycle.now() + START_WAIT_SECONDS * 1000;
   for (;;) {
     const report = lifecycle.status();
@@ -267,12 +269,10 @@ export async function startRunner(
     }
     if (child.exited()) {
       child.abandon();
-      throw new Error(`the runner exited during startup; see ${paths.runnerOut}`);
+      throw new Error(`the runner exited during startup; see ${output}`);
     }
     if (lifecycle.now() >= deadline) {
-      throw new Error(
-        `the runner did not come up within ${START_WAIT_SECONDS} s; see ${paths.runnerOut}`,
-      );
+      throw new Error(`the runner did not come up within ${START_WAIT_SECONDS} s; see ${output}`);
     }
     // eslint-disable-next-line no-await-in-loop
     await lifecycle.sleep(POLL_MS);

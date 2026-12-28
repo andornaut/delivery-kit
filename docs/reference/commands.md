@@ -72,20 +72,20 @@ exit codes below. Nothing is printed on both:
   only what was done.
 - With `--format json`, stderr does not repeat what the result object on stdout holds.
 
-| Command                                             | Stdout                                                                               |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `status [PROJECT...]`                               | JSON: `{schema, projects, runner}`.                                                  |
-| `check [PROJECT...]`                                | JSON: `{schema, projects, ok, problems, warnings}`, also when it exits 1.            |
-| `delivery ship PROJECT`                             | JSON: the delivery request receipt.                                                  |
-| `delivery show PROJECT`                             | JSON: `{schema, projectId, ci, deployment, push, sha, state}`.                       |
-| `delivery pause PROJECT`, `delivery resume PROJECT` | JSON: the desired control record.                                                    |
-| `delivery recheck PROJECT`                          | JSON: the CI recheck request `{schema, reason?, sha, state}`, also on exit 1.        |
-| `runner start`                                      | JSON: `{schema, method, pid, started, status}`.                                      |
-| `runner stop`                                       | JSON: `{schema, method, pid, problems, stopped, warnings}`, also on exit 1.          |
-| `runner run`                                        | Nothing: the root runner writes text log lines to `<root>/.delivery-kit/runner.log`. |
-| `runner unit`                                       | Text in both formats: the unit file.                                                 |
-| `--version --format json`                           | JSON: `{schema, distSha256, version}`.                                               |
-| `--version`, `help`, `--help`                       | Text, for people.                                                                    |
+| Command                                             | Stdout                                                                        |
+| --------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `status [PROJECT...]`                               | JSON: `{schema, projects, runner}`.                                           |
+| `check [PROJECT...]`                                | JSON: `{schema, projects, ok, problems, warnings}`, also when it exits 1.     |
+| `delivery ship PROJECT`                             | JSON: the delivery request receipt.                                           |
+| `delivery show PROJECT`                             | JSON: `{schema, projectId, ci, deployment, push, sha, state}`.                |
+| `delivery pause PROJECT`, `delivery resume PROJECT` | JSON: the desired control record.                                             |
+| `delivery recheck PROJECT`                          | JSON: the CI recheck request `{schema, reason?, sha, state}`, also on exit 1. |
+| `runner start`                                      | JSON: `{schema, method, pid, started, status}`.                               |
+| `runner stop`                                       | JSON: `{schema, method, pid, problems, stopped, warnings}`, also on exit 1.   |
+| `runner run`                                        | Nothing: the root runner writes text lines to its [log](runner.md#log).       |
+| `runner unit`                                       | Text in both formats: the unit file.                                          |
+| `--version --format json`                           | JSON: `{schema, distSha256, version}`.                                        |
+| `--version`, `help`, `--help`                       | Text, for people.                                                             |
 
 `--version --format json` prints `{"schema":1,"distSha256":HEX,"version":VERSION}`, where `HEX` is
 the sha256 of the bytes of the running `dist/cli.js`, the same digest `status` reports as the
@@ -302,7 +302,8 @@ resident}`, the [runner protocol](runner.md#runner-protocol) of this release and
   directory, with output appended to `<root>/.delivery-kit/runner.out`. Stdout is one JSON line
   `{schema, method, pid, started, status}` with `method` `spawn`, `started` true and `status`
   `{running, idle}`. After the launch, by systemd or detached, the command waits up to 30 s to
-  attest startup. It exits 1 if attestation fails or the root runner exits during startup.
+  attest startup. It exits 1 if attestation fails or the root runner exits during startup, and names
+  `runner.out` or the `journalctl` command that shows the cause.
 
 For `runner stop`, a project is idle with no active delivery, deploy retry, CI watch or pending
 delivery request; pending Coordination Kit messages never delay it, and a recycled PID is never

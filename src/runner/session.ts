@@ -67,7 +67,10 @@ export function deliveryRunnerReady(context: BusContext): boolean {
       claimDeliveryRunner(controlStore(context), session.token, context.config.enabled);
       session.claimed = true;
     } catch (error) {
-      context.log(`bus: delivery control unavailable; admission blocked (${String(error)})`);
+      context.log(
+        `bus: delivery control unavailable; admission blocked (${String(error)})`,
+        "error",
+      );
     }
   }
   return session.claimed;
@@ -88,7 +91,7 @@ export function beginDeliveryWork(
     const begin = resume ? resumeDeliveryActivity : beginDeliveryActivity;
     return begin(controlStore(context), session.token, { id, sha, state }) ? id : undefined;
   } catch (error) {
-    context.log(`bus: delivery control unavailable; admission blocked (${String(error)})`);
+    context.log(`bus: delivery control unavailable; admission blocked (${String(error)})`, "error");
     return undefined;
   }
 }
@@ -104,7 +107,7 @@ export function updateDeliveryWork(
     try {
       updateDeliveryActivity(controlStore(context), session.token, { id, sha, state });
     } catch (error) {
-      context.log(`bus: delivery observation unavailable (${String(error)})`);
+      context.log(`bus: delivery observation unavailable (${String(error)})`, "warning");
     }
   }
 }
@@ -115,7 +118,7 @@ export function endDeliveryWork(context: BusContext, id: string): void {
     try {
       endDeliveryActivity(controlStore(context), session.token, id);
     } catch (error) {
-      context.log(`bus: delivery observation unavailable (${String(error)})`);
+      context.log(`bus: delivery observation unavailable (${String(error)})`, "warning");
     }
   }
 }
@@ -130,7 +133,7 @@ export function settleDeliveryRunner(context: BusContext, state: "stopped" | "fa
           : null;
       setObservedDelivery(controlStore(context), session.token, { sha, state });
     } catch (error) {
-      context.log(`bus: delivery observation unavailable (${String(error)})`);
+      context.log(`bus: delivery observation unavailable (${String(error)})`, "warning");
     }
   }
 }

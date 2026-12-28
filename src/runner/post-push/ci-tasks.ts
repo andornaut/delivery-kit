@@ -47,7 +47,7 @@ export class CiTasks {
         if (activity !== undefined && !this.#signal.aborted) {
           updateDeliveryWork(context, activity, "failed", sha);
         }
-        context.log(`bus: CI watch ${sha} failed: ${String(error)}`);
+        context.log(`bus: CI watch ${sha} failed: ${String(error)}`, "error");
       })
       .finally(() => {
         const activity = this.#activities.get(sha);
@@ -81,13 +81,13 @@ export class CiTasks {
       }
       this.#observation = observeHostedDeployment(context, pending.sha)
         .catch((error: unknown) =>
-          context.log(`bus: hosted deployment observation deferred: ${String(error)}`),
+          context.log(`bus: hosted deployment observation deferred: ${String(error)}`, "warning"),
         )
         .finally(() => {
           this.#observation = undefined;
         });
     } catch (error) {
-      context.log(`bus: hosted deployment state unreadable: ${String(error)}`);
+      context.log(`bus: hosted deployment state unreadable: ${String(error)}`, "error");
     }
   }
 
@@ -97,7 +97,9 @@ export class CiTasks {
       return;
     }
     this.#recheck = recheckCi(context, { signal: this.#signal })
-      .catch((error: unknown) => context.log(`bus: CI recheck deferred: ${String(error)}`))
+      .catch((error: unknown) =>
+        context.log(`bus: CI recheck deferred: ${String(error)}`, "warning"),
+      )
       .finally(() => {
         this.#recheck = undefined;
       });

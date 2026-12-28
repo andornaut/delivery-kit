@@ -18,6 +18,7 @@ import {
   openCoordinationKit,
   refusalOf,
 } from "../lib/coordination.ts";
+import type { Log } from "../lib/log.ts";
 import { errorMessage, isoSeconds, SHA_PATTERN } from "../lib/values.ts";
 import { Completion } from "../state/completion.ts";
 import {
@@ -25,6 +26,7 @@ import {
   cleanDetail,
   EVENT_TYPES,
   eventId,
+  eventLevel,
   type EventType,
   formatLine,
   makeEvent,
@@ -197,7 +199,7 @@ interface MessagesOptions {
   readonly notify: readonly string[];
   readonly clock: Clock;
   readonly env: NodeJS.ProcessEnv;
-  readonly log: (line: string) => void;
+  readonly log: Log;
   /** The resident's shutdown signal; the send loop runs only with one. */
   readonly signal?: AbortSignal;
   readonly send?: (cli: string) => Send;
@@ -242,7 +244,10 @@ export class DeliveryMessages {
         kit.cli,
       );
       this.delivering = this.#deliver(send, signal).catch((error: unknown) => {
-        log(`bus: message delivery stopped (${errorMessage(error)}); operator review required`);
+        log(
+          `bus: message delivery stopped (${errorMessage(error)}); operator review required`,
+          "error",
+        );
       });
     }
   }
@@ -277,7 +282,7 @@ export class DeliveryMessages {
         type,
         key,
       );
-      log(`bus: event ${formatLine(event).trimEnd()}`);
+      log(`bus: event ${formatLine(event).trimEnd()}`, eventLevel(type));
       const body = messageText(type, event);
       if (body !== undefined) {
         for (const to of this.recipients(audience)) {
@@ -293,6 +298,7 @@ export class DeliveryMessages {
     } catch (error) {
       log(
         `bus: event ${type} ${key} not recorded (${errorMessage(error)}); operator review required`,
+        "error",
       );
       return false;
     }
@@ -340,7 +346,7 @@ export class DeliveryMessages {
       const head = `bus: message ${message.key} to ${message.to}`;
       if (typeof outcome === "object" && "failed" in outcome) {
         const delay = backoff(message.key);
-        log(`${head} not sent (${outcome.failed}); retrying in ${String(delay)} s`);
+        log(`${head} not sent (${outcome.failed}); retrying in ${String(delay)} s`, "warning");
         return;
       }
       if (typeof outcome === "object") {
@@ -354,18 +360,19 @@ export class DeliveryMessages {
           const delay = backoff(message.key);
           log(
             `${head} refused (${label}) but not parked (${errorMessage(error)}); retrying in ${String(delay)} s`,
+            "warning",
           );
           return;
         }
         retries.delete(message.key);
-        log(`${head} parked: ${label}`);
+        log(`${head} parked: ${label}`, "error");
         return;
       }
       retries.delete(message.key);
       try {
         removeMessage(message);
       } catch (error) {
-        log(`bus: stored message ${message.key} not removed (${errorMessage(error)})`);
+        log(`bus: stored message ${message.key} not removed (${errorMessage(error)})`, "warning");
       }
       log(`${head} ${outcome === "duplicate" ? "already stored" : "sent"}`);
     };
@@ -375,7 +382,7 @@ export class DeliveryMessages {
       try {
         pending = pendingMessages(paths);
       } catch (error) {
-        log(`bus: outbox unreadable (${errorMessage(error)}); retrying`);
+        log(`bus: outbox unreadable (${errorMessage(error)}); retrying`, "warning");
         // eslint-disable-next-line no-await-in-loop
         await this.#idle(signal, RETRY_MAX_SECONDS);
         continue;

@@ -2,7 +2,7 @@
 // instance of a Coordination Kit root that `runner start` and `runner stop` act on when the unit
 // is installed.
 import { spawnSync } from "node:child_process";
-import { closeSync, openSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { PACKAGE } from "../compatibility.ts";
@@ -27,7 +27,7 @@ const execWord = (text: string): string => quoted(text).replaceAll("$", "$$$$");
 
 /** The unit, whose instance `%f` is the root: it runs the Delivery Kit that the root pins. */
 export function unitText({ node, path }: { readonly node: string; readonly path: string }): string {
-  const { runnerNotify, runnerOut } = busPaths("%f/.delivery-kit");
+  const { runnerNotify } = busPaths("%f/.delivery-kit");
   const cli = join("%f", "node_modules", PACKAGE, "dist", "cli.js");
   return [
     "[Unit]",
@@ -39,8 +39,9 @@ export function unitText({ node, path }: { readonly node: string; readonly path:
     `Environment=${quoted(`PATH=${path}`)}`,
     // A push by an agent can wait for a passphrase; without one Git uses the SSH configuration.
     "UnsetEnvironment=SSH_AUTH_SOCK",
-    `StandardOutput=append:${runnerOut}`,
-    `StandardError=append:${runnerOut}`,
+    "SyslogIdentifier=delivery-kit",
+    // The runner's log lines have a level. What has none is a failure to start, or a crash.
+    "SyslogLevel=warning",
     "Restart=always",
     `RestartSec=${String(RESTART_SECONDS)}`,
     "SuccessExitStatus=143",
@@ -158,10 +159,8 @@ export function runnerUnit(
   };
 }
 
-/** Start `unit`, whose output goes to `outputFile`: its main PID, and whether it has ended. */
-export function startUnit(unit: RunnerUnit, outputFile: string) {
-  // systemd would create the file with a wider mode.
-  closeSync(openSync(outputFile, "a", 0o600));
+/** Start `unit`: its main PID, and whether it has ended. */
+export function startUnit(unit: RunnerUnit) {
   unit.start();
   return {
     abandon: () => unit.stop(),

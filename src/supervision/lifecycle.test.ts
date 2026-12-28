@@ -437,7 +437,9 @@ describe("runner start", () => {
     const t = startTarget();
     const lifecycle = fake({ files: [t.spawn.cliPath] });
     const unit = fakeUnit(lifecycle.calls, { active: "activating", mainPid: null });
-    await expect(startRunner(lifecycle, { ...t, unit })).rejects.toThrow(t.paths.runnerOut);
+    await expect(startRunner(lifecycle, { ...t, unit })).rejects.toThrow(
+      `see journalctl --user -u '${unit.name}'`,
+    );
     expect(lifecycle.calls).toEqual(["unit start", "unit stop"]);
   });
 

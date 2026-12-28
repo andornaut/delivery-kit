@@ -148,13 +148,12 @@ to override the default at runtime. Restart the root runner to change a cron sch
 ([Replace the runner](operations.md#replace-the-runner)).
 
 `status` then reports the runner and each project as `running`
-([Read the state](operations.md#read-the-state)). The logs are `runner.log` and `runner.out` in
-`<root>/.delivery-kit/` and each project's `runner.log` ([State](../reference/state.md)). Without
-systemd, the runner does not start again after a reboot: run `runner start` again.
+([Read the state](operations.md#read-the-state)). See [Read the log](operations.md#read-the-log) for
+what it does. Without systemd, the runner does not start again after a reboot: run `runner start` again.
 
 ### Run under systemd
 
-With a systemd user unit, the runner starts again after a crash and at login. One unit file serves
+With a systemd user unit, the runner starts again after a crash and at login, and logs to the journal. One unit file serves
 every root ([Systemd unit](../reference/runner.md#systemd-unit)). From the Coordination Kit root, in a
 login shell, because the unit records its `PATH`, which must find Git, `gh`, `flock` and what the gates
 run:
@@ -176,13 +175,15 @@ node $dk status
   unit too early: run `runner start`, or Coordination Kit's `session start`, after each login instead.
 - systemd stops the runner at the last logout. On a host without logins, `loginctl enable-linger` starts it at
   boot and keeps it.
-- `status` names the unit on its first line.
+- `status` names the unit on its first line, and [Read the log](operations.md#read-the-log) has the command for
+  its log.
 
 For another root, stop its runner, then run the last `runner start` and `enable` lines there. Each root
 needs a Delivery Kit that has `runner unit`.
 
-The unit also records the path of Node. After Node or `PATH` changes, write the unit again, run
-`daemon-reload`, and replace the runner.
+The unit also records the path of Node. After Node or `PATH` changes, or a release changes the unit, write it
+again, run `daemon-reload`, and replace the runner. A unit from 0.35.0 keeps the log in files until then;
+afterwards, delete `runner.log` and `runner.out` in `<root>/.delivery-kit/` and each project's `runner.log`.
 
 ## Tell the agents
 

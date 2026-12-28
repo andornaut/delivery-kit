@@ -3,6 +3,7 @@
 // bus/last-complete.sha.
 import { gitSync } from "../lib/checkout.ts";
 import { readTrimmed, writeLines } from "../lib/files.ts";
+import type { Log } from "../lib/log.ts";
 import {
   completesCommit,
   type EventType,
@@ -52,7 +53,7 @@ interface CompletionOptions {
   readonly paths: BusPaths;
   /** The project checkout, for the work range. */
   readonly repo: string;
-  readonly log: (line: string) => void;
+  readonly log: Log;
 }
 
 export class Completion {
@@ -89,7 +90,7 @@ export class Completion {
     try {
       writeLines(this.#options.paths.lastCompleteSha, sha);
     } catch (error) {
-      this.#options.log(`bus: last-complete.sha not written (${String(error)})`);
+      this.#options.log(`bus: last-complete.sha not written (${String(error)})`, "warning");
     }
   }
 }

@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import { EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import { readRecord } from "../lib/files.ts";
+import { journalAttached, journalLog } from "../lib/log.ts";
 import { testOptions } from "../lib/overrides.ts";
 import { Refusal } from "../lib/problems.ts";
 import { deliveryProjects, kitStateDir } from "../lib/project.ts";
@@ -33,6 +34,11 @@ export const run: Handler = async (io, root, args) => {
   const file = option(values, "notify-file");
   const recorded = file === undefined ? [] : fileAddresses(io, resolve(io.cwd, file));
   const routing = { kit, notify: [...new Set([...notifyAddresses(values), ...recorded])] };
+  const journal = journalAttached(io.env);
+  if (journal) {
+    // The stream is the runner's own: the output of its children goes elsewhere.
+    delete io.env.JOURNAL_STREAM;
+  }
   const controller = new AbortController();
   let exit = EXIT_OK;
   const stop = (code: number) => (): void => {
@@ -45,12 +51,22 @@ export const run: Handler = async (io, root, args) => {
   process.once("SIGTERM", onTerm);
   try {
     await runRoot(
-      { notify: routing.notify, signal: controller.signal },
+      {
+        notify: routing.notify,
+        signal: controller.signal,
+        ...(journal ? { log: journalLog() } : {}),
+      },
       busPaths(kitStateDir(listing)),
       deliveryProjects(listing),
       (project, config, startCi, signal) =>
         busContext(
-          { ...testOptions(io.env), env: io.env, signal, startCi },
+          {
+            ...testOptions(io.env),
+            env: io.env,
+            signal,
+            startCi,
+            ...(journal ? { log: journalLog(project.id) } : {}),
+          },
           routing,
           project,
           config,

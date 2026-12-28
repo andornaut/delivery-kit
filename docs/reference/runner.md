@@ -12,8 +12,8 @@ observer; runtime control governs delivery admission.
 - **Project set:** the root runner reads `session list` once, at startup. Projects added to or removed from
   it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
   there is no live reload.
-- **Isolation:** a project whose configuration fails to load or whose project lock is held is logged in the
-  root `runner.log` as `bus: PROJECT: not started: ...` or `bus: PROJECT: runner stopped: ...`, while the
+- **Isolation:** a project whose configuration fails to load or whose project lock is held is logged by the
+  root runner as `bus: PROJECT: not started: ...` or `bus: PROJECT: runner stopped: ...`, while the
   other projects keep running. `status` lists a configuration problem in that project's `problems`. Once no
   project runner is left, the root runner stops too ([Commands](commands.md)).
 - **Delivery errors:** an unexpected error in one scheduled or requested delivery ends that
@@ -83,7 +83,7 @@ attributes each message to the `delivery-kit` sender alone.
   to `bus/outbox/parked/`. A later event with a parked key is not queued again. `status`
   reports the parked count as `outboxParked`, which never holds back `idle`. See
   [Retry a parked message](../guides/operations.md#retry-a-parked-message).
-- **Log:** each event is also one `runner.log` line, `bus: event JSON`. Send outcomes are logged as
+- **Log:** each event is also one [log](#log) line, `bus: event JSON`. Send outcomes are logged as
   `bus: message KEY to ADDRESS sent`, `already stored`, `not sent (CAUSE); retrying in N s` or
   `parked: CODE`, where `CODE` is the refusal code or `exit N` without one. A refusal the runner
   cannot park is logged as `refused (CODE) but not parked (CAUSE); retrying in N s`.
@@ -198,6 +198,22 @@ caller, and one under systemd has that of the user's service manager with the `P
 unit and without `SSH_AUTH_SOCK`, so Git pushes with the keys of the SSH configuration.
 Git push and `gh` authentication must work there. The root `runner.lock` admits only one root runner
 when starts race. See [Replace the runner](../guides/operations.md#replace-the-runner).
+
+### Log
+
+The root runner logs its own lines, and each project runner those of its project.
+
+| Runner                                  | Root runner                       | Project runner                      |
+| --------------------------------------- | --------------------------------- | ----------------------------------- |
+| Detached, or `runner run` in a terminal | `<root>/.delivery-kit/runner.log` | `runner.log` in the bus             |
+| Under a systemd unit                    | The journal, as `bus: ...`        | The journal, as `PROJECT: bus: ...` |
+
+The runner uses the journal when its stderr is the stream that systemd names in `JOURNAL_STREAM`, so a unit
+that redirects its output to a file keeps the files. Each line is one entry, in which `\n` replaces a newline,
+such as those of a stack trace. Its priority is `err` for a failure or a timeout, `warning` for what is blocked, put off or
+retried, and `info` for the rest. Output without a level, such as why the runner did not start, is a
+`warning`. [Read the log](../guides/operations.md#read-the-log) has the commands. The files hold no
+priority. The output of gate commands is never in the log, only in `gate-logs`.
 
 ### Systemd unit
 

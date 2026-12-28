@@ -177,7 +177,7 @@ export async function finishGatedPush(
     // Never leave a pushed SHA undeployed without a report.
     updateDeliveryWork(context, attempt.activity, "failed", head);
     const cause = errorMessage(error);
-    context.log(`bus: deployment staging failed: ${cause}`);
+    context.log(`bus: deployment staging failed: ${cause}`, "error");
     context.events.emit(
       "deploy_failure",
       head,
@@ -208,6 +208,7 @@ export async function reconcilePushIntent(
     context.log(
       `${attempt.when} bus: push intent ${intent === "invalid" ? "unreadable" : `for ${intent.sha}`} ` +
         `discarded; the remote main is ${remote ?? "absent"}`,
+      intent === "invalid" ? "warning" : undefined,
     );
     clearPushIntent(paths);
     return;

@@ -2,7 +2,7 @@
 import { Interrupted } from "../../lib/exec.ts";
 import { stamp } from "../../lib/time.ts";
 import { errorMessage } from "../../lib/values.ts";
-import type { BlockedEvent } from "../../state/events.ts";
+import { type BlockedEvent, eventLevel } from "../../state/events.ts";
 import type { BusContext } from "../context.ts";
 import { alerted, type FailurePoint, recordAlert } from "../session.ts";
 
@@ -42,7 +42,7 @@ export function blocked(
   const repeat = point === "requests" ? "log" : "project";
   const commit = type === "gate_blocked" ? attempt.sha : undefined;
   const repeatable = type !== "gate_failed";
-  context.log(`${attempt.when} bus: ${type}: ${message}`);
+  context.log(`${attempt.when} bus: ${type}: ${message}`, eventLevel(type));
   const recorded = context.events.emit(
     type,
     attempt.key,
@@ -65,7 +65,7 @@ export function unexpected(
   point: FailurePoint = "delivery_error",
 ): number {
   const trace = error instanceof Error ? (error.stack ?? error.message) : String(error);
-  context.log(`${attempt.when} bus: unexpected delivery error: ${trace}`);
+  context.log(`${attempt.when} bus: unexpected delivery error: ${trace}`, "error");
   return blocked(
     context,
     attempt,
