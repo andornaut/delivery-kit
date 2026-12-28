@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,7 +21,7 @@ import { placeholdersOf, sourceOf } from "./completion.ts";
 import { BASH_SCRIPT } from "./completionScript.ts";
 import { COMMANDS, GLOBAL_OPTIONS, SPECS } from "./spec.ts";
 
-const scratch = () => mkdtempSync(join(tmpdir(), "dk-completion-"));
+const scratch = () => realpathSync(mkdtempSync(join(tmpdir(), "dk-completion-")));
 
 /** What completes the last of `words` in `cwd`; nothing may print on stderr. */
 async function suggest(
