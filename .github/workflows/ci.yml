@@ -98,16 +98,8 @@ jobs:
       # The tests hold locks from a shell.
       - name: Install flock
         run: brew install flock
-      - name: Install
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Build
-        run: npm run build
-      - name: Unit tests
-        run: npm test
-      - name: Contracts
-        run: npm run contract
-      - name: Runner under launchd
-        run: node scripts/launchd-check.ts
+      - name: macOS checks
+        run: make macos
   hosted-producer:
     name: Verify unadmitted hosted delivery
     needs: changes

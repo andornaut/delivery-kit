@@ -9,7 +9,7 @@ npm ci --ignore-scripts && npm run prepare
 ```
 
 `prepare` installs the pre-commit hook, which formats staged files with Prettier and fixes staged
-scripts with ESLint. The `make` targets need only Docker.
+scripts with ESLint. The `make` targets need only Docker, except `make macos`.
 
 The root `package-lock.json` may not contain Coordination Kit.
 
@@ -28,6 +28,7 @@ status 75 unless the one-minute load is below twice the CPU count.
 | `make unit`                    | Builds, then runs the unit tests and the protected Cloudflare workflow fixtures                                  |
 | `make contract`                | Builds, then runs the contract suite against `dist/cli.js`                                                       |
 | `make build`                   | Builds `dist/cli.js` and runs the [package inspection](#package-inspection)                                      |
+| `make macos`                   | The checks of the `macos` CI job, without a container. Only for a GitHub macOS runner                            |
 | `make pack COMMIT=SHA OUT=DIR` | Builds the [release archive](#release-archive) of a commit into the new absolute directory DIR                   |
 
 The Node container receives the files that Git tracks or does not ignore, uncommitted changes
@@ -65,7 +66,7 @@ prints. The result always has `immutableCommitClaim: false` and names no commit.
 
 The CI workflow runs on pushes to `main` and `release-*` branches and on pull requests. The `lint`,
 `build`, `test` and `contract` jobs run the same `make` targets as local checks, in the same
-containers and admission. The `macos` job runs without a container.
+containers and admission. The `macos` job runs `make macos`, without a container.
 
 | Job               | Runs                                                                                                                             |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -73,7 +74,7 @@ containers and admission. The `macos` job runs without a container.
 | `build`           | `make build`                                                                                                                     |
 | `test`            | `make unit`                                                                                                                      |
 | `contract`        | `make contract`                                                                                                                  |
-| `macos`           | The unit tests, the contract suite and `scripts/launchd-check.ts`, which runs the runner under a real launchd                    |
+| `macos`           | `make macos`: the unit tests, the contract suite and `scripts/launchd-check.ts`, which runs the runner under a real launchd      |
 | `package`         | `make pack` for the exact commit, after `build` passes. On `main`, retains the three files as `delivery-kit-release-SHA-ATTEMPT` |
 | `hosted-producer` | The hosted delivery workflow without admission, on pushes to `main` that change more than `docs/`                                |
 

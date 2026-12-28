@@ -22,7 +22,7 @@ NODE_RUN = tests/container/admit && $(SOURCE) | \
 	tar -xf -; \
 	sh tests/container/check $(1)'
 
-.PHONY: check lint shellcheck test unit contract build pack
+.PHONY: check lint shellcheck test unit contract build macos pack
 check: shellcheck
 	$(call NODE_RUN,check)
 lint: shellcheck
@@ -41,6 +41,14 @@ contract:
 	$(call NODE_RUN,contract)
 build:
 	$(call NODE_RUN,build)
+
+# The checks of a disposable GitHub macOS runner, which has no containers; the last step refuses any other host.
+macos:
+	npm ci --ignore-scripts --no-audit --no-fund
+	npm run build
+	npm test
+	npm run contract
+	node scripts/launchd-check.ts
 
 # The release archive of the exact commit COMMIT, in the new absolute directory OUT.
 pack:

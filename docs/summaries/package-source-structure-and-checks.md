@@ -56,7 +56,7 @@ commands, the layer table and the release procedure.
   (dk-0133). Tests that only show that a removed command, key or file stays absent are deleted
   (dk-0135).
 - CI runs the `make` targets, so hosted and local checks share the container, the commands and the load
-  check (dk-0144, dk-0145). The `macos` job runs the npm scripts without a container, and the runner under
+  check (dk-0144, dk-0145). The `macos` job runs `make macos`, without a container (dk-0172), and the runner under
   a real launchd (dk-0167).
 - The Node version for checks is in `.nvmrc`, and `engines.node` has the same version as its minimum
   (dk-0121, dk-0164). The hosted workflow sets its own exact version, which must be changed with it
