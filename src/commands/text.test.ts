@@ -63,6 +63,14 @@ describe("renderText", () => {
     }
   });
 
+  it("names a delivery request that waits for a paused project", () => {
+    const project = { pausedRequests: ["0123456789abcdef"], projectId: "a" };
+    const report = JSON.stringify({ projects: [project], runner: {} });
+    expect(renderText("status", "/root", report)).toContain(
+      "  delivery request of 0123456789ab waits for delivery resume",
+    );
+  });
+
   it("says what clears a failed deployment", () => {
     const project = {
       delivery: { ci: "success", deployment: "failure", pushSha: "0123456789abcdef" },

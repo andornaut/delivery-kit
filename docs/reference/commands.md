@@ -339,6 +339,7 @@ Each `projects[]` entry of `status` reports one project from its bus:
 | `nextDelivery`                         | The next scheduled minute, in UTC; null without a `cron`, while the project is paused or its runner is not running, while `configStatus` is not `loaded`, and while `headSkipped` is set. |
 | `headSkipped`                          | Why the runner skips the delivered branch's local HEAD: `gate-failed`, `pushed`, or null when it does not or the HEAD is unknown.                                                         |
 | `outboxPending`, `outboxParked`        | [Messages](runner.md#delivery-messages) waiting to be sent, and messages Coordination Kit refused for good in `outbox/parked/`; null when unreadable.                                     |
+| `pausedRequests`                       | The commits of delivery requests that wait until the paused project is resumed. They do not hold back `idle`.                                                                             |
 | `idle`, `idleBlockers`                 | True when `idleBlockers`, listed below, is empty.                                                                                                                                         |
 
 The project runner runs in the root runner's process, whose report holds the PID and identity. It loads

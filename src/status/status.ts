@@ -56,6 +56,8 @@ interface StatusReport {
   readonly idleBlockers: string[];
   /** The message counts; null when the outbox cannot be read. */
   readonly outboxParked: number | null;
+  /** The commits of delivery requests that wait until the project is resumed. */
+  readonly pausedRequests: readonly string[];
   readonly outboxPending: number | null;
   readonly status: "not running" | "running";
   readonly [key: string]: unknown;
@@ -338,6 +340,7 @@ export function statusReport(paths: BusPaths): StatusReport {
   const control = readControl(paths);
   // A paused project starts no request, and a pending one is kept, so it cannot hold up a stop.
   const paused = typeof control === "object" && control.desired.state === "paused";
+  const pausedRequests: string[] = [];
   for (const name of requests ?? []) {
     const stem = name.slice(0, -".json".length);
     let value: string;
@@ -346,7 +349,9 @@ export function statusReport(paths: BusPaths): StatusReport {
     } catch {
       value = "unreadable";
     }
-    if ((value === "pending" && !paused) || value === "started" || value === "unreadable") {
+    if (value === "pending" && paused) {
+      pausedRequests.push(stem);
+    } else if (value === "pending" || value === "started" || value === "unreadable") {
       blockers.push(`request_${value}:${stem}`);
     }
   }
@@ -361,6 +366,7 @@ export function statusReport(paths: BusPaths): StatusReport {
     idleBlockers: blockers,
     outboxParked: parkedCount(paths),
     outboxPending: pendingCount(paths),
+    pausedRequests,
     status: running ? "running" : "not running",
   };
 }

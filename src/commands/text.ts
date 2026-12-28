@@ -142,6 +142,9 @@ function statusText(report: Fields, root: string): string[] {
       const commit = typeof observed.sha === "string" ? ` of ${observed.sha.slice(0, 12)}` : "";
       lines.push(`  last delivery${commit} failed; the runner log has the cause`);
     }
+    for (const sha of list(project.pausedRequests)) {
+      lines.push(`  delivery request of ${word(sha).slice(0, 12)} waits for delivery resume`);
+    }
     const skipped = SKIPPED[word(project.headSkipped)];
     if (skipped !== undefined) {
       lines.push(`  nothing to deliver: ${skipped}`);

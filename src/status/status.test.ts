@@ -261,6 +261,7 @@ describe("status report", () => {
     expect(statusReport(bus).idleBlockers.filter((name) => name.startsWith("request_"))).toEqual([
       "request_unreadable:r2",
     ]);
+    expect(statusReport(bus).pausedRequests).toEqual(["d".repeat(40)]);
     // The report has exactly these fields: no events, reporter or Coordination Kit fields.
     expect(Object.keys(statusReport(bus)).sort()).toEqual([
       "configStatus",
@@ -269,6 +270,7 @@ describe("status report", () => {
       "idleBlockers",
       "outboxParked",
       "outboxPending",
+      "pausedRequests",
       "status",
     ]);
   });
