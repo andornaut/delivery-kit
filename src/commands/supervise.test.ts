@@ -153,14 +153,14 @@ describe("runner stop failure", () => {
     const holder = holdLock(busPaths(join(test.workspace, ".delivery-kit")).runnerLock);
     writeFileSync(busPaths(test.project.busDir).activeDelivery, "1\n");
     const blockers = "(archies-dog-walks: active_delivery)";
-    const cause = `not idle within 2 s ${blockers}; the runner was left running`;
+    const cause = `not idle within 1 s ${blockers}; the runner was left running`;
     const failed = `delivery-kit: runner stop of workspace: ${cause}\n`;
     const stop = (format: string) =>
-      runAt(test.workspace, "runner", "stop", "--timeout=2s", `--format=${format}`);
+      runAt(test.workspace, "runner", "stop", "--timeout=1s", `--format=${format}`);
     try {
       expect(await stop("text")).toEqual({
         code: EXIT_INVALID,
-        err: `delivery-kit: runner stop of workspace: waiting up to 2 s until idle ${blockers}\n${failed}`,
+        err: `delivery-kit: runner stop of workspace: waiting up to 1 s until idle ${blockers}\n${failed}`,
         out: "",
       });
       expect(await stop("json")).toMatchObject({ code: EXIT_INVALID, err: failed });
