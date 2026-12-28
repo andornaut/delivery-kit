@@ -48,6 +48,8 @@ reference](../reference/runner.md).
 - A unit's runner is stopped through systemd, never by a direct signal, since `Restart=always` would start it
   again. It is started with `systemctl restart`, since `start` waits for the restart delay of a unit that
   failed (dk-0165).
+- A stop also stops an installed service that waits to restart beside a detached runner, which it would replace
+  within 30 s. `status` tells when the installed file differs from what the release prints (dk-0169).
 - Under the unit, the log goes to the journal, and to files otherwise.
   The runner decides by comparing its stderr with `JOURNAL_STREAM`, so any pair of unit and
   release works (dk-0166, [log](../reference/runner.md#log)).

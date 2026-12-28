@@ -10,6 +10,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 
+import { Interrupted } from "./exec.ts";
 import { errnoCode } from "./values.ts";
 
 interface LockOptions {
@@ -105,13 +106,24 @@ function handle(path: string, fd: number): LockHandle {
   };
 }
 
-function settle(path: string, fd: number, status: number | null, detail: string): LockHandle {
+/** How the flock child ended. */
+interface Ended {
+  readonly detail: string;
+  readonly signal: NodeJS.Signals | null;
+  readonly status: number | null;
+}
+
+function settle(path: string, fd: number, { detail, signal, status }: Ended): LockHandle {
   if (status === 0) {
     return handle(path, fd);
   }
   closeSync(fd);
   if (status === CONFLICT_EXIT) {
     throw new LockBusy(path);
+  }
+  // A shutdown signal to the whole process group reaches this child too.
+  if (signal === "SIGTERM" || signal === "SIGINT") {
+    throw new Interrupted(`flock of ${path}`);
   }
   throw new LockError(path, `flock failed (${detail || `status ${String(status)}`})`);
 }
@@ -169,7 +181,8 @@ export function holdLock(path: string, options: LockOptions = {}): LockHandle {
     stdio: ["ignore", "ignore", "pipe", fd],
   });
   const detail = result.error?.message ?? result.stderr.toString("utf8").trim();
-  return settle(path, fd, result.error === undefined ? result.status : null, detail);
+  const status = result.error === undefined ? result.status : null;
+  return settle(path, fd, { detail, signal: result.signal, status });
 }
 
 /** Acquire an exclusive lock without blocking the event loop while waiting. */
@@ -182,20 +195,22 @@ export function holdLockAsync(path: string, options: LockOptions = {}): Promise<
     const child = spawn("flock", flockArgs(options), { stdio: ["ignore", "ignore", "pipe", fd] });
     const stderr: Buffer[] = [];
     let done = false;
-    const finish = (status: number | null, detail: string): void => {
+    const finish = (ended: Ended): void => {
       if (done) {
         return;
       }
       done = true;
       try {
-        resolve(settle(path, fd, status, detail));
+        resolve(settle(path, fd, ended));
       } catch (failure) {
         reject(failure as Error);
       }
     };
     child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
-    child.once("error", (error) => finish(null, error.message));
-    child.once("close", (status) => finish(status, Buffer.concat(stderr).toString("utf8").trim()));
+    child.once("error", (error) => finish({ detail: error.message, signal: null, status: null }));
+    child.once("close", (status, signal) =>
+      finish({ detail: Buffer.concat(stderr).toString("utf8").trim(), signal, status }),
+    );
   });
 }
 

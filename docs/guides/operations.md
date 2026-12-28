@@ -112,7 +112,8 @@ steps are the same with a [systemd unit](../reference/runner.md#systemd-unit) or
    [install without npm](getting-started.md#install-without-npm) with the new version. Change
    Coordination Kit in the same step when the release requires another [Coordination Kit
    release](getting-started.md#prerequisites), and apply any configuration changes its release
-   notes list.
+   notes list. When `status` then says that the installed unit or agent differs, [write its file
+   again](getting-started.md#run-under-systemd).
 3. `delivery-kit check`, then `delivery-kit runner start` with the same `--notify` addresses.
 4. Verify with `status` that the runner and each project are `running`, with no exception line
    ([Read the state](#read-the-state)). Observe the next scheduled delivery where configured.
@@ -138,6 +139,8 @@ for good.
 1. `delivery-kit runner stop`. With a [systemd unit](../reference/runner.md#systemd-unit), also run
    `systemctl --user disable` for the root's instance. With a
    [launchd agent](../reference/runner.md#launchd-agent), delete its file from `~/Library/LaunchAgents/`.
+   After the last root of the user, delete `~/.config/systemd/user/delivery-kit@.service` and run
+   `systemctl --user daemon-reload`.
 2. Delete `delivery-kit.json` from each project's checkout, with any call of the
    [protected delivery workflow](../reference/cloudflare-delivery.md), and commit.
 3. Delete `launch.delivery` from `coordination-kit.json`, if it is there.
