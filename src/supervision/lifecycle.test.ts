@@ -209,10 +209,10 @@ describe("runner stop", () => {
     expect(missing.calls).toEqual([]);
   });
 
-  it("stops the service that runs the runner, and signals a detached one beside a service", async () => {
-    for (const [mainPid, call] of [
-      [PID, "service stop"],
-      [null, `kill ${PID} SIGTERM`],
+  it("stops the service that runs the runner, and one that waits beside a detached runner", async () => {
+    for (const [mainPid, calls] of [
+      [PID, ["service stop"]],
+      [null, ["service stop", `kill ${PID} SIGTERM`]],
     ] as const) {
       const lifecycle = fake({ onKill: (self) => (self.current = STOPPED) });
       lifecycle.current = runningStatus();
@@ -233,7 +233,7 @@ describe("runner stop", () => {
         pid: PID,
         stopped: true,
       });
-      expect(lifecycle.calls).toEqual([call]);
+      expect(lifecycle.calls).toEqual(calls);
     }
   });
 

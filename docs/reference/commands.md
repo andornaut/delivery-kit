@@ -225,8 +225,8 @@ in the caller's own records.
   `--notify` addresses of a `current` runner, otherwise null), `provenance` ([Status
   provenance](runner.md#status-provenance)) and `state` (`<root>/.delivery-kit`), `unit` (the
   systemd unit or launchd agent that runs the current runner, otherwise null or when launchd does not
-  answer within a second), `protocol` (`{installed,
-resident}`, the [runner protocol](runner.md#runner-protocol) of this release and of a `current`
+  answer within a second), `protocol` (`{installed, resident}`, the [runner
+  protocol](runner.md#runner-protocol) of this release and of a `current`
   runner, otherwise null), `problems`, plus `idle` over every delivery project, also with `PROJECT`.
   `identityStatus` is `current` when `runner.lock` is held with the identity record's token,
   `unattested` when it is held with another token, `stale` when it is free, and `absent` or
@@ -271,13 +271,12 @@ resident}`, the [runner protocol](runner.md#runner-protocol) of this release and
   `enabled` default when it first claims the project ([State](state.md#desired-and-observed-delivery-control)).
 - `runner stop [--timeout DURATION]`: waits up to `DURATION` (default `15m`) until every project is
   idle, then sends `SIGTERM` to the root `runner.json` PID while that PID holds the root runner
-  identity token. When that PID is the main process of the root's installed [systemd
-  unit](runner.md#systemd-unit) or [launchd agent](runner.md#launchd-agent), the service manager sends
-  it, so that the runner stays stopped. After the stop
-  action it waits up to another 150 s for the root `runner.lock` to be free and the unit or agent to be stopped. The result is one JSON
-  line `{schema, method, pid, problems, stopped, warnings}` with `method` `signal` when the signal
-  was sent, otherwise `none`. Without a runner, it stops an installed unit or agent that waits to restart.
-  Exit 0 with `stopped` true when the lock is free or no root runner runs; 1 on a timeout, a missing
+  identity token. It stops the root's installed [systemd unit](runner.md#systemd-unit) or [launchd
+  agent](runner.md#launchd-agent) in any case, also one that waits to restart, so that no runner starts
+  again; the service manager then sends the signal to its own runner. It waits up to another 150 s for
+  the root `runner.lock` to be free and the unit or agent to be stopped. The result is one JSON line
+  `{schema, method, pid, problems, stopped, warnings}` with `method` `signal` when the signal
+  was sent, otherwise `none`. Exit 0 with `stopped` true when the lock is free or no root runner runs; 1 on a timeout, a missing
   PID or one that does not hold the identity, or a runner that does not exit, leaving the runner
   untouched in the first two cases. An unreadable or invalid deployment receipt of any project also
   exits 1 before signalling, with its `deploy-receipt-*` problem and the project ID as `subject` in
@@ -313,7 +312,7 @@ For `runner stop`, a project is idle with no active delivery, deploy retry, CI w
 delivery request; pending Coordination Kit messages never delay it, and a recycled PID is never
 signalled. A detached `runner start` spawns the running Node binary directly in its own session.
 Both kinds create `<root>/.delivery-kit/` if needed and attest the root lock, a current identity and
-a `runner.json` naming the new PID. Neither command changes desired delivery control. Both attest the root runner with the status report and `runner.json`; repair a
+a `runner.json` naming the new PID. Neither command changes desired delivery control. Repair a
 deployment receipt at the reported path before replacing the runner.
 
 ### Project status

@@ -14,7 +14,7 @@ import type { RunnerService } from "./service.ts";
 export const STOP_TIMEOUT_SECONDS = 900;
 /** How long `runner start` waits for the runner to hold its lock and record runner.json. */
 export const START_WAIT_SECONDS = 30;
-/** How long a stop waits for the runner lock to be released. */
+/** How long a stop waits for the runner lock to be released and the service to be stopped. */
 export const EXIT_WAIT_SECONDS = 150;
 const POLL_MS = 1000;
 
@@ -63,7 +63,7 @@ interface SpawnSpec {
   readonly env: NodeJS.ProcessEnv;
 }
 
-/** The root runner's state paths. */
+/** The root runner's state paths and service. */
 export interface Target {
   readonly paths: BusPaths;
   /** The root's installed service, or null without one. */
@@ -127,10 +127,9 @@ async function waitFor(lifecycle: Lifecycle, condition: () => boolean): Promise<
 
 /**
  * Wait until the runner is idle, then send SIGTERM to the PID in runner.json, through the service
- * manager when its service runs that PID. Wait for the runner lock to be free and that service to be
- * stopped, so that it can start again. A service without a runner that holds the lock, such as one
- * that waits to restart, is stopped too. On a timeout, or when
- * the PID no longer holds the runner identity, the runner is left untouched. An unreadable or
+ * manager when its service runs that PID. A service that is not stopped is stopped in any case, since it
+ * would start a runner again. Wait for the runner lock to be free and the service to be stopped. On a
+ * timeout, or when the PID no longer holds the runner identity, the runner is left untouched. An unreadable or
  * invalid deployment receipt refuses the stop immediately, also when no runner runs.
  */
 export async function stopRunner(
@@ -171,35 +170,31 @@ export async function stopRunner(
     await lifecycle.sleep(POLL_MS);
     report = lifecycle.status();
   }
-  const pid = recordedPid(paths);
-  const serviceStopped = () => service === null || service.state().activity === "stopped";
-  if (!report.runnerLockHeld) {
-    let stopped = serviceStopped();
-    if (!stopped) {
-      service?.stop();
-      stopped = await waitFor(lifecycle, serviceStopped);
-    }
-    return result({ failure: stopped ? null : "service", method: "none", pid: null, stopped });
-  }
-  if (pid === null || !holdsIdentity(report, pid)) {
+  const held = report.runnerLockHeld;
+  const pid = held ? recordedPid(paths) : null;
+  if (held && (pid === null || !holdsIdentity(report, pid))) {
     return result({ failure: "identity", method: "none", pid, stopped: false });
   }
-  const serves = service?.state().pid === pid;
-  if (serves) {
-    // The service manager would start a runner again that only got a signal.
+  const before = service?.state();
+  if (before !== undefined && before.activity !== "stopped") {
+    // Also beside a detached runner: the service manager would start its own once the lock is free.
     service?.stop();
-  } else {
+  }
+  if (pid !== null && before?.pid !== pid) {
     try {
       lifecycle.kill(pid, "SIGTERM");
     } catch {
       // It exited between the check and the signal; the lock check below decides.
     }
   }
-  const freed = await waitFor(lifecycle, () => !lifecycle.status().runnerLockHeld);
-  const stopped = freed && (!serves || (await waitFor(lifecycle, serviceStopped)));
+  const lockHeld = () => lifecycle.status().runnerLockHeld;
+  const stopped = await waitFor(
+    lifecycle,
+    () => !lockHeld() && (service === null || service.state().activity === "stopped"),
+  );
   return result({
-    failure: stopped ? null : freed ? "service" : "lock",
-    method: "signal",
+    failure: stopped ? null : lockHeld() ? "lock" : "service",
+    method: held ? "signal" : "none",
     pid,
     stopped,
   });
