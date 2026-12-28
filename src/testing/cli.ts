@@ -2,7 +2,7 @@
 import { main } from "../cli.ts";
 import type { Io } from "../lib/cli.ts";
 
-export interface CliResult {
+interface CliResult {
   readonly code: number;
   readonly out: string;
   readonly err: string;

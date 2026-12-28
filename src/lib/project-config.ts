@@ -35,7 +35,7 @@ export interface ProjectSettings {
   readonly deploy?: { readonly mode: "cloudflare"; readonly skipPattern?: string };
 }
 
-export type DeliveryMode = "scheduled" | "one-off";
+type DeliveryMode = "scheduled" | "one-off";
 
 /** The configured delivery mode; independent of runtime pause control. */
 export function deliveryMode(settings: Pick<ProjectSettings, "cron">): DeliveryMode {

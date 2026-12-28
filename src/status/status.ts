@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { VERSION } from "../compatibility.ts";
 import { fileSha256, readRecord, readText, readTrimmed } from "../lib/files.ts";
+import { lockHeld } from "../lib/lock.ts";
 import { type Problem, Refusal } from "../lib/problems.ts";
 import { errnoCode } from "../lib/values.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
@@ -19,7 +20,6 @@ import {
 import { parkedCount, pendingCount } from "../state/outbox.ts";
 import { type BusPaths, ciStatusFile } from "../state/paths.ts";
 import { parseRequestReceipt } from "../state/request-receipts.ts";
-import { lockHeld } from "./locks.ts";
 import { type ProvenanceReport, provenanceReport } from "./provenance.ts";
 
 /** The directory's names ending in `suffix`; [] when it does not exist, null when unreadable. */

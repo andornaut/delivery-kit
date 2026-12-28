@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { readTrimmed } from "../lib/files.ts";
+import { lockHeld } from "../lib/lock.ts";
 import { readDeliveryControl, setDesiredDelivery } from "../state/control.ts";
 import { ciStatusFile } from "../state/paths.ts";
-import { lockHeld } from "../status/locks.ts";
 import {
   fakeExec,
   githubDeployment,

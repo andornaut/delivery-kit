@@ -3,9 +3,9 @@ import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
+import { lockHeld } from "../lib/lock.ts";
 import type { ProjectLocation } from "../lib/project.ts";
 import { busPaths } from "../state/paths.ts";
-import { lockHeld } from "../status/locks.ts";
 import { makeProject, manualClock, recordingLog, testContext } from "../testing/project.ts";
 import { until } from "../testing/wait.ts";
 import { RootStopped, runRoot } from "./root.ts";

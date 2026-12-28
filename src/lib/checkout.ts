@@ -27,7 +27,7 @@ export interface GitSettings {
 }
 
 /** The checkout's Git settings, or the problems that keep them from being derived. */
-export type DerivedGit =
+type DerivedGit =
   | { readonly git: GitSettings; readonly problems: readonly [] }
   | { readonly git: undefined; readonly problems: readonly Problem[] };
 

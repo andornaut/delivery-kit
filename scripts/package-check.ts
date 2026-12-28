@@ -13,7 +13,7 @@ import { isMain, run } from "./run.ts";
 export const BUNDLES = ["dist/cli.js"];
 
 /** The module specifiers a bundle imports or re-exports, statically or dynamically. */
-export function bundleSpecifiers(text: string): string[] {
+function bundleSpecifiers(text: string): string[] {
   return [
     ...text.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']/gmu),
     ...text.matchAll(/^\s*import\s*["']([^"']+)["']/gmu),

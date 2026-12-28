@@ -10,7 +10,7 @@ import { installFakeCoordinationKit } from "./coordination.ts";
 
 /** The IDs of the fixture projects. */
 const FIXTURE_PROJECTS = ["archies-dog-walks", "chibis-way-home"] as const;
-export type FixtureProject = (typeof FIXTURE_PROJECTS)[number];
+type FixtureProject = (typeof FIXTURE_PROJECTS)[number];
 
 export function projectConfig(
   project: FixtureProject = "archies-dog-walks",

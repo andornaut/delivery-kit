@@ -19,7 +19,7 @@ import { KIT_ROOT, SHA, type Workspace, writeJson } from "./workspace.ts";
 
 const CLI = join(KIT_ROOT, "dist", "cli.js");
 
-export interface Command {
+interface Command {
   argv: string[];
   cwd: string;
   env: Record<string, string>;
@@ -30,7 +30,7 @@ export interface Command {
   logFile?: string;
 }
 
-export interface Result {
+interface Result {
   code: number | null;
   signal: NodeJS.Signals | null;
   stdout: string;
@@ -134,7 +134,7 @@ export interface Resident {
 }
 
 /** Start a long-running command (the resident runner) in its own group. */
-export function start(command: Command): Resident {
+function start(command: Command): Resident {
   const child = spawn(command.argv[0]!, command.argv.slice(1), {
     cwd: command.cwd,
     env: command.env,
@@ -252,4 +252,4 @@ export async function startRunnerAt(ws: Workspace, epoch: number, speed = 60): P
 }
 
 /** The least real time any condition wait allows; virtual-time conditions usually end sooner. */
-export const WAIT_CEILING_MS = 120_000;
+const WAIT_CEILING_MS = 120_000;

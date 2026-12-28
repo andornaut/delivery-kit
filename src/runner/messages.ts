@@ -46,7 +46,7 @@ import type { BusPaths } from "../state/paths.ts";
 /** The sender address of every delivery message. */
 const SENDER = "delivery-kit";
 export const RETRY_MIN_SECONDS = 5;
-export const RETRY_MAX_SECONDS = 300;
+const RETRY_MAX_SECONDS = 300;
 const SEND_TIMEOUT_MS = 60_000;
 /** The `msg send` usage-error exit; a refusal exits EXIT_REFUSED. */
 const EXIT_USAGE = 2;

@@ -8,13 +8,12 @@ import { fsyncDirectory, writeDurable } from "../../lib/durable.ts";
 import type { Exec } from "../../lib/exec.ts";
 import { ensureDir } from "../../lib/files.ts";
 import { sortedJson } from "../../lib/json.ts";
-import { holdLockAsync } from "../../lib/lock.ts";
+import { holdLockAsync, lockHeld } from "../../lib/lock.ts";
 import { Refusal } from "../../lib/problems.ts";
 import { errnoCode, errorMessage } from "../../lib/values.ts";
 import { type BusPaths, gateFailedFile } from "../../state/paths.ts";
 import { parseRequestReceipt, type RequestRecord } from "../../state/request-receipts.ts";
 import { skipReason } from "../../state/skip.ts";
-import { lockHeld } from "../../status/locks.ts";
 import type { BusContext } from "../context.ts";
 import { mainHead } from "../trunk.ts";
 
@@ -116,7 +115,7 @@ export function captureRequest(store: RequestStore): Promise<string> {
 
 interface Receipts {
   readonly records: readonly { readonly path: string; readonly record: RequestRecord }[];
-  /** Why the first receipt that cannot be read cannot; it holds back no other request. */
+  /** The first read error. Other receipts remain eligible for processing. */
   readonly error: unknown;
 }
 

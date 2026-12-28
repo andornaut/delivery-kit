@@ -105,7 +105,7 @@ interface StopResult {
  * the runner identity (`identity`), the signalled runner kept its lock (`lock`), a deployment
  * receipt is unreadable or invalid (`receipts`), or the service manager did not stop the service (`service`).
  */
-export type StopFailure = "identity" | "lock" | "not-idle" | "receipts" | "service";
+type StopFailure = "identity" | "lock" | "not-idle" | "receipts" | "service";
 
 /** The printed stop result with the failure, which is not printed; null when the stop succeeded. */
 export type StopOutcome = StopResult & { readonly failure: StopFailure | null };

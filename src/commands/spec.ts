@@ -12,7 +12,7 @@ const NOTIFY_DETAILS =
  * Whether a command takes PROJECT positionals: exactly one, any number (none selects every project), or
  * none.
  */
-export type ProjectArity = "many" | "none" | "required";
+type ProjectArity = "many" | "none" | "required";
 
 /** An option value check: the problem with a given value, or undefined when it is valid. */
 export type OptionCheck = (value: string) => string | undefined;

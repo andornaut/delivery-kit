@@ -10,7 +10,7 @@ import { isMain } from "./run.ts";
 /** The directories whose Markdown files must each be packaged or deliberately excluded. */
 const DOC_DIRS = ["docs", "docs/guides", "docs/reference", "docs/design"];
 
-export interface DocsFinding {
+interface DocsFinding {
   readonly path: string;
   readonly line?: number;
   readonly message: string;

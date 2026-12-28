@@ -38,7 +38,7 @@ interface RootOptions {
 }
 
 /** Each project runner's context, built from its loaded configuration. */
-export type ProjectContext = (
+type ProjectContext = (
   project: DeliveryProject,
   config: ProjectConfig,
   startCi: (sha: string) => void,

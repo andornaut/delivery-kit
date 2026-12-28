@@ -27,7 +27,7 @@ function checkProject(hosted: ReadonlySet<string>, location: ProjectLocation): C
 }
 
 /** The outcome of checking a root: each selected project's problems and the root problems. */
-export interface RootCheck {
+interface RootCheck {
   readonly projects: readonly {
     readonly projectId: string;
     readonly config: string;

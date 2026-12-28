@@ -1,7 +1,7 @@
 // Hold a flock from another process, as a runner or an older runner would.
 import { spawn } from "node:child_process";
 
-export interface Holder {
+interface Holder {
   release(): Promise<void>;
 }
 

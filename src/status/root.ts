@@ -14,7 +14,7 @@ import { deliverySummary } from "./delivery.ts";
 import { runnerReport, statusReport } from "./status.ts";
 
 /** A delivery project to report; `settings` is undefined with the problems that loading them found. */
-export interface ReportedProject {
+interface ReportedProject {
   /** The loaded configuration with its Git settings, or undefined with any problem. */
   readonly config: Pick<ProjectConfig, "git"> | undefined;
   readonly location: ProjectLocation;

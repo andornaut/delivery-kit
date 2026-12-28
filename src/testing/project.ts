@@ -234,7 +234,7 @@ export function recordingLog(lines: string[], project?: string): Log {
   };
 }
 
-export interface ContextParts {
+interface ContextParts {
   readonly exec?: Exec;
   readonly clock?: Clock;
   /** Defaults to recording events; "log" uses the runner's messages, logged to `lines`. */

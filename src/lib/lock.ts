@@ -51,7 +51,7 @@ class LockError extends Error {
   }
 }
 
-export class LockMissing extends LockError {
+class LockMissing extends LockError {
   constructor(path: string) {
     super(path, "lock file does not exist");
     this.name = "LockMissing";
@@ -183,6 +183,22 @@ export function holdLock(path: string, options: LockOptions = {}): LockHandle {
   const detail = result.error?.message ?? result.stderr.toString("utf8").trim();
   const status = result.error === undefined ? result.status : null;
   return settle(path, fd, { detail, signal: result.signal, status });
+}
+
+/** True when another holder has the lock; never creates the file, and a missing file is free. */
+export function lockHeld(path: string): boolean {
+  try {
+    holdLock(path, { nonBlocking: true, readOnly: true }).release();
+    return false;
+  } catch (error) {
+    if (error instanceof LockMissing) {
+      return false;
+    }
+    if (error instanceof LockBusy) {
+      return true;
+    }
+    throw error;
+  }
 }
 
 /** Acquire an exclusive lock without blocking the event loop while waiting. */

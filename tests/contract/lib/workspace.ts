@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const KIT_ROOT = join(HERE, "..", "..", "..");
 const FAKE_TOOLS = ["gh", "git"] as const;
-export type FakeTool = (typeof FAKE_TOOLS)[number];
+type FakeTool = (typeof FAKE_TOOLS)[number];
 
 function objectId(type: string, body: Buffer | string): string {
   const bytes = Buffer.from(body);
@@ -42,7 +42,7 @@ export const SHA = objectId(
 const BASE = "b".repeat(40);
 
 /** The committed project `delivery-kit.json` (schema 1). Values are passed through as given. */
-export interface ProjectConfig {
+interface ProjectConfig {
   schema?: unknown;
   /** The 5-field cron expression of scheduled deliveries. */
   cron?: unknown;
@@ -73,7 +73,7 @@ function defaultConfig(): ProjectConfig {
   };
 }
 
-export interface Control {
+interface Control {
   sha?: string;
   git?: {
     real?: boolean;
@@ -84,14 +84,14 @@ export interface Control {
   gh?: { default?: unknown[]; checks?: Record<string, unknown[]> };
 }
 
-export interface CoordinationKitControl {
+interface CoordinationKitControl {
   /** Sends left to fail with exit 1. */
   fail?: number;
   /** Seconds each send waits before storing its message. */
   hang?: number;
 }
 
-export interface CoordinationKitCall {
+interface CoordinationKitCall {
   args: string[];
   body: string | null;
   pid: number;
@@ -99,20 +99,20 @@ export interface CoordinationKitCall {
   session: string[];
 }
 
-export interface Call {
+interface Call {
   tool: FakeTool;
   args: string[];
   cwd: string;
 }
 
-export interface LogLine {
+interface LogLine {
   level: string;
   /** The message, without the project. */
   text: string;
 }
 
 /** An event as its log line tells it. */
-export interface LoggedEvent extends LogLine {
+interface LoggedEvent extends LogLine {
   type: string;
   /** The first 12 characters of its commit. */
   commit: string | undefined;

@@ -27,7 +27,7 @@ export interface Events {
 }
 
 /** The Coordination Kit that sends delivery messages, and the recipients after the project. */
-export interface MessageRouting {
+interface MessageRouting {
   readonly kit: CoordinationKit;
   readonly notify: readonly string[];
 }

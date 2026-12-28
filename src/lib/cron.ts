@@ -134,7 +134,7 @@ export function cronOf(text: string): Cron {
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** A minute of the week several schedules share: the first of the minutes those projects share. */
-export interface SharedMinute {
+interface SharedMinute {
   /** For example `Sun 00:00`. */
   readonly minute: string;
   readonly ids: readonly string[];

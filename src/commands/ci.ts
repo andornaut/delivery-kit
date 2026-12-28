@@ -5,6 +5,7 @@ import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import { sleepMs } from "../lib/clock.ts";
 import { readRecord } from "../lib/files.ts";
 import { sortedJson } from "../lib/json.ts";
+import { lockHeld } from "../lib/lock.ts";
 import { Refusal } from "../lib/problems.ts";
 import { SHA_PATTERN } from "../lib/values.ts";
 import {
@@ -14,7 +15,6 @@ import {
   writeRecheck,
 } from "../state/ci-recheck.ts";
 import { type BusPaths, busPaths, ciStatusFile } from "../state/paths.ts";
-import { lockHeld } from "../status/locks.ts";
 import { assertRunner, locateProject } from "./project.ts";
 import { RECHECK_WAIT_SECONDS } from "./spec.ts";
 
@@ -33,7 +33,7 @@ function request(paths: BusPaths, sha: string): Promise<RecheckRecord> {
   });
 }
 
-/** The request once the runner has recorded the outcome for `sha`, or at the deadline. */
+/** Wait for the outcome, a replacement request or the deadline. */
 async function outcome(paths: BusPaths, sha: string, deadline: number): Promise<RecheckRecord> {
   for (;;) {
     const current = readRecheck(paths);

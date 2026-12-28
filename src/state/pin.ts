@@ -9,7 +9,7 @@ import { PACKAGE } from "../compatibility.ts";
 import { fileSha256, readTrimmed } from "../lib/files.ts";
 import { SHA_PATTERN } from "../lib/values.ts";
 
-export interface PinIdentity {
+interface PinIdentity {
   readonly version: string | null;
   readonly sourceCommit: string | null;
   readonly cliSha256: string | null;

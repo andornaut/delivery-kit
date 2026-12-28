@@ -27,9 +27,9 @@ import { assertRunnerProtocol } from "../status/status.ts";
 import type { Host } from "../supervision/platform.ts";
 import { type Command, type OptionCheck, SPECS } from "./spec.ts";
 
-export type Values = Readonly<Record<string, string | readonly string[] | boolean | undefined>>;
+type Values = Readonly<Record<string, string | readonly string[] | boolean | undefined>>;
 
-export interface ParsedArgs {
+interface ParsedArgs {
   /**
    * The one PROJECT positional, or undefined when the command takes none or is given none or several.
    */
@@ -118,7 +118,7 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
 }
 
 /** The Coordination Kit at a root and its `session list`. */
-export interface OpenRoot {
+interface OpenRoot {
   readonly kit: CoordinationKit;
   readonly listing: ProjectListing;
 }
@@ -142,14 +142,14 @@ export function parseAndOpen(
   }
 }
 
-export interface LocatedProject extends OpenRoot {
+interface LocatedProject extends OpenRoot {
   readonly project: string;
   readonly revision: string | undefined;
   readonly values: Values;
   readonly location: ProjectLocation;
 }
 
-export interface ResolvedProject extends LocatedProject {
+interface ResolvedProject extends LocatedProject {
   readonly deliveryProject: DeliveryProject;
   readonly config: ProjectConfig;
 }
