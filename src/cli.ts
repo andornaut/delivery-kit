@@ -3,9 +3,9 @@
 // `delivery ship|show|pause|resume|recheck PROJECT`, and the runner commands are
 // `runner start|stop|run|unit` and act on the root's one runner. The global options go anywhere before
 // --. Handlers write JSON results, printed here as text unless --format is json, and throw what
-// they cannot do: this module is the one owner of how a refusal or failure is printed.
+// they cannot do: this module is the one owner of how a refusal or failure is printed. Only runner
+// run under systemd logs its own instead.
 import { realpathSync } from "node:fs";
-import { join } from "node:path";
 
 import { check } from "./commands/check.ts";
 import { recheck } from "./commands/ci.ts";
@@ -17,7 +17,7 @@ import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts"
 import { status } from "./commands/status.ts";
 import { start, stop, unit } from "./commands/supervise.ts";
 import { renderText } from "./commands/text.ts";
-import { distSha256, PACKAGE, VERSION } from "./compatibility.ts";
+import { distSha256, pinnedCliPath, VERSION } from "./compatibility.ts";
 import {
   EXIT_INVALID,
   EXIT_OK,
@@ -30,7 +30,7 @@ import {
 } from "./lib/cli.ts";
 import { coordinationRoot } from "./lib/coordination.ts";
 import { sortedJson } from "./lib/json.ts";
-import { problemLine, ProblemsError, Refusal } from "./lib/problems.ts";
+import { problemLine, ProblemsError, Refusal, refusalText } from "./lib/problems.ts";
 import { errorMessage } from "./lib/values.ts";
 const PROJECT_COMMANDS = ["status", "check"] as const;
 const DELIVERY_COMMANDS = [
@@ -272,8 +272,7 @@ function failure(io: Io, command: Command, root: string, error: unknown): number
   if (error instanceof Refusal) {
     const { code, reason, subject } = error;
     const json = { ...subject, error: code, ...(reason === undefined ? {} : { reason }) };
-    const text = `delivery-kit: ${reason === undefined ? code : `${reason} (${code})`}`;
-    io.err(`${io.format === "json" ? sortedJson(json) : text}\n`);
+    io.err(`${io.format === "json" ? sortedJson(json) : `delivery-kit: ${refusalText(error)}`}\n`);
     return EXIT_REFUSED;
   }
   io.err(
@@ -299,9 +298,7 @@ export function pinnedCli(
     return undefined;
   }
   try {
-    const pinned = realpathSync.native(
-      join(coordinationRoot(env, cwd, root), "node_modules", PACKAGE, "dist", "cli.js"),
-    );
+    const pinned = realpathSync.native(pinnedCliPath(coordinationRoot(env, cwd, root)));
     return pinned === realpathSync.native(entry) ? undefined : pinned;
   } catch {
     return undefined;

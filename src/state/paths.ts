@@ -36,9 +36,9 @@ export interface BusPaths {
   /** The runner record: identity, token and loaded package. */
   readonly runnerJson: string;
   readonly runnerLog: string;
-  /** The `--notify` addresses of the last `runner start`, one per line, for a start by systemd. */
+  /** The `--notify` addresses of the last `runner start`, one per line, for a start by a service. */
   readonly runnerNotify: string;
-  /** The stdout and stderr of a runner that `runner start` or systemd started. */
+  /** The stdout and stderr of a detached runner or of one under launchd. */
   readonly runnerOut: string;
 }
 

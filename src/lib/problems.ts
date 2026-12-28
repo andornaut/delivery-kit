@@ -21,16 +21,20 @@ function problemText(problem: Problem): string {
 const POINTER = /^\/(.*?): (?=\S)/u;
 
 /**
- * A problem as one line, `error: SUBJECT: MESSAGE (CODE)`. SUBJECT is the path, with the JSON
- * pointer in a configuration file, else the project, else `root`.
+ * A problem as `SUBJECT: MESSAGE (CODE)` on one line. SUBJECT is the path, with the JSON pointer in a
+ * configuration file, else the project, else `root`.
  */
-export function problemLine(level: "error" | "warning", root: string, problem: Problem): string {
+export function problemEntry(root: string, problem: Problem): string {
   const { code, message, path, subject } = problem;
   const pointer = code === "config-invalid" ? POINTER.exec(message) : null;
   const at = `${path ?? subject ?? root}${pointer?.[1] ? `/${pointer[1]}` : ""}`;
   const text = message.slice(pointer?.[0].length ?? 0).replace(/\s*\n\s*/gu, " ");
-  return `${level}: ${at}: ${text} (${code})`;
+  return `${at}: ${text} (${code})`;
 }
+
+/** A problem as one line for people, `error: SUBJECT: MESSAGE (CODE)`. */
+export const problemLine = (level: "error" | "warning", root: string, problem: Problem): string =>
+  `${level}: ${problemEntry(root, problem)}`;
 
 /** A refusal (exit 3): a kebab-case code, its reason and the project or commit it concerns. */
 export class Refusal extends Error {
@@ -45,6 +49,10 @@ export class Refusal extends Error {
     this.subject = subject;
   }
 }
+
+/** A refusal as `REASON (CODE)`, or its code without a reason. */
+export const refusalText = ({ code, reason }: Refusal): string =>
+  reason === undefined ? code : `${reason} (${code})`;
 
 /** A failure with one or more problems as its causes. */
 export class ProblemsError extends Error {

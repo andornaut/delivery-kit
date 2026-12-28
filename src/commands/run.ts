@@ -13,7 +13,7 @@ import {
 import { readRecord } from "../lib/files.ts";
 import { journalAttached, journalLog } from "../lib/log.ts";
 import { testOptions } from "../lib/overrides.ts";
-import { problemLine, ProblemsError, Refusal } from "../lib/problems.ts";
+import { problemEntry, ProblemsError, Refusal, refusalText } from "../lib/problems.ts";
 import { deliveryProjects, kitStateDir } from "../lib/project.ts";
 import { errorMessage, MESSAGE_ADDRESS } from "../lib/values.ts";
 import { busContext } from "../runner/context.ts";
@@ -43,11 +43,9 @@ function failureLines(root: string, error: unknown): string[] {
     return [];
   }
   if (error instanceof ProblemsError) {
-    return error.problems.map((problem) =>
-      problemLine("error", root, problem).slice("error: ".length),
-    );
+    return error.problems.map((problem) => problemEntry(root, problem));
   }
-  return [error instanceof Refusal ? `${error.message} (${error.code})` : errorMessage(error)];
+  return [error instanceof Refusal ? refusalText(error) : errorMessage(error)];
 }
 
 export const run: Handler = async (io, root, args) => {
@@ -57,7 +55,7 @@ export const run: Handler = async (io, root, args) => {
     delete io.env.JOURNAL_STREAM;
   }
   try {
-    return await host(io, root, args, journal);
+    return await runUntilSignal(io, root, args, journal);
   } catch (error) {
     if (!journal || error instanceof UsageError) {
       throw error;
@@ -69,7 +67,12 @@ export const run: Handler = async (io, root, args) => {
   }
 };
 
-async function host(io: Io, root: string, args: string[], journal: boolean): Promise<number> {
+async function runUntilSignal(
+  io: Io,
+  root: string,
+  args: string[],
+  journal: boolean,
+): Promise<number> {
   const { kit, listing, values } = parseAndOpen(io, root, "runner run", args);
   const file = option(values, "notify-file");
   const warn = (message: string): void =>

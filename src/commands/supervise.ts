@@ -1,9 +1,8 @@
 // runner start, runner stop and runner unit: start the root's one runner, stop it once every project
 // is idle, or print the file that makes it a service.
 import { realpathSync } from "node:fs";
-import { join } from "node:path";
 
-import { PACKAGE } from "../compatibility.ts";
+import { pinnedCliPath } from "../compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import type { ProjectListing } from "../lib/coordination.ts";
 import { sortedJson } from "../lib/json.ts";
@@ -132,7 +131,7 @@ export function runArguments(root: string, notify: readonly string[]): string[] 
 /** The Delivery Kit CLI in the root's own `node_modules`, or undefined without one. */
 function ownCli(root: string): string | undefined {
   try {
-    return realpathSync.native(join(root, "node_modules", PACKAGE, "dist", "cli.js"));
+    return realpathSync.native(pinnedCliPath(root));
   } catch {
     return undefined;
   }

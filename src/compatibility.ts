@@ -1,8 +1,13 @@
 // Delivery Kit package identity: its name, the embedded version and the running bundle's digest.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 export const PACKAGE = "@andornaut/delivery-kit";
+
+/** The CLI of the Delivery Kit that `root` pins, in its own `node_modules`. */
+export const pinnedCliPath = (root: string): string =>
+  join(root, "node_modules", PACKAGE, "dist", "cli.js");
 
 declare const __DK_VERSION__: string;
 /** The version a CLI run from source reports; builds embed the package version. */

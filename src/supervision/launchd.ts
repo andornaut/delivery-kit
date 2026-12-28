@@ -5,7 +5,7 @@ import { closeSync, openSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
-import { PACKAGE } from "../compatibility.ts";
+import { pinnedCliPath } from "../compatibility.ts";
 import { isFile } from "../lib/files.ts";
 import { errnoCode } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
@@ -74,7 +74,6 @@ export function agentPlist(input: {
 }): string {
   const { node, path, root } = input;
   const { runnerNotify, runnerOut } = busPaths(join(root, ".delivery-kit"));
-  const cli = join(root, "node_modules", PACKAGE, "dist", "cli.js");
   const values = {
     // SSH takes an empty SSH_AUTH_SOCK for no agent, which could wait for a passphrase during a push.
     EnvironmentVariables: { PATH: path, SSH_AUTH_SOCK: "" },
@@ -84,7 +83,7 @@ export function agentPlist(input: {
     // Any other type gets less CPU time and disk bandwidth, which would slow the gates.
     ProcessType: "Interactive",
     ProgramArguments: [
-      ...[node, cli, "runner", "run", "--root", root],
+      ...[node, pinnedCliPath(root), "runner", "run", "--root", root],
       ...["--notify-file", runnerNotify],
     ],
     RunAtLoad: true,

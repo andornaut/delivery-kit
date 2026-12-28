@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { PACKAGE } from "../compatibility.ts";
+import { pinnedCliPath } from "../compatibility.ts";
 import { isDirectory } from "../lib/files.ts";
 import { errnoCode } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
@@ -30,7 +30,7 @@ const execWord = (text: string): string => quoted(text).replaceAll("$", "$$$$");
 /** The unit, whose instance `%f` is the root: it runs the Delivery Kit that the root pins. */
 export function unitText({ node, path }: { readonly node: string; readonly path: string }): string {
   const { runnerNotify } = busPaths("%f/.delivery-kit");
-  const cli = join("%f", "node_modules", PACKAGE, "dist", "cli.js");
+  const cli = pinnedCliPath("%f");
   return [
     "[Unit]",
     "Description=Delivery Kit runner of %f",
