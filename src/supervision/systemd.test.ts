@@ -28,7 +28,7 @@ function tools(shown: string, calls: string[] = [], showStatus = 0): () => RunCo
   };
 }
 
-describe("runner unit", () => {
+describe("runner service", () => {
   it("runs the instance's own Delivery Kit with the given Node and PATH", () => {
     const text = unitText({ node: "/opt/no de$/node", path: '/a%b:/c"d:/$e' });
     expect(text.split("\n")).toEqual([

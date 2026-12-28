@@ -42,12 +42,12 @@ function json(...args: string[]): Record<string, unknown> {
 interface Runner {
   readonly identity: { readonly pid: number } | null;
   readonly status: string;
-  readonly unit: string | null;
-  readonly unitOutdated: boolean | null;
+  readonly service: string | null;
+  readonly serviceOutdated: boolean | null;
 }
 const runner = () => json("status").runner as Runner;
 
-const printed = cli("runner", "unit");
+const printed = cli("runner", "service");
 assert.equal(printed.status, 0, printed.stderr);
 const draft = join(base, "agent.plist");
 writeFileSync(draft, printed.stdout);
@@ -71,8 +71,8 @@ function assertUnloaded(): void {
 function start(): number {
   const result = json("runner", "start");
   assert.deepEqual([result.method, result.started], ["spawn", true]);
-  const { identity, status, unit } = runner();
-  assert.deepEqual([identity?.pid, status, unit], [result.pid, "running", label]);
+  const { identity, status, service: name } = runner();
+  assert.deepEqual([identity?.pid, status, name], [result.pid, "running", label]);
   return result.pid as number;
 }
 
@@ -81,7 +81,7 @@ writeFileSync(plist, printed.stdout);
 try {
   step("start");
   assertUnloaded();
-  assert.equal(runner().unitOutdated, false);
+  assert.equal(runner().serviceOutdated, false);
   const first = start();
 
   step("start again after a crash");
@@ -93,7 +93,7 @@ try {
     await sleep(1000);
     next = runner();
   }
-  assert.equal(next.unit, label);
+  assert.equal(next.service, label);
 
   step("stop");
   const stopped = json("runner", "stop");
@@ -108,7 +108,7 @@ try {
   step("a start that fails");
   execFileSync("plutil", ["-replace", "ProgramArguments.0", "-string", "/usr/bin/false", plist]);
   execFileSync("plutil", ["-replace", "ExitTimeOut", "-integer", "90", plist]);
-  assert.equal(runner().unitOutdated, true);
+  assert.equal(runner().serviceOutdated, true);
   const failed = cli("runner", "start");
   assert.equal(failed.status, 1, failed.stdout);
   assert.match(failed.stderr, /exited during startup; see .*runner\.out/u);

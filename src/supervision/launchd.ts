@@ -1,4 +1,4 @@
-// The runner as a launchd agent on macOS: the property list that `runner unit` prints for a root, and
+// The runner as a launchd agent on macOS: the property list that `runner service` prints for a root, and
 // the installed agent that `runner start` and `runner stop` act on.
 import { createHash } from "node:crypto";
 import { closeSync, openSync } from "node:fs";

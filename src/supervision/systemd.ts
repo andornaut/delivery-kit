@@ -1,4 +1,4 @@
-// The runner as a systemd user service: the template unit that `runner unit` prints, and the
+// The runner as a systemd user service: the template unit that `runner service` prints, and the
 // instance of a Coordination Kit root that `runner start` and `runner stop` act on when the unit
 // is installed.
 import { existsSync, readFileSync } from "node:fs";

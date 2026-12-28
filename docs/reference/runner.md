@@ -244,7 +244,7 @@ never in the log, only in `gate-logs`.
 
 ### Systemd unit
 
-`runner unit` prints a systemd user unit, the template `delivery-kit@.service`. Its instance is the
+`runner service` prints a systemd user unit, the template `delivery-kit@.service`. Its instance is the
 absolute root escaped with `systemd-escape --path`, so one file serves every root of the user and each
 instance runs the Delivery Kit in its own root's `node_modules`. See [Run under
 systemd](../guides/getting-started.md#run-under-systemd).
@@ -261,7 +261,7 @@ but does not answer or cannot load the unit is a failure.
 
 ### Launchd agent
 
-On macOS, `runner unit` prints the property list of a launchd agent for one root, so it needs the root. Its
+On macOS, `runner service` prints the property list of a launchd agent for one root, so it needs the root. Its
 `Label` is `delivery-kit.NAME.DIGEST`, from the name of the root's folder and a digest of its absolute path.
 Save it as `~/Library/LaunchAgents/LABEL.plist`. See [Run under
 launchd](../guides/getting-started.md#run-under-launchd).

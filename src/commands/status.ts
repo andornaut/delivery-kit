@@ -22,10 +22,10 @@ export const status: Handler = (io, root, args) => {
   const file = installedFile(host(io), listing.root);
   const runner = {
     ...report,
-    unit: pid ? serviceOfRunner(host(io), listing.root, pid) : null,
-    unitOutdated: file && file.outdated,
+    service: pid ? serviceOfRunner(host(io), listing.root, pid) : null,
+    serviceOutdated: file && file.outdated,
     // For the text alone, which names the file.
-    ...(io.format === "text" && file !== null ? { unitFile: file.path } : {}),
+    ...(io.format === "text" && file !== null ? { serviceFile: file.path } : {}),
   };
   io.out(`${sortedJson({ projects, runner, schema: 1 })}\n`);
   return sourceUnreadable(runner, projects) ? EXIT_INVALID : EXIT_OK;

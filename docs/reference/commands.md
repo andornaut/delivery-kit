@@ -34,7 +34,7 @@ each root pins.
 | `runner start [--notify ADDRESS]...`                    | Start the root runner in the background: its [unit](runner.md#systemd-unit) or [agent](runner.md#launchd-agent) if installed, else detached. |
 | `runner stop [--timeout DURATION]`                      | Wait until every project is idle, then stop the root runner.                                                                                 |
 | `runner run [--notify ADDRESS]... [--notify-file FILE]` | The root runner, in the foreground.                                                                                                          |
-| `runner unit`                                           | Print the root runner's [systemd unit](runner.md#systemd-unit) or [launchd agent](runner.md#launchd-agent). Installs nothing.                |
+| `runner service`                                        | Print the root runner's [systemd unit](runner.md#systemd-unit) or [launchd agent](runner.md#launchd-agent). Installs nothing.                |
 | `help [COMMAND]`                                        | Usage.                                                                                                                                       |
 
 A verb without its noun, such as `stop` or `pause`, is an unknown command.
@@ -83,7 +83,7 @@ exit codes below. Nothing is printed on both:
 | `runner start`                                      | JSON: `{schema, method, pid, started, status}`.                               |
 | `runner stop`                                       | JSON: `{schema, method, pid, problems, stopped, warnings}`, also on exit 1.   |
 | `runner run`                                        | Nothing: the root runner writes text lines to its [log](runner.md#log).       |
-| `runner unit`                                       | Text in both formats: the file.                                               |
+| `runner service`                                    | Text in both formats: the file.                                               |
 | `--version --format json`                           | JSON: `{schema, distSha256, version}`.                                        |
 | `--version`, `help`, `--help`                       | Text, for people.                                                             |
 
@@ -223,10 +223,10 @@ in the caller's own records.
   delivery project ([Project status](#project-status)). `runner` is the root runner report:
   `status`, `identity` (null or only the PID), `identityStatus`, `runnerLockHeld`, `notify` (the
   `--notify` addresses of a `current` runner, otherwise null), `provenance` ([Status
-  provenance](runner.md#status-provenance)) and `state` (`<root>/.delivery-kit`), `unit` (the
+  provenance](runner.md#status-provenance)) and `state` (`<root>/.delivery-kit`), `service` (the
   systemd unit or launchd agent that runs the current runner, otherwise null or when launchd does not
-  answer within a second), `unitOutdated` (whether the root's installed unit or agent file differs from
-  what `runner unit` prints, apart from the paths of Node and `PATH`, comments and spacing; null without
+  answer within a second), `serviceOutdated` (whether the root's installed unit or agent file differs from
+  what `runner service` prints, apart from the paths of Node and `PATH`, comments and spacing; null without
   a file that can be read; drop-ins do not count; the text output names the file), `protocol` (`{installed, resident}`, the [runner
   protocol](runner.md#runner-protocol) of this release and of a `current`
   runner, otherwise null), `problems`, plus `idle` over every delivery project, also with `PROJECT`.
@@ -293,7 +293,7 @@ in the caller's own records.
   held is logged and left untouched while the other projects run. `--notify-file` adds the addresses
   in `FILE`, one per line. A `FILE` that does not exist adds none, which stderr says; one with
   another line exits 1.
-- `runner unit`: prints the [systemd user unit](runner.md#systemd-unit) on Linux, which needs no
+- `runner service`: prints the [systemd user unit](runner.md#systemd-unit) on Linux, which needs no
   Coordination Kit root, or the root's [launchd agent](runner.md#launchd-agent) on macOS, with the running
   Node and the caller's `PATH`. It exits 1 without a `PATH` and on another platform.
 - `runner start [--notify ADDRESS]...`: starts nothing and is refused with `runner-active` while the

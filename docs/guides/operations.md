@@ -18,7 +18,7 @@ the full report as one JSON line, with these fields:
 | Field                                      | Shows                                                                                                            |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | `runner.identityStatus`, `runnerLockHeld`  | Whether a current root runner holds the root lock                                                                |
-| `runner.unit`                              | The systemd unit or launchd agent that runs the root runner, or null for a detached one                          |
+| `runner.service`                           | The systemd unit or launchd agent that runs the root runner, or null for a detached one                          |
 | `runner.protocol`, `runner.problems`       | Whether the running runner and the installed release [work together](../reference/runner.md#runner-protocol)     |
 | `projects[].control`                       | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))     |
 | `projects[].delivery`                      | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status))    |

@@ -115,11 +115,21 @@ export const SPECS = {
     project: "none",
     summary: "run the root runner for every delivery project in the foreground",
   },
+  "runner service": {
+    arguments: "",
+    details:
+      "Run it from a login shell: the file records this PATH and this Node. Installs nothing.\n" +
+      "Linux: a systemd unit for every root. Save it as ~/.config/systemd/user/delivery-kit@.service.\n" +
+      "macOS: a launchd agent for this root. Save it as ~/Library/LaunchAgents/LABEL.plist, by its Label.",
+    options: {},
+    project: "none",
+    summary: "print the systemd unit or launchd agent of the root runner",
+  },
   "runner start": {
     arguments: "[--notify ADDRESS]...",
     details:
       `${NOTIFY_DETAILS}\nWithout --notify, the runner has no other recipients.\n` +
-      "With the file of runner unit installed, systemd or launchd runs it. Otherwise it is detached.\n" +
+      "With the file of runner service installed, systemd or launchd runs it. Otherwise it is detached.\n" +
       "Nothing starts while check reports a problem. A project with enabled false starts paused on first claim.",
     options: NOTIFY,
     project: "none",
@@ -137,16 +147,6 @@ export const SPECS = {
     options: { timeout: { type: "string" } },
     project: "none",
     summary: "wait until every project is idle, then stop the root runner",
-  },
-  "runner unit": {
-    arguments: "",
-    details:
-      "Run it from a login shell: the file records this PATH and this Node. Installs nothing.\n" +
-      "Linux: a systemd unit for every root. Save it as ~/.config/systemd/user/delivery-kit@.service.\n" +
-      "macOS: a launchd agent for this root. Save it as ~/Library/LaunchAgents/LABEL.plist, by its Label.",
-    options: {},
-    project: "none",
-    summary: "print the systemd unit or launchd agent of the root runner",
   },
   status: {
     arguments: "[PROJECT...]",

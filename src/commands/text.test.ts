@@ -103,9 +103,9 @@ describe("renderText", () => {
       "a: running, delivery enabled, mode one-off, idle",
     ]);
     const incompatible = { code: "runner-incompatible", message: "another protocol" };
-    const managed = { ...runner, problems: [incompatible], unit: "delivery-kit@ck.service" };
+    const managed = { ...runner, problems: [incompatible], service: "delivery-kit@ck.service" };
     expect(text({ projects: [], runner: managed, schema: 1 }).slice(0, 2)).toEqual([
-      "runner: running, idle, notify ops, b/lead, unit delivery-kit@ck.service",
+      "runner: running, idle, notify ops, b/lead, service delivery-kit@ck.service",
       "  error: /root: another protocol (runner-incompatible)",
     ]);
     const next = (headSkipped: string | null, nextDelivery: string | null) =>

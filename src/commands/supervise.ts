@@ -1,4 +1,4 @@
-// runner start, runner stop and runner unit: start the root's one runner, stop it once every project
+// runner start, runner stop and runner service: start the root's one runner, stop it once every project
 // is idle, or print the file that makes it a service.
 import { realpathSync } from "node:fs";
 
@@ -151,8 +151,8 @@ function ownCli(root: string): string | undefined {
   }
 }
 
-export const unit: Handler = (io, root, args) => {
-  parseCommandArgs("runner unit", args);
+export const service: Handler = (io, root, args) => {
+  parseCommandArgs("runner service", args);
   const { PATH } = io.env;
   if (!PATH) {
     throw new Error("PATH is not set, and the runner needs it");
@@ -162,7 +162,7 @@ export const unit: Handler = (io, root, args) => {
     serviceFile(host(io).platform, {
       node: process.execPath,
       path: PATH,
-      root: () => parseAndOpen(io, root, "runner unit", args).listing.root,
+      root: () => parseAndOpen(io, root, "runner service", args).listing.root,
     }),
   );
   return EXIT_OK;

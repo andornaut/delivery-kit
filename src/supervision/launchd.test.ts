@@ -49,7 +49,7 @@ function launchctl(shown: { text: string | null }, status = 0, error?: Error) {
   return { calls, run };
 }
 
-describe("runner unit on macOS", () => {
+describe("runner service on macOS", () => {
   it("runs the root's own Delivery Kit with the given Node and PATH", () => {
     const root = "/srv/my ws";
     const text = agentPlist({ node: "/opt/no de/node", path: "/a&b:/<c>", root });

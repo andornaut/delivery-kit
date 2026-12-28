@@ -163,7 +163,7 @@ run:
 dk=node_modules/@andornaut/delivery-kit/dist/cli.js
 node $dk runner stop
 mkdir -p ~/.config/systemd/user
-node $dk runner unit > ~/.config/systemd/user/delivery-kit@.service
+node $dk runner service > ~/.config/systemd/user/delivery-kit@.service
 systemctl --user daemon-reload
 node $dk runner start
 systemctl --user enable "$(systemd-escape --path --template=delivery-kit@.service "$PWD")"
@@ -180,7 +180,7 @@ node $dk status
   its log.
 
 For another root, stop its runner, then run the last `runner start` and `enable` lines there. Each root
-needs a Delivery Kit that has `runner unit`.
+needs Delivery Kit 0.35.0 or later.
 
 The unit also records the path of Node. After Node or `PATH` changes, or when `status` says that the file
 differs from what the release prints, write it again, run `daemon-reload`, and replace the runner.
@@ -196,7 +196,7 @@ run:
 dk=node_modules/@andornaut/delivery-kit/dist/cli.js
 node $dk runner stop
 mkdir -p ~/Library/LaunchAgents .delivery-kit
-node $dk runner unit > .delivery-kit/agent.plist
+node $dk runner service > .delivery-kit/agent.plist
 label="$(plutil -extract Label raw .delivery-kit/agent.plist)"
 mv .delivery-kit/agent.plist ~/Library/LaunchAgents/"$label".plist
 node $dk runner start

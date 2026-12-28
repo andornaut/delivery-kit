@@ -42,14 +42,14 @@ reference](../reference/runner.md).
   problem (dk-0123).
 - One root runner hosts every project of the root, and a project that fails to load or stops leaves the
   others running (dk-0120).
-- systemd is optional. `runner unit` prints one template for every root and installs nothing;
+- systemd is optional. `runner service` (dk-0170) prints one template for every root and installs nothing;
   `runner start` and `runner stop` use it when it is installed, with the same JSON, so Coordination Kit
   needs no change (dk-0165, which replaces dk-0084).
 - A unit's runner is stopped through systemd, never by a direct signal, since `Restart=always` would start it
   again. It is started with `systemctl restart`, since `start` waits for the restart delay of a unit that
   failed (dk-0165).
 - A stop also stops an installed service that waits to restart beside a detached runner, which it would replace
-  within 30 s. `status` tells when the installed file differs from what the release prints (dk-0169).
+  within 30 s. `status` tells when the installed file differs from what the release prints (dk-0169), and a start that does not come up in time leaves the runner running (dk-0170).
 - Under the unit, the log goes to the journal, and to files otherwise.
   The runner decides by comparing its stderr with `JOURNAL_STREAM`, so any pair of unit and
   release works (dk-0166, [log](../reference/runner.md#log)).

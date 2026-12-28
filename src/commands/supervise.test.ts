@@ -188,16 +188,16 @@ describe("runner stop failure", () => {
   });
 });
 
-describe("runner unit", () => {
+describe("runner service", () => {
   it("prints systemd's unit in both formats without a root, and needs PATH", async () => {
     for (const format of ["text", "json"]) {
       const io = { env: { PATH: "/opt/bin" }, platform: "linux" } as const;
       // eslint-disable-next-line no-await-in-loop
-      const { code, err, out } = await invokeWith(io, "--format", format, "runner", "unit");
+      const { code, err, out } = await invokeWith(io, "--format", format, "runner", "service");
       expect({ code, err }).toEqual({ code: 0, err: "" });
       expect(out).toBe(unitText({ node: process.execPath, path: "/opt/bin" }));
     }
-    expect(await invokeWith({}, "runner", "unit")).toMatchObject({
+    expect(await invokeWith({}, "runner", "service")).toMatchObject({
       code: EXIT_INVALID,
       err: "delivery-kit: PATH is not set, and the runner needs it\n",
       out: "",
@@ -207,12 +207,15 @@ describe("runner unit", () => {
   it("prints launchd's agent of the root on macOS, and needs the root", async () => {
     const test = makeProject();
     const io = { env: { PATH: "/opt/bin" }, platform: "darwin" } as const;
-    expect(await invokeWith(io, "--root", test.root, "runner", "unit")).toEqual({
+    expect(await invokeWith(io, "--root", test.root, "runner", "service")).toEqual({
       code: 0,
       err: "",
       out: agentPlist({ node: process.execPath, path: "/opt/bin", root: test.root }),
     });
-    expect(await invokeWith(io, "runner", "unit")).toMatchObject({ code: EXIT_REFUSED, out: "" });
+    expect(await invokeWith(io, "runner", "service")).toMatchObject({
+      code: EXIT_REFUSED,
+      out: "",
+    });
   });
 });
 
@@ -226,8 +229,8 @@ describe("status of an installed service file", () => {
     const field = async () => {
       const { code, out } = await status("json");
       const { runner } = JSON.parse(out);
-      expect(runner).not.toHaveProperty("unitFile");
-      return [code, runner.unitOutdated];
+      expect(runner).not.toHaveProperty("serviceFile");
+      return [code, runner.serviceOutdated];
     };
     expect(await field()).toEqual([0, null]);
     const file = join(test.base, ".config/systemd/user/delivery-kit@.service");

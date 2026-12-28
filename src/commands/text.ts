@@ -70,11 +70,11 @@ function runnerText(runner: Fields, root: string): string[] {
   const notify = list(runner.notify).map((address) => word(address));
   const recipients = notify.length === 0 ? "" : `, notify ${notify.join(", ")}`;
   const idle = runner.idle === true ? "idle" : "not idle";
-  const unit = typeof runner.unit === "string" ? `, unit ${runner.unit}` : "";
-  const lines = [`runner: ${word(runner.status)}, ${idle}${recipients}${unit}`];
+  const service = typeof runner.service === "string" ? `, service ${runner.service}` : "";
+  const lines = [`runner: ${word(runner.status)}, ${idle}${recipients}${service}`];
   lines.push(...identityText(runner), ...problemLines(root, runner).map((line) => `  ${line}`));
-  if (runner.unitOutdated === true) {
-    const file = word(runner.unitFile);
+  if (runner.serviceOutdated === true) {
+    const file = word(runner.serviceFile);
     const manager = file.endsWith(".plist") ? "launchd" : "systemd";
     const guide = `see "Run under ${manager}" in the getting started guide`;
     lines.push(`  ${file} differs from what this release prints; write it again: ${guide}`);
