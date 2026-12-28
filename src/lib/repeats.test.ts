@@ -22,6 +22,16 @@ it("shows the first failure of a run and each new cause, then counts the run at 
   expect(repeats.level("push", "denied")).toBe("warning");
 });
 
+it.each([
+  ["failed to connect after 21 ms", "failed to connect after 134 ms"],
+  ["closed by 140.82.112.3 port 22", "closed by 140.82.114.4 port 22"],
+  ["open '/bus/.push.42.0123456789ab.tmp'", "open '/bus/.push.42.ba9876543210.tmp'"],
+])("takes one cause for a repeat whatever its wait, address or temporary file: %s", (...causes) => {
+  const repeats = new Repeats(() => undefined);
+  const levels = [...causes, "HTTP 502", "HTTP 503"].map((cause) => repeats.level("run", cause));
+  expect(levels).toEqual(["warning", "debug", "warning", "warning"]);
+});
+
 it("ends a run without a line when nothing is named", () => {
   const lines: string[] = [];
   const repeats = new Repeats((message) => {

@@ -363,6 +363,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
   try {
     const current = await remoteMain(context);
     if (current !== prepared.sha) {
+      context.repeats.end("recovery", "deployment recovery");
       return undefined;
     }
     const ref = admissionRef(prepared.sha);

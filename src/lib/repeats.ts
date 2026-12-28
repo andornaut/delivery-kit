@@ -3,6 +3,12 @@
 import type { Log, LogLevel } from "./log.ts";
 import { duration } from "./time.ts";
 
+/**
+ * What differs each time in the text of one cause: how long a connection took, which address of a host
+ * it tried, and the random part of the name of a temporary file.
+ */
+const VARYING = /\b\d+ ms\b|\b\d+(?:\.\d+){3}\b|\.[0-9a-f]{12}\.tmp\b/gu;
+
 export class Repeats {
   readonly #log: Log;
   readonly #runs = new Map<string, { readonly cause: string; readonly count: number }>();
@@ -14,8 +20,9 @@ export class Repeats {
   /** Count a failure in `run`. Its level: `first`, or debug when the last one had the same cause. */
   level(run: string, cause: string, first: LogLevel = "warning"): LogLevel {
     const last = this.#runs.get(run);
-    this.#runs.set(run, { cause, count: (last?.count ?? 0) + 1 });
-    return last?.cause === cause ? "debug" : first;
+    const same = cause.replace(VARYING, "");
+    this.#runs.set(run, { cause: same, count: (last?.count ?? 0) + 1 });
+    return last?.cause === same ? "debug" : first;
   }
 
   /** End `run`, if one is going on; logged when `what`, which works again, is given. */

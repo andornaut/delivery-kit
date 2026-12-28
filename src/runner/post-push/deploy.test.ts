@@ -180,7 +180,7 @@ describe("prepared deployment recovery", () => {
   it.each(["main", "admission ref"])(
     "keeps the prepared record when the remote read of the %s times out",
     async (read) => {
-      const { context, events, pending } = setup();
+      const { context, events, pending, remote } = setup();
       mkdirSync(context.paths.deployDir);
       writeLines(preparedFile(context.paths), JSON.stringify(pending));
       const detail = "git timed out after 25000 ms";
@@ -205,6 +205,10 @@ describe("prepared deployment recovery", () => {
           ),
         ),
       ]);
+      // The remote is read and holds another commit, so nothing is left to recover.
+      remote.result = ok(`${"e".repeat(40)}\trefs/heads/main\n`);
+      await retryPendingDelivery(context);
+      expect(context.lines).toContain("info deployment recovery works again after 1 failure");
     },
   );
 });
