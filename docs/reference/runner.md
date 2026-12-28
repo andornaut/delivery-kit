@@ -13,12 +13,12 @@ observer; runtime control governs delivery admission.
   it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
   there is no live reload.
 - **Isolation:** a project whose configuration fails to load or whose project lock is held is logged by the
-  root runner as `bus: PROJECT: not started: ...` or `bus: PROJECT: runner stopped: ...`, while the
+  root runner as `PROJECT: not started: ...`, and one whose runner fails as `PROJECT: stopped: ...`, while the
   other projects keep running. `status` lists a configuration problem in that project's `problems`. Once no
   project runner is left, the root runner stops too ([Commands](commands.md)).
 - **Delivery errors:** an unexpected error in one scheduled or requested delivery ends that
-  delivery only. The project runner logs it with its stack, reports `delivery_error` with the
-  error and keeps its schedule. After an error outside a request's delivery, such as a request
+  delivery only. The project runner reports `delivery_error` with the error, logs its stack at `debug` and
+  keeps its schedule. After an error outside a request's delivery, such as a request
   receipt that cannot be read or written, pending requests wait for the next scheduled minute, or
   retry after 60 seconds in one-off-only mode. A runner that stops for any other reason is not
   restarted.
@@ -53,8 +53,8 @@ attributes each message to the `delivery-kit` sender alone.
   CLI file exists and that `--root <root> --version --format json` reports a
   [supported release](../guides/getting-started.md#prerequisites): one whose
   `interface` is 5. It then reads the projects with `session list`; otherwise it exits without
-  starting ([Commands](commands.md)). Each project runner logs
-  `bus: Coordination Kit VERSION messaging on; failures go to ...`.
+  starting ([Commands](commands.md)). Each project runner names the
+  recipients of failures in its `started` line.
 - **Recipients:** the project for a result, and the project and each `--notify` address for a failure
   that needs action, once each, so a `--notify` address equal to the project ID adds no second send.
 - **Keys:** one message per (event, recipient). The key is the event ID, a colon and the address
@@ -83,10 +83,10 @@ attributes each message to the `delivery-kit` sender alone.
   to `bus/outbox/parked/`. A later event with a parked key is not queued again. `status`
   reports the parked count as `outboxParked`, which never holds back `idle`. See
   [Retry a parked message](../guides/operations.md#retry-a-parked-message).
-- **Log:** each event is also one [log](#log) line, `bus: event JSON`. Send outcomes are logged as
-  `bus: message KEY to ADDRESS sent`, `already stored`, `not sent (CAUSE); retrying in N s` or
-  `parked: CODE`, where `CODE` is the refusal code or `exit N` without one. A refusal the runner
-  cannot park is logged as `refused (CODE) but not parked (CAUSE); retrying in N s`.
+- **Log:** each event is also one [log](#log) line. A sent or already stored message is logged at
+  `debug`, a failed send as `message KEY to ADDRESS not sent: CAUSE; next try in 5 s` and a parked
+  message as `message KEY to ADDRESS parked: CODE`, where `CODE` is the refusal code or `exit N`
+  without one.
 
 ### Message body
 
@@ -103,8 +103,8 @@ No action needed.
 
 ### Repeated failures
 
-The first failure of a cause below wakes its recipients. Each repeat is logged and goes to the project
-alone with `--fyi`, until the cause ends. The runner keeps this in memory, so a restart wakes them
+The first failure of a cause below wakes its recipients. Each repeat goes to the project alone
+with `--fyi`, until the cause ends. The runner keeps this in memory, so a restart wakes them
 again, as does a failure whose first message could not be queued. A repeat for a request that cannot
 be read is only logged, since without a schedule it recurs every 60 seconds.
 
@@ -121,29 +121,23 @@ be read is only logged, since without a schedule it recurs every 60 seconds.
 
 ### Events
 
-Each event is one schema 1 JSON object under 4096 bytes in the runner log. The schema and the
+Each event is one line in the runner log and, by its type, a message. The levels, the log lines and the
 message texts live in `src/state/events.ts`.
 
-- **Fields:** `schema`, `id`, `projectId`, `kind`, `type`, `key`, `at`, `sha`, `status`,
-  `detail` and `work`. The event ID is the SHA-256 hex digest of `${projectId}\n${type}\n${key}`.
-  `sha` is the key when the key is a commit SHA. The runner sets it explicitly for
-  `attempt_captured` and for `deploy_failure` keys that add a run suffix. `at` is
-  UTC to the second. `detail` carries the operator-facing text; one that does not fit is cut at
-  a character boundary and ends in `[truncated]`.
+- **ID:** the SHA-256 hex digest of `${projectId}\n${type}\n${key}`, which leads the message keys.
+- **Detail:** the operator-facing text of the message. One that does not fit is cut at a character
+  boundary and ends in `[truncated]`, as is a cause in the log.
 - **Deduplication:** the runner records each (type, key) at most once while it runs. Across
   restarts, Coordination Kit stores each key once.
-- **`runner_started`:** recorded at each start with the runner token when available. Its
-  `detail` is a JSON string with `token`, `deliveryKitVersion` and `cliSha256` for the running
-  Delivery Kit.
-- **`work`:** on a deploy event with status `ok` or `skipped`, the work IDs whose
+- **Work done:** the message of a `deploy_success` or `deploy_skipped` lists the work IDs whose
   `docs/work/<id>.md` front matter is `status: done` at this SHA but not at the last complete SHA,
-  from `git` in the project checkout; `[]` when none, null when either commit is unknown. A commit is
+  from `git` in the project checkout; none when either commit is unknown. A commit is
   complete at its `deploy_success` or `deploy_skipped`, which follow passing CI; the runner keeps
-  the last one in `bus/last-complete.sha`. Elsewhere `work` is null. A superseded commit's items
-  appear on the later commit's event.
-- **Capture evidence:** `attempt_captured` records the full SHA after source admission verifies the
-  gate worktree, before executing a gate. A docs-only delivery records the SHA selected for the
-  pinned push after preflight, identified as docs-only in the event detail. Idle scheduled minutes,
+  the last one in `bus/last-complete.sha`. A superseded commit's items appear in the later commit's
+  message.
+- **Capture evidence:** `attempt_captured` names the commit after source admission verifies the
+  gate worktree, before executing a gate. A docs-only delivery names the commit selected for
+  the pinned push after preflight, and says that the push is docs-only. Idle scheduled minutes,
   stale requests and failures before capture have no capture event. Gate, push, CI and deploy
   outcomes retain their own evidence.
 - **Final result:** each pushed commit ends in one of `deploy_success`, `deploy_skipped`,
@@ -155,27 +149,25 @@ message texts live in `src/state/events.ts`.
 `project` in the last column is a message without a wake. A [repeated failure](#repeated-failures) of a
 delivery is sent that way or only logged.
 
-| `type`                                            | `kind`    | `status`  | Sent to                |
-| ------------------------------------------------- | --------- | --------- | ---------------------- |
-| `attempt_captured`                                | `attempt` | null      | log only               |
-| `main_blocked`, `fetch_blocked`, `delivery_error` | `attempt` | `blocked` | project and `--notify` |
-| `request_rejected`                                | `attempt` | `skipped` | project                |
-| `gate_passed`                                     | `gate`    | `ok`      | log only               |
-| `gate_skipped`                                    | `gate`    | `skipped` | log only               |
-| `gate_blocked`                                    | `gate`    | `blocked` | project and `--notify` |
-| `gate_failed`                                     | `gate`    | `failed`  | project and `--notify` |
-| `push`                                            | `push`    | `ok`      | log only               |
-| `push_blocked`                                    | `push`    | `blocked` | project and `--notify` |
-| `ci_success`                                      | `ci`      | `ok`      | log only               |
-| `ci_superseded`                                   | `ci`      | `skipped` | project                |
-| `ci_failure`                                      | `ci`      | `failed`  | project and `--notify` |
-| `ci_unauthenticated`                              | `ci`      | `blocked` | project and `--notify` |
-| `ci_timeout`                                      | `ci`      | `timeout` | project and `--notify` |
-| `deploy_success`                                  | `deploy`  | `ok`      | project                |
-| `deploy_failure`                                  | `deploy`  | `failed`  | project and `--notify` |
-| `deploy_skipped`                                  | `deploy`  | `skipped` | project                |
-| `deploy_superseded`                               | `deploy`  | `skipped` | project                |
-| `runner_started`                                  | `runner`  | null      | log only               |
+| `type`                                                    | Level     | Sent to                |
+| --------------------------------------------------------- | --------- | ---------------------- |
+| `attempt_captured`                                        | `debug`   | log only               |
+| `main_blocked`                                            | `error`   | project and `--notify` |
+| `fetch_blocked`, `delivery_error`                         | `warning` | project and `--notify` |
+| `request_rejected`                                        | `info`    | project                |
+| `gate_passed`, `gate_skipped`                             | `info`    | log only               |
+| `gate_blocked`: no result                                 | `warning` | project and `--notify` |
+| `gate_blocked`: a refused commit, or no deployment intent | `error`   | project and `--notify` |
+| `gate_failed`                                             | `error`   | project and `--notify` |
+| `push`                                                    | `info`    | log only               |
+| `push_blocked`: the push fails or times out               | `warning` | project and `--notify` |
+| `push_blocked`: the remote branch is not in HEAD          | `error`   | project and `--notify` |
+| `ci_success`                                              | `info`    | log only               |
+| `ci_superseded`                                           | `info`    | project                |
+| `ci_failure`, `ci_unauthenticated`                        | `error`   | project and `--notify` |
+| `ci_timeout`                                              | `warning` | project and `--notify` |
+| `deploy_success`, `deploy_skipped`, `deploy_superseded`   | `info`    | project                |
+| `deploy_failure`                                          | `error`   | project and `--notify` |
 
 `gate_failed` is a failed gate: no scheduled delivery gates the SHA while its
 [record](state.md#retention) exists. It always wakes its recipients. `gate_blocked` is a gate that could not run, or a passing gate whose deployment intent could
@@ -187,8 +179,7 @@ every changed path matches `deploy.skipPattern`, every changed path is under `do
 no `deploy`. `deploy_superseded` reports a commit that passed CI and whose deployment a later push
 replaced. `ci_superseded` reports a commit whose push runs a later push cancelled; the later
 commit's delivery decides. A `ci_success` after a `ci_failure` for the same SHA reports a [CI
-recheck](#deliveries) that found every rerun passing. A null status is progress or a notice, not an
-outcome. A scheduled minute sends no event of its own; read the delivery state with `status`.
+recheck](#deliveries) that found every rerun passing. A scheduled minute sends no event of its own; read the delivery state with `status`.
 
 ## Supervision
 
@@ -203,18 +194,44 @@ when starts race. See [Replace the runner](../guides/operations.md#replace-the-r
 
 The root runner logs its own lines, and each project runner those of its project.
 
-| Runner                                  | Root runner                       | Project runner                      |
-| --------------------------------------- | --------------------------------- | ----------------------------------- |
-| Detached, or `runner run` in a terminal | `<root>/.delivery-kit/runner.log` | `runner.log` in the bus             |
-| Under a launchd agent                   | `<root>/.delivery-kit/runner.log` | `runner.log` in the bus             |
-| Under a systemd unit                    | The journal, as `bus: ...`        | The journal, as `PROJECT: bus: ...` |
+| Runner                                  | Root runner                       | Project runner          |
+| --------------------------------------- | --------------------------------- | ----------------------- |
+| Detached, or `runner run` in a terminal | `<root>/.delivery-kit/runner.log` | `runner.log` in the bus |
+| Under a launchd agent                   | `<root>/.delivery-kit/runner.log` | `runner.log` in the bus |
+| Under a systemd unit                    | The journal                       | The journal             |
 
 The runner uses the journal when its stderr is the stream that systemd names in `JOURNAL_STREAM`, so a unit
-that redirects its output to a file keeps the files. Each line is one entry, in which `\n` replaces a newline,
-such as those of a stack trace. Its priority is `err` for a failure or a timeout, `warning` for what is blocked, put off or
-retried, and `info` for the rest. Output without a level, such as why the runner did not start, is a
-`warning`. [Read the log](../guides/operations.md#read-the-log) has the commands. The files hold no
-priority. The output of gate commands is never in the log, only in `gate-logs`.
+that redirects its output to a file keeps the files. Coordination Kit's service writes its log by the same
+convention:
+
+- **Line:** `SUBJECT: MESSAGE (CODE)`. The subject is the project ID; a line about the runner itself has
+  none. The code is an event type and appears only for an event.
+- **Message:** one entry for each thing that happened, in words for a person. It starts in lower case and has
+  no full stop, JSON, time, program name or internal name. `\n` replaces a newline.
+- **Levels:**
+  - `error`: it will not mend itself, or a person has to act.
+  - `warning`: it failed and is tried again, or the runner works with less.
+  - `info`: a start, a stop, a change or a result.
+  - `debug`: routine without a change, such as "nothing new on main" or a message that was sent.
+- **Lifecycle:** `started VERSION: FACTS`, `stopping: SIGNAL`, `stopped`.
+- **Repeats:** a failure that is tried again ends with `; next try in 5 s` or names what tries it. The first of
+  a run is a warning and repeats are `debug` until the cause changes. The end of a run is
+  `works again after 12 failures`, at `info`.
+- **Identifiers:** a commit has 12 characters and a message ID is whole.
+- **Files:** without the journal, the same line follows an ISO time with its offset and the level:
+  `2026-12-28T02:00:00-05:00 warning demo: ...`.
+
+```text
+started 0.36.0: projects demo
+demo: started: next delivery 2026-12-28 03:00 EST, deployment cloudflare, failures go to demo, lead
+demo: gate failed for 0f0852c1167c: step 1 (make typecheck) exited 1; log PATH (gate_failed)
+```
+
+A project's `started` line has no version, since its runner is part of the root runner. A repeated
+`error` is also `debug`. In the journal, the levels are the priorities `err`, `warning`, `info` and
+`debug`. Output of the command itself, such as why the runner did not start, has no level and is a
+`warning` there. [Read the log](../guides/operations.md#read-the-log) has the commands. The output of
+gate commands is never in the log, only in `gate-logs`.
 
 ### Systemd unit
 

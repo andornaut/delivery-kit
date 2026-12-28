@@ -1,7 +1,7 @@
 ---
 title: Deliveries, CI and deployment
 read-when: You change which commit is delivered, the push, the CI watch or recheck, a pending deployment or what a delivery event reports
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 ## Current state
@@ -26,7 +26,7 @@ one. A failed gate is recorded, and no schedule gates the commit while that reco
   rejects the request (`request_rejected`), while a branch that cannot be read reports
   `main_blocked` (dk-0038, [deliveries](../reference/runner.md#deliveries)).
 - `attempt_captured` is logged only once the commit is certain: after source admission and before
-  the first gate command, or, for a docs-only delivery, once its push is chosen, which the detail
+  the first gate command, or, for a docs-only delivery, once its push is chosen, which the line
   names. An idle minute, a rejected request or a failed admission logs none, so the event is
   evidence of the commit chosen for the gate or push (dk-0036).
 
@@ -84,6 +84,8 @@ one. A failed gate is recorded, and no schedule gates the commit while that reco
 
 ### Reports
 
+- A failure that is tried again is a warning once, then `debug` until its cause changes or it ends, so a
+  long outage does not hide other lines (dk-0168, [log](../reference/runner.md#log)).
 - A message that cannot be queued is logged and does not stop the delivery (dk-0025).
 - The `work` list of a `deploy_success` or `deploy_skipped` event starts at the last commit that
   completed, not at the previous push, so the items of a superseded commit appear on the later one

@@ -46,10 +46,9 @@ The project bus holds:
 - `requests/`: [delivery request receipts](#delivery-request-receipts) and `requests.lock`.
 - `delivery-control.json` and `control.lock`
   ([delivery control](#desired-and-observed-delivery-control)).
-- `runner.log`: the project runner's log, unless it goes to the [journal](runner.md#log). At startup its `bus: scheduled` line names the cron
-  expression, the time zone, the deployment route and the next scheduled delivery. For one-off-only
-  delivery it logs `bus: one-off only` and the deployment route. A line that cannot be written, as
-  on a full disk, goes to stderr.
+- `runner.log`: the project runner's log, unless it goes to the [journal](runner.md#log). Its `started` line
+  names the next scheduled delivery, or that only one-off deliveries run, the deployment route and who
+  gets failures. A line that cannot be written, as on a full disk, goes to stderr.
 
 For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and attempt. The
 runner records the observed hosted deployment by workflow run, attempt and job. Terminal

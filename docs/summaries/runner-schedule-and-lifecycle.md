@@ -48,9 +48,13 @@ reference](../reference/runner.md).
 - A unit's runner is stopped through systemd, never by a direct signal, since `Restart=always` would start it
   again. It is started with `systemctl restart`, since `start` waits for the restart delay of a unit that
   failed (dk-0165).
-- Under the unit, the log goes to the journal with a level for each line and the project in its text, and to files
-  otherwise. The runner decides by comparing its stderr with `JOURNAL_STREAM`, so any pair of unit and
+- Under the unit, the log goes to the journal, and to files otherwise.
+  The runner decides by comparing its stderr with `JOURNAL_STREAM`, so any pair of unit and
   release works (dk-0166, [log](../reference/runner.md#log)).
+- The log follows one convention with Coordination Kit's service, so that both read as one system: a line for each
+  thing that happened, in words, with a level that says whether a person has to act. An event is that
+  line and its message, with no JSON record; the runner's identity is only in `runner.json` (dk-0168,
+  [log](../reference/runner.md#log)).
 - `runner start` records its complete `--notify` set for the starts that the service manager makes (dk-0165).
 - On macOS, launchd takes the place of systemd behind one interface, with the same commands and JSON. It has no
   templates, so each root has its own file, whose label has a digest of the root (dk-0167).

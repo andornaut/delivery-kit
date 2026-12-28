@@ -231,7 +231,7 @@ resident}`, the [runner protocol](runner.md#runner-protocol) of this release and
   `identityStatus` is `current` when `runner.lock` is held with the identity record's token,
   `unattested` when it is held with another token, `stale` when it is free, and `absent` or
   `unreadable` for the record itself. Use it to assess whether the PID is current. Instance tokens
-  stay in the runner state and the logged `runner_started` events for attestation.
+  stay in the [runner records](runner.md#runner-record) for attestation.
 - `delivery ship PROJECT` requests the delivery of the delivered branch's local HEAD, whose SHA
   identifies the request, and prints its receipt `{head, state}` ([Delivery request
   receipts](state.md#delivery-request-receipts)). It joins a request for that commit that is
