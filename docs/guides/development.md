@@ -92,10 +92,10 @@ layers, type-only imports and re-exports included. A group is a folder or a modu
 | Layer | Groups                    | Hold                                                                                                                                   |
 | ----- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | `lib/`                    | Child processes, the Coordination Kit CLI, files, the clock, zoned time, the test clock override, and the forbidden tracked path names |
-| 2     | `compatibility.ts`        | The package name, the embedded version and the digest of the running bundle                                                            |
+| 2     | `compatibility.ts`        | The package name and pinned path, the embedded version, and the running digest                                                         |
 | 3     | `state/`                  | The bus directory's files                                                                                                              |
 | 4     | `status/`, `gate/`        | The read-only report, and the gate commands                                                                                            |
-| 5     | `runner/`, `supervision/` | The resident process, deliveries, CI and deployment; detached runner start and guarded stop                                            |
+| 5     | `runner/`, `supervision/` | The resident process, deliveries, CI and deployment; runner start and stop, detached or through systemd or launchd                     |
 | 6     | `commands/`               | The commands                                                                                                                           |
 | 7     | `cli.ts`                  | The dispatch                                                                                                                           |
 | 8     | `bin.ts`                  | The executable                                                                                                                         |

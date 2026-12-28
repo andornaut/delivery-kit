@@ -183,8 +183,7 @@ For another root, stop its runner, then run the last `runner start` and `enable`
 needs a Delivery Kit that has `runner unit`.
 
 The unit also records the path of Node. After Node or `PATH` changes, or a release changes the unit, write it
-again, run `daemon-reload`, and replace the runner. A unit from 0.35.0 keeps the log in files until then;
-afterwards, delete `runner.log` and `runner.out` in `<root>/.delivery-kit/` and each project's `runner.log`.
+again, run `daemon-reload`, and replace the runner.
 
 ### Run under launchd
 
@@ -196,7 +195,7 @@ run:
 ```sh
 dk=node_modules/@andornaut/delivery-kit/dist/cli.js
 node $dk runner stop
-mkdir -p ~/Library/LaunchAgents
+mkdir -p ~/Library/LaunchAgents .delivery-kit
 node $dk runner unit > .delivery-kit/agent.plist
 label="$(plutil -extract Label raw .delivery-kit/agent.plist)"
 mv .delivery-kit/agent.plist ~/Library/LaunchAgents/"$label".plist

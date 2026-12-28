@@ -1,7 +1,7 @@
 ---
 title: Package, source structure and checks
 read-when: You add a module, dependency, command-line option, test, CI job or document
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 ## Current state
@@ -56,13 +56,14 @@ commands, the layer table and the release procedure.
   (dk-0133). Tests that only show that a removed command, key or file stays absent are deleted
   (dk-0135).
 - CI runs the `make` targets, so hosted and local checks share the container, the commands and the load
-  check (dk-0144, dk-0145).
+  check (dk-0144, dk-0145). The `macos` job runs the npm scripts without a container, and the runner under
+  a real launchd (dk-0167).
 - The Node version for checks is in `.nvmrc`, and `engines.node` has the same version as its minimum
   (dk-0121, dk-0164). The hosted workflow sets its own exact version, which must be changed with it
   (dk-0081,
   [workflow](../../.github/workflows/cloudflare-delivery.yml)).
-- A push that changes only `docs/` runs lint and the attribution check. `build`, `test` and `contract`
-  run unless the classification reports docs-only, so a crashed classification skips none of them
+- A push that changes only `docs/` runs lint and the attribution check. `build`, `test`, `contract` and
+  `macos` run unless the classification reports docs-only, so a crashed classification skips none of them
   (dk-0014, dk-0024).
 - Release packing containers are limited to 4 GiB of memory, the workspace's memory policy (dk-0037).
 - Dependabot checks GitHub Actions and every npm lockfile weekly and waits seven days after a release
