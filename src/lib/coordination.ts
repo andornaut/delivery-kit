@@ -154,10 +154,12 @@ export interface ListedProject {
   readonly path: string | null;
 }
 
-/** What Delivery Kit reads from `session list`: the real workspace folder and its projects. */
+/** What Delivery Kit reads from `session list`: the real workspace folder, its projects and role addresses. */
 export interface ProjectListing {
   readonly workspace: string;
   readonly projects: readonly ListedProject[];
+  /** The address of each role. */
+  readonly roles: readonly string[];
 }
 
 /** One workspace's report, with each project path resolved against its folder when relative. */
@@ -178,7 +180,10 @@ function listingOf(report: unknown): ProjectListing {
     const path = typeof entry.path === "string" && entry.path !== "" ? entry.path : null;
     return [{ path: path === null ? null : resolve(workspace, path), project: entry.project }];
   });
-  return { projects, workspace };
+  const roles = (Array.isArray(report.roles) ? report.roles : [])
+    .filter(isRecord)
+    .flatMap(({ address }) => (typeof address === "string" ? [address] : []));
+  return { projects, roles, workspace };
 }
 
 /**

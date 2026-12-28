@@ -5,7 +5,7 @@
 // to absolute path or null).
 // Each invocation appends its argv, body, PID and any agent
 // session variables to coordination-kit-calls.jsonl. Like Coordination Kit 34, it refuses
-// `--version --json` and `--default-crew` as unknown options. Sends store each key once in
+// `--version --json` and `--default-crew` as unknown options. It also refuses a call without `--format json`. Sends store each key once in
 // coordination-kit-store.json and report a repeated key as a duplicate.
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -53,11 +53,11 @@ if (removed !== undefined) {
   );
   process.exit(2);
 }
+if (option("--format") !== "json") {
+  process.stderr.write(`fake coordination-kit: Delivery Kit reads only JSON: ${args.join(" ")}\n`);
+  process.exit(2);
+}
 if (words[0] === "--version") {
-  if (option("--format") !== "json") {
-    process.stdout.write("0.38.0\n");
-    process.exit(0);
-  }
   process.stdout.write(
     `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), interface: 6, version: "0.38.0" })}\n`,
   );

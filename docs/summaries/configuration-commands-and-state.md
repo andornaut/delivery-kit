@@ -39,8 +39,8 @@ and their paths, and the checkout supplies the Git settings. All state is in `<w
   needs no update with the kit. Suggestions come from the table that parses arguments and prints help.
   Completion only reads, and is silent on an error (dk-0175).
 - A Tab runs no code of the folder it is pressed in: completion never hands over to the pinned copy and asks
-  only the `coordination-kit` on `PATH` for names: its own completion, and its list of every workspace, asked from
-  `/`, to leave out what does not use Delivery Kit. It suggests no revisions, which would need Git in the
+  only the `coordination-kit` on `PATH` for its list of every workspace, in one call from `/`, and leaves out what
+  does not use Delivery Kit. It suggests no revisions, which would need Git in the
   checkout (dk-0174).
 - The option is `--workspace`, as in Coordination Kit. Coordination Kit alone decides
   [which workspace](../reference/commands.md#workspace) a command is about, so both kits agree (dk-0174).

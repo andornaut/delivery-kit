@@ -70,6 +70,8 @@ reference](../reference/runner.md).
 
 ### Coordination Kit calls
 
+- Every call of Coordination Kit, from the runner, a command or completion, uses `--format json`, and Delivery Kit
+  reads only that. The fakes in the tests refuse any other call (dk-0174).
 - The runner starts the CLI installed in the workspace with its own Node binary, never through `npx`. A
   send has a time limit, does not hold `delivery.lock` and never delays a delivery (dk-0022,
   dk-0120).

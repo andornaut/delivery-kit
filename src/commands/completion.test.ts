@@ -118,13 +118,10 @@ describe("completion suggest", () => {
     return { bin, env: installKitOnPath(bin, [workspace, other]), other, repo, workspace };
   }
 
-  it("completes projects and addresses with the completion of the Coordination Kit on PATH", async () => {
+  it("completes delivery projects and the addresses of their workspaces with one call", async () => {
     const { bin, env, repo, workspace } = known();
     expect(await suggest(repo, ["status", ""], env)).toEqual([PROJECT]);
-    expect(kitCalls(bin)).toEqual([
-      "completion suggest -- session list ",
-      "session list --format json",
-    ]);
+    expect(kitCalls(bin)).toEqual(["session list --format json"]);
     // Neither a project without delivery nor a workspace without any.
     expect(await suggest(repo, ["status", "p"], env)).toEqual([]);
     expect(await suggest(repo, ["runner", "start", "--notify", "an"], env)).toEqual([]);
@@ -147,12 +144,25 @@ describe("completion suggest", () => {
     expect(kitCalls(own)).toEqual([]);
   });
 
-  it("passes the typed workspace on as typed", async () => {
-    const { bin, env, other, repo, workspace } = known();
+  it("completes the names of the workspace that is typed or that the variable names", async () => {
+    const { env, other, repo, workspace } = known();
     expect(await suggest(repo, ["--workspace", workspace, "status", ""], env)).toEqual([PROJECT]);
     expect(await suggest(repo, [`--workspace=${other}`, "status", ""], env)).toEqual([]);
-    await suggest(repo, ["--workspace", `"${other}"`, "status", ""], env);
-    expect(kitCalls(bin)).toContain(`completion suggest -- --workspace "${other}" session list `);
+    installFakeCoordinationKit(other, { [PROJECT]: null, second: repo });
+    expect(await suggest(repo, ["status", ""], env)).toEqual([PROJECT, "second"]);
+    // As bash reads the word: quotes, a tilde outside them, and from the working directory.
+    const home = { ...env, HOME: join(other, "..") };
+    for (const word of [`"${other}"`, "~/my\\ other", "../my\\ other"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await suggest(workspace, ["--workspace", word, "status", ""], home), word).toEqual([
+        "second",
+      ]);
+    }
+    const variable = { ...env, COORDINATION_KIT_WORKSPACE: other };
+    expect(await suggest(repo, ["status", ""], variable)).toEqual(["second"]);
+    expect(await suggest(repo, ["--workspace", workspace, "status", ""], variable)).toEqual([
+      PROJECT,
+    ]);
   });
 
   it("reads the finished words as bash does", async () => {

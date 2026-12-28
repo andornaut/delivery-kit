@@ -94,6 +94,7 @@ describe("WorkspaceSearch", () => {
     installFakeCoordinationKit(one, { a, more: null });
     const search = new WorkspaceSearch(env, outside, undefined);
     expect(search.find("a")).toEqual({
+      roles: [],
       projects: [
         { path: a, project: "a" },
         { path: null, project: "more" },
@@ -202,6 +203,7 @@ describe("listProjects", () => {
     });
     const kit = openCoordinationKit({}, workspace);
     expect(listProjects({}, kit)).toEqual({
+      roles: [],
       projects: [
         { project: "no-path", path: null },
         { project: "relative", path: join(workspace, "games", "relative") },

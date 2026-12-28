@@ -1,6 +1,7 @@
 // Fake Coordination Kits for unit tests, in a workspace and on PATH: `--version --format json` and
-// `session list [PROJECT]` and its completion answer from the fake-coordination-kit.json of each workspace,
-// as Coordination Kit prints them. Each call appends its arguments to coordination-kit-calls beside the script.
+// `session list [PROJECT]` answer from the fake-coordination-kit.json of each workspace,
+// as Coordination Kit prints them. A call without `--format json` fails.
+// Each call appends its arguments to coordination-kit-calls beside the script.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -14,6 +15,10 @@ import { join, sep } from "node:path";
 
 const args = process.argv.slice(2);
 appendFileSync(join(import.meta.dirname, "coordination-kit-calls"), args.join(" ") + "\\n");
+if (!args.join(" ").includes("--format json")) {
+  console.error("Delivery Kit reads only JSON: " + args.join(" "));
+  process.exit(2);
+}
 const named = args[0] === "--workspace" ? args.splice(0, 2)[1] : undefined;
 const known = named === undefined ? ${JSON.stringify(workspaces)} : [named];
 const refuse = (error, reason) => {
@@ -32,16 +37,6 @@ const report = (folder, project) => {
 };
 const has = (folder, project) => fakeOf(folder).projects.some((entry) => entry.project === project);
 const inside = (folder) => (process.cwd() + sep).startsWith(folder + sep);
-const suggest = (folders, word) => {
-  const listed = folders.map(fakeOf);
-  const names = listed.flatMap(({ projects, roles = [] }) => [
-    ...projects.map(({ project }) => project),
-    ...roles.map(({ address }) => address),
-  ]);
-  for (const name of new Set(names)) {
-    if (name.startsWith(word)) console.log(name);
-  }
-};
 const print = (value) => console.log(JSON.stringify(value));
 if (args.join(" ") === "--version --format json") {
   const { version, interface: own } = known.length === 0 ? {} : fakeOf(known[0]);
@@ -66,10 +61,6 @@ if (args.join(" ") === "--version --format json") {
   } else {
     refuse("address-unknown", "no workspace has " + project);
   }
-} else if (args.slice(0, 5).join(" ") === "completion suggest -- session list") {
-  suggest(known, args[5]);
-} else if (args[3] === "--workspace" && args.slice(5, 7).join(" ") === "session list") {
-  suggest([args[4]], args[7]);
 } else {
   console.error("coordination-kit: unknown command\\nHint: run coordination-kit --help");
   process.exit(2);

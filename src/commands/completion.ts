@@ -1,14 +1,13 @@
 // `completion bash` and `completion suggest`: what a person can type next. Commands, options and
 // fixed values come from SPECS; a placeholder says which names its value takes. It only reads, and a
 // failed lookup gives no suggestions. A Tab runs no code of the folder it is pressed in, so the names
-// come from the Coordination Kit on PATH, asked in ways that run none either.
-import { spawnSync } from "node:child_process";
+// come from the Coordination Kit on PATH, asked in a way that runs none either.
+import { realpathSync } from "node:fs";
 import type { ParseArgsConfig } from "node:util";
 
 import { EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
-import { childEnv, everyWorkspace, type ProjectListing } from "../lib/coordination.ts";
+import { everyWorkspace, WorkspaceSearch } from "../lib/coordination.ts";
 import { deliveryProjects } from "../lib/project.ts";
-import { PROJECT_ID } from "../lib/project-config.ts";
 import { MESSAGE_ADDRESS } from "../lib/values.ts";
 import { BASH_SCRIPT, FILES } from "./completionScript.ts";
 import { parseCommandArgs } from "./project.ts";
@@ -21,7 +20,7 @@ import {
   WORKSPACE_OPTION,
 } from "./spec.ts";
 
-/** What Coordination Kit completes the word with, of the workspaces that use Delivery Kit. */
+/** The names of the workspaces that use Delivery Kit. */
 interface Names {
   /** The delivery projects. */
   readonly projects: () => readonly string[];
@@ -48,39 +47,37 @@ const SOURCES: Readonly<Record<string, Source>> = {
 
 const LOOKUP_TIMEOUT_MS = 5000;
 
-/**
- * What Coordination Kit completes `word` with where it takes an address, in the typed `workspace` or in
- * every one. Both are as typed: Coordination Kit reads the quotes.
- */
-function addressesFrom(io: Io, word: string, workspace: string | undefined): readonly string[] {
-  const named = workspace === undefined ? [] : [`--${WORKSPACE_OPTION}`, workspace];
-  const words = [...named, "session", "list", word];
-  const { stdout } = spawnSync("coordination-kit", ["completion", "suggest", "--", ...words], {
-    cwd: io.cwd,
-    encoding: "utf8",
-    env: childEnv(io.env),
-    stdio: ["ignore", "pipe", "ignore"],
-    timeout: LOOKUP_TIMEOUT_MS,
-  });
-  return (stdout ?? "").split("\n").filter((line) => MESSAGE_ADDRESS.test(line));
+/** `folder` without links, or as it is when it does not exist. */
+function realFolder(folder: string): string {
+  try {
+    return realpathSync(folder);
+  } catch {
+    return folder;
+  }
 }
 
-/** Of `names`, those whose project `select` picks from a workspace with delivery projects. */
-function ofDelivery(
-  io: Io,
-  names: readonly string[],
-  select: (listing: ProjectListing, delivery: readonly string[]) => readonly string[],
-): readonly string[] {
-  if (names.length === 0) {
-    return names;
-  }
-  const selected = new Set(
-    everyWorkspace(io.env, LOOKUP_TIMEOUT_MS).flatMap((listing) => {
-      const delivery = deliveryProjects(listing).map(({ id }) => id);
-      return delivery.length === 0 ? [] : select(listing, delivery);
-    }),
-  );
-  return names.filter((name) => selected.has(name.split("/")[0]!));
+/** The names of every workspace, or of the one that the finished word `typed` or the variable names. */
+function namesFrom(io: Io, typed: string | undefined): Names {
+  // Bash expands a tilde only outside quotes.
+  const option =
+    typed === undefined ? undefined : unquoted(typed.replace(/^~(?=\/|$)/u, io.env.HOME ?? "~"));
+  const { named } = new WorkspaceSearch(io.env, io.cwd, option);
+  const only = named === undefined ? undefined : realFolder(named);
+  const using = () =>
+    everyWorkspace(io.env, LOOKUP_TIMEOUT_MS)
+      .filter(({ workspace }) => only === undefined || workspace === only)
+      .map((listing) => ({ ...listing, delivery: deliveryProjects(listing).map(({ id }) => id) }))
+      .filter(({ delivery }) => delivery.length > 0);
+  return {
+    addresses: () => {
+      const addresses = using().flatMap(({ projects, roles }) => [
+        ...projects.map(({ project }) => project),
+        ...roles,
+      ]);
+      return [...new Set(addresses)].filter((address) => MESSAGE_ADDRESS.test(address));
+    },
+    projects: () => [...new Set(using().flatMap(({ delivery }) => delivery))],
+  };
 }
 
 /** What `placeholder` takes, or undefined when nothing decides it. One such as `text|json` lists its values. */
@@ -189,18 +186,7 @@ function suggestions(io: Io, asTyped: readonly string[]): string[] {
       .map((value) => (value === FILES ? value : `${prefix}${value}`))
       .filter((value) => value === FILES || value.startsWith(word));
   const values = (placeholder: string | null | undefined, prefix = ""): string[] => {
-    const found = () => addressesFrom(io, word.slice(prefix.length), workspace);
-    const names: Names = {
-      addresses: () =>
-        ofDelivery(io, found(), ({ projects }) => projects.map(({ project }) => project)),
-      projects: () =>
-        ofDelivery(
-          io,
-          found().filter((name) => PROJECT_ID.test(name)),
-          (_, delivery) => delivery,
-        ),
-    };
-    return matching(sourceOf(placeholder ?? "")?.(names) ?? [], prefix);
+    return matching(sourceOf(placeholder ?? "")?.(namesFrom(io, workspace)) ?? [], prefix);
   };
 
   const many = found !== undefined && SPECS[found.command].project === "many";
