@@ -17,9 +17,9 @@ const SOURCE = "a".repeat(40);
 const digest = (text: string): string => createHash("sha256").update(text).digest("hex");
 const unknownEvidence = { cliSha256: null, sourceCommit: null, version: null };
 
-/** Install a Delivery Kit package at the root; returns its dist/cli.js. */
-function install(root: string, version = "3.0.1", cli = "build A", source = SOURCE): string {
-  const tool = join(root, "node_modules", PACKAGE);
+/** Install a Delivery Kit package at the workspace; returns its dist/cli.js. */
+function install(workspace: string, version = "3.0.1", cli = "build A", source = SOURCE): string {
+  const tool = join(workspace, "node_modules", PACKAGE);
   mkdirSync(join(tool, "dist"), { recursive: true });
   writeFileSync(join(tool, "package.json"), JSON.stringify({ name: PACKAGE, version }));
   writeFileSync(join(tool, "SOURCE_COMMIT"), source);
@@ -27,13 +27,13 @@ function install(root: string, version = "3.0.1", cli = "build A", source = SOUR
   return join(tool, "dist", "cli.js");
 }
 
-/** A root runner holding the root lock with an identity recorded from the installed package. */
+/** A workspace runner holding the workspace lock with an identity recorded from the installed package. */
 function fixture() {
-  const { root } = makeFixture();
-  const paths = busPaths(join(root, ".delivery-kit"));
+  const { workspace } = makeFixture();
+  const paths = busPaths(join(workspace, ".delivery-kit"));
   mkdirSync(paths.dir, { recursive: true });
-  const cli = install(root);
-  const tool = join(root, "node_modules", PACKAGE);
+  const cli = install(workspace);
+  const tool = join(workspace, "node_modules", PACKAGE);
   const loaded = loadedIdentity("3.0.1", cli);
   const runner = holdLock(paths.runnerLock);
   const identity = recordIdentity(paths, {
@@ -51,17 +51,17 @@ function fixture() {
     paths,
     release: () => runner.release(),
     report: () => runnerReport(paths, tool),
-    root,
+    workspace,
     tool,
   };
 }
 
-describe("root runner provenance", () => {
+describe("workspace runner provenance", () => {
   it("reports the startup evidence beside the package on disk across package replacement", async () => {
     const test = fixture();
     try {
       const { code, err, out } = await invokeWith(
-        { cwd: test.root, entry: test.cli },
+        { cwd: test.workspace, entry: test.cli },
         "status",
         "--format=json",
       );
@@ -73,7 +73,7 @@ describe("root runner provenance", () => {
         residentStatus: "attested",
       });
       const before = readFileSync(test.paths.runnerJson, "utf8");
-      install(test.root, "3.1.0", "build B", "b".repeat(40));
+      install(test.workspace, "3.1.0", "build B", "b".repeat(40));
       expect(test.report().provenance).toEqual({
         installed: { cliSha256: digest("build B"), sourceCommit: "b".repeat(40), version: "3.1.0" },
         resident: original,

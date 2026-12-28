@@ -1,7 +1,7 @@
 // Delivery events as Coordination Kit messages: the runner's start line and recorded identity, failures sent
 // to the project and `--notify` recipients with per-recipient keys, retries without duplicates, resumption of pending messages, a stop that never waits for a
 // send, options that `start` passes to the detached runner and no session environment in the
-// child. The fake Coordination Kit CLI sits at the coordination root's node_modules path.
+// child. The fake Coordination Kit CLI sits at the workspace's node_modules path.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -51,7 +51,7 @@ async function status(ws: Workspace): Promise<Record<string, unknown>> {
   return (JSON.parse(result.stdout) as { projects: Record<string, unknown>[] }).projects[0]!;
 }
 
-/** The `--notify` addresses the root runner recorded at its start. */
+/** The `--notify` addresses the workspace runner recorded at its start. */
 function rootNotify(ws: Workspace): unknown {
   const file = join(ws.coordinationRoot, ".delivery-kit", "runner.json");
   return (JSON.parse(readFileSync(file, "utf8")) as { notify: unknown }).notify;
@@ -133,14 +133,14 @@ suite("messages", () => {
     }
     const calls = ws.coordinationKitCalls();
     expect(calls[0]!.args).toEqual([
-      "--root",
+      "--workspace",
       ws.coordinationRoot,
       "--version",
       "--format",
       "json",
     ]);
     expect(calls[1]!.args).toEqual([
-      "--root",
+      "--workspace",
       ws.coordinationRoot,
       "session",
       "list",
@@ -308,11 +308,13 @@ suite("messages", () => {
       }
       const started = ws.logLines().filter(({ text }) => text.startsWith("started: "));
       expect(started).toHaveLength(2);
-      // The detached runners received --root and --notify from start.
+      // The detached runners received --workspace and --notify from start.
       expect(rootNotify(ws)).toEqual(["games-workspace"]);
       expect(Object.keys(ws.coordinationKitStore()).sort()).toEqual([...pending].sort());
-      for (const call of ws.coordinationKitCalls()) {
-        expect(call.args.slice(0, 2)).toEqual(["--root", ws.coordinationRoot]);
+      const sent = ws.coordinationKitCalls().filter(({ args }) => args.includes("send"));
+      expect(sent).not.toEqual([]);
+      for (const call of sent) {
+        expect(call.args.slice(0, 2)).toEqual(["--workspace", ws.coordinationRoot]);
       }
       expect(ws.list("outbox")).toEqual([]);
     },

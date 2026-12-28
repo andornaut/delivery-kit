@@ -24,9 +24,9 @@ interface IdentityInput {
   readonly pid: number;
   readonly version: string;
   readonly sourceCommit: string | null;
-  /** The project's delivery-kit.json, or null for the root runner. */
+  /** The project's delivery-kit.json, or null for the workspace runner. */
   readonly config: string | null;
-  /** The root runner's `--notify` addresses; null for a project runner. */
+  /** The workspace runner's `--notify` addresses; null for a project runner. */
   readonly notify?: readonly string[] | null;
   readonly toolRoot: string;
   /** Epoch milliseconds; injectable for tests. */

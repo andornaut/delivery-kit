@@ -1,14 +1,13 @@
-// Argument parsing and root resolution shared by every command: the Coordination Kit root lists
-// the projects, and each PROJECT positional names one of them.
+// Argument parsing and the choice of the workspace and projects, shared by every command.
 import { realpathSync } from "node:fs";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 
 import { type Io, UsageError } from "../lib/cli.ts";
 import {
-  type CoordinationKit,
-  listProjects,
-  openCoordinationKit,
+  type Found,
+  isSeveral,
   type ProjectListing,
+  type WorkspaceSearch,
 } from "../lib/coordination.ts";
 import { Refusal } from "../lib/problems.ts";
 import {
@@ -117,32 +116,37 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
   return { project: projects.length === 1 ? projects[0] : undefined, projects, revision, values };
 }
 
-/** The Coordination Kit at a root and its `session list`. */
-interface OpenRoot {
-  readonly kit: CoordinationKit;
-  readonly listing: ProjectListing;
-}
-
-/** Parse a command and open its root. A refusal of the root names the command's one project. */
-export function parseAndOpen(
-  io: Io,
-  root: string,
+/** Parse a command and find its workspace, by the first project when it names any. */
+export function parseAndFind(
+  search: WorkspaceSearch,
   command: Command,
   args: string[],
-): OpenRoot & ParsedArgs {
+): ParsedArgs & { readonly found: Found } {
   const parsed = parseCommandArgs(command, args);
-  try {
-    const kit = openCoordinationKit(io.env, root);
-    return { ...parsed, kit, listing: listProjects(io.env, kit) };
-  } catch (error) {
-    if (error instanceof Refusal && parsed.project !== undefined) {
-      throw new Refusal(error.code, error.reason, { project: parsed.project });
-    }
-    throw error;
-  }
+  return { ...parsed, found: search.find(parsed.projects[0]) };
 }
 
-interface LocatedProject extends OpenRoot {
+/** Parse a command that acts on one workspace and find it; outside one, refuse and list them. */
+export function parseAndOpen(
+  search: WorkspaceSearch,
+  command: Command,
+  args: string[],
+): ParsedArgs & { readonly listing: ProjectListing } {
+  const { found, ...parsed } = parseAndFind(search, command, args);
+  if (isSeveral(found)) {
+    const workspaces = found.map(({ workspace }) => workspace);
+    const choices = workspaces.length === 0 ? "there is none" : workspaces.join(", ");
+    throw new Refusal(
+      "workspace-required",
+      `the working directory is in no workspace; name one with --workspace: ${choices}`,
+      { workspaces },
+    );
+  }
+  return { ...parsed, listing: found };
+}
+
+interface LocatedProject {
+  readonly listing: ProjectListing;
   readonly project: string;
   readonly revision: string | undefined;
   readonly values: Values;
@@ -159,12 +163,11 @@ interface ResolvedProject extends LocatedProject {
  * loading its delivery-kit.json or Git settings.
  */
 export function locateProject(
-  io: Io,
-  root: string,
+  search: WorkspaceSearch,
   command: Command,
   args: string[],
 ): LocatedProject {
-  const opened = parseAndOpen(io, root, command, args);
+  const opened = parseAndOpen(search, command, args);
   const project = opened.project as string;
   return { ...opened, location: namedProject(opened.listing, project), project };
 }
@@ -174,19 +177,18 @@ export function host(io: Io): Host {
   return { env: io.env, platform: io.platform ?? process.platform };
 }
 
-/** Refuse when the root's running runner does not understand what this command writes. */
+/** Refuse when the workspace's running runner does not understand what this command writes. */
 export function assertRunner(listing: ProjectListing): void {
   assertRunnerProtocol(busPaths(kitStateDir(listing)));
 }
 
 /** Parse a command with a required PROJECT and load that project. */
 export function resolveProject(
-  io: Io,
-  root: string,
+  search: WorkspaceSearch,
   command: Command,
   args: string[],
 ): ResolvedProject {
-  const located = locateProject(io, root, command, args);
+  const located = locateProject(search, command, args);
   const { config, project: deliveryProject } = loadProject(located.location);
   return { ...located, config, deliveryProject };
 }

@@ -12,11 +12,11 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { pinnedCli, USAGE } from "../cli.ts";
+import { pinnedCli, searchOf, USAGE } from "../cli.ts";
 import { EXIT_OK, EXIT_USAGE } from "../lib/cli.ts";
 import { invokeWith } from "../testing/cli.ts";
-import { installFakeCoordinationKit } from "../testing/coordination.ts";
-import { gitSync, makeProject, PROJECT } from "../testing/project.ts";
+import { installFakeCoordinationKit, installKitOnPath, kitCalls } from "../testing/coordination.ts";
+import { makeProject, PROJECT } from "../testing/project.ts";
 import { placeholdersOf, sourceOf } from "./completion.ts";
 import { BASH_SCRIPT } from "./completionScript.ts";
 import { COMMANDS, GLOBAL_OPTIONS, SPECS } from "./spec.ts";
@@ -40,7 +40,7 @@ async function suggest(
   return out.split("\n").slice(0, -1);
 }
 
-const GLOBALS = ["--root", "--format", "--help", "--version"];
+const GLOBALS = ["--workspace", "--format", "--help", "--version"];
 
 describe("completion suggest", () => {
   it("decides what each placeholder takes, and finds every option in the arguments", () => {
@@ -79,7 +79,7 @@ describe("completion suggest", () => {
       ["text", "json"],
     ],
     [["status", "--format=j"], ["--format=json"]],
-    [["--root", ""], ["<FILE>"]],
+    [["--workspace", ""], ["<FILE>"]],
     [["runner", "run", "--notify-file=a"], ["<FILE>"]],
     [["runner", "stop", "--timeout", ""], []],
     // A command without a positional argument shows its options at once, and none follow `--`.
@@ -92,69 +92,94 @@ describe("completion suggest", () => {
     ],
     [
       ["runner", "stop", "--timeout", "1m", "--format", "json", "--"],
-      ["--root", "--help", "--version"],
+      ["--workspace", "--help", "--version"],
     ],
     [["delivery", "pause", "p", "extra", "--re"], []],
+    // An option that does not fit gets no values.
+    [["--format", "json", "status", "--format=t"], []],
+    [["--format=json", "status", "--format", ""], []],
+    [["runner", "run", "--notify-file", "a", "--notify-file", ""], []],
+    [["runner", "stop", "extra", "--timeout", ""], []],
+    [["runner", "start", "--notify-file", ""], []],
   ])("completes %j", async (words, expected) => {
     expect(await suggest(scratch(), words)).toEqual(expected);
   });
 
-  it("completes the names of the root that the command uses", async () => {
-    const { repo, root } = makeProject();
-    const other = "plain";
-    const roles = [`${PROJECT}/art`, `${PROJECT}/tech`, other];
-    const projects = { [PROJECT]: repo, [other]: null };
-    installFakeCoordinationKit(root, projects, { roles });
-    gitSync(repo, "branch", "feature/one");
-    gitSync(repo, "tag", "v1");
+  /** A workspace of a delivery project and a plain one, and another one, that a kit on PATH knows. */
+  function known() {
+    const { base, repo, workspace } = makeProject();
+    const roles = [`${PROJECT}/art`, `${PROJECT}/tech`, "plain"];
+    installFakeCoordinationKit(workspace, { [PROJECT]: repo, plain: null }, { roles });
+    const other = join(base, "my other");
+    mkdirSync(other);
+    installFakeCoordinationKit(other, { another: null });
+    const bin = join(base, "bin");
+    return { bin, env: installKitOnPath(bin, [workspace, other]), other, repo, workspace };
+  }
 
-    // Only a project that has delivery is one, once.
-    expect(await suggest(root, ["status", ""])).toEqual([PROJECT]);
-    expect(await suggest(root, ["status", PROJECT, ""])).toEqual([]);
-    expect(await suggest(root, ["delivery", "pause", PROJECT, ""])).toEqual(["--reason"]);
-    expect(await suggest(root, ["delivery", "show", PROJECT, ""])).toEqual([
-      "feature/one",
-      "main",
-      "v1",
-    ]);
-    expect(await suggest(root, ["delivery", "show", "nobody", ""])).toEqual([]);
-    expect(await suggest(root, ["runner", "start", "--notify", ""])).toEqual([
+  it("completes projects and addresses with the completion of the Coordination Kit on PATH", async () => {
+    const { bin, env, repo, workspace } = known();
+    expect(await suggest(repo, ["status", ""], env)).toEqual([PROJECT, "plain", "another"]);
+    expect(kitCalls(bin)).toEqual(["completion suggest -- session list "]);
+    expect(await suggest(repo, ["status", PROJECT, "a"], env)).toEqual(["another"]);
+    expect(await suggest(repo, ["delivery", "pause", PROJECT, ""], env)).toEqual(["--reason"]);
+    expect(await suggest(repo, ["delivery", "show", PROJECT, ""], env)).toEqual([]);
+    const addresses = [`${PROJECT}/art`, `${PROJECT}/tech`];
+    expect(await suggest(repo, ["runner", "start", "--notify", "ar"], env)).toEqual([
       PROJECT,
-      other,
-      `${PROJECT}/art`,
-      `${PROJECT}/tech`,
+      ...addresses,
     ]);
-    installFakeCoordinationKit(root, projects);
-    expect(await suggest(root, ["runner", "start", "--notify=p"])).toEqual([`--notify=${other}`]);
-
-    const elsewhere = scratch();
-    expect(await suggest(elsewhere, ["status", ""])).toEqual([]);
-    expect(await suggest(elsewhere, ["--root", root, "status", ""])).toEqual([PROJECT]);
-    expect(await suggest(elsewhere, [`--root=${root}`, "check", ""])).toEqual([PROJECT]);
-    const env = { COORDINATION_KIT_ROOT: root };
-    expect(await suggest(elsewhere, ["status", ""], env)).toEqual([PROJECT]);
+    expect(await suggest(repo, ["runner", "start", "--notify=p"], env)).toEqual(["--notify=plain"]);
+    const calls = kitCalls(bin).length;
+    expect(await suggest(repo, ["runner", "st"], env)).toEqual(["start", "stop"]);
+    expect(kitCalls(bin)).toHaveLength(calls);
+    // The kit in the folder is never run.
+    expect(await suggest(workspace, ["status", ""])).toEqual([]);
+    const own = join(workspace, "node_modules/@andornaut/coordination-kit/dist");
+    expect(kitCalls(own)).toEqual([]);
   });
 
-  it("suggests nothing for a root that it cannot read", async () => {
-    const { root } = makeProject();
-    installFakeCoordinationKit(root, {}, { bare: true });
-    expect(await suggest(root, ["status", ""])).toEqual([]);
-    installFakeCoordinationKit(root, {}, { interface: 1 });
-    expect(await suggest(root, ["status", ""])).toEqual([]);
+  it("passes the typed workspace on as typed", async () => {
+    const { bin, env, other, repo, workspace } = known();
+    expect(await suggest(repo, ["--workspace", workspace, "status", ""], env)).toEqual([
+      PROJECT,
+      "plain",
+    ]);
+    expect(await suggest(repo, [`--workspace=${workspace}`, "check", "p"], env)).toEqual(["plain"]);
+    await suggest(repo, ["--workspace", `"${other}"`, "status", ""], env);
+    expect(kitCalls(bin).at(-1)).toBe(`completion suggest -- --workspace "${other}" session list `);
   });
 
-  it("runs the copy that the typed root pins, and the script of the copy that was called", () => {
-    const root = scratch();
-    const pinned = join(root, "node_modules/@andornaut/delivery-kit/dist/cli.js");
+  it("reads the finished words as bash does", async () => {
+    const { env, repo } = known();
+    expect(await suggest(repo, ["'status'", '"another"', ""], env)).toEqual([PROJECT, "plain"]);
+    expect(await suggest(repo, ["runner", "st\\op", "--timeout", "1m", "--t"], env)).toEqual([]);
+  });
+
+  it("suggests nothing when the kit on PATH prints no names", async () => {
+    const bin = scratch();
+    const kit = join(bin, "coordination-kit");
+    for (const script of ["echo '<FILE>'; echo --harness", "echo broken >&2; exit 2", "exit 0"]) {
+      writeFileSync(kit, `#!/bin/sh\n${script}\n`);
+      chmodSync(kit, 0o755);
+      // eslint-disable-next-line no-await-in-loop
+      expect(await suggest(bin, ["status", ""], { PATH: bin }), script).toEqual([]);
+    }
+  });
+
+  it("never runs the copy that a workspace pins, also where other commands do", () => {
+    const workspace = scratch();
+    const pinned = join(workspace, "node_modules/@andornaut/delivery-kit/dist/cli.js");
     mkdirSync(join(pinned, ".."), { recursive: true });
     writeFileSync(pinned, "");
     const entry = join(scratch(), "cli.js");
     writeFileSync(entry, "");
-    const cli = (cwd: string, ...argv: string[]) => pinnedCli({ cwd, entry, env: {} }, argv);
-    expect(cli("/", "completion", "suggest", "--", "--root", root, "")).toBe(pinned);
-    expect(cli("/", "completion", "suggest", "--", "--root", root)).toBeUndefined();
-    expect(cli(root, "completion", "suggest", "--", "")).toBe(pinned);
-    expect(cli(root, "completion", "bash")).toBeUndefined();
+    const cli = (...argv: string[]) =>
+      pinnedCli(entry, argv, searchOf({ cwd: workspace, env: {} }, argv))?.cli;
+    expect(cli("status")).toBe(pinned);
+    expect(cli("completion", "suggest", "--", "")).toBeUndefined();
+    expect(cli("completion", "suggest", "--", "--workspace", workspace, "")).toBeUndefined();
+    expect(cli("completion", "bash")).toBeUndefined();
   });
 
   it.each([
@@ -173,13 +198,13 @@ describe("completion suggest", () => {
 
 /**
  * The COMPREPLY for `words`, split as bash splits `line`, of a kit that prints `output` and exits
- * with `code`, and the arguments that it got.
+ * with `code`, and the arguments that it got. `before` runs first in the shell.
  */
 function complete(
   line: string,
   words: readonly string[],
   output: string,
-  { code = 0, cwd = scratch(), point = line.length } = {},
+  { before = "", code = 0, cwd = scratch(), point = line.length } = {},
 ): { readonly args: string[]; readonly reply: string[] } {
   const folder = scratch();
   const kit = join(folder, "delivery-kit");
@@ -192,6 +217,7 @@ function complete(
   );
   chmodSync(kit, 0o755);
   const shell = `set -u
+    ${before}
     source "$1/completion"
     kit=$1/delivery-kit COMP_LINE=$2 COMP_POINT=$3
     shift 3
@@ -266,6 +292,24 @@ describe("the script of completion bash", () => {
       "[note one.md]",
     ]);
     expect(file("delivery-kit x zz", ["delivery-kit", "x", "zz"])).toEqual([]);
+    // As in bash 3.2, which has no compopt.
+    const old = (line: string, words: string[]) =>
+      complete(line, words, "<FILE>\n", { before: "enable -n compopt", cwd }).reply.sort();
+    expect(old("delivery-kit x no", ["delivery-kit", "x", "no"])).toEqual([
+      "[note\\ one.md ]",
+      "[notes/]",
+    ]);
+    expect(old('delivery-kit x "note o', ["delivery-kit", "x", '"note o'])).toEqual([
+      '["note one.md"]',
+    ]);
+    for (const name of ["risk$(id)", "risk`id`", 'risk"', "risk'", "risk\\n", "risk!1"]) {
+      writeFileSync(join(cwd, name), "");
+    }
+    expect(old('delivery-kit x "ri', ["delivery-kit", "x", '"ri'])).toEqual([]);
+    expect(old("delivery-kit x 'ri", ["delivery-kit", "x", "'ri"])).toEqual([]);
+    expect(old("delivery-kit x risk$", ["delivery-kit", "x", "risk$"])).toEqual([
+      "[risk\\$\\(id\\) ]",
+    ]);
   });
 
   it.each([

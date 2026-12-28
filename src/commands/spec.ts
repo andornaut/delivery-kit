@@ -3,11 +3,11 @@ import type { ParseArgsConfig } from "node:util";
 
 import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
-/** The global option that names the Coordination Kit root. */
-export const ROOT_OPTION = "root";
+/** The global option that names the workspace. */
+export const WORKSPACE_OPTION = "workspace";
 /** The global options, each with the placeholder of its value, or null for a flag. */
 export const GLOBAL_OPTIONS: Readonly<Record<string, string | null>> = {
-  [ROOT_OPTION]: "DIR",
+  [WORKSPACE_OPTION]: "DIR",
   format: "text|json",
   help: null,
   version: null,
@@ -51,15 +51,15 @@ const REASON_CHECK: OptionCheck = (value) =>
 /**
  * `status` and `check` are top-level verbs; the per-project delivery actions and the runner commands
  * are verbs of the `delivery` and `runner` nouns. PROJECT is a Coordination Kit project ID; the runner
- * commands act on the one root runner and take no PROJECT. The parser rejects a missing required
- * option or a value that fails its check as a usage error, before the Coordination Kit root is
+ * commands act on the one workspace runner and take no PROJECT. The parser rejects a missing required
+ * option or a value that fails its check as a usage error, before the workspace is
  * opened.
  */
 export const SPECS = {
   check: {
     arguments: "[PROJECT...]",
     details:
-      "With no PROJECT, check every delivery project of the root and the schedule across scheduled projects.\n" +
+      "With no PROJECT, check every delivery project of the workspace and the schedule across scheduled projects.\n" +
       "Reads local files and Git settings only; makes no network call.",
     options: {},
     project: "many",
@@ -141,17 +141,17 @@ export const SPECS = {
     details: `${NOTIFY_DETAILS}\n--notify-file adds the addresses in FILE, one per line; none while it does not exist.`,
     options: { ...NOTIFY, "notify-file": { type: "string" } },
     project: "none",
-    summary: "run the root runner for every delivery project in the foreground",
+    summary: "run the workspace runner for every delivery project in the foreground",
   },
   "runner service": {
     arguments: "",
     details:
       "Run it from a login shell: the file records this PATH and this Node. Installs nothing.\n" +
-      "Linux: a systemd unit for every root. Save it as ~/.config/systemd/user/delivery-kit@.service.\n" +
-      "macOS: a launchd agent for this root. Save it as ~/Library/LaunchAgents/LABEL.plist, by its Label.",
+      "Linux: a systemd unit for every workspace. Save it as ~/.config/systemd/user/delivery-kit@.service.\n" +
+      "macOS: a launchd agent for this workspace. Save it as ~/Library/LaunchAgents/LABEL.plist, by its Label.",
     options: {},
     project: "none",
-    summary: "print the systemd unit or launchd agent of the root runner",
+    summary: "print the systemd unit or launchd agent of the workspace runner",
   },
   "runner start": {
     arguments: "[--notify ADDRESS]...",
@@ -161,7 +161,7 @@ export const SPECS = {
       "Nothing starts while check reports a problem. A project with enabled false starts paused on first claim.",
     options: NOTIFY,
     project: "none",
-    summary: "start the root runner, in the background",
+    summary: "start the workspace runner, in the background",
   },
   "runner stop": {
     arguments: "[--timeout DURATION]",
@@ -174,11 +174,11 @@ export const SPECS = {
     details: `The default timeout is ${STOP_TIMEOUT_SECONDS / 60}m.`,
     options: { timeout: { type: "string" } },
     project: "none",
-    summary: "wait until every project is idle, then stop the root runner",
+    summary: "wait until every project is idle, then stop the workspace runner",
   },
   status: {
     arguments: "[PROJECT...]",
-    details: "With no PROJECT, report every delivery project of the root.",
+    details: "With no PROJECT, report every delivery project of the workspace.",
     options: {},
     project: "many",
     summary: "print the read-only runner and delivery status",

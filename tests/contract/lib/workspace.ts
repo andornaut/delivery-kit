@@ -127,16 +127,16 @@ export class Workspace {
   readonly root: string;
   readonly home: string;
   readonly xdgState: string;
-  /** The Coordination Kit root: every command runs here, with the fake Coordination Kit. */
+  /** The workspace: every command runs here, with the fake Coordination Kit. */
   readonly coordinationRoot: string;
   readonly fakeDir: string;
   readonly fakeBin: string;
   readonly project: string;
   readonly repo: string;
   readonly configFile: string;
-  /** The root runner's state: `.delivery-kit` in the Coordination Kit root. */
+  /** The workspace runner's state: `.delivery-kit` in the workspace. */
   readonly rootState: string;
-  /** The project's bus: `projects/<id>/bus` in the root runner's state. */
+  /** The project's bus: `projects/<id>/bus` in the workspace runner's state. */
   readonly state: string;
   config: ProjectConfig;
   /** The GitHub repository the checkout's one remote, origin, names. */
@@ -423,7 +423,7 @@ export class Workspace {
   }
 
   /**
-   * Install the fake Coordination Kit CLI at the coordination root's node_modules path, with its
+   * Install the fake Coordination Kit CLI at the workspace's node_modules path, with its
    * control (`fail`, `hang`) and `coordination-kit.json`. Every fixture starts with one installed.
    */
   installCoordinationKit(control: CoordinationKitControl = {}): void {

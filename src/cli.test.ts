@@ -10,6 +10,7 @@ import { commandUsage } from "./commands/spec.ts";
 import { SOURCE_DIGEST, VERSION } from "./compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./lib/cli.ts";
 import { COORDINATION_KIT_CLI } from "./lib/coordination.ts";
+import { sortedJson } from "./lib/json.ts";
 import { busPaths, ciStatusFile } from "./state/paths.ts";
 import { invokeWith, runAt as run } from "./testing/cli.ts";
 import { installFakeCoordinationKit } from "./testing/coordination.ts";
@@ -25,14 +26,14 @@ const invoke = (...argv: string[]) => invokeWith({}, ...argv);
 
 describe("check", () => {
   it("validates every delivery project and names each configuration", async () => {
-    const { repos, root } = makeFixture();
+    const { repos, workspace } = makeFixture();
     const entry = (project: string) => ({
       projectId: project,
       config: join(repos[project as keyof typeof repos], "delivery-kit.json"),
       problems: [],
       warnings: [],
     });
-    const result = await run(root, "check");
+    const result = await run(workspace, "check");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(result.out.startsWith('{"schema":1,')).toBe(true);
     expect(JSON.parse(result.out)).toEqual({
@@ -41,31 +42,35 @@ describe("check", () => {
       problems: [],
       schema: 1,
       warnings: [],
+      workspace,
     });
-    expect(JSON.parse((await run(root, "check", PROJECT)).out).projects).toEqual([entry(PROJECT)]);
-    expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
+    expect(JSON.parse((await run(workspace, "check", PROJECT)).out).projects).toEqual([
+      entry(PROJECT),
+    ]);
+    expect(existsSync(join(workspace, ".delivery-kit"))).toBe(false);
   });
 
-  it("reports a root that lists no delivery projects as a root problem", async () => {
-    const { repos, root } = makeFixture();
+  it("reports a workspace that lists no delivery projects as a workspace problem", async () => {
+    const { repos, workspace } = makeFixture();
     for (const repo of Object.values(repos)) {
       rmSync(join(repo, "delivery-kit.json"));
     }
     const message =
       "lists no delivery projects: no listed project checkout holds delivery-kit.json";
-    const result = await run(root, "check");
+    const result = await run(workspace, "check");
     expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(result.out)).toEqual({
       projects: [],
       ok: false,
-      problems: [{ code: "projects-none", message, path: root }],
+      problems: [{ code: "projects-none", message, path: workspace }],
       schema: 1,
       warnings: [],
+      workspace,
     });
   });
 
-  it("reports a scheduled minute of the week two projects share as a root problem", async () => {
-    const { repos, root } = makeFixture();
+  it("reports a scheduled minute of the week two projects share as a workspace problem", async () => {
+    const { repos, workspace } = makeFixture();
     writeFixtureJson(join(repos[CHIBI], "delivery-kit.json"), {
       ...projectConfig(CHIBI),
       cron: "0,30 9 * * 1-5",
@@ -74,17 +79,17 @@ describe("check", () => {
       `schedule minute Mon 09:00 of the week is used by ${PROJECT}, ${CHIBI} ` +
       "(5 shared minutes of the week)";
     const problem = { code: "schedule-shared", message };
-    const result = await run(root, "check");
+    const result = await run(workspace, "check");
     expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({ ok: false, problems: [problem] });
-    expect(JSON.parse((await run(root, "check", CHIBI)).out).problems).toEqual([problem]);
-    expect((await run(root, "check", CHIBI, "--format=text")).out).toBe(
-      `error: ${root}: ${message} (schedule-shared)\n1 problem\n`,
+    expect(JSON.parse((await run(workspace, "check", CHIBI)).out).problems).toEqual([problem]);
+    expect((await run(workspace, "check", CHIBI, "--format=text")).out).toBe(
+      `1 problem in ${CHIBI} of workspace\nerror: ${workspace}: ${message} (schedule-shared)\n`,
     );
   });
 
   it("checks one-off projects and initially paused projects, including scheduled overlaps", async () => {
-    const { repos, root } = makeFixture();
+    const { repos, workspace } = makeFixture();
     const oneOff = projectConfig(PROJECT);
     delete oneOff.cron;
     writeFixtureJson(join(repos[PROJECT], "delivery-kit.json"), oneOff);
@@ -92,30 +97,30 @@ describe("check", () => {
       ...projectConfig(PROJECT),
       enabled: false,
     });
-    const check = await run(root, "check");
+    const check = await run(workspace, "check");
     expect(check.code, check.err).toBe(EXIT_OK);
     expect(JSON.parse(check.out).projects).toMatchObject([
       { projectId: PROJECT, problems: [] },
       { projectId: CHIBI, problems: [] },
     ]);
-    const report = await run(root, "status");
+    const report = await run(workspace, "status");
     expect(JSON.parse(report.out).projects).toMatchObject([
       { deliveryMode: "one-off", initialEnabled: true },
       { control: { desired: null }, deliveryMode: "scheduled", initialEnabled: false },
     ]);
     writeFixtureJson(join(repos[PROJECT], "delivery-kit.json"), projectConfig(PROJECT));
-    const overlap = await run(root, "check");
+    const overlap = await run(workspace, "check");
     expect(overlap.code).toBe(EXIT_INVALID);
     expect(JSON.parse(overlap.out).problems).toMatchObject([{ code: "schedule-shared" }]);
     rmSync(join(repos[CHIBI], ".git"), { recursive: true });
-    const invalid = await run(root, "check", CHIBI);
+    const invalid = await run(workspace, "check", CHIBI);
     expect(invalid.code).toBe(EXIT_INVALID);
     expect(JSON.parse(invalid.out).projects[0].problems.length).toBeGreaterThan(0);
-    expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
+    expect(existsSync(join(workspace, ".delivery-kit"))).toBe(false);
   });
 
   it("accepts hosted pins to any release with the running package's hosted code", async () => {
-    const { base, repos, root } = makeFixture();
+    const { base, repos, workspace } = makeFixture();
     const project = repos[CHIBI];
     const workflow = join(project, ".github/workflows/test.yml");
     const tool = join(base, "tool");
@@ -140,8 +145,8 @@ describe("check", () => {
     const check = () =>
       invokeWith(
         { entry: join(tool, "dist", "cli.js") },
-        "--root",
-        root,
+        "--workspace",
+        workspace,
         "check",
         CHIBI,
         "--format=json",
@@ -161,14 +166,14 @@ describe("check", () => {
       // eslint-disable-next-line no-await-in-loop
       expect((await check()).code).toBe(EXIT_OK);
     }
-    expect((await run(root, "check", CHIBI, "--format=text")).out).toBe(
-      `error: ${CHIBI}: the running Delivery Kit has no valid HOSTED_COMMITS ` +
-        "(hosted-commits-missing)\n1 problem\n",
+    expect((await run(workspace, "check", CHIBI, "--format=text")).out).toBe(
+      `1 problem in ${CHIBI} of workspace\n` +
+        `error: ${CHIBI}: the running Delivery Kit has no valid HOSTED_COMMITS (hosted-commits-missing)\n`,
     );
   });
 
   it("accepts a Cloudflare project whose remote HEAD names a branch other than main", async () => {
-    const { repos, root } = makeFixture();
+    const { repos, workspace } = makeFixture();
     execFileSync("git", [
       "-C",
       repos[CHIBI],
@@ -176,7 +181,7 @@ describe("check", () => {
       "refs/remotes/origin/HEAD",
       "refs/remotes/origin/release",
     ]);
-    const result = await run(root, "check", CHIBI);
+    const result = await run(workspace, "check", CHIBI);
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({
       projects: [{ projectId: CHIBI, problems: [] }],
@@ -185,25 +190,27 @@ describe("check", () => {
   });
 
   it("reports the Git settings a checkout cannot supply alongside its configuration", async () => {
-    const { repos, root } = makeFixture();
+    const { repos, workspace } = makeFixture();
     const repo = repos[PROJECT];
     execFileSync("git", ["-C", repo, "remote", "add", "upstream", "https://github.com/o/n.git"]);
     const message = "has Git remotes origin, upstream; delivery needs exactly one remote";
     const several = { code: "git-remote-count", message, path: repo };
-    const result = await run(root, "check", PROJECT);
+    const result = await run(workspace, "check", PROJECT);
     expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({
       projects: [{ projectId: PROJECT, problems: [several] }],
     });
-    expect(await run(root, "delivery", "ship", PROJECT)).toEqual({
+    expect(await run(workspace, "delivery", "ship", PROJECT)).toEqual({
       code: EXIT_INVALID,
       err: `error: ${repo}: ${message} (git-remote-count)\n`,
       out: "",
     });
     // pause does not load the configuration, so it still holds deliveries.
-    expect((await run(root, "delivery", "pause", PROJECT, "--reason", "x")).code).toBe(EXIT_OK);
+    expect((await run(workspace, "delivery", "pause", PROJECT, "--reason", "x")).code).toBe(
+      EXIT_OK,
+    );
     writeFixtureJson(join(repo, "delivery-kit.json"), { ...projectConfig(PROJECT), schema: 2 });
-    expect(JSON.parse((await run(root, "check", PROJECT)).out).projects[0].problems).toEqual([
+    expect(JSON.parse((await run(workspace, "check", PROJECT)).out).projects[0].problems).toEqual([
       {
         code: "config-invalid",
         message: "/schema: must be 1",
@@ -214,9 +221,9 @@ describe("check", () => {
   });
 
   it("warns of a listed project whose folder is gone, and passes", async () => {
-    const { repos, root } = makeFixture();
+    const { repos, workspace } = makeFixture();
     rmSync(repos[PROJECT], { force: true, recursive: true });
-    const result = await run(root, "check");
+    const result = await run(workspace, "check");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({
       ok: true,
@@ -231,16 +238,16 @@ describe("check", () => {
         },
       ],
     });
-    expect(JSON.parse((await run(root, "check", CHIBI)).out).warnings).toEqual([]);
+    expect(JSON.parse((await run(workspace, "check", CHIBI)).out).warnings).toEqual([]);
   });
 
   it("ignores listed projects without delivery-kit.json unless named", async () => {
-    const { repos, root } = makeFixture();
+    const { repos, workspace } = makeFixture();
     rmSync(join(repos[PROJECT], "delivery-kit.json"));
-    expect(JSON.parse((await run(root, "check")).out).projects).toMatchObject([
+    expect(JSON.parse((await run(workspace, "check")).out).projects).toMatchObject([
       { projectId: CHIBI },
     ]);
-    const named = await run(root, "check", PROJECT);
+    const named = await run(workspace, "check", PROJECT);
     expect(named).toMatchObject({ code: EXIT_INVALID, out: "" });
     expect(named.err).toContain(
       `${PROJECT} is not a delivery project: ${join(repos[PROJECT], "delivery-kit.json")} is missing`,
@@ -250,7 +257,7 @@ describe("check", () => {
 
 describe("project resolution", () => {
   it("requires PROJECT only on the project commands and refuses one on the runner commands", async () => {
-    const { root } = makeFixture();
+    const { workspace } = makeFixture();
     for (const command of [
       "delivery ship",
       "delivery show",
@@ -259,7 +266,7 @@ describe("project resolution", () => {
       "delivery recheck",
     ]) {
       // eslint-disable-next-line no-await-in-loop
-      const missing = await run(root, ...command.split(" "));
+      const missing = await run(workspace, ...command.split(" "));
       expect(missing, command).toMatchObject({ code: EXIT_USAGE, out: "" });
       expect(missing.err, command).toBe(
         `delivery-kit: PROJECT is required\nHint: run delivery-kit ${command} --help\n`,
@@ -267,24 +274,24 @@ describe("project resolution", () => {
     }
     for (const verb of ["start", "stop", "run"]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, "runner", verb, PROJECT), verb).toMatchObject({
+      expect(await run(workspace, "runner", verb, PROJECT), verb).toMatchObject({
         code: EXIT_USAGE,
         err: expect.stringContaining("delivery-kit: unexpected argument\n"),
       });
     }
-    expect(await run(root, "check", PROJECT, "Chibi")).toEqual({
+    expect(await run(workspace, "check", PROJECT, "Chibi")).toEqual({
       code: EXIT_USAGE,
       err: `delivery-kit: PROJECT must be a project ID\n${CHECK_HINT}`,
       out: "",
     });
-    expect(await run(root, "status", "Archie")).toMatchObject({
+    expect(await run(workspace, "status", "Archie")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("PROJECT must be a project ID"),
     });
-    expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
+    expect(existsSync(join(workspace, ".delivery-kit"))).toBe(false);
   });
 
-  it("rejects a missing or invalid option as a usage error before resolving the root", async () => {
+  it("rejects a missing or invalid option as a usage error before resolving the workspace", async () => {
     const outside = makeFixture().base;
     for (const argv of [
       ["delivery", "ship"],
@@ -308,107 +315,132 @@ describe("project resolution", () => {
   });
 
   it("refuses an unknown project or one without a path, as text or as a JSON line", async () => {
-    const { repos, root } = makeFixture();
-    installFakeCoordinationKit(root, { [PROJECT]: repos[PROJECT], pathless: null });
+    const { repos, workspace } = makeFixture();
+    installFakeCoordinationKit(workspace, { [PROJECT]: repos[PROJECT], pathless: null });
     const refused = (err: string) => ({ code: EXIT_REFUSED, err: `${err}\n`, out: "" });
-    const unknown = "Coordination Kit does not list unknown";
-    expect(await run(root, "status", "unknown")).toEqual(
-      refused(`{"error":"project-unknown","project":"unknown","reason":"${unknown}"}`),
-    );
-    expect(await run(root, "status", "unknown", "--format=text")).toEqual(
-      refused(`delivery-kit: ${unknown} (project-unknown)`),
-    );
-    expect(await run(root, "check", "pathless")).toEqual(
+    const unknown = "Coordination Kit does not list unknown in workspace";
+    expect(await run(workspace, "status", "unknown")).toEqual(
       refused(
-        '{"error":"project-path-missing","project":"pathless",' +
-          '"reason":"Coordination Kit lists pathless without a path"}',
+        sortedJson({
+          error: "project-unknown",
+          project: "unknown",
+          reason: unknown,
+          workspace,
+        }),
       ),
     );
-    rmSync(join(root, "coordination-kit.json"));
-    expect(await run(root, "status", PROJECT)).toEqual(
-      refused(`{"error":"config-missing","project":"${PROJECT}","reason":"no config"}`),
+    expect(await run(workspace, "status", "unknown", "--format=text")).toEqual(
+      refused(`delivery-kit: ${unknown} (project-unknown)`),
     );
-    expect(await run(root, "status")).toEqual(
-      refused('{"error":"config-missing","reason":"no config"}'),
+    expect(await run(workspace, "check", "pathless")).toEqual(
+      refused(
+        '{"error":"project-path-missing","project":"pathless","reason":"Coordination Kit lists ' +
+          `pathless without a path in workspace","workspace":"${workspace}"}`,
+      ),
+    );
+    rmSync(join(workspace, "coordination-kit.json"));
+    expect(await run(workspace, "status", PROJECT)).toEqual(
+      refused(
+        `{"error":"config-missing","project":"${PROJECT}","reason":"no config","workspace":"${workspace}"}`,
+      ),
+    );
+    expect(await run(workspace, "status")).toEqual(
+      refused(`{"error":"config-missing","reason":"no config","workspace":"${workspace}"}`),
     );
   });
 
   it("prints a refusal without a reason as its code alone", async () => {
-    const { root } = makeFixture();
+    const { workspace } = makeFixture();
     writeFileSync(
-      join(root, COORDINATION_KIT_CLI),
+      join(workspace, COORDINATION_KIT_CLI),
       [
-        'if (process.argv.includes("--version")) console.log(\'{"interface":5,"version":"0.37.0"}\');',
+        'if (process.argv.includes("--version")) console.log(\'{"interface":6,"version":"0.38.0"}\');',
         'else { console.error(\'{"error":"registry-invalid"}\'); process.exitCode = 3; }',
       ].join("\n"),
     );
-    expect(await run(root, "status", "--format=text")).toMatchObject({
+    expect(await run(workspace, "status", "--format=text")).toMatchObject({
       code: EXIT_REFUSED,
-      err: "delivery-kit: registry-invalid\n",
+      err: "delivery-kit: workspace: registry-invalid\n",
     });
-    expect((await run(root, "status")).err).toBe('{"error":"registry-invalid"}\n');
+    expect((await run(workspace, "status")).err).toBe(
+      `{"error":"registry-invalid","workspace":"${workspace}"}\n`,
+    );
   });
 
   it("refuses without a supported Coordination Kit", async () => {
-    const { repos, root } = makeFixture();
-    installFakeCoordinationKit(root, { [PROJECT]: repos[PROJECT] }, { interface: 1 });
-    expect(await run(root, "status", "--format=text")).toEqual({
+    const { repos, workspace } = makeFixture();
+    installFakeCoordinationKit(workspace, { [PROJECT]: repos[PROJECT] }, { interface: 1 });
+    expect(await run(workspace, "status", "--format=text")).toEqual({
       code: EXIT_REFUSED,
       err:
-        "delivery-kit: Coordination Kit 0.37.0 has interface 1, not 5; " +
+        "delivery-kit: workspace: Coordination Kit 0.38.0 has interface 1, not 6; " +
         "install a Delivery Kit release that supports it (kit-unsupported)\n",
       out: "",
     });
-    const missing = await run(makeFixture().base, "status");
+    const { base } = makeFixture();
+    const missing = await run(base, "status");
     expect(missing).toMatchObject({ code: EXIT_REFUSED, out: "" });
     expect(JSON.parse(missing.err)).toEqual({
       error: "kit-missing",
       reason: expect.stringContaining("Coordination Kit is not installed: "),
+      workspace: base,
     });
   });
 
-  it("finds the root from --root, else COORDINATION_KIT_ROOT, else the working directory", async () => {
-    const { root } = makeFixture();
-    const expected = await run(root, "status", PROJECT);
+  it("takes --workspace, else COORDINATION_KIT_WORKSPACE, else the working directory", async () => {
+    const { workspace } = makeFixture();
+    const expected = await run(workspace, "status", PROJECT);
     expect(expected.code).toBe(EXIT_OK);
-    expect(await invoke("status", PROJECT, `--root=${root}`, "--format=json")).toEqual(expected);
+    expect(await invoke("status", PROJECT, `--workspace=${workspace}`, "--format=json")).toEqual(
+      expected,
+    );
     expect(
       await invokeWith(
-        { env: { COORDINATION_KIT_ROOT: root } },
+        { env: { COORDINATION_KIT_WORKSPACE: workspace } },
         "status",
         PROJECT,
         "--format=json",
       ),
     ).toEqual(expected);
-    expect(await invokeWith({ cwd: root }, "status", PROJECT, "--format=json")).toEqual(expected);
+    expect(await invokeWith({ cwd: workspace }, "status", PROJECT, "--format=json")).toEqual(
+      expected,
+    );
     expect(
       await invokeWith(
-        { cwd: root, env: { COORDINATION_KIT_ROOT: "" } },
+        { cwd: workspace, env: { COORDINATION_KIT_WORKSPACE: "" } },
         "status",
         PROJECT,
         "--format=json",
       ),
     ).toEqual(expected);
-    expect(await run(root, "status", PROJECT, "--root=unused")).toMatchObject({
+    const old = { COORDINATION_KIT_ROOT: "/nonexistent" };
+    expect(
+      await invokeWith({ cwd: workspace, env: old }, "status", PROJECT, "--format=json"),
+    ).toEqual(expected);
+    expect(await invoke("status", `--root=${workspace}`)).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("--root is given more than once"),
+      err: expect.stringContaining("unknown option --root"),
     });
-    expect(await run(root, "status", PROJECT, "--", "--root=unused")).toMatchObject({
+    expect(await run(workspace, "status", PROJECT, "--workspace=unused")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("--workspace is given more than once"),
+    });
+    expect(await run(workspace, "status", PROJECT, "--", "--workspace=unused")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("PROJECT must be a project ID"),
     });
   });
 
   it("validates --notify addresses on the runner commands only", async () => {
-    const { root } = makeFixture();
+    const { workspace } = makeFixture();
     for (const address of ["Games", "a/b/c", "a.b"]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, "runner", "run", "--notify", address)).toMatchObject({
+      expect(await run(workspace, "runner", "run", "--notify", address)).toMatchObject({
         code: EXIT_USAGE,
         err: expect.stringContaining("delivery-kit: --notify must be PROJECT or PROJECT/ROLE\n"),
       });
     }
-    expect(await run(root, "status", PROJECT, "--notify", "games-workspace")).toMatchObject({
+    expect(await run(workspace, "status", PROJECT, "--notify", "games-workspace")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("delivery-kit: unknown option --notify\n"),
     });
@@ -417,22 +449,22 @@ describe("project resolution", () => {
 
 describe("dispatcher", () => {
   it("shows syntax help for invalid runner arguments and exits 1 with only the cause for a runtime error", async () => {
-    const { root } = makeFixture();
-    const syntax = await run(root, "runner", "run", "--unknown");
+    const { workspace } = makeFixture();
+    const syntax = await run(workspace, "runner", "run", "--unknown");
     expect(syntax.code).toBe(EXIT_USAGE);
     expect(syntax.err).toMatch(
       /^delivery-kit: [^\n]*\nHint: run delivery-kit runner run --help\n$/u,
     );
 
-    mkdirSync(join(root, ".delivery-kit", "runner.lock"), { recursive: true });
-    const failure = await run(root, "runner", "run");
+    mkdirSync(join(workspace, ".delivery-kit", "runner.lock"), { recursive: true });
+    const failure = await run(workspace, "runner", "run");
     expect(failure).toMatchObject({ code: EXIT_INVALID, out: "" });
     expect(failure.err).toContain("runner.lock");
     expect(failure.err).not.toContain("--help");
     expect(failure.err).not.toContain("usage:");
     for (const verb of ["start", "stop", "run"]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, verb), verb).toEqual({
+      expect(await run(workspace, verb), verb).toEqual({
         code: EXIT_USAGE,
         err: `delivery-kit: unknown command "${verb}"\n${COMMANDS_HINT}`,
         out: "",
@@ -448,7 +480,7 @@ describe("dispatcher", () => {
       [["delivery", "check", PROJECT], 'unknown command "delivery check"'],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, ...argv), argv.join(" ")).toEqual({
+      expect(await run(workspace, ...argv), argv.join(" ")).toEqual({
         code: EXIT_USAGE,
         err: `delivery-kit: ${problem}\nHint: run delivery-kit ${argv[0]} --help\n`,
         out: "",
@@ -456,7 +488,7 @@ describe("dispatcher", () => {
     }
     for (const command of ["deliver", "pause", "resume", "recheck", "ci", "request"]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, command, PROJECT), command).toEqual({
+      expect(await run(workspace, command, PROJECT), command).toEqual({
         code: EXIT_USAGE,
         err: `delivery-kit: unknown command "${command}"\n${COMMANDS_HINT}`,
         out: "",
@@ -496,7 +528,7 @@ describe("dispatcher", () => {
       out: [
         "usage: delivery-kit runner stop [--timeout DURATION]",
         "",
-        "wait until every project is idle, then stop the root runner",
+        "wait until every project is idle, then stop the workspace runner",
         "",
         "The default timeout is 15m.",
         "",
@@ -557,7 +589,7 @@ describe("dispatcher", () => {
       ["runner", "stop", "-h"],
       ["-h", "runner", "stop"],
       ["runner", "stop", "--timeout", "0", "--help"],
-      ["--root", "/nonexistent", "runner", "stop", "--bogus", "-h"],
+      ["--workspace", "/nonexistent", "runner", "stop", "--bogus", "-h"],
       ["--format", "yaml", "runner", "stop", "-h"],
       ["help", "runner", "stop", "--help"],
     ]) {
@@ -573,18 +605,21 @@ describe("dispatcher", () => {
   });
 
   it("reports a usage error on one line with a one-line hint and no usage", async () => {
-    const { root } = makeFixture();
+    const { workspace } = makeFixture();
     for (const [argv, hint] of [
       [[], COMMANDS_HINT],
-      [["--root"], COMMANDS_HINT],
-      [["status", "--root", "a", "--root", "b"], "Hint: run delivery-kit status --help\n"],
+      [["--workspace"], COMMANDS_HINT],
+      [
+        ["status", "--workspace", "a", "--workspace", "b"],
+        "Hint: run delivery-kit status --help\n",
+      ],
       [["check", "--format", "yaml"], CHECK_HINT],
       [["check", PROJECT, "--unknown"], CHECK_HINT],
       [["delivery", "ship", PROJECT, "extra"], "Hint: run delivery-kit delivery ship --help\n"],
       [["runner", "stop", "--timeout", "0"], "Hint: run delivery-kit runner stop --help\n"],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
-      const result = await run(root, ...argv);
+      const result = await run(workspace, ...argv);
       expect(result, argv.join(" ")).toMatchObject({ code: EXIT_USAGE, out: "" });
       const lines = result.err.split("\n");
       expect(lines, argv.join(" ")).toHaveLength(3);
@@ -594,7 +629,7 @@ describe("dispatcher", () => {
     expect((await invoke("--format", "yaml", "check")).err).toBe(
       `delivery-kit: --format must be text or json\n${CHECK_HINT}`,
     );
-    expect((await invoke("--format", "--root", root, "check")).err).toBe(
+    expect((await invoke("--format", "--workspace", workspace, "check")).err).toBe(
       `delivery-kit: --format needs a value\n${CHECK_HINT}`,
     );
     expect((await invoke("--format=text", "--format", "json", "check")).err).toBe(
@@ -670,10 +705,10 @@ describe("dispatcher", () => {
 });
 
 describe("status", () => {
-  it("prints the root runner and every delivery project with absolute paths and creates no state", async () => {
-    const { repos, root } = makeFixture();
-    const state = (project: string) => join(root, ".delivery-kit", "projects", project, "bus");
-    const result = await run(root, "status");
+  it("prints the workspace runner and every delivery project with absolute paths and creates no state", async () => {
+    const { repos, workspace } = makeFixture();
+    const state = (project: string) => join(workspace, ".delivery-kit", "projects", project, "bus");
+    const result = await run(workspace, "status");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(result.out.trimEnd().split("\n")).toHaveLength(1);
     expect(result.out.startsWith('{"schema":1,')).toBe(true);
@@ -682,7 +717,7 @@ describe("status", () => {
       idle: true,
       identity: null,
       runnerLockHeld: false,
-      state: join(root, ".delivery-kit"),
+      state: join(workspace, ".delivery-kit"),
       status: "not running",
     });
     expect(report.projects).toMatchObject([
@@ -696,19 +731,19 @@ describe("status", () => {
       },
       { projectId: CHIBI, state: state(CHIBI) },
     ]);
-    expect(JSON.parse((await run(root, "status", CHIBI)).out).projects).toMatchObject([
+    expect(JSON.parse((await run(workspace, "status", CHIBI)).out).projects).toMatchObject([
       { projectId: CHIBI },
     ]);
-    expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
+    expect(existsSync(join(workspace, ".delivery-kit"))).toBe(false);
   });
 
   it("says why the local HEAD of a project will not be delivered", async () => {
-    const { repos, root } = makeFixture();
-    const paths = busPaths(join(root, ".delivery-kit", "projects", PROJECT, "bus"));
+    const { repos, workspace } = makeFixture();
+    const paths = busPaths(join(workspace, ".delivery-kit", "projects", PROJECT, "bus"));
     const head = commitFile(repos[PROJECT], "a.txt", "1");
     const skipped = async () =>
       (
-        JSON.parse((await run(root, "status", PROJECT)).out) as {
+        JSON.parse((await run(workspace, "status", PROJECT)).out) as {
           projects: [{ headSkipped: string | null }];
         }
       ).projects[0].headSkipped;
@@ -721,9 +756,9 @@ describe("status", () => {
   });
 
   it("reports an invalid project configuration as a problem of that project", async () => {
-    const { repos, root } = makeFixture();
+    const { repos, workspace } = makeFixture();
     writeFixtureJson(join(repos[PROJECT], "delivery-kit.json"), { schema: 1 });
-    const result = await run(root, "status");
+    const result = await run(workspace, "status");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     const [archie, chibi] = JSON.parse(result.out).projects;
     expect(archie.problems).toContainEqual({
@@ -735,11 +770,14 @@ describe("status", () => {
   });
 
   it("exits 1 after its report when a source could not be read or parsed", async () => {
-    const { repos, root } = makeFixture();
-    const bus = join(root, ".delivery-kit", "projects", PROJECT, "bus");
+    const { repos, workspace } = makeFixture();
+    const bus = join(workspace, ".delivery-kit", "projects", PROJECT, "bus");
     const sources: [string, () => void][] = [
       ["error: ", () => writeFileSync(join(repos[PROJECT], "delivery-kit.json"), "{")],
-      ["identity unreadable", () => writeFileSync(join(root, ".delivery-kit/runner.json"), "{")],
+      [
+        "identity unreadable",
+        () => writeFileSync(join(workspace, ".delivery-kit/runner.json"), "{"),
+      ],
       ["identity_unreadable", () => writeFileSync(join(bus, "runner.json"), "{")],
       ["control record invalid", () => writeFileSync(join(bus, "delivery-control.json"), "{")],
       ["outbox unreadable", () => writeFileSync(join(bus, "outbox"), "")],
@@ -755,17 +793,17 @@ describe("status", () => {
       mkdirSync(bus, { recursive: true });
       writeFixtureJson(join(repos[PROJECT], "delivery-kit.json"), projectConfig(PROJECT));
       // eslint-disable-next-line no-await-in-loop
-      expect((await run(root, "status")).code, named).toBe(EXIT_OK);
+      expect((await run(workspace, "status")).code, named).toBe(EXIT_OK);
       damage();
       // eslint-disable-next-line no-await-in-loop
-      const text = await run(root, "status", "--format=text");
+      const text = await run(workspace, "status", "--format=text");
       expect(text, named).toMatchObject({ code: EXIT_INVALID, err: "" });
       expect(text.out).toContain(named);
       // eslint-disable-next-line no-await-in-loop
-      const json = await run(root, "status");
+      const json = await run(workspace, "status");
       expect(json, named).toMatchObject({ code: EXIT_INVALID, err: "" });
       expect(JSON.parse(json.out).projects, named).toHaveLength(2);
-      rmSync(join(root, ".delivery-kit"), { recursive: true });
+      rmSync(join(workspace, ".delivery-kit"), { recursive: true });
     }
     // Three commands for each source are slow on a hosted macOS runner.
   }, 20_000);
@@ -773,9 +811,9 @@ describe("status", () => {
 
 describe("several projects", () => {
   it("reports the named projects once each in project ID order", async () => {
-    const { root } = makeFixture();
+    const { workspace } = makeFixture();
     const ids = async (...argv: string[]) => {
-      const result = await run(root, ...argv);
+      const result = await run(workspace, ...argv);
       expect(result, argv.join(" ")).toMatchObject({ code: EXIT_OK, err: "" });
       return (JSON.parse(result.out) as { projects: { projectId: string }[] }).projects.map(
         ({ projectId }) => projectId,
@@ -792,37 +830,39 @@ describe("several projects", () => {
   });
 
   it("refuses the first named project that does not resolve", async () => {
-    const { repos, root } = makeFixture();
-    installFakeCoordinationKit(root, {
+    const { repos, workspace } = makeFixture();
+    installFakeCoordinationKit(workspace, {
       [PROJECT]: repos[PROJECT],
       [CHIBI]: repos[CHIBI],
       pathless: null,
     });
     for (const command of ["status", "check"]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, command, PROJECT, "unknown", "pathless"), command).toEqual({
+      expect(await run(workspace, command, PROJECT, "unknown", "pathless"), command).toEqual({
         code: EXIT_REFUSED,
-        err: '{"error":"project-unknown","project":"unknown","reason":"Coordination Kit does not list unknown"}\n',
+        err:
+          '{"error":"project-unknown","project":"unknown","reason":"Coordination Kit does not list ' +
+          `unknown in workspace","workspace":"${workspace}"}\n`,
         out: "",
       });
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, command, "pathless", PROJECT), command).toEqual({
+      expect(await run(workspace, command, "pathless", PROJECT), command).toEqual({
         code: EXIT_REFUSED,
         err:
-          '{"error":"project-path-missing","project":"pathless",' +
-          '"reason":"Coordination Kit lists pathless without a path"}\n',
+          '{"error":"project-path-missing","project":"pathless","reason":"Coordination Kit lists ' +
+          `pathless without a path in workspace","workspace":"${workspace}"}\n`,
         out: "",
       });
     }
     rmSync(join(repos[CHIBI], "delivery-kit.json"));
-    const missing = await run(root, "check", PROJECT, CHIBI);
+    const missing = await run(workspace, "check", PROJECT, CHIBI);
     expect(missing).toMatchObject({ code: EXIT_INVALID, out: "" });
     expect(missing.err).toContain(`${CHIBI} is not a delivery project`);
-    rmSync(join(root, "coordination-kit.json"));
-    // A root refusal names the project only when one is given.
-    expect(await run(root, "status", PROJECT, CHIBI)).toEqual({
+    rmSync(join(workspace, "coordination-kit.json"));
+    // A workspace refusal names the project only when one is given.
+    expect(await run(workspace, "status", PROJECT, CHIBI)).toEqual({
       code: EXIT_REFUSED,
-      err: '{"error":"config-missing","reason":"no config"}\n',
+      err: `{"error":"config-missing","reason":"no config","workspace":"${workspace}"}\n`,
       out: "",
     });
   });
@@ -830,12 +870,13 @@ describe("several projects", () => {
 
 describe("text format", () => {
   it("renders status, check and runner stop briefly and other output as key: value lines", async () => {
-    const { repos, root } = makeFixture();
-    const text = (...argv: string[]) => run(root, "--format", "text", ...argv);
+    const { repos, workspace } = makeFixture();
+    const text = (...argv: string[]) => run(workspace, "--format", "text", ...argv);
     expect(await text("status", CHIBI)).toEqual({
       code: EXIT_OK,
       err: "",
       out: [
+        "Status of workspace",
         "runner: not running, idle",
         `${CHIBI}: not running, delivery unknown, mode scheduled, idle`,
         "  initial delivery enabled",
@@ -845,15 +886,15 @@ describe("text format", () => {
     expect(await text("check")).toEqual({
       code: EXIT_OK,
       err: "",
-      out: "No problems in 2 projects\n",
+      out: "No problems in 2 projects of workspace\n",
     });
     expect(await text("runner", "stop")).toEqual({
       code: EXIT_OK,
       err: "",
-      out: "stopped, method none, pid none\n",
+      out: "stopped the runner of workspace, method none, pid none\n",
     });
     const paused = await run(
-      root,
+      workspace,
       "delivery",
       "pause",
       PROJECT,
@@ -862,6 +903,7 @@ describe("text format", () => {
       "--format=text",
     );
     expect(paused).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(paused.out).toContain(`project: ${PROJECT}\nworkspace: ${workspace}\n`);
     expect(paused.out).toContain("state: paused\n");
     expect(paused.out).toContain("reason: hold\n");
     writeFixtureJson(join(repos[PROJECT], "delivery-kit.json"), {
@@ -872,10 +914,10 @@ describe("text format", () => {
     expect(await text("check", PROJECT)).toEqual({
       code: EXIT_INVALID,
       err: "",
-      out: `error: ${config}/schema: must be 1 (config-invalid)\n1 problem\n`,
+      out: `1 problem in ${PROJECT} of workspace\nerror: ${config}/schema: must be 1 (config-invalid)\n`,
     });
-    expect(await run(root, "--format", "json", "check", CHIBI)).toEqual(
-      await run(root, "check", CHIBI),
+    expect(await run(workspace, "--format", "json", "check", CHIBI)).toEqual(
+      await run(workspace, "check", CHIBI),
     );
   });
 });

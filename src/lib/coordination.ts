@@ -1,5 +1,6 @@
-// The Coordination Kit installation Delivery Kit requires: its root, its CLI and the project checkouts
-// its `session list` reports. Delivery Kit addresses projects by ID and never by path.
+// The Coordination Kit that Delivery Kit requires: its CLI, the workspace that a command is about and the
+// project checkouts that its `session list` reports. Coordination Kit decides which workspace that is.
+// Delivery Kit addresses projects by ID and never by path.
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { join, resolve } from "node:path";
 
@@ -13,7 +14,7 @@ export const COORDINATION_KIT_CLI = "node_modules/@andornaut/coordination-kit/di
  * The Coordination Kit interface Delivery Kit works with. Coordination Kit changes the number when
  * its interface changes incompatibly.
  */
-const COORDINATION_INTERFACE = 5;
+const COORDINATION_INTERFACE = 6;
 const TIMEOUT_MS = 30_000;
 /** The Coordination Kit CLI exit for a refusal, with a JSON `{"error": CODE}` stderr line. */
 export const EXIT_REFUSED = 3;
@@ -41,21 +42,9 @@ export function unsupported(version: string, contract: unknown): string | undefi
         `not ${String(COORDINATION_INTERFACE)}; install a Delivery Kit release that supports it`;
 }
 
-/**
- * The Coordination Kit root: `--root`, else a nonempty `COORDINATION_KIT_ROOT`, else the working
- * directory. A directory in a linked worktree means the same directory of the primary checkout.
- */
-export function coordinationRoot(
-  env: NodeJS.ProcessEnv,
-  cwd: string,
-  explicit: string | undefined,
-): string {
-  return primaryPath(resolve(cwd, explicit ?? (env.COORDINATION_KIT_ROOT || ".")));
-}
-
 /** A usable Coordination Kit installation. */
 export interface CoordinationKit {
-  readonly root: string;
+  readonly workspace: string;
   readonly cli: string;
   readonly version: string;
 }
@@ -65,13 +54,25 @@ export function firstLine(text: string): string {
   return text.trim().split("\n")[0]?.slice(0, 200) ?? "";
 }
 
+/** How a Coordination Kit is started: the first arguments of each call and its working directory. */
+interface Caller {
+  readonly command: readonly [string, ...string[]];
+  readonly cwd: string;
+}
+
+/** The calls of the CLI at `cli` that name `workspace`. */
+const callerOf = ({ cli, workspace }: Pick<CoordinationKit, "cli" | "workspace">): Caller => ({
+  command: [process.execPath, cli, "--workspace", workspace],
+  cwd: workspace,
+});
+
 function runCli(
   env: NodeJS.ProcessEnv,
-  kit: { readonly cli: string; readonly root: string },
+  { command: [file, ...first], cwd }: Caller,
   args: readonly string[],
 ): SpawnSyncReturns<string> {
-  return spawnSync(process.execPath, [kit.cli, "--root", kit.root, ...args], {
-    cwd: kit.root,
+  return spawnSync(file, [...first, ...args], {
+    cwd,
     encoding: "utf8",
     env: childEnv(env),
     stdio: ["ignore", "pipe", "pipe"],
@@ -85,16 +86,10 @@ function failure(command: string, result: SpawnSyncReturns<string>): Error {
 }
 
 /**
- * The installed CLI at `root`, checked with `--version --format json`. A missing CLI
- * (`kit-missing`) and an unsupported interface (`kit-unsupported`) throw a Refusal; a
- * CLI that does not run throws an Error.
+ * The version in the `result` of `--version --format json`. An unsupported interface throws a Refusal
+ * (`kit-unsupported`); a CLI that does not run throws an Error.
  */
-export function openCoordinationKit(env: NodeJS.ProcessEnv, root: string): CoordinationKit {
-  const cli = join(root, COORDINATION_KIT_CLI);
-  if (!isFile(cli)) {
-    throw new Refusal("kit-missing", `Coordination Kit is not installed: ${cli} is missing`);
-  }
-  const result = runCli(env, { cli, root }, ["--version", "--format", "json"]);
+function supportedVersion(name: string, result: SpawnSyncReturns<string>): string {
   if (result.status !== 0) {
     throw failure("version check", result);
   }
@@ -106,13 +101,29 @@ export function openCoordinationKit(env: NodeJS.ProcessEnv, root: string): Coord
   }
   const version = report?.version;
   if (typeof version !== "string") {
-    throw new Refusal("kit-unsupported", `Coordination Kit at ${cli} reports no version as JSON`);
+    throw new Refusal("kit-unsupported", `Coordination Kit at ${name} reports no version as JSON`);
   }
   const reason = unsupported(version, report?.interface);
   if (reason !== undefined) {
     throw new Refusal("kit-unsupported", reason);
   }
-  return { cli, root, version };
+  return version;
+}
+
+const VERSION_ARGS = ["--version", "--format", "json"];
+
+/**
+ * The CLI installed in `workspace`, checked with `--version --format json`. A missing CLI
+ * (`kit-missing`) and an unsupported interface (`kit-unsupported`) throw a Refusal; a
+ * CLI that does not run throws an Error.
+ */
+export function openCoordinationKit(env: NodeJS.ProcessEnv, workspace: string): CoordinationKit {
+  const cli = join(workspace, COORDINATION_KIT_CLI);
+  if (!isFile(cli)) {
+    throw new Refusal("kit-missing", `Coordination Kit is not installed: ${cli} is missing`);
+  }
+  const version = supportedVersion(cli, runCli(env, callerOf({ cli, workspace }), VERSION_ARGS));
+  return { cli, version, workspace };
 }
 
 /**
@@ -142,21 +153,44 @@ export interface ListedProject {
   readonly path: string | null;
 }
 
-/** What Delivery Kit reads from `session list`: the real root path, its projects and role addresses. */
+/** What Delivery Kit reads from `session list`: the real workspace folder, its projects and role addresses. */
 export interface ProjectListing {
-  readonly root: string;
+  readonly workspace: string;
   readonly projects: readonly ListedProject[];
   /** The address of each role; empty when Coordination Kit reports none. */
   readonly roles: readonly string[];
 }
 
+/** One workspace's report, with each project path resolved against its folder when relative. */
+function listingOf(report: unknown): ProjectListing {
+  if (
+    !isRecord(report) ||
+    typeof report.workspace !== "string" ||
+    report.workspace === "" ||
+    !Array.isArray(report.projects)
+  ) {
+    throw new Error("Coordination Kit session list reported no workspace and projects");
+  }
+  const workspace = resolve(report.workspace);
+  const projects = report.projects.filter(isRecord).flatMap((entry): ListedProject[] => {
+    if (typeof entry.project !== "string") {
+      return [];
+    }
+    const path = typeof entry.path === "string" && entry.path !== "" ? entry.path : null;
+    return [{ path: path === null ? null : resolve(workspace, path), project: entry.project }];
+  });
+  const roles = (Array.isArray(report.roles) ? report.roles : [])
+    .filter(isRecord)
+    .flatMap(({ address }) => (typeof address === "string" ? [address] : []));
+  return { projects, roles, workspace };
+}
+
 /**
- * The root's `session list`, with each project path resolved against the reported `root` when relative.
- * A Coordination Kit refusal such as `config-missing` throws a Refusal with its code and reason;
- * any other failure throws an Error.
+ * The JSON of `session list`. A Coordination Kit refusal such as `config-missing` throws a Refusal with
+ * its code and reason; any other failure throws an Error.
  */
-export function listProjects(env: NodeJS.ProcessEnv, kit: CoordinationKit): ProjectListing {
-  const result = runCli(env, kit, ["session", "list", "--format", "json"]);
+function sessionList(env: NodeJS.ProcessEnv, caller: Caller, project: readonly string[]): unknown {
+  const result = runCli(env, caller, ["session", "list", ...project, "--format", "json"]);
   if (result.status === EXIT_REFUSED) {
     const refused = refusalOf(result.stderr);
     throw new Refusal(
@@ -169,32 +203,121 @@ export function listProjects(env: NodeJS.ProcessEnv, kit: CoordinationKit): Proj
   if (result.status !== 0) {
     throw failure("session list", result);
   }
-  let listed: unknown;
   try {
-    listed = JSON.parse(result.stdout);
+    return JSON.parse(result.stdout);
   } catch (error) {
     throw new Error(`Coordination Kit session list printed no JSON: ${errorMessage(error)}`, {
       cause: error,
     });
   }
-  if (
-    !isRecord(listed) ||
-    typeof listed.root !== "string" ||
-    listed.root === "" ||
-    !Array.isArray(listed.projects)
-  ) {
-    throw new Error("Coordination Kit session list reported no root and projects");
+}
+
+/** The projects of the kit's own workspace. */
+export const listProjects = (env: NodeJS.ProcessEnv, kit: CoordinationKit): ProjectListing =>
+  listingOf(sessionList(env, callerOf(kit), []));
+
+/** The one workspace that a command is about, or every workspace when it is about none. */
+export type Found = ProjectListing | readonly ProjectListing[];
+
+export const isSeveral = (found: Found): found is readonly ProjectListing[] => Array.isArray(found);
+
+/** What a refusal adds when no Coordination Kit can search. */
+const UNSEARCHED =
+  "without it, only --workspace, COORDINATION_KIT_WORKSPACE and the working directory itself name a workspace";
+
+/**
+ * The search for the workspace of one command line. `--workspace`, else a nonempty
+ * COORDINATION_KIT_WORKSPACE, wins; without them, Coordination Kit searches from the working directory. A
+ * directory in a linked worktree means the same directory of the primary checkout.
+ */
+export class WorkspaceSearch {
+  readonly #cwd: string;
+  readonly #env: NodeJS.ProcessEnv;
+  readonly #outcomes = new Map<string, () => Found>();
+  #found: string | undefined;
+  /** The folder that the option or the variable names. */
+  readonly named: string | undefined;
+  /** The named folder, else the working directory itself. */
+  readonly folder: string;
+
+  constructor(env: NodeJS.ProcessEnv, cwd: string, option: string | undefined) {
+    const named = option ?? (env.COORDINATION_KIT_WORKSPACE || undefined);
+    this.#cwd = cwd;
+    this.#env = env;
+    this.folder = primaryPath(resolve(cwd, named ?? "."));
+    this.named = named === undefined ? undefined : this.folder;
   }
-  const root = listed.root;
-  const projects = listed.projects.filter(isRecord).flatMap((entry): ListedProject[] => {
-    if (typeof entry.project !== "string") {
-      return [];
+
+  /** The workspace that the command is about, once it is named or found. */
+  get workspace(): string | undefined {
+    return this.#found ?? this.named;
+  }
+
+  /** The kit that searches: the one in the working directory, else the one on PATH. */
+  #searcher(): Caller {
+    const cli = join(this.folder, COORDINATION_KIT_CLI);
+    if (isFile(cli)) {
+      const caller: Caller = { command: [process.execPath, cli], cwd: this.#cwd };
+      supportedVersion(cli, runCli(this.#env, caller, VERSION_ARGS));
+      return caller;
     }
-    const path = typeof entry.path === "string" && entry.path !== "" ? entry.path : null;
-    return [{ path: path === null ? null : resolve(root, path), project: entry.project }];
-  });
-  const roles = (Array.isArray(listed.roles) ? listed.roles : [])
-    .filter(isRecord)
-    .flatMap(({ address }) => (typeof address === "string" ? [address] : []));
-  return { projects, roles, root: resolve(root) };
+    const caller: Caller = { command: ["coordination-kit"], cwd: this.#cwd };
+    const result = runCli(this.#env, caller, VERSION_ARGS);
+    if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      throw new Refusal(
+        "kit-missing",
+        `${cli} is missing, and so is coordination-kit on PATH; ${UNSEARCHED}`,
+      );
+    }
+    try {
+      supportedVersion("coordination-kit on PATH", result);
+    } catch (error) {
+      throw error instanceof Refusal
+        ? new Refusal(error.code, `${error.message}; ${UNSEARCHED}`)
+        : error;
+    }
+    return caller;
+  }
+
+  #search(project: string | undefined): Found {
+    if (this.named !== undefined) {
+      return this.own().listing;
+    }
+    const report = sessionList(this.#env, this.#searcher(), project === undefined ? [] : [project]);
+    if (project === undefined && isRecord(report) && Array.isArray(report.workspaces)) {
+      return report.workspaces.map(listingOf);
+    }
+    const listing = listingOf(report);
+    this.#found = listing.workspace;
+    return listing;
+  }
+
+  /**
+   * The named workspace, else the current one, else the one that has `project`. Without a project and
+   * outside a workspace, every workspace. Coordination Kit is asked once for each project.
+   */
+  find(project?: string): Found {
+    const key = project ?? "";
+    let outcome = this.#outcomes.get(key);
+    if (outcome === undefined) {
+      try {
+        const found = this.#search(project);
+        outcome = () => found;
+      } catch (error) {
+        outcome = () => {
+          throw error;
+        };
+      }
+      this.#outcomes.set(key, outcome);
+    }
+    return outcome();
+  }
+
+  /** The named workspace, else the working directory itself, with its own Coordination Kit. */
+  own(): { readonly kit: CoordinationKit; readonly listing: ProjectListing } {
+    const kit = openCoordinationKit(this.#env, this.folder);
+    const listing = listProjects(this.#env, kit);
+    this.#found = listing.workspace;
+    return { kit, listing };
+  }
 }

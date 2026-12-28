@@ -1,4 +1,4 @@
-// Start the root's one runner, or stop it once every project is idle: through the service manager when
+// Start the workspace's one runner, or stop it once every project is idle: through the service manager when
 // its service is installed, else as a detached process.
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
@@ -19,7 +19,7 @@ export const EXIT_WAIT_SECONDS = 150;
 const POLL_MS = 1000;
 
 /**
- * The summary each status poll needs: the root runner's lock and identity, and every project's
+ * The summary each status poll needs: the workspace runner's lock and identity, and every project's
  * idleness and deployment receipt problems.
  */
 export interface RunnerStatus {
@@ -58,15 +58,15 @@ interface SpawnSpec {
   /** The CLI arguments: `runner run` and its options. */
   readonly args: readonly string[];
   readonly cwd: string;
-  /** runner.out in the root state: the runner's stdout and stderr are appended here. */
+  /** runner.out in the workspace state: the runner's stdout and stderr are appended here. */
   readonly output: string;
   readonly env: NodeJS.ProcessEnv;
 }
 
-/** The root runner's state paths and service. */
+/** The workspace runner's state paths and service. */
 export interface Target {
   readonly paths: BusPaths;
-  /** The root's installed service, or null without one. */
+  /** The workspace's installed service, or null without one. */
   readonly service: RunnerService | null;
 }
 
@@ -235,15 +235,15 @@ interface StartResult {
 }
 
 /**
- * Throw a Refusal while the root lock is held, and a ProblemsError when a deployment receipt is
- * unreadable or invalid or the root check reports a problem. Otherwise start the root's installed service,
+ * Throw a Refusal while the workspace lock is held, and a ProblemsError when a deployment receipt is
+ * unreadable or invalid or the workspace check reports a problem. Otherwise start the workspace's installed service,
  * or without one spawn the given CLI detached. Resolve once the held lock and a
  * current runner.json record attest startup, within START_WAIT_SECONDS.
  */
 export async function startRunner(
   lifecycle: Lifecycle,
   target: Target & {
-    /** The root check: the problems `check` reports for every project and the root. */
+    /** The workspace check: the problems `check` reports for every project and the workspace. */
     readonly check: () => readonly Problem[];
     /** The complete `--notify` set, recorded for later starts by the service manager. */
     readonly notify: readonly string[];
@@ -255,7 +255,7 @@ export async function startRunner(
   const { paths, service } = target;
   const report = lifecycle.status();
   if (report.runnerLockHeld) {
-    throw new Refusal("runner-active", "the root runner is already running; nothing started");
+    throw new Refusal("runner-active", "the runner is already running; nothing started");
   }
   const blockers = report.receiptProblems;
   if (blockers.length > 0) {
@@ -295,7 +295,7 @@ export async function startRunner(
       await child.abandon();
       if (report.runnerLockHeld) {
         // Another start got the lock first.
-        throw new Refusal("runner-active", "another root runner is already running");
+        throw new Refusal("runner-active", "another runner is already running");
       }
       throw new Error(`the runner exited during startup; see ${output}`);
     }
@@ -309,7 +309,7 @@ export async function startRunner(
   }
 }
 
-/** The production seams, with `status` reporting the root runner. */
+/** The production seams, with `status` reporting the workspace runner. */
 export function systemLifecycle(status: () => RunnerStatus): Lifecycle {
   return {
     fileExists: existsSync,

@@ -1,4 +1,4 @@
-// A fake Coordination Kit CLI for contract cases, installed at the coordination root's
+// A fake Coordination Kit CLI for contract cases, installed at the workspace's
 // node_modules/@andornaut/coordination-kit/dist/cli.js. It reads DK_FAKE_DIR/coordination-kit.json
 // on every invocation: `fail` (sends left to fail with exit 1) and `hang` (seconds a send waits
 // before storing). `session list` reports the projects in DK_FAKE_DIR/coordination-kit-projects.json (project ID
@@ -11,6 +11,8 @@ import { appendFileSync, readFileSync, renameSync, writeFileSync } from "node:fs
 import { join } from "node:path";
 
 const args = process.argv.slice(2);
+const named = args[0] === "--workspace";
+const words = named ? args.slice(2) : args;
 const dir = process.env.DK_FAKE_DIR;
 if (!dir) {
   process.stderr.write("fake coordination-kit: DK_FAKE_DIR is required\n");
@@ -51,27 +53,27 @@ if (removed !== undefined) {
   );
   process.exit(2);
 }
-if (args[2] === "--version") {
+if (words[0] === "--version") {
   if (option("--format") !== "json") {
-    process.stdout.write("0.37.0\n");
+    process.stdout.write("0.38.0\n");
     process.exit(0);
   }
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), interface: 5, version: "0.37.0" })}\n`,
+    `${JSON.stringify({ schema: 1, distSha256: "0".repeat(64), interface: 6, version: "0.38.0" })}\n`,
   );
   process.exit(0);
 }
-if (args[2] === "session" && args[3] === "list") {
-  const root = args[1];
+if (words[0] === "session" && words[1] === "list") {
+  const workspace = named ? args[1] : process.cwd();
   const projects = Object.entries(readJson(join(dir, "coordination-kit-projects.json"), {}))
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([project, path]) => ({ project, name: project, path }));
   process.stdout.write(
-    `${JSON.stringify({ schema: 1, revision: 1, root, stateDir: join(root, "var"), codexControlSocket: null, projects })}\n`,
+    `${JSON.stringify({ schema: 3, revision: 1, workspace, stateDir: join(workspace, "var"), codexControlSocket: null, projects })}\n`,
   );
   process.exit(0);
 }
-if (args[2] !== "msg" || args[3] !== "send") {
+if (words[0] !== "msg" || words[1] !== "send") {
   process.stderr.write(
     `coordination-kit: unexpected ${args.join(" ")}\nHint: run coordination-kit --help\n`,
   );

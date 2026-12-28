@@ -246,7 +246,7 @@ export function assertRunnerProtocol(paths: BusPaths): void {
 }
 
 /**
- * The root runner's singleton and identity report, with its provenance against `toolRoot` and
+ * The workspace runner's singleton and identity report, with its provenance against `toolRoot` and
  * the `--notify` addresses and protocol of a current runner.
  */
 export function runnerReport(
@@ -314,7 +314,7 @@ function pushBlockers(paths: BusPaths): string[] {
 
 /**
  * The project status report, read only from its bus. The last push needs a CI record, because every
- * project watches CI. The project runner runs in the root runner's process, whose report holds the
+ * project watches CI. The project runner runs in the workspace runner's process, whose report holds the
  * identity.
  */
 export function statusReport(paths: BusPaths): StatusReport {

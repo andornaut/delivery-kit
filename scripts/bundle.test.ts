@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { installFakeCoordinationKit, installKitOnPath } from "../src/testing/coordination.ts";
 import { packagedDocs } from "./docs-check.ts";
 import { BUNDLES, nodeImports } from "./package-check.ts";
 
@@ -57,7 +58,7 @@ describe("bundles", () => {
   });
 });
 describe("dist/cli.js", () => {
-  it("hands over to the copy that the root pins, from --root, the variable or the folder", () => {
+  it("hands over to the copy that the workspace pins, by --workspace, the variable, the folder or a search", () => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), "dk-pinned-")));
     try {
       const project = join(base, "project");
@@ -67,7 +68,7 @@ describe("dist/cli.js", () => {
       writeFileSync(join(pinned, "package.json"), '{"type":"module"}');
       writeFileSync(
         pinnedCli,
-        'console.log("pinned", ...process.argv.slice(1)); process.exitCode = 3;\n',
+        'console.log("pinned", ...process.argv.slice(1), process.cwd()); process.exitCode = 3;\n',
       );
       const run = (cli: string, cwd: string, args: string[], env: NodeJS.ProcessEnv = {}) => {
         const { status, stderr, stdout } = spawnSync(process.execPath, [cli, ...args], {
@@ -78,17 +79,35 @@ describe("dist/cli.js", () => {
         return [status, stdout, stderr];
       };
       const cli = join(root, "dist/cli.js");
-      expect(run(cli, project, ["status"])).toEqual([3, `pinned ${pinnedCli} status\n`, ""]);
-      expect(run(cli, base, ["status", "--root", "project"])).toEqual([
+      expect(run(cli, project, ["status"])).toEqual([
         3,
-        `pinned ${pinnedCli} status --root project\n`,
+        `pinned ${pinnedCli} status ${project}\n`,
         "",
       ]);
-      expect(run(cli, base, ["status"], { COORDINATION_KIT_ROOT: project })).toEqual([
+      expect(run(cli, base, ["status", "--workspace", "project"])).toEqual([
         3,
-        `pinned ${pinnedCli} status\n`,
+        `pinned ${pinnedCli} status --workspace project ${base}\n`,
         "",
       ]);
+      expect(run(cli, base, ["status"], { COORDINATION_KIT_WORKSPACE: project })).toEqual([
+        3,
+        `pinned ${pinnedCli} status ${base}\n`,
+        "",
+      ]);
+      // A search finds the workspace, and every release takes its working directory as that.
+      const checkout = join(base, "checkout");
+      mkdirSync(checkout);
+      installFakeCoordinationKit(project, { game: checkout });
+      const env = installKitOnPath(join(base, "bin"), [project]);
+      for (const [cwd, args] of [
+        [checkout, ["status"]],
+        [base, ["delivery", "ship", "game"]],
+      ] as const) {
+        const out = `pinned ${pinnedCli} ${args.join(" ")} ${project}\n`;
+        expect(run(cli, cwd, [...args], env)).toEqual([3, out, ""]);
+      }
+      // The runner of a service depends on no search.
+      expect(run(cli, checkout, ["runner", "run"], env)[2]).toContain("(kit-missing)");
       // Without a pinned copy, and as that copy itself, it runs.
       const version = run(cli, base, ["--version"]);
       expect(version).toEqual([0, expect.stringMatching(/^\d+\.\d+\.\d+\n$/u), ""]);

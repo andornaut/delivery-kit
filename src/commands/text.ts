@@ -2,7 +2,7 @@
 // delivery show and runner stop, and `key: value` lines for the other commands' objects. The text
 // of a failed action holds only what was done; its cause is on stderr. Lines that are not a JSON
 // object pass through unchanged.
-import { type Problem, problemLine } from "../lib/problems.ts";
+import { nameOf, type Problem, problemLine, problemPlace } from "../lib/problems.ts";
 import { stamp, systemTimeZone } from "../lib/time.ts";
 import { isRecord } from "../lib/values.ts";
 import type { Command } from "./spec.ts";
@@ -40,14 +40,24 @@ function item(indent: string, label: string, text: unknown): string {
   return `${indent}${label}: ${word(text).replaceAll("\n", `\n${indent}  `)}`;
 }
 
-/** One line per problem, each project's own naming the project when it has no path. */
-function problemLines(root: string, report: Fields, project?: string): string[] {
+type Level = "error" | "warning";
+
+/** One line per problem of `owner`, a project ID or workspace folder. */
+function problemLines(
+  report: Fields,
+  owner: string,
+  line: (level: Level, owner: string, problem: Problem) => string = problemLine,
+): string[] {
   return (["error", "warning"] as const).flatMap((level) =>
     list(level === "error" ? report.problems : report.warnings).map((found) =>
-      problemLine(level, project ?? root, found as Problem),
+      line(level, owner, found as Problem),
     ),
   );
 }
+
+/** The problems of `owner` below the line that names it. */
+const nestedProblems = (report: Fields, owner: string): string[] =>
+  problemLines(report, owner, (level, at, problem) => `  ${level}: ${problemPlace(at, problem)}`);
 
 /** The line for a runner whose identity is unreadable, or running and not current. */
 function identityText(report: Fields): string[] {
@@ -63,17 +73,21 @@ function build(evidence: Fields): string {
   return `${word(evidence.version)} (${word(evidence.cliSha256).slice(0, 12)})`;
 }
 
-function runnerText(runner: Fields, root: string): string[] {
+function runnerText(runner: Fields, workspace: string): string[] {
   const notify = list(runner.notify).map((address) => word(address));
   const recipients = notify.length === 0 ? "" : `, notify ${notify.join(", ")}`;
   const idle = runner.idle === true ? "idle" : "not idle";
   const service = typeof runner.service === "string" ? `, service ${runner.service}` : "";
   const lines = [`runner: ${word(runner.status)}, ${idle}${recipients}${service}`];
-  lines.push(...identityText(runner), ...problemLines(root, runner).map((line) => `  ${line}`));
+  lines.push(...identityText(runner), ...nestedProblems(runner, workspace));
   if (runner.serviceOutdated === true) {
-    const file = word(runner.serviceFile);
+    // Only the Delivery Kit that prints the text gives the file.
+    const file = word(runner.serviceFile, "the installed service file");
     const manager = file.endsWith(".plist") ? "launchd" : "systemd";
-    const guide = `see "Run under ${manager}" in the getting started guide`;
+    const guide =
+      runner.serviceFile === undefined
+        ? "see the getting started guide"
+        : `see "Run under ${manager}" in the getting started guide`;
     lines.push(`  ${file} differs from what this release prints; write it again: ${guide}`);
   }
   const provenance = fields(runner.provenance);
@@ -98,8 +112,14 @@ const SKIPPED: Readonly<Record<string, string>> = {
   pushed: "the local HEAD is already pushed",
 };
 
-function statusText(report: Fields, root: string): string[] {
-  const lines = runnerText(fields(report.runner), root);
+/** The status of one workspace, or why its Delivery Kit gave none. */
+function workspaceText(report: Fields): string[] {
+  const workspace = word(report.workspace);
+  const heading = `Status of ${nameOf(workspace)}`;
+  if (typeof report.error === "string") {
+    return [heading, `  error: ${word(report.reason)} (${report.error})`];
+  }
+  const lines = [heading, ...runnerText(fields(report.runner), workspace)];
   const projects = list(report.projects).map(fields);
   if (projects.length === 0) {
     lines.push("no delivery projects");
@@ -162,33 +182,57 @@ function statusText(report: Fields, root: string): string[] {
     }
     lines.push(
       ...list(project.idleBlockers).map((blocker) => item("  ", "blocker", blocker)),
-      ...problemLines(root, project, word(project.projectId)).map((line) => `  ${line}`),
+      ...nestedProblems(project, word(project.projectId)),
     );
   }
   return lines;
 }
 
-function checkText(result: Fields, root: string): string[] {
+function statusText(report: Fields): string[] {
+  if (!Array.isArray(report.workspaces)) {
+    return workspaceText(report);
+  }
+  const reports = report.workspaces.map(fields);
+  return reports.length === 0
+    ? ["No workspace has delivery projects"]
+    : reports.flatMap((one, index) => [...(index === 0 ? [] : [""]), ...workspaceText(one)]);
+}
+
+/** `2 problems, 1 warning in 3 projects of WORKSPACE`, then a line for each. */
+function checkText(result: Fields): string[] {
   const projects = list(result.projects).map(fields);
+  const workspace = word(result.workspace);
+  const name = nameOf(workspace);
   const total = (key: "problems" | "warnings") =>
     [result, ...projects].reduce((sum, holder) => sum + list(holder[key]).length, 0);
   const problems = total("problems");
   const warnings = total("warnings");
+  const [only] = projects;
+  const checked = projects.length === 1 ? word(only?.projectId) : count(projects.length, "project");
+  // A workspace of one project with its name is named once.
+  const where = checked === name ? name : `${checked} of ${name}`;
+  const found = problems === 0 ? "No problems" : count(problems, "problem");
   return [
-    ...problemLines(root, result),
-    ...projects.flatMap((project) => problemLines(root, project, word(project.projectId))),
-    (problems === 0 ? "No problems" : count(problems, "problem")) +
-      (warnings === 0 ? "" : `, ${count(warnings, "warning")}`) +
-      (problems + warnings === 0 ? ` in ${count(projects.length, "project")}` : ""),
+    `${found}${warnings === 0 ? "" : `, ${count(warnings, "warning")}`} in ${where}`,
+    ...problemLines(result, workspace),
+    ...projects.flatMap((project) => problemLines(project, word(project.projectId))),
+  ];
+}
+
+function startText(result: Fields): string[] {
+  const { method, pid, workspace } = result;
+  return [
+    `started the runner of ${nameOf(word(workspace))}, method ${word(method)}, pid ${word(pid)}`,
   ];
 }
 
 function stopText(result: Fields): string[] {
   const pid = word(result.pid, "none");
+  const runner = `the runner of ${nameOf(word(result.workspace))}`;
   if (result.stopped === true) {
-    return [`stopped, method ${word(result.method)}, pid ${pid}`];
+    return [`stopped ${runner}, method ${word(result.method)}, pid ${pid}`];
   }
-  return result.method === "signal" ? [`sent SIGTERM to PID ${pid}`] : [];
+  return result.method === "signal" ? [`sent SIGTERM to ${runner}, PID ${pid}`] : [];
 }
 
 /** The recheck request; a reason, which only a failure has, is on stderr. */
@@ -199,7 +243,7 @@ function recheckText(record: Fields): string[] {
 }
 
 function showText(report: Fields): string[] {
-  const lines = [`${word(report.sha)}: ${word(report.state)}`];
+  const lines = [`${word(report.projectId)}: ${word(report.sha)} ${word(report.state)}`];
   if (typeof report.push === "string") {
     lines.push(
       `  push ${report.push.slice(0, 12)}: CI ${word(report.ci)}, ` +
@@ -228,18 +272,23 @@ function flattened(prefix: string, object: Fields): string[] {
 }
 
 /**
- * One `key: value` line per field, with nested objects flattened to dotted keys and without the
- * top-level `schema`.
+ * One `key: value` line per field, the project and the workspace first, with nested objects flattened to
+ * dotted keys and without the top-level `schema`.
  */
 function keyValueText(object: Fields): string[] {
-  const rest = Object.entries(object).filter(([key]) => key !== "schema");
-  return flattened("", Object.fromEntries(rest));
+  const { projectId, workspace } = object;
+  const about = Object.entries({ project: projectId, workspace });
+  const shown = new Set(["projectId", "schema", "workspace"]);
+  const rest = Object.entries(object).filter(([key]) => !shown.has(key));
+  const given = about.filter(([, value]) => value !== undefined);
+  return flattened("", Object.fromEntries([...given, ...rest]));
 }
 
-const RENDERERS: Partial<Record<Command, (object: Fields, root: string) => string[]>> = {
+const RENDERERS: Partial<Record<Command, (object: Fields) => string[]>> = {
   check: checkText,
   "delivery recheck": recheckText,
   "delivery show": showText,
+  "runner start": startText,
   "runner stop": stopText,
   status: statusText,
 };
@@ -253,13 +302,13 @@ function parsedObject(line: string): Fields | undefined {
   }
 }
 
-/** Render each JSON object line of the stdout of a command on `root` as text. */
-export function renderText(command: Command, root: string, text: string): string {
+/** Render each JSON object line of the stdout of a command as text. */
+export function renderText(command: Command, text: string): string {
   return text
     .split("\n")
     .flatMap((line) => {
       const object = parsedObject(line);
-      return object === undefined ? [line] : (RENDERERS[command] ?? keyValueText)(object, root);
+      return object === undefined ? [line] : (RENDERERS[command] ?? keyValueText)(object);
     })
     .join("\n");
 }

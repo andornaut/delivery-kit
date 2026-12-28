@@ -19,9 +19,9 @@ function scratch(): string {
 }
 
 function listing() {
-  const root = scratch();
+  const workspace = scratch();
   const project = (name: string, config: boolean): string => {
-    const path = join(root, name);
+    const path = join(workspace, name);
     mkdirSync(path);
     initCheckout(path);
     if (config) {
@@ -38,44 +38,44 @@ function listing() {
       { project: "Bad_ID", path: project("bad", true) },
     ],
     roles: [],
-    root,
+    workspace,
   };
 }
 
-/** A root whose two listed projects share one checkout path. */
+/** A workspace whose two listed projects share one checkout path. */
 function sharedListing() {
-  const root = scratch();
-  const path = join(root, "shared");
+  const workspace = scratch();
+  const path = join(workspace, "shared");
   mkdirSync(path);
   initCheckout(path);
   writeFileSync(join(path, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
   return {
     projects: [
       { project: "one", path },
-      { project: "two", path: join(root, ".", "shared") },
+      { project: "two", path: join(workspace, ".", "shared") },
     ],
     roles: [],
-    root,
+    workspace,
   };
 }
 
 describe("delivery projects", () => {
-  it("keep state in <root>/.delivery-kit and list only checkouts with delivery-kit.json", () => {
+  it("keep state in <workspace>/.delivery-kit and list only checkouts with delivery-kit.json", () => {
     const listed = listing();
-    const state = (id: string) => join(listed.root, ".delivery-kit", "projects", id, "bus");
-    expect(kitStateDir(listed)).toBe(join(listed.root, ".delivery-kit"));
+    const state = (id: string) => join(listed.workspace, ".delivery-kit", "projects", id, "bus");
+    expect(kitStateDir(listed)).toBe(join(listed.workspace, ".delivery-kit"));
     expect(deliveryProjects(listed)).toEqual([
       {
-        config: join(listed.root, "archie", "delivery-kit.json"),
+        config: join(listed.workspace, "archie", "delivery-kit.json"),
         id: "archies-dog-walks",
-        repo: join(listed.root, "archie"),
+        repo: join(listed.workspace, "archie"),
         sharedWith: [],
         state: state("archies-dog-walks"),
       },
       {
-        config: join(listed.root, "zeta_2", "delivery-kit.json"),
+        config: join(listed.workspace, "zeta_2", "delivery-kit.json"),
         id: "zeta_2",
-        repo: join(listed.root, "zeta_2"),
+        repo: join(listed.workspace, "zeta_2"),
         sharedWith: [],
         state: state("zeta_2"),
       },
@@ -101,13 +101,13 @@ describe("delivery projects", () => {
   it("take the project of a delivery-kit.json from the listed project whose path holds it", () => {
     const listed = listing();
     expect(loadProject(namedProject(listed, "archies-dog-walks"))).toMatchObject({
-      project: { id: "archies-dog-walks", repo: join(listed.root, "archie") },
+      project: { id: "archies-dog-walks", repo: join(listed.workspace, "archie") },
       config: { git: { github: "owner/game", main: "main", remote: "origin" } },
     });
     // The same file content belongs to whichever listed project holds it.
     expect(loadProject(namedProject(listed, "zeta_2")).project).toMatchObject({
       id: "zeta_2",
-      repo: join(listed.root, "zeta_2"),
+      repo: join(listed.workspace, "zeta_2"),
     });
   });
 
@@ -122,7 +122,10 @@ describe("delivery projects", () => {
 
   it("ignore a delivery-kit.json outside every listed project path", () => {
     const listed = listing();
-    writeFileSync(join(listed.root, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
+    writeFileSync(
+      join(listed.workspace, "delivery-kit.json"),
+      `${JSON.stringify(projectConfig())}\n`,
+    );
     expect(deliveryProjects(listed).map((location) => location.id)).toEqual([
       "archies-dog-walks",
       "zeta_2",
@@ -131,7 +134,7 @@ describe("delivery projects", () => {
 
   it("refuse to load a project whose path another listed project shares", () => {
     const listed = sharedListing();
-    const path = join(listed.root, "shared");
+    const path = join(listed.workspace, "shared");
     expect(deliveryProjects(listed).map(({ id, sharedWith }) => [id, sharedWith])).toEqual([
       ["one", ["two"]],
       ["two", ["one"]],

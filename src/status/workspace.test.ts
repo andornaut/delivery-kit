@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { nextDelivery } from "./root.ts";
 import { controlReport } from "./status.ts";
+import { nextDelivery } from "./workspace.ts";
 
 const NOW = Date.UTC(2027, 0, 15, 8, 30, 30) / 1000;
 

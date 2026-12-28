@@ -49,8 +49,14 @@ async function outcome(paths: BusPaths, sha: string, deadline: number): Promise<
   }
 }
 
-function report(io: Io, record: RecheckRecord, problem: string | undefined): number {
-  io.out(`${sortedJson(record)}\n`);
+/** The project and the folder of its workspace. */
+interface About {
+  readonly projectId: string;
+  readonly workspace: string;
+}
+
+function report(io: Io, about: About, record: RecheckRecord, problem: string | undefined): number {
+  io.out(`${sortedJson({ ...record, ...about })}\n`);
   if (problem === undefined) {
     return EXIT_OK;
   }
@@ -61,9 +67,10 @@ function report(io: Io, record: RecheckRecord, problem: string | undefined): num
   throw new Error(problem);
 }
 
-export const recheck: Handler = async (io, root, args) => {
-  const { listing, location, project } = locateProject(io, root, "delivery recheck", args);
+export const recheck: Handler = async (io, search, args) => {
+  const { listing, location, project } = locateProject(search, "delivery recheck", args);
   assertRunner(listing);
+  const about = { projectId: project, workspace: listing.workspace };
   const paths = busPaths(location.state);
   const sha = readRecord(paths.lastPushSha);
   if (sha === undefined || !SHA_PATTERN.test(sha)) {
@@ -81,21 +88,23 @@ export const recheck: Handler = async (io, root, args) => {
   if (!lockHeld(paths.runnerLock)) {
     return report(
       io,
+      about,
       pending,
       `no project runner is running; the next runner start rechecks ${sha}`,
     );
   }
   const record = await outcome(paths, sha, Date.now() + RECHECK_WAIT_SECONDS * 1000);
   if (record.sha !== sha) {
-    return report(io, record, `a request for ${record.sha} replaced the recheck of ${sha}`);
+    return report(io, about, record, `a request for ${record.sha} replaced the recheck of ${sha}`);
   }
   if (record.state === "pending") {
     return report(
       io,
+      about,
       record,
       `the runner has not rechecked ${sha} within ${RECHECK_WAIT_SECONDS} s; ` +
         "run the command again to wait for the same request",
     );
   }
-  return report(io, record, record.state === "success" ? undefined : record.reason);
+  return report(io, about, record, record.state === "success" ? undefined : record.reason);
 };

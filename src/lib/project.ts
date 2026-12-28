@@ -1,13 +1,13 @@
-// The delivery projects of a Coordination Kit root: each listed project whose checkout holds
+// The delivery projects of a workspace: each listed project whose checkout holds
 // delivery-kit.json. The file names no project: its project is the listed project whose path holds it.
-// Delivery Kit keeps all its state in `<root>/.delivery-kit/`: the root runner's identity and
+// Delivery Kit keeps all its state in `<workspace>/.delivery-kit/`: the workspace runner's identity and
 // locks there, and each project's bus in `projects/<id>/bus/`.
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 import { checkoutGit } from "./checkout.ts";
 import type { ListedProject, ProjectListing } from "./coordination.ts";
-import { type Problem, ProblemsError, Refusal } from "./problems.ts";
+import { nameOf, type Problem, ProblemsError, Refusal } from "./problems.ts";
 import {
   loadProjectConfig,
   PROJECT_ID,
@@ -39,9 +39,9 @@ export interface ProjectLocation {
   readonly sharedWith: readonly string[];
 }
 
-/** Delivery Kit's state directory: `.delivery-kit` in the Coordination Kit root. */
-export function kitStateDir(listing: Pick<ProjectListing, "root">): string {
-  return join(listing.root, ".delivery-kit");
+/** Delivery Kit's state directory: `.delivery-kit` in the workspace. */
+export function kitStateDir(listing: Pick<ProjectListing, "workspace">): string {
+  return join(listing.workspace, ".delivery-kit");
 }
 
 function exists(path: string): boolean {
@@ -98,12 +98,20 @@ export function projectsWithoutFolder(listing: ProjectListing): ListedProject[] 
 export function namedProject(listing: ProjectListing, project: string): ProjectLocation {
   const entry = listing.projects.find((listed) => listed.project === project);
   if (entry === undefined) {
-    throw new Refusal("project-unknown", `Coordination Kit does not list ${project}`, { project });
+    throw new Refusal(
+      "project-unknown",
+      `Coordination Kit does not list ${project} in ${nameOf(listing.workspace)}`,
+      { project },
+    );
   }
   if (entry.path === null) {
-    throw new Refusal("project-path-missing", `Coordination Kit lists ${project} without a path`, {
-      project,
-    });
+    throw new Refusal(
+      "project-path-missing",
+      `Coordination Kit lists ${project} without a path in ${nameOf(listing.workspace)}`,
+      {
+        project,
+      },
+    );
   }
   const found = location(listing, entry, entry.path);
   if (!exists(found.config)) {

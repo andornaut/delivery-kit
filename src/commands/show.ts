@@ -6,10 +6,9 @@ import { busPaths } from "../state/paths.ts";
 import { commitReport, commitSha } from "../status/commit.ts";
 import { resolveProject } from "./project.ts";
 
-export const show: Handler = (io, root, args) => {
-  const { config, deliveryProject, project, revision } = resolveProject(
-    io,
-    root,
+export const show: Handler = (io, search, args) => {
+  const { config, deliveryProject, listing, project, revision } = resolveProject(
+    search,
     "delivery show",
     args,
   );
@@ -23,6 +22,8 @@ export const show: Handler = (io, root, args) => {
     { git: config.git, repo: deliveryProject.repo },
     sha,
   );
-  io.out(`${sortedJson({ ...report, projectId: project, schema: 1 })}\n`);
+  io.out(
+    `${sortedJson({ ...report, projectId: project, schema: 1, workspace: listing.workspace })}\n`,
+  );
   return EXIT_OK;
 };

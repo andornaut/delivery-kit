@@ -37,7 +37,7 @@ describe("runner service", () => {
       "",
       "[Service]",
       'ExecStart="/opt/no de$$/node" "%f/node_modules/@andornaut/delivery-kit/dist/cli.js" runner run ' +
-        '--root "%f" --notify-file "%f/.delivery-kit/runner-notify"',
+        '--workspace "%f" --notify-file "%f/.delivery-kit/runner-notify"',
       "WorkingDirectory=%f",
       'Environment="PATH=/a%%b:/c\\"d:/$e"',
       "UnsetEnvironment=SSH_AUTH_SOCK",
@@ -83,7 +83,7 @@ describe("the installed unit", () => {
     );
   });
 
-  it("names the root's instance and acts on it", () => {
+  it("names the workspace's instance and acts on it", () => {
     const calls: string[] = [];
     const shown = "LoadState=loaded\nActiveState=active\nMainPID=7\n";
     const unit = systemdUnit(withManager(), "/srv/a-b", tools(shown, calls))!;

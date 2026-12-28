@@ -18,32 +18,41 @@ const SHA = "c".repeat(40);
 
 /** A fixture project whose last push is SHA with the CI result `recorded`, when given. */
 function fixture(recorded?: string) {
-  const { repos, root } = makeFixture();
-  const paths = busPaths(fixtureProject(root, repos[PROJECT]).busDir);
+  const { repos, workspace } = makeFixture();
+  const paths = busPaths(fixtureProject(workspace, repos[PROJECT]).busDir);
   mkdirSync(paths.ciDir, { recursive: true });
   if (recorded !== undefined) {
     writeLines(paths.lastPushSha, SHA);
     writeLines(ciStatusFile(paths, SHA), recorded);
   }
-  return { paths, root };
+  return { paths, workspace };
 }
 
 describe("delivery recheck", () => {
   it("refuses without a recorded failure of the last push and records no request", async () => {
     const none = fixture();
-    expect(await run(none.root, "delivery", "recheck", PROJECT)).toEqual({
+    expect(await run(none.workspace, "delivery", "recheck", PROJECT)).toEqual({
       code: EXIT_REFUSED,
-      err: `{"error":"ci-not-failed","project":"${PROJECT}","reason":"${PROJECT} has no recorded push"}\n`,
+      err: `${sortedJson({
+        error: "ci-not-failed",
+        project: PROJECT,
+        reason: `${PROJECT} has no recorded push`,
+        workspace: none.workspace,
+      })}\n`,
       out: "",
     });
     for (const recorded of ["success", "superseded", "timeout", "running"]) {
       const test = fixture(recorded);
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(test.root, "delivery", "recheck", PROJECT), recorded).toEqual({
+      expect(await run(test.workspace, "delivery", "recheck", PROJECT), recorded).toEqual({
         code: EXIT_REFUSED,
-        err:
-          `{"error":"ci-not-failed","project":"${PROJECT}",` +
-          `"reason":"CI for the last push is ${recorded}, not failure","sha":"${SHA}"}\n`,
+        err: `${sortedJson({
+          error: "ci-not-failed",
+          project: PROJECT,
+          reason: `CI for the last push is ${recorded}, not failure`,
+          sha: SHA,
+          workspace: test.workspace,
+        })}\n`,
         out: "",
       });
       expect(readRecheck(test.paths), recorded).toBeUndefined();
@@ -52,12 +61,12 @@ describe("delivery recheck", () => {
 
   it("exits 1 for an unreadable push or CI record instead of refusing it as absent", async () => {
     for (const record of ["lastPushSha", "ci"] as const) {
-      const { paths, root } = fixture("failure");
+      const { paths, workspace } = fixture("failure");
       const file = record === "ci" ? ciStatusFile(paths, SHA) : paths.lastPushSha;
       rmSync(file);
       mkdirSync(file);
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(root, "delivery", "recheck", PROJECT), record).toEqual({
+      expect(await run(workspace, "delivery", "recheck", PROJECT), record).toEqual({
         code: EXIT_INVALID,
         err: expect.stringContaining("EISDIR"),
         out: "",
@@ -69,14 +78,14 @@ describe("delivery recheck", () => {
   it.each(["absent", "invalid"])(
     "records a pending request and exits 1 with an %s request and no runner",
     async (previous) => {
-      const { paths, root } = fixture("failure");
+      const { paths, workspace } = fixture("failure");
       if (previous === "invalid") {
         writeLines(join(paths.ciDir, "recheck.json"), "{}");
       }
-      expect(await run(root, "delivery", "recheck", PROJECT)).toEqual({
+      expect(await run(workspace, "delivery", "recheck", PROJECT)).toEqual({
         code: EXIT_INVALID,
-        err: `delivery-kit: no project runner is running; the next runner start rechecks ${SHA}\n`,
-        out: `{"schema":1,"sha":"${SHA}","state":"pending"}\n`,
+        err: `delivery-kit: ${PROJECT}: no project runner is running; the next runner start rechecks ${SHA}\n`,
+        out: `{"schema":1,"projectId":"${PROJECT}","sha":"${SHA}","state":"pending","workspace":"${workspace}"}\n`,
       });
       expect(readRecheck(paths)).toEqual({ schema: 1, sha: SHA, state: "pending" });
     },
@@ -84,22 +93,21 @@ describe("delivery recheck", () => {
 
   it("prints the outcome the runner records and its reason once, in the format's stream", async () => {
     const unchanged = { reason: "push runs failed: Test (failure)", state: "unchanged" } as const;
-    const json = (outcome: object) => `${sortedJson({ schema: 1, sha: SHA, ...outcome })}\n`;
-    for (const [outcome, format, code, out, err] of [
-      [{ state: "success" }, "json", EXIT_OK, json({ state: "success" }), ""],
-      [unchanged, "json", EXIT_INVALID, json(unchanged), ""],
-      [
-        unchanged,
-        "text",
-        EXIT_INVALID,
-        `sha: ${SHA}\nstate: unchanged\n`,
-        "delivery-kit: push runs failed: Test (failure)\n",
-      ],
+    const failed = `delivery-kit: ${PROJECT}: push runs failed: Test (failure)\n`;
+    for (const [outcome, format, code, err] of [
+      [{ state: "success" }, "json", EXIT_OK, ""],
+      [unchanged, "json", EXIT_INVALID, ""],
+      [unchanged, "text", EXIT_INVALID, failed],
     ] as const) {
-      const { paths, root } = fixture("failure");
+      const { paths, workspace } = fixture("failure");
+      const about = { projectId: PROJECT, workspace };
+      const out =
+        format === "json"
+          ? `${sortedJson({ schema: 1, sha: SHA, ...outcome, ...about })}\n`
+          : `project: ${PROJECT}\nworkspace: ${workspace}\nsha: ${SHA}\nstate: unchanged\n`;
       const runner = holdLock(paths.runnerLock);
       try {
-        const result = run(root, "delivery", "recheck", PROJECT, "--format", format);
+        const result = run(workspace, "delivery", "recheck", PROJECT, "--format", format);
         // eslint-disable-next-line no-await-in-loop
         await until(() => readRecheck(paths)?.state === "pending");
         writeRecheck(paths, { schema: 1, sha: SHA, ...outcome });

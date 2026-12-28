@@ -1,4 +1,4 @@
-// The delivery runner for one project, hosted in the root runner (runner/root.ts): the project's runner
+// The delivery runner for one project, hosted in the workspace runner (runner/workspace.ts): the project's runner
 // lock, identity, the serialized scheduled and requested delivery loop, the 60 s observer and the
 // in-runner CI watches. Events are logged, and final results and failures become Coordination Kit
 // messages (runner/messages.ts), whose send loop shutdown never waits for. No timer outlives the

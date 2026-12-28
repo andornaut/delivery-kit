@@ -17,7 +17,7 @@ export interface ServiceState {
   readonly pid: number | null;
 }
 
-/** The installed service of one root. Each method throws when the service manager does not answer. */
+/** The installed service of one workspace. Each method throws when the service manager does not answer. */
 export interface RunnerService {
   readonly name: string;
   /** The command or file that shows why a runner did not start. */

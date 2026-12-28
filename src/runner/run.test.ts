@@ -135,17 +135,17 @@ describe("one-off delivery", () => {
     const clock = manualClock(Date.UTC(2026, 10, 4, 3, 59, 55) / 1000);
     const context = testContext(test, { clock, exec: fakeExec(hostGate()) });
     expect(
-      (await runAt(test.root, "delivery", "pause", test.project.id, "--reason", "hold")).code,
+      (await runAt(test.workspace, "delivery", "pause", test.project.id, "--reason", "hold")).code,
     ).toBe(0);
-    const captured = await runAt(test.root, "delivery", "ship", test.project.id);
-    expect(JSON.parse(captured.out)).toEqual({ head, state: "pending" });
+    const captured = await runAt(test.workspace, "delivery", "ship", test.project.id);
+    expect(JSON.parse(captured.out)).toMatchObject({ head, state: "pending" });
     const request = join(context.paths.requestsDir, `${head}.json`);
     const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
     try {
       await until(() => context.lines.some((line) => line.includes("one-off deliveries only")));
       expect(readTrimmed(request)).toContain('"pending"');
       expect(gitSync(test.origin, "rev-parse", "main")).not.toBe(head);
-      expect((await runAt(test.root, "delivery", "resume", test.project.id)).code).toBe(0);
+      expect((await runAt(test.workspace, "delivery", "resume", test.project.id)).code).toBe(0);
       await until(() => readTrimmed(request)?.includes('"finished"') === true);
       expect(JSON.parse(readFileSync(request, "utf8"))).toMatchObject({
         delivery_exit: 0,
@@ -243,7 +243,7 @@ describe("one-off delivery", () => {
       delete config.cron;
     });
     const paused = await runAt(
-      test.root,
+      test.workspace,
       "delivery",
       "pause",
       test.project.id,

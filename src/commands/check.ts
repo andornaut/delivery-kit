@@ -1,5 +1,5 @@
 // check [PROJECT...]: validate each delivery project's delivery-kit.json, the Git settings of its
-// checkout and its hosted workflow pins, and the schedule across the root's projects. The handler
+// checkout and its hosted workflow pins, and the schedule across the workspace's projects. The handler
 // writes the outcome as one JSON line; the CLI prints it as text unless --format json is given.
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import type { ProjectListing } from "../lib/coordination.ts";
@@ -26,8 +26,8 @@ function checkProject(hosted: ReadonlySet<string>, location: ProjectLocation): C
   return { config: settings, location, problems };
 }
 
-/** The outcome of checking a root: each selected project's problems and the root problems. */
-interface RootCheck {
+/** The outcome of checking a workspace: each selected project's problems and the workspace problems. */
+interface WorkspaceCheck {
   readonly projects: readonly {
     readonly projectId: string;
     readonly config: string;
@@ -37,16 +37,20 @@ interface RootCheck {
   readonly problems: readonly Problem[];
   /** A listed project without its folder, unless projects are named. It keeps no other project from running. */
   readonly warnings: readonly Problem[];
-  /** Every root and project problem, root problems first, each project problem with its project as subject. */
+  /** Every problem, those of the workspace first, each project problem with its project as subject. */
   readonly every: readonly Problem[];
 }
 
 /**
- * Check the named projects, or every delivery project without a name, and the schedule across the root's
- * projects. A root that lists no delivery projects is a root problem. Throws for a named project that does not
- * resolve. Reads files and the local Git configuration only; nothing reaches the network.
+ * Check the named projects, or every delivery project without a name, and the schedule across the projects
+ * of the workspace. A workspace that lists no delivery projects is a problem. Throws for a named project that
+ * does not resolve. Reads files and the local Git configuration only; nothing reaches the network.
  */
-export function checkRoot(io: Io, listing: ProjectListing, named: readonly string[]): RootCheck {
+export function checkWorkspace(
+  io: Io,
+  listing: ProjectListing,
+  named: readonly string[],
+): WorkspaceCheck {
   const selected = selectedProjects(listing, named);
   const all = selectedProjects(listing, []);
   const toolRoot = runningToolRoot(io);
@@ -56,7 +60,7 @@ export function checkRoot(io: Io, listing: ProjectListing, named: readonly strin
   const schedules = checked.flatMap(({ config, location }) =>
     config?.cron === undefined ? [] : [{ cron: cronOf(config.cron), id: location.id }],
   );
-  // One root problem per set of projects sharing minutes of the week, naming the first shared minute.
+  // One workspace problem per set of projects sharing minutes of the week, naming the first shared minute.
   const problems: Problem[] = sharedWeekMinutes(schedules)
     .filter((shared) => named.length === 0 || shared.ids.some((id) => ids.has(id)))
     .map(({ count, ids: users, minute }) => {
@@ -68,7 +72,7 @@ export function checkRoot(io: Io, listing: ProjectListing, named: readonly strin
     problems.push({
       code: "projects-none",
       message: "lists no delivery projects: no listed project checkout holds delivery-kit.json",
-      path: listing.root,
+      path: listing.workspace,
     });
   }
   const projects = checked
@@ -97,14 +101,16 @@ export function checkRoot(io: Io, listing: ProjectListing, named: readonly strin
 }
 
 /**
- * Write `{schema, projects: [{projectId, config, problems, warnings}], ok, problems, warnings}` as one JSON
- * line. Top-level problems concern the root, such as a scheduled minute two projects share or a root
+ * Write `{schema, projects: [{projectId, config, problems, warnings}], ok, problems, warnings, workspace}` as one JSON
+ * line. Top-level problems concern the workspace, such as a scheduled minute two projects share or a workspace
  * without delivery projects. Any problem exits 1.
  */
-export const check: Handler = (io, root, args) => {
-  const { listing, projects: named } = parseAndOpen(io, root, "check", args);
-  const { every, problems, projects, warnings } = checkRoot(io, listing, named);
+export const check: Handler = (io, search, args) => {
+  const { listing, projects: named } = parseAndOpen(search, "check", args);
+  const { every, problems, projects, warnings } = checkWorkspace(io, listing, named);
   const ok = every.length === 0;
-  io.out(`${sortedJson({ ok, problems, projects, schema: 1, warnings })}\n`);
+  io.out(
+    `${sortedJson({ ok, problems, projects, schema: 1, warnings, workspace: listing.workspace })}\n`,
+  );
   return ok ? EXIT_OK : EXIT_INVALID;
 };

@@ -1,5 +1,5 @@
-// Runner start spawns the root runner from the running CLI, detached, with the absolute
-// Coordination Kit root. Runner stop signals it once every project is idle.
+// Runner start spawns the workspace runner from the running CLI, detached, with the absolute
+// workspace. Runner stop signals it once every project is idle.
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -30,7 +30,7 @@ function quiet(ws: Workspace): void {
   ws.setClock(at(1), 1);
 }
 
-/** The root runner's record `name` in `<root>/.delivery-kit`. */
+/** The workspace runner's record `name` in `<workspace>/.delivery-kit`. */
 function rootRecord(ws: Workspace, name: string): Record<string, unknown> {
   return JSON.parse(readFileSync(join(ws.rootState, name), "utf8")) as Record<string, unknown>;
 }
@@ -73,6 +73,7 @@ suite("runner lifecycle", () => {
           schema: 1,
           started: true,
           status: { idle: true, running: true },
+          workspace: ws.coordinationRoot,
         });
         if (process.platform === "linux") {
           const argv = readFileSync(`/proc/${String(pid)}/cmdline`, "utf8").split("\0");
@@ -80,7 +81,7 @@ suite("runner lifecycle", () => {
             realpathSync(join(KIT_ROOT, "dist", "cli.js")),
             "runner",
             "run",
-            "--root",
+            "--workspace",
             ws.coordinationRoot,
             "",
           ]);
@@ -92,7 +93,8 @@ suite("runner lifecycle", () => {
         expect([again.code, again.stdout]).toEqual([EXIT_REFUSED, ""]);
         expect(JSON.parse(again.stderr)).toEqual({
           error: "runner-active",
-          reason: "the root runner is already running; nothing started",
+          reason: "the runner is already running; nothing started",
+          workspace: ws.coordinationRoot,
         });
         expect(rootRecord(ws, "runner.json").pid).toBe(pid);
 
@@ -105,9 +107,10 @@ suite("runner lifecycle", () => {
           schema: 1,
           stopped: true,
           warnings: [],
+          workspace: ws.coordinationRoot,
         });
         stoppedCleanly = true;
-        // The project runner ran in the root runner's process with its own identity in its bus.
+        // The project runner ran in the workspace runner's process with its own identity in its bus.
         expect(ws.readJson("runner.json").pid).toBe(pid);
         // A start is logged and sends nothing.
         expect(ws.logLines()[0]?.text).toMatch(/^started: next delivery /u);
@@ -170,9 +173,11 @@ suite("runner lifecycle", () => {
         await exited;
       }
       const lines = readFileSync(path, "utf8").trimEnd().split("\n");
-      expect(lines[0]).toMatch(new RegExp(`^<6>started \\S+: projects ${ws.project}$`, "u"));
+      expect(lines[0]).toMatch(
+        new RegExp(`^<6>started \\S+ for workspace: projects ${ws.project}$`, "u"),
+      );
       expect(readFileSync(second, "utf8")).toBe(
-        "<3>a runner is already active for this Coordination Kit root (runner-active)\n",
+        "<3>workspace: a runner is already active (runner-active)\n",
       );
       expect(lines.slice(-3)).toEqual([
         "<6>stopping: SIGTERM",

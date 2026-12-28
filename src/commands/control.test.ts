@@ -12,9 +12,9 @@ import { isControlReason } from "./spec.ts";
 const PROJECT = "archies-dog-walks";
 
 function fixture() {
-  const { repos, root } = makeFixture();
-  const store = { dir: fixtureProject(root, repos[PROJECT]).busDir };
-  return { file: join(store.dir, "delivery-control.json"), root, store };
+  const { repos, workspace } = makeFixture();
+  const store = { dir: fixtureProject(workspace, repos[PROJECT]).busDir };
+  return { file: join(store.dir, "delivery-control.json"), workspace, store };
 }
 
 describe("delivery pause and resume", () => {
@@ -22,7 +22,7 @@ describe("delivery pause and resume", () => {
     const test = fixture();
     expect(existsSync(test.file)).toBe(false);
     const result = await run(
-      test.root,
+      test.workspace,
       "delivery",
       "pause",
       PROJECT,
@@ -31,7 +31,11 @@ describe("delivery pause and resume", () => {
     );
     expect(result).toMatchObject({ code: 0, err: "" });
     const record = readDeliveryControl(test.store);
-    expect(JSON.parse(result.out)).toEqual(record.desired);
+    expect(JSON.parse(result.out)).toEqual({
+      ...record.desired,
+      projectId: PROJECT,
+      workspace: test.workspace,
+    });
     expect(record.desired).toMatchObject({
       reason: "operator request",
       state: "paused",
@@ -45,29 +49,29 @@ describe("delivery pause and resume", () => {
 
   it("requires a pause reason, and takes an optional resume reason", async () => {
     const test = fixture();
-    const missing = await run(test.root, "delivery", "pause", PROJECT);
+    const missing = await run(test.workspace, "delivery", "pause", PROJECT);
     expect(missing).toMatchObject({ code: 2, out: "" });
     expect(missing.err).toContain("--reason is required");
-    expect((await run(test.root, "delivery", "pause", PROJECT, "--reason", " ")).code).toBe(2);
-    expect((await run(test.root, "delivery", "pause", "--reason", "no project")).code).toBe(2);
+    expect((await run(test.workspace, "delivery", "pause", PROJECT, "--reason", " ")).code).toBe(2);
+    expect((await run(test.workspace, "delivery", "pause", "--reason", "no project")).code).toBe(2);
     expect(existsSync(test.file)).toBe(false);
-    expect((await run(test.root, "delivery", "resume", PROJECT)).code).toBe(0);
+    expect((await run(test.workspace, "delivery", "resume", PROJECT)).code).toBe(0);
     expect(readDeliveryControl(test.store).desired).toMatchObject({
       reason: DEFAULT_RESUME_REASON,
       state: "enabled",
     });
     expect(
-      (await run(test.root, "delivery", "resume", PROJECT, "--reason", "window open")).code,
+      (await run(test.workspace, "delivery", "resume", PROJECT, "--reason", "window open")).code,
     ).toBe(0);
     expect(readDeliveryControl(test.store).desired.reason).toBe("window open");
   });
 
-  it("writes control in the root's .delivery-kit/projects/<id>/bus and nothing in the checkout", async () => {
-    const { repos, root } = makeFixture();
-    const bus = join(root, ".delivery-kit", "projects", PROJECT, "bus");
-    expect((await run(root, "delivery", "pause", PROJECT)).code).toBe(2);
-    expect(existsSync(join(root, ".delivery-kit"))).toBe(false);
-    expect((await run(root, "delivery", "pause", PROJECT, "--reason", "hold")).code).toBe(0);
+  it("writes control in the workspace's .delivery-kit/projects/<id>/bus and nothing in the checkout", async () => {
+    const { repos, workspace } = makeFixture();
+    const bus = join(workspace, ".delivery-kit", "projects", PROJECT, "bus");
+    expect((await run(workspace, "delivery", "pause", PROJECT)).code).toBe(2);
+    expect(existsSync(join(workspace, ".delivery-kit"))).toBe(false);
+    expect((await run(workspace, "delivery", "pause", PROJECT, "--reason", "hold")).code).toBe(0);
     expect(readDeliveryControl({ dir: bus }).desired).toMatchObject({
       state: "paused",
     });
@@ -75,27 +79,27 @@ describe("delivery pause and resume", () => {
   });
 
   it("pauses and resumes a project whose delivery-kit.json and Git checkout cannot be loaded", async () => {
-    const { repos, root } = makeFixture();
+    const { repos, workspace } = makeFixture();
     const repo = repos[PROJECT];
     writeFileSync(join(repo, "delivery-kit.json"), "{\n");
     rmSync(join(repo, ".git"), { force: true, recursive: true });
-    const bus = { dir: join(root, ".delivery-kit", "projects", PROJECT, "bus") };
+    const bus = { dir: join(workspace, ".delivery-kit", "projects", PROJECT, "bus") };
     expect(
-      await run(root, "delivery", "pause", PROJECT, "--reason", "config broken"),
+      await run(workspace, "delivery", "pause", PROJECT, "--reason", "config broken"),
     ).toMatchObject({
       code: 0,
       err: "",
     });
     expect(readDeliveryControl(bus).desired.state).toBe("paused");
-    expect((await run(root, "delivery", "resume", PROJECT)).code).toBe(0);
+    expect((await run(workspace, "delivery", "resume", PROJECT)).code).toBe(0);
     expect(readDeliveryControl(bus).desired.state).toBe("enabled");
   });
 
   it("increments revisions on explicit updates and refuses to overwrite a corrupt pause", async () => {
     const test = fixture();
-    await run(test.root, "delivery", "pause", PROJECT, "--reason", "hold");
+    await run(test.workspace, "delivery", "pause", PROJECT, "--reason", "hold");
     const paused = readDeliveryControl(test.store);
-    const enabled = await run(test.root, "delivery", "resume", PROJECT);
+    const enabled = await run(test.workspace, "delivery", "resume", PROJECT);
     expect(enabled.code).toBe(0);
     expect(JSON.parse(enabled.out)).toMatchObject({
       state: "enabled",
@@ -103,7 +107,10 @@ describe("delivery pause and resume", () => {
     });
     const corrupt = '{"desired":{"state":"paused"}}\n';
     writeFileSync(test.file, corrupt);
-    expect(await run(test.root, "delivery", "resume", PROJECT)).toMatchObject({ code: 1, out: "" });
+    expect(await run(test.workspace, "delivery", "resume", PROJECT)).toMatchObject({
+      code: 1,
+      out: "",
+    });
     expect(readFileSync(test.file, "utf8")).toBe(corrupt);
   });
 });

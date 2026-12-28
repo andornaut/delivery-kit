@@ -276,7 +276,7 @@ function startTarget(t = target(), problems: readonly Problem[] = []) {
     check: () => problems,
     notify: ["ops", "b/lead"],
     spawn: {
-      args: ["runner", "run", "--root", "/workspace"],
+      args: ["runner", "run", "--workspace", "/workspace"],
       cliPath: "/game/node_modules/@andornaut/delivery-kit/dist/cli.js",
       cwd: "/workspace",
       env: {},
@@ -385,7 +385,7 @@ describe("runner start", () => {
     }
   });
 
-  it("refuses with the root check's problems and starts nothing", async () => {
+  it("refuses with the workspace check's problems and starts nothing", async () => {
     const shared = { code: "schedule-shared", message: "minute Mon 09:00 is shared" };
     const t = startTarget(target(), [shared]);
     const lifecycle = fake({ files: [t.spawn.cliPath] });
@@ -421,7 +421,7 @@ describe("runner start", () => {
       status: { idle: true, running: true },
     });
     expect(lifecycle.calls).toEqual([
-      `spawn /usr/bin/node ${t.spawn.cliPath} runner run --root /workspace /workspace`,
+      `spawn /usr/bin/node ${t.spawn.cliPath} runner run --workspace /workspace /workspace`,
     ]);
   });
 

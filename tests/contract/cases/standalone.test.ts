@@ -1,5 +1,5 @@
-// Projects of a Coordination Kit root: one root runner delivers each project at its configured minute with
-// its bus in <root>/.delivery-kit/projects/<id>/bus and writes nothing into the project checkout.
+// Projects of a workspace: one workspace runner delivers each project at its configured minute with
+// its bus in <workspace>/.delivery-kit/projects/<id>/bus and writes nothing into the project checkout.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -91,6 +91,7 @@ suite("projects", () => {
       problems: [],
       schema: 1,
       warnings: [],
+      workspace: ws.coordinationRoot,
     });
     const missing = await cli(ws, ["delivery", "pause"]);
     expect(missing).toMatchObject({ code: 2, stdout: "" });
@@ -139,7 +140,12 @@ suite("projects", () => {
         });
         const request = await cli(ws, ["delivery", "ship"]);
         expect(request.code, request.stderr).toBe(0);
-        expect(JSON.parse(request.stdout)).toEqual({ state: "pending", head: expect.any(String) });
+        expect(JSON.parse(request.stdout)).toEqual({
+          state: "pending",
+          head: expect.any(String),
+          projectId: ws.project,
+          workspace: ws.coordinationRoot,
+        });
         ws.advanceClock(61);
         await sleep(100);
         expect(pushes(ws)).toEqual([]);
@@ -176,7 +182,7 @@ suite("projects", () => {
   );
 
   contract(
-    "the root runner starts and stops without writing into the project checkout",
+    "the workspace runner starts and stops without writing into the project checkout",
     async () => {
       const ws = workspace();
       configure(ws, "0 * * * *");
@@ -217,7 +223,7 @@ suite("projects", () => {
   );
 
   contract(
-    "one root runner hosts every delivery project and a broken project leaves the others running",
+    "one workspace runner hosts every delivery project and a broken project leaves the others running",
     async () => {
       const ws = workspace();
       configure(ws, "0 * * * *");
@@ -248,9 +254,9 @@ suite("projects", () => {
       const runner = startRunner(ws);
       try {
         await runner.armed();
-        // The first project can be armed before the root runner loads the second.
+        // The first project can be armed before the workspace runner loads the second.
         const failed = new RegExp(
-          ` info started \\S+: projects ${ws.project}, second\n.* error second: not started: `,
+          ` info started \\S+ for workspace: projects ${ws.project}, second\n.* error second: not started: `,
           "su",
         );
         await runner.until(() => failed.test(readFileSync(rootLog, "utf8")));

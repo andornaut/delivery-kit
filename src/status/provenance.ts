@@ -1,4 +1,4 @@
-// Compare the root runner's token-attested startup evidence with the Delivery Kit package on disk.
+// Compare the workspace runner's token-attested startup evidence with the Delivery Kit package on disk.
 import { SHA_PATTERN } from "../lib/values.ts";
 import { packageIdentity } from "../state/pin.ts";
 

@@ -38,11 +38,11 @@ import {
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SESSION = { CLAUDE_CODE_SESSION_ID: "session", CODEX_THREAD_ID: "thread" };
 
-/** The fake CLI module; it finds its control and call log at the workspace root. */
+/** The fake CLI module; it finds its control and call log at the workspace. */
 const FAKE_CLI = [
   'import { appendFileSync, readFileSync } from "node:fs";',
-  'const root = new URL("../../../../", import.meta.url);',
-  'const control = JSON.parse(readFileSync(new URL("fake.json", root), "utf8"));',
+  'const workspace = new URL("../../../../", import.meta.url);',
+  'const control = JSON.parse(readFileSync(new URL("fake.json", workspace), "utf8"));',
   "const args = process.argv.slice(2);",
   'if (args.includes("--version")) {',
   '  console.log(JSON.stringify({ interface: control.interface, version: "0.1.0" }));',
@@ -51,7 +51,7 @@ const FAKE_CLI = [
   'const at = args.indexOf("--body-file");',
   'const body = at === -1 ? null : readFileSync(args[at + 1], "utf8");',
   "const call = JSON.stringify({ args, body, env: process.env });",
-  'appendFileSync(new URL("calls.jsonl", root), call + "\\n");',
+  'appendFileSync(new URL("calls.jsonl", workspace), call + "\\n");',
   "if (control.exit !== 0) {",
   '  process.stderr.write(control.stderr ?? "refused\\n");',
   "  process.exit(control.exit);",
@@ -63,24 +63,26 @@ const FAKE_CLI = [
 ].join("\n");
 
 /**
- * A workspace root with a fake Coordination Kit CLI module that records each call's argv,
+ * A workspace with a fake Coordination Kit CLI module that records each call's argv,
  * environment and body file to calls.jsonl.
  */
-function fakeRoot(
+function fakeWorkspace(
   options: { exit?: number; interface?: number; stderr?: string; versionExit?: number } = {},
 ): string {
-  const root = mkdtempSync(join(tmpdir(), "delivery-kit-ck-"));
-  writeFileSync(join(root, "coordination-kit.json"), "{}\n");
-  const cli = join(root, COORDINATION_KIT_CLI);
+  const workspace = mkdtempSync(join(tmpdir(), "delivery-kit-ck-"));
+  writeFileSync(join(workspace, "coordination-kit.json"), "{}\n");
+  const cli = join(workspace, COORDINATION_KIT_CLI);
   mkdirSync(dirname(cli), { recursive: true });
-  const control = { exit: 0, interface: 5, versionExit: 0, ...options };
-  writeFileSync(join(root, "fake.json"), JSON.stringify(control));
+  const control = { exit: 0, interface: 6, versionExit: 0, ...options };
+  writeFileSync(join(workspace, "fake.json"), JSON.stringify(control));
   writeFileSync(cli, FAKE_CLI);
-  return root;
+  return workspace;
 }
 
-function calls(root: string): { args: string[]; body: string | null; env: NodeJS.ProcessEnv }[] {
-  const path = join(root, "calls.jsonl");
+function calls(
+  workspace: string,
+): { args: string[]; body: string | null; env: NodeJS.ProcessEnv }[] {
+  const path = join(workspace, "calls.jsonl");
   return existsSync(path)
     ? readFileSync(path, "utf8")
         .split("\n")
@@ -91,17 +93,17 @@ function calls(root: string): { args: string[]; body: string | null; env: NodeJS
 
 describe("cliSend", () => {
   const message = (
-    root: string,
+    workspace: string,
     key: string,
     to = "games-workspace/game-coordinator",
   ): PendingMessage => {
-    const file = join(root, "body.json");
+    const file = join(workspace, "body.json");
     writeFileSync(file, '{"type":"push"}\n');
     return { file, fyi: false, key, to };
   };
-  const sendArgs = (root: string, to: string, key: string): string[] => [
-    "--root",
-    root,
+  const sendArgs = (workspace: string, to: string, key: string): string[] => [
+    "--workspace",
+    workspace,
     "msg",
     "send",
     "--from",
@@ -111,52 +113,52 @@ describe("cliSend", () => {
     "--key",
     key,
     "--body-file",
-    join(root, "body.json"),
+    join(workspace, "body.json"),
     "--format",
     "json",
   ];
 
   it("sends a PROJECT/ROLE address as written, without session environment", async () => {
-    const root = fakeRoot();
-    const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: SESSION, root });
+    const workspace = fakeWorkspace();
+    const send = cliSend({ cli: join(workspace, COORDINATION_KIT_CLI), env: SESSION, workspace });
     const signal = new AbortController().signal;
-    expect(await send(message(root, "k1"), signal)).toBe("stored");
-    expect(await send(message(root, "dup:k1"), signal)).toBe("duplicate");
-    const [call] = calls(root);
-    expect(call?.args).toEqual(sendArgs(root, "games-workspace/game-coordinator", "k1"));
+    expect(await send(message(workspace, "k1"), signal)).toBe("stored");
+    expect(await send(message(workspace, "dup:k1"), signal)).toBe("duplicate");
+    const [call] = calls(workspace);
+    expect(call?.args).toEqual(sendArgs(workspace, "games-workspace/game-coordinator", "k1"));
     expect(call?.body).toBe('{"type":"push"}\n');
     // macOS adds a variable of its own.
     expect(Object.keys(call?.env ?? SESSION).filter((name) => name in SESSION)).toEqual([]);
   });
 
   it("sends a bare PROJECT address to the project's default role", async () => {
-    const root = fakeRoot();
-    const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
+    const workspace = fakeWorkspace();
+    const send = cliSend({ cli: join(workspace, COORDINATION_KIT_CLI), env: {}, workspace });
     const signal = new AbortController().signal;
-    expect(await send(message(root, "k1", "demo"), signal)).toBe("stored");
-    expect(await send(message(root, "k2", "games-workspace"), signal)).toBe("stored");
-    expect(await send(message(root, "k3", "demo/art"), signal)).toBe("stored");
-    expect(calls(root).map((call) => call.args)).toEqual([
-      sendArgs(root, "demo", "k1"),
-      sendArgs(root, "games-workspace", "k2"),
-      sendArgs(root, "demo/art", "k3"),
+    expect(await send(message(workspace, "k1", "demo"), signal)).toBe("stored");
+    expect(await send(message(workspace, "k2", "games-workspace"), signal)).toBe("stored");
+    expect(await send(message(workspace, "k3", "demo/art"), signal)).toBe("stored");
+    expect(calls(workspace).map((call) => call.args)).toEqual([
+      sendArgs(workspace, "demo", "k1"),
+      sendArgs(workspace, "games-workspace", "k2"),
+      sendArgs(workspace, "demo/art", "k3"),
     ]);
   });
 
   it("sends an information-only message with --fyi", async () => {
-    const root = fakeRoot();
-    const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
-    const quiet = { ...message(root, "k1", "demo"), fyi: true };
+    const workspace = fakeWorkspace();
+    const send = cliSend({ cli: join(workspace, COORDINATION_KIT_CLI), env: {}, workspace });
+    const quiet = { ...message(workspace, "k1", "demo"), fyi: true };
     expect(await send(quiet, new AbortController().signal)).toBe("stored");
-    expect(calls(root)[0]?.args).toEqual([...sendArgs(root, "demo", "k1"), "--fyi"]);
+    expect(calls(workspace)[0]?.args).toEqual([...sendArgs(workspace, "demo", "k1"), "--fyi"]);
   });
 
   it("stops waiting for a send at shutdown and leaves the child to finish", async () => {
-    const root = fakeRoot();
-    const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
+    const workspace = fakeWorkspace();
+    const send = cliSend({ cli: join(workspace, COORDINATION_KIT_CLI), env: {}, workspace });
     const stop = new AbortController();
     const started = Date.now();
-    const outcome = send(message(root, "slow:k"), stop.signal);
+    const outcome = send(message(workspace, "slow:k"), stop.signal);
     await new Promise((resolve) => {
       setTimeout(resolve, 200);
     });
@@ -166,29 +168,29 @@ describe("cliSend", () => {
   });
 
   it("reports a failed send with its exit status and first stderr line", async () => {
-    const root = fakeRoot({ exit: 1 });
-    const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
-    expect(await send(message(root, "k1"), new AbortController().signal)).toEqual({
+    const workspace = fakeWorkspace({ exit: 1 });
+    const send = cliSend({ cli: join(workspace, COORDINATION_KIT_CLI), env: {}, workspace });
+    expect(await send(message(workspace, "k1"), new AbortController().signal)).toEqual({
       failed: "exit 1: refused",
     });
   });
 
   it.each([
-    [{ interface: 6 }, /has interface 6, not 5/u],
+    [{ interface: 7 }, /has interface 7, not 6/u],
     [{ versionExit: 1 }, /version check exited 1/u],
   ])("retries a refusal by a Coordination Kit it does not support (%j)", async (kit, cause) => {
-    const root = fakeRoot({ exit: 2, ...kit });
-    const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
-    expect(await send(message(root, "k1"), new AbortController().signal)).toEqual({
+    const workspace = fakeWorkspace({ exit: 2, ...kit });
+    const send = cliSend({ cli: join(workspace, COORDINATION_KIT_CLI), env: {}, workspace });
+    expect(await send(message(workspace, "k1"), new AbortController().signal)).toEqual({
       failed: expect.stringMatching(cause),
     });
   });
 
   it("reports a refusal with its error code", async () => {
     const stderr = '{"error":"recipient-unknown"}\n';
-    const root = fakeRoot({ exit: 3, stderr });
-    const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
-    expect(await send(message(root, "k1"), new AbortController().signal)).toEqual({
+    const workspace = fakeWorkspace({ exit: 3, stderr });
+    const send = cliSend({ cli: join(workspace, COORDINATION_KIT_CLI), env: {}, workspace });
+    expect(await send(message(workspace, "k1"), new AbortController().signal)).toEqual({
       refused: { error: "recipient-unknown", exit: 3, stderr: null },
     });
   });

@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { EXIT_INVALID, EXIT_REFUSED } from "../lib/cli.ts";
+import { sortedJson } from "../lib/json.ts";
 import { holdLock } from "../lib/lock.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
 import { agentPlist } from "../supervision/launchd.ts";
@@ -18,19 +19,19 @@ import { runArguments, stopFailureText } from "./supervise.ts";
 describe("run refusal", () => {
   it("exits with the distinct refusal status while another runner holds the lock", async () => {
     const test = makeProject();
-    const state = join(test.root, ".delivery-kit");
+    const state = join(test.workspace, ".delivery-kit");
     mkdirSync(state, { recursive: true });
     const holder = holdLock(busPaths(state).runnerLock);
     try {
-      const reason = "a runner is already active for this Coordination Kit root";
-      expect(await runAt(test.root, "runner", "run")).toEqual({
+      const reason = "a runner is already active";
+      expect(await runAt(test.workspace, "runner", "run")).toEqual({
         code: EXIT_REFUSED,
-        err: `{"error":"runner-active","reason":"${reason}"}\n`,
+        err: `${sortedJson({ error: "runner-active", reason, workspace: test.workspace })}\n`,
         out: "",
       });
-      expect(await runAt(test.root, "runner", "run", "--format=text")).toEqual({
+      expect(await runAt(test.workspace, "runner", "run", "--format=text")).toEqual({
         code: EXIT_REFUSED,
-        err: `delivery-kit: ${reason} (runner-active)\n`,
+        err: `delivery-kit: workspace: ${reason} (runner-active)\n`,
         out: "",
       });
       expect(EXIT_REFUSED).not.toBe(EXIT_INVALID);
@@ -50,7 +51,7 @@ describe("start checks", () => {
         // eslint-disable-next-line no-await-in-loop
         await invokeWith(
           { entry: process.execPath },
-          ...["--root", test.root, "--format", format, "runner", "start"],
+          ...["--workspace", test.workspace, "--format", format, "runner", "start"],
         ),
         format,
       ).toEqual({
@@ -61,7 +62,7 @@ describe("start checks", () => {
         out: "",
       });
     }
-    expect(existsSync(busPaths(join(test.root, ".delivery-kit")).runnerOut)).toBe(false);
+    expect(existsSync(busPaths(join(test.workspace, ".delivery-kit")).runnerOut)).toBe(false);
   });
 });
 
@@ -111,13 +112,13 @@ describe("runner stop failure", () => {
     writeFileSync(file, "{}\n");
     const message = "the pending deployment receipt is invalid";
     const reason = "(expected a supported deployment receipt)";
-    const json = await runAt(test.root, "runner", "stop");
+    const json = await runAt(test.workspace, "runner", "stop");
     expect(json).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(json.out)).toMatchObject({
       problems: [{ code: "deploy-receipt-invalid", message: `${message} ${reason}`, path: file }],
       stopped: false,
     });
-    expect(await runAt(test.root, "runner", "stop", "--format=text")).toEqual({
+    expect(await runAt(test.workspace, "runner", "stop", "--format=text")).toEqual({
       code: EXIT_INVALID,
       err: `error: ${file}: ${message} ${reason} (deploy-receipt-invalid)\n`,
       out: "",
@@ -126,7 +127,7 @@ describe("runner stop failure", () => {
 
   it("names the idle blockers of each project after a timeout and leaves the runner running", async () => {
     const test = makeProject();
-    const state = join(test.root, ".delivery-kit");
+    const state = join(test.workspace, ".delivery-kit");
     const other = busPaths(join(state, "projects", "chibis-way-home", "bus"));
     const sha = "a".repeat(40);
     writeFileSync(busPaths(test.project.busDir).activeDelivery, "1\n");
@@ -134,11 +135,11 @@ describe("runner stop failure", () => {
     writeFileSync(ciStatusFile(other, sha), "running\n");
     const holder = holdLock(busPaths(state).runnerLock);
     try {
-      const stopped = await runAt(test.root, "runner", "stop", "--timeout", "1s");
+      const stopped = await runAt(test.workspace, "runner", "stop", "--timeout", "1s");
       expect(stopped).toMatchObject({
         code: EXIT_INVALID,
         err:
-          "delivery-kit: runner stop: not idle within 1 s (archies-dog-walks: active_delivery, " +
+          "delivery-kit: runner stop of workspace: not idle within 1 s (archies-dog-walks: active_delivery, " +
           `chibis-way-home: ci_watch:${sha}); the runner was left running\n`,
       });
       expect(JSON.parse(stopped.out)).toMatchObject({ method: "none", stopped: false });
@@ -149,16 +150,17 @@ describe("runner stop failure", () => {
 
   it("says once in text, and never in JSON, what the wait for an idle runner is for", async () => {
     const test = makeProject();
-    const holder = holdLock(busPaths(join(test.root, ".delivery-kit")).runnerLock);
+    const holder = holdLock(busPaths(join(test.workspace, ".delivery-kit")).runnerLock);
     writeFileSync(busPaths(test.project.busDir).activeDelivery, "1\n");
     const blockers = "(archies-dog-walks: active_delivery)";
-    const failed = `delivery-kit: runner stop: not idle within 2 s ${blockers}; the runner was left running\n`;
+    const cause = `not idle within 2 s ${blockers}; the runner was left running`;
+    const failed = `delivery-kit: runner stop of workspace: ${cause}\n`;
     const stop = (format: string) =>
-      runAt(test.root, "runner", "stop", "--timeout=2s", `--format=${format}`);
+      runAt(test.workspace, "runner", "stop", "--timeout=2s", `--format=${format}`);
     try {
       expect(await stop("text")).toEqual({
         code: EXIT_INVALID,
-        err: `delivery-kit: runner stop: waiting up to 2 s until idle ${blockers}\n${failed}`,
+        err: `delivery-kit: runner stop of workspace: waiting up to 2 s until idle ${blockers}\n${failed}`,
         out: "",
       });
       expect(await stop("json")).toMatchObject({ code: EXIT_INVALID, err: failed });
@@ -169,15 +171,16 @@ describe("runner stop failure", () => {
 
   it("keeps a cause no result holds on stderr in both formats", async () => {
     const test = makeProject();
-    const state = join(test.root, ".delivery-kit");
+    const state = join(test.workspace, ".delivery-kit");
     mkdirSync(state, { recursive: true });
     const holder = holdLock(busPaths(state).runnerLock);
-    const err = "delivery-kit: runner stop: runner.json records no PID; nothing was signalled\n";
+    const err =
+      "delivery-kit: runner stop of workspace: runner.json records no PID; nothing was signalled\n";
     try {
-      const json = await runAt(test.root, "runner", "stop");
+      const json = await runAt(test.workspace, "runner", "stop");
       expect(json).toMatchObject({ code: EXIT_INVALID, err });
       expect(JSON.parse(json.out)).toMatchObject({ problems: [], stopped: false });
-      expect(await runAt(test.root, "runner", "stop", "--format=text")).toEqual({
+      expect(await runAt(test.workspace, "runner", "stop", "--format=text")).toEqual({
         code: EXIT_INVALID,
         err,
         out: "",
@@ -189,28 +192,33 @@ describe("runner stop failure", () => {
 });
 
 describe("runner service", () => {
-  it("prints systemd's unit in both formats without a root, and needs PATH", async () => {
+  it("prints systemd's unit in both formats, and needs PATH", async () => {
+    const { workspace } = makeProject();
+    const print = (env: NodeJS.ProcessEnv, format: string) =>
+      invokeWith(
+        { env, platform: "linux" },
+        ...["--workspace", workspace, "--format", format, "runner", "service"],
+      );
     for (const format of ["text", "json"]) {
-      const io = { env: { PATH: "/opt/bin" }, platform: "linux" } as const;
       // eslint-disable-next-line no-await-in-loop
-      const { code, err, out } = await invokeWith(io, "--format", format, "runner", "service");
+      const { code, err, out } = await print({ PATH: "/opt/bin" }, format);
       expect({ code, err }).toEqual({ code: 0, err: "" });
       expect(out).toBe(unitText({ node: process.execPath, path: "/opt/bin" }));
     }
-    expect(await invokeWith({}, "runner", "service")).toMatchObject({
+    expect(await print({}, "text")).toMatchObject({
       code: EXIT_INVALID,
-      err: "delivery-kit: PATH is not set, and the runner needs it\n",
+      err: "delivery-kit: workspace: PATH is not set, and the runner needs it\n",
       out: "",
     });
   });
 
-  it("prints launchd's agent of the root on macOS, and needs the root", async () => {
+  it("prints launchd's agent of the workspace on macOS, and needs the workspace", async () => {
     const test = makeProject();
     const io = { env: { PATH: "/opt/bin" }, platform: "darwin" } as const;
-    expect(await invokeWith(io, "--root", test.root, "runner", "service")).toEqual({
+    expect(await invokeWith(io, "--workspace", test.workspace, "runner", "service")).toEqual({
       code: 0,
       err: "",
-      out: agentPlist({ node: process.execPath, path: "/opt/bin", root: test.root }),
+      out: agentPlist({ node: process.execPath, path: "/opt/bin", workspace: test.workspace }),
     });
     expect(await invokeWith(io, "runner", "service")).toMatchObject({
       code: EXIT_REFUSED,
@@ -225,7 +233,7 @@ describe("status of an installed service file", () => {
     const env = { HOME: test.base, XDG_RUNTIME_DIR: join(test.base, "run") };
     const io = { env, platform: "linux" } as const;
     const status = (format: string) =>
-      invokeWith(io, "--root", test.root, "--format", format, "status");
+      invokeWith(io, "--workspace", test.workspace, "--format", format, "status");
     const field = async () => {
       const { code, out } = await status("json");
       const { runner } = JSON.parse(out);
@@ -254,7 +262,7 @@ describe("status of an installed service file", () => {
 describe("runner run --notify-file", () => {
   it("reads one address per line, none without the file, and refuses another line", async () => {
     const test = makeProject();
-    const file = join(test.root, "notify");
+    const file = join(test.workspace, "notify");
     const warnings: string[] = [];
     const warn = (message: string) => warnings.push(message);
     expect(fileAddresses(warn, file)).toEqual([]);
@@ -264,7 +272,7 @@ describe("runner run --notify-file", () => {
     expect(fileAddresses(warn, file)).toEqual(["ops", "b/lead"]);
     expect(warnings).toEqual([`${file} does not exist yet; failures go to each project alone`]);
     writeFileSync(file, "Not an address\n");
-    expect(await runAt(test.root, "runner", "run", `--notify-file=${file}`)).toEqual({
+    expect(await runAt(test.workspace, "runner", "run", `--notify-file=${file}`)).toEqual({
       code: EXIT_INVALID,
       err: `delivery-kit: ${file}: each line must be PROJECT or PROJECT/ROLE\n`,
       out: "",
@@ -275,7 +283,7 @@ describe("runner run --notify-file", () => {
 describe("runner protocol", () => {
   it("refuses the commands that a runner of another protocol would misread", async () => {
     const test = makeProject();
-    const paths = busPaths(join(test.root, ".delivery-kit"));
+    const paths = busPaths(join(test.workspace, ".delivery-kit"));
     const holder = holdLock(paths.runnerLock);
     const record = (fields: object) => {
       writeFileSync(
@@ -289,16 +297,18 @@ describe("runner protocol", () => {
       for (const verb of ["ship", "resume", "recheck", "pause"]) {
         const reason = verb === "pause" ? ["--reason", "x"] : [];
         // eslint-disable-next-line no-await-in-loop
-        const refused = await runAt(test.root, "delivery", verb, test.project.id, ...reason);
+        const refused = await runAt(test.workspace, "delivery", verb, test.project.id, ...reason);
         expect(refused.code, verb).toBe(EXIT_REFUSED);
         expect(JSON.parse(refused.err), verb).toEqual({
           error: "runner-incompatible",
+          project: test.project.id,
+          workspace: test.workspace,
           reason: expect.stringMatching(
             /runner 9\.9\.9 uses runner protocol 2, .* uses 1; run runner stop/u,
           ),
         });
       }
-      const report = async () => JSON.parse((await runAt(test.root, "status")).out).runner;
+      const report = async () => JSON.parse((await runAt(test.workspace, "status")).out).runner;
       expect(await report()).toMatchObject({
         problems: [{ code: "runner-incompatible" }],
         protocol: { installed: 1, resident: 2 },
@@ -309,7 +319,7 @@ describe("runner protocol", () => {
         problems: [],
         protocol: { installed: 1, resident: 1 },
       });
-      expect((await runAt(test.root, "delivery", "resume", test.project.id)).code).toBe(0);
+      expect((await runAt(test.workspace, "delivery", "resume", test.project.id)).code).toBe(0);
     } finally {
       holder.release();
     }
@@ -317,12 +327,12 @@ describe("runner protocol", () => {
 });
 
 describe("runArguments", () => {
-  it("passes the absolute root and the --notify values to the detached runner", () => {
-    expect(runArguments("/ck", [])).toEqual(["runner", "run", "--root", "/ck"]);
+  it("passes the absolute workspace and the --notify values to the detached runner", () => {
+    expect(runArguments("/ck", [])).toEqual(["runner", "run", "--workspace", "/ck"]);
     expect(runArguments("/ck", ["games-workspace", "a/b"])).toEqual([
       "runner",
       "run",
-      "--root",
+      "--workspace",
       "/ck",
       "--notify",
       "games-workspace",

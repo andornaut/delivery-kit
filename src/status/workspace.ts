@@ -1,4 +1,4 @@
-// The root status: the root runner's singleton and identity report plus each delivery project's
+// The workspace status: the workspace runner's singleton and identity report plus each delivery project's
 // read-only bus report. The runner is idle when every project is.
 import { cronOf } from "../lib/cron.ts";
 import type { Problem } from "../lib/problems.ts";
@@ -81,8 +81,8 @@ export function projectReport(project: ReportedProject, now = Math.floor(Date.no
 
 export type ProjectReport = ReturnType<typeof projectReport>;
 
-/** The root runner report, with `idle` over `projects`. */
-export function rootRunnerReport(
+/** The workspace runner report, with `idle` over `projects`. */
+export function workspaceRunnerReport(
   paths: BusPaths,
   toolRoot: string | undefined,
   projects: readonly ProjectReport[],
@@ -110,7 +110,7 @@ const UNREADABLE_BLOCKER = /^(?:[a-z_]+_unreadable|deploy_(?:prepared|pending)_i
  * count.
  */
 export function sourceUnreadable(
-  runner: Pick<ReturnType<typeof rootRunnerReport>, "identityStatus">,
+  runner: Pick<ReturnType<typeof workspaceRunnerReport>, "identityStatus">,
   projects: readonly ProjectReport[],
 ): boolean {
   return (

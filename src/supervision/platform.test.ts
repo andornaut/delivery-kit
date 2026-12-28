@@ -7,13 +7,10 @@ import { describe, expect, it } from "vitest";
 import { agentFile } from "./launchd.ts";
 import { installedFile, installedService, serviceFile, serviceOfRunner } from "./platform.ts";
 
-const input = { node: "/node", path: "/bin", root: () => tmpdir() };
+const input = { node: "/node", path: "/bin", workspace: tmpdir() };
 
-it("prints the file of the platform's service manager, and needs no root for systemd's", () => {
-  const noRoot = () => {
-    throw new Error("no root");
-  };
-  expect(serviceFile("linux", { ...input, root: noRoot })).toContain("[Service]");
+it("prints the file of the platform's service manager, with a real folder for launchd's alone", () => {
+  expect(serviceFile("linux", { ...input, workspace: "/nonexistent" })).toContain("[Service]");
   expect(serviceFile("darwin", input)).toContain("<key>Label</key>");
   expect(() => serviceFile("freebsd", input)).toThrow("no service for freebsd");
 });
@@ -25,18 +22,18 @@ it("has no service on another platform", () => {
   expect(installedFile(host, "/srv/ws")).toBeNull();
 });
 
-/** A home folder with a user service manager and a root, and writers of its files. */
+/** A home folder with a user service manager and a workspace, and writers of its files. */
 function home() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "home-")));
-  const root = join(dir, "ws");
-  mkdirSync(root);
+  const workspace = join(dir, "ws");
+  mkdirSync(workspace);
   mkdirSync(join(dir, "run", "systemd"), { recursive: true });
   const write = (path: string, text: string): string => {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
     return path;
   };
-  return { dir, env: { HOME: dir, XDG_RUNTIME_DIR: join(dir, "run") }, root, write };
+  return { dir, env: { HOME: dir, XDG_RUNTIME_DIR: join(dir, "run") }, workspace, write };
 }
 
 describe("the installed file", () => {
@@ -45,31 +42,33 @@ describe("the installed file", () => {
   it.each(["linux", "darwin"] as const)(
     "is outdated on %s only when it sets something else, whatever its Node, PATH and layout",
     (platform) => {
-      const { dir, env, root, write } = home();
+      const { dir, env, workspace, write } = home();
       const host = { env, platform };
       const path =
-        platform === "linux" ? join(dir, ".config", TEMPLATE) : agentFile(env, realpathSync(root));
-      expect(installedFile(host, root)).toBeNull();
+        platform === "linux"
+          ? join(dir, ".config", TEMPLATE)
+          : agentFile(env, realpathSync(workspace));
+      expect(installedFile(host, workspace)).toBeNull();
       const printed = serviceFile(platform, {
         node: "/opt/no de/node",
         path: '/a b:/"c"',
-        root: () => root,
+        workspace,
       });
       write(path, printed);
-      expect(installedFile(host, root)).toEqual({ outdated: false, path });
+      expect(installedFile(host, workspace)).toEqual({ outdated: false, path });
       const comment = platform === "linux" ? "\n  # mine\n; = me\n" : "\n\n<!-- mine\n<a> -->\n";
       const spaced = printed
         .replaceAll("\n", comment)
         .replaceAll("Restart=always", " Restart = always ");
       write(path, spaced);
-      expect(installedFile(host, root)).toEqual({ outdated: false, path });
+      expect(installedFile(host, workspace)).toEqual({ outdated: false, path });
       for (const [from, to] of [
         ["180", "90"],
         ["--notify-file", "--notify"],
       ] as const) {
         expect(printed).toContain(from);
         write(path, printed.replace(from, to));
-        expect(installedFile(host, root)).toEqual({ outdated: true, path });
+        expect(installedFile(host, workspace)).toEqual({ outdated: true, path });
       }
     },
   );
@@ -77,16 +76,18 @@ describe("the installed file", () => {
   it("is the one that systemd loads: the user's before the system's, unless the instance is masked", () => {
     const { dir, env, write } = home();
     const host = { env, platform: "linux" } as const;
-    const root = "/srv/a-b/.c é:_x";
+    const workspace = "/srv/a-b/.c é:_x";
     const shared = write(join(dir, ".local", "share", TEMPLATE), "[Service]\n");
-    expect(installedFile(host, root)).toEqual({ outdated: true, path: shared });
+    expect(installedFile(host, workspace)).toEqual({ outdated: true, path: shared });
     const own = write(join(dir, ".config", TEMPLATE), "[Service]\n");
-    expect(installedFile(host, root)).toEqual({ outdated: true, path: own });
-    expect(installedFile({ ...host, env: { HOME: dir, XDG_RUNTIME_DIR: dir } }, root)).toBeNull();
-    // The name that systemd-escape --path prints for the root.
+    expect(installedFile(host, workspace)).toEqual({ outdated: true, path: own });
+    expect(
+      installedFile({ ...host, env: { HOME: dir, XDG_RUNTIME_DIR: dir } }, workspace),
+    ).toBeNull();
+    // The name that systemd-escape --path prints for the workspace.
     const instance = "delivery-kit@srv-a\\x2db-.c\\x20\\xc3\\xa9:_x.service";
     symlinkSync("/dev/null", join(dirname(shared), instance));
-    expect(installedFile(host, root)).toBeNull();
+    expect(installedFile(host, workspace)).toBeNull();
     expect(installedFile(host, "/srv/other")).toEqual({ outdated: true, path: own });
     const extra = write(
       join(dir, "extra", "systemd/user", "delivery-kit@srv-more.service"),
@@ -99,8 +100,8 @@ describe("the installed file", () => {
   });
 
   it("is unknown on macOS when it is a binary property list", () => {
-    const { env, root, write } = home();
-    write(agentFile(env, realpathSync(root)), "bplist00\u0001");
-    expect(installedFile({ env, platform: "darwin" }, root)).toBeNull();
+    const { env, workspace, write } = home();
+    write(agentFile(env, realpathSync(workspace)), "bplist00\u0001");
+    expect(installedFile({ env, platform: "darwin" }, workspace)).toBeNull();
   });
 });

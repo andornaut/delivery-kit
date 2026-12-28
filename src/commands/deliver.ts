@@ -3,6 +3,7 @@
 // as a scheduled delivery.
 import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { spawnExec } from "../lib/exec.ts";
+import { sortedJson } from "../lib/json.ts";
 import { printable } from "../lib/values.ts";
 import { captureRequest } from "../runner/delivery/requests.ts";
 import { readDeliveryControl } from "../state/control.ts";
@@ -20,10 +21,10 @@ function pauseReason(dir: string): string | undefined {
   }
 }
 
-export const ship: Handler = async (io, root, args) => {
-  const resolved = resolveProject(io, root, "delivery ship", args);
-  const { config, deliveryProject, project } = resolved;
-  assertRunner(resolved.listing);
+export const ship: Handler = async (io, search, args) => {
+  const resolved = resolveProject(search, "delivery ship", args);
+  const { config, deliveryProject, listing, project } = resolved;
+  assertRunner(listing);
   const store = {
     exec: spawnExec,
     main: config.git.main,
@@ -31,10 +32,10 @@ export const ship: Handler = async (io, root, args) => {
     projectId: project,
     repo: deliveryProject.repo,
   };
-  const receipt = await captureRequest(store);
-  io.out(receipt);
+  const receipt = JSON.parse(await captureRequest(store)) as RequestRecord;
+  io.out(`${sortedJson({ ...receipt, projectId: project, workspace: listing.workspace })}\n`);
   const paused = io.format === "text" ? pauseReason(deliveryProject.busDir) : undefined;
-  if (paused !== undefined && (JSON.parse(receipt) as RequestRecord).state === "pending") {
+  if (paused !== undefined && receipt.state === "pending") {
     io.err(
       `delivery-kit: ${project} is paused (${printable(paused)}); the request waits for ` +
         `\`delivery resume ${project}\`\n`,

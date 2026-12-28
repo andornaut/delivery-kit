@@ -1,6 +1,6 @@
-// Command lines for the built CLI: `node dist/cli.js COMMAND [PROJECT] [options]` from the Coordination
-// Kit root, whose fake Coordination Kit lists the project's checkout. Project commands get the fixture project;
-// `run`, `start` and `stop` act on the root runner, and `run` and `start` also get the case's
+// Command lines for the built CLI: `node dist/cli.js COMMAND [PROJECT] [options]` in the folder of a
+// workspace whose fake Coordination Kit lists the project's checkout. Project commands get the fixture project;
+// `run`, `start` and `stop` act on the workspace runner, and `run` and `start` also get the case's
 // --notify options.
 //
 // Test hooks the CLI honours (environment overrides, never configuration):
@@ -10,7 +10,7 @@
 // - PATH supplies fake git and gh; gate commands run with the real sh.
 // - TZ is America/Toronto, the system time zone of scheduled minutes and log stamps.
 // - The project checkout holds only what the case commits plus delivery-kit.json; Delivery Kit runs
-//   from the built bundle, the root's one installation.
+//   from the built bundle, the workspace's one installation.
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -76,7 +76,7 @@ export function bareCommand(ws: Workspace, words: string[]): Command {
   return { argv: [process.execPath, CLI, ...words], cwd: ws.coordinationRoot, env: ws.baseEnv() };
 }
 
-/** The foreground root runner, whose output is its runner.log. */
+/** The foreground workspace runner, whose output is its runner.log. */
 export function runCommand(ws: Workspace): Command {
   return { ...projectCommand(ws, ["runner", "run"]), logFile: join(ws.state, "runner.log") };
 }

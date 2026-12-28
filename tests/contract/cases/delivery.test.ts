@@ -273,7 +273,7 @@ suite("delivery", () => {
   });
 
   contract(
-    "run accepts no delivery arguments and enforces singleton root and project runner locks",
+    "run accepts no delivery arguments and enforces singleton workspace and project runner locks",
     async () => {
       const ws = workspace();
       bus(ws);
@@ -290,7 +290,7 @@ suite("delivery", () => {
       } finally {
         await runner.release();
       }
-      // The root runner's own lock refuses a second root runner before any project starts.
+      // The workspace runner's own lock refuses a second workspace runner before any project starts.
       mkdirSync(ws.rootState, { recursive: true });
       const root = await hold(join(ws.rootState, "runner.lock"));
       try {
@@ -298,7 +298,8 @@ suite("delivery", () => {
         expect(result.code).toBe(EXIT_REFUSED);
         expect(JSON.parse(result.stderr)).toEqual({
           error: "runner-active",
-          reason: "a runner is already active for this Coordination Kit root",
+          reason: "a runner is already active",
+          workspace: ws.coordinationRoot,
         });
       } finally {
         await root.release();
@@ -348,9 +349,13 @@ suite("delivery", () => {
         (c) => (c.gh = { checks: { [SHA]: [{ ...failed, conclusion: "success" }] } }),
       );
       const recheck = await cli(ws, ["delivery", "recheck"]);
-      expect(recheck).toMatchObject({
-        code: 0,
-        stdout: `{"schema":1,"sha":"${SHA}","state":"success"}\n`,
+      expect(recheck.code, recheck.stderr).toBe(0);
+      expect(JSON.parse(recheck.stdout)).toEqual({
+        projectId: ws.project,
+        schema: 1,
+        sha: SHA,
+        state: "success",
+        workspace: ws.coordinationRoot,
       });
       expect(ws.read("ci", `${SHA}.status`).trim()).toBe("success");
       await runner.until(() => kinds(ws).includes("ci_success"));

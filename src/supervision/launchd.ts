@@ -1,4 +1,4 @@
-// The runner as a launchd agent on macOS: the property list that `runner service` prints for a root, and
+// The runner as a launchd agent on macOS: the property list that `runner service` prints for a workspace, and
 // the installed agent that `runner start` and `runner stop` act on.
 import { createHash } from "node:crypto";
 import { closeSync, openSync } from "node:fs";
@@ -23,10 +23,10 @@ const NOT_LOADED = 113;
 /** What `bootout` exits with when the agent is gone (ESRCH), or still stopping (EINPROGRESS). */
 const STOP_ACCEPTED: readonly (number | null)[] = [0, 3, 36, NOT_LOADED];
 
-/** The agent's label: the root's folder name, for people, and a digest that tells equal names apart. */
-export function agentLabel(root: string): string {
-  const name = basename(root).replaceAll(/[^A-Za-z0-9-]+/gu, "-");
-  const digest = createHash("sha256").update(root).digest("hex").slice(0, 12);
+/** The agent's label: the workspace's folder name, for people, and a digest that tells equal names apart. */
+export function agentLabel(workspace: string): string {
+  const name = basename(workspace).replaceAll(/[^A-Za-z0-9-]+/gu, "-");
+  const digest = createHash("sha256").update(workspace).digest("hex").slice(0, 12);
   return `delivery-kit.${name}.${digest}`;
 }
 
@@ -65,31 +65,31 @@ function plistEntries(values: Readonly<Record<string, PlistValue>>, indent: stri
     .join("\n");
 }
 
-/** The property list of the agent that runs the Delivery Kit that `root` pins. */
+/** The property list of the agent that runs the Delivery Kit that `workspace` pins. */
 export function agentPlist(input: {
   readonly node: string;
   readonly path: string;
-  readonly root: string;
+  readonly workspace: string;
 }): string {
-  const { node, path, root } = input;
-  const { runnerNotify, runnerOut } = busPaths(join(root, ".delivery-kit"));
+  const { node, path, workspace } = input;
+  const { runnerNotify, runnerOut } = busPaths(join(workspace, ".delivery-kit"));
   const values = {
     // SSH takes an empty SSH_AUTH_SOCK for no agent, which could wait for a passphrase during a push.
     EnvironmentVariables: { PATH: path, SSH_AUTH_SOCK: "" },
     ExitTimeOut: KILL_SECONDS,
     KeepAlive: true,
-    Label: agentLabel(root),
+    Label: agentLabel(workspace),
     // Any other type gets less CPU time and disk bandwidth, which would slow the gates.
     ProcessType: "Interactive",
     ProgramArguments: [
-      ...[node, pinnedCliPath(root), "runner", "run", "--root", root],
+      ...[node, pinnedCliPath(workspace), "runner", "run", "--workspace", workspace],
       ...["--notify-file", runnerNotify],
     ],
     RunAtLoad: true,
     StandardErrorPath: runnerOut,
     StandardOutPath: runnerOut,
     ThrottleInterval: RESTART_SECONDS,
-    WorkingDirectory: root,
+    WorkingDirectory: workspace,
   };
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -104,9 +104,9 @@ export function agentPlist(input: {
   ].join("\n");
 }
 
-/** Where the agent of `root` is installed. */
-export const agentFile = (env: NodeJS.ProcessEnv, root: string): string =>
-  join(env.HOME || homedir(), "Library", "LaunchAgents", `${agentLabel(root)}.plist`);
+/** Where the agent of `workspace` is installed. */
+export const agentFile = (env: NodeJS.ProcessEnv, workspace: string): string =>
+  join(env.HOME || homedir(), "Library", "LaunchAgents", `${agentLabel(workspace)}.plist`);
 
 /** What a property list sets, without comments, spacing and the paths of the shell that printed it. */
 export const agentSettings = (text: string): string =>
@@ -124,22 +124,22 @@ function shown(text: string, name: string): number | null {
 }
 
 /**
- * The installed agent of `root`: the one whose property list is in the user's LaunchAgents folder,
+ * The installed agent of `workspace`: the one whose property list is in the user's LaunchAgents folder,
  * loaded or not. Null without that file.
  */
 export function launchAgent(
   env: NodeJS.ProcessEnv,
-  root: string,
+  workspace: string,
   run: RunCommand = commandRunner(env),
 ): RunnerService | null {
-  const name = agentLabel(root);
-  const file = agentFile(env, root);
+  const name = agentLabel(workspace);
+  const file = agentFile(env, workspace);
   if (!isFile(file)) {
     return null;
   }
   const domain = `gui/${String(process.getuid?.())}`;
   const service = `${domain}/${name}`;
-  const { runnerOut } = busPaths(join(root, ".delivery-kit"));
+  const { runnerOut } = busPaths(join(workspace, ".delivery-kit"));
   const launchctl = (args: readonly string[], accepted?: readonly (number | string | null)[]) =>
     runChecked(run, "launchctl", args, accepted);
   const read = (): ServiceState & { readonly runs: number } => {

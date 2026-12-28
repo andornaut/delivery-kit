@@ -26,8 +26,8 @@ export const PROJECT = "archies-dog-walks";
 /** A Coordination Kit for contexts that never send: they have no send loop. */
 export const TEST_KIT = {
   cli: "/nonexistent/cli.js",
-  root: "/nonexistent",
   version: TEST_KIT_VERSION,
+  workspace: "/nonexistent",
 };
 
 // Commits in fixtures need an identity; children inherit it from the environment.
@@ -177,8 +177,8 @@ export function hostGate(step: (spec: ExecSpec) => ExecResult | undefined = () =
 
 export interface TestProject {
   readonly base: string;
-  /** The Coordination Kit root, listing the project. */
-  readonly root: string;
+  /** The workspace, listing the project. */
+  readonly workspace: string;
   readonly project: DeliveryProject;
   readonly config: ProjectConfig;
   readonly origin: string;
@@ -189,10 +189,10 @@ export interface TestProject {
 export function makeProject(
   overrides: (config: Record<string, Record<string, unknown>>) => void = () => undefined,
 ): TestProject {
-  const { base, repos, root } = makeFixture();
+  const { base, repos, workspace } = makeFixture();
   const config = projectConfig() as Record<string, Record<string, unknown>>;
   overrides(config);
-  const project = fixtureProject(root, repos[PROJECT]);
+  const project = fixtureProject(workspace, repos[PROJECT]);
   writeFileSync(project.configFile, `${JSON.stringify(config, null, 2)}\n`);
   const origin = join(base, "origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
@@ -223,7 +223,7 @@ export function makeProject(
     sharedWith: [],
     state: project.busDir,
   });
-  return { base, config: loaded.config, origin, project, repo: project.repo, root };
+  return { base, config: loaded.config, origin, project, repo: project.repo, workspace };
 }
 
 /** A log that adds each line to `lines` as `LEVEL [PROJECT: ]MESSAGE`, with the text the log shows. */

@@ -1,31 +1,30 @@
 // delivery-kit command dispatcher. `status` and `check` are top-level verbs that take PROJECT
 // positionals, Coordination Kit project IDs; the per-project delivery actions are
 // `delivery ship|show|pause|resume|recheck PROJECT`, and the runner commands are
-// `runner start|stop|run|service` and act on the root's one runner. `completion bash|suggest` serve
+// `runner start|stop|run|service` and act on the workspace's one runner. `completion bash|suggest` serve
 // the shell. The global options go anywhere before --. The dispatcher renders JSON results as text
 // unless --format is json and prints errors thrown by handlers. When stderr is attached to the
 // journal, `runner run` logs its own errors except for usage errors.
-import { realpathSync } from "node:fs";
-
 import { check } from "./commands/check.ts";
 import { recheck } from "./commands/ci.ts";
-import { completionBash, completionSuggest, typedRoot } from "./commands/completion.ts";
+import { completionBash, completionSuggest } from "./commands/completion.ts";
 import { pause, resume } from "./commands/control.ts";
 import { ship } from "./commands/deliver.ts";
+import { parseAndOpen, parseCommandArgs } from "./commands/project.ts";
 import { run } from "./commands/run.ts";
 import { show } from "./commands/show.ts";
 import {
   type Command,
   commandOf,
   commandUsage,
-  ROOT_OPTION,
   SPECS,
   synopsis,
+  WORKSPACE_OPTION,
 } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { service, start, stop } from "./commands/supervise.ts";
 import { renderText } from "./commands/text.ts";
-import { distSha256, pinnedCliPath, VERSION } from "./compatibility.ts";
+import { distSha256, otherPinnedCli, VERSION } from "./compatibility.ts";
 import {
   EXIT_INVALID,
   EXIT_OK,
@@ -36,9 +35,9 @@ import {
   type OutputFormat,
   UsageError,
 } from "./lib/cli.ts";
-import { coordinationRoot } from "./lib/coordination.ts";
+import { WorkspaceSearch } from "./lib/coordination.ts";
 import { sortedJson } from "./lib/json.ts";
-import { problemLine, ProblemsError, Refusal, refusalText } from "./lib/problems.ts";
+import { naming, problemLine, ProblemsError, Refusal, refusalText } from "./lib/problems.ts";
 import { errorMessage } from "./lib/values.ts";
 const PROJECT_COMMANDS = ["status", "check"] as const;
 const DELIVERY_COMMANDS = [
@@ -87,14 +86,15 @@ export const USAGE = [
   "  help [COMMAND]      print this text, or command help",
   "",
   "Global options, anywhere before --:",
-  `  ${`--${ROOT_OPTION} DIR`.padEnd(20)}The root; else COORDINATION_KIT_ROOT, else the working directory. A linked`,
-  "                      worktree means its repository's primary checkout.",
+  `  ${`--${WORKSPACE_OPTION} DIR`.padEnd(20)}The workspace; else COORDINATION_KIT_WORKSPACE, else the one of the`,
+  "                      working directory, else the one that has PROJECT. A linked worktree",
+  "                      means its repository's primary checkout.",
   "  --format text|json  Text by default; JSON for programs.",
   "  -h, --help          The help of the command or topic the other words name.",
   "  --version           The version; with --format json, {schema, version, distSha256}.",
   "",
   "PROJECT is a Coordination Kit project ID whose checkout, from coordination-kit session list,",
-  "holds delivery-kit.json. One runner per Coordination Kit root runs every such project.",
+  "holds delivery-kit.json. One runner per workspace runs every such project.",
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
@@ -114,20 +114,19 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
 };
 /** The global options a command line gives before the option terminator. */
 interface Globals {
-  readonly root?: string;
+  readonly workspace?: string;
   readonly format?: string;
   /** Whether `-h` or `--help` is given. */
   readonly help: boolean;
   readonly version: boolean;
-  /** The first problem with `--root` or `--format`. */
+  /** The first problem with `--workspace` or `--format`. */
   readonly error?: string;
 }
 
-const VALUE_OPTIONS = [ROOT_OPTION, "format"] as const;
+const VALUE_OPTIONS = [WORKSPACE_OPTION, "format"] as const;
 
 /**
- * Remove the global options before the option terminator from `args` and return them. The root of
- * `completion suggest` is also one among the words that it completes.
+ * Remove the global options before the option terminator from `args` and return them.
  */
 function extractGlobals(args: string[]): Globals {
   const values: Partial<Record<(typeof VALUE_OPTIONS)[number], string>> = {};
@@ -167,12 +166,12 @@ function extractGlobals(args: string[]): Globals {
       values[name] = value;
     }
   }
-  const root = values[ROOT_OPTION] ?? typedRoot(args);
+  const workspace = values[WORKSPACE_OPTION];
   return {
     ...(error === undefined ? {} : { error }),
     ...(values.format === undefined ? {} : { format: values.format }),
     help,
-    ...(root === undefined ? {} : { root }),
+    ...(workspace === undefined ? {} : { workspace }),
     version,
   };
 }
@@ -268,52 +267,103 @@ function printVersion(
   return EXIT_OK;
 }
 
-/**
- * Print what a command threw and return its exit code. A refusal is text, or the last stderr line
- * as JSON with `--format json`; everything else is text in both formats.
- */
-function failure(io: Io, command: Command, root: string, error: unknown): number {
-  if (error instanceof UsageError) {
-    return usageError(io, command, error.message);
-  }
-  if (error instanceof Refusal) {
-    const { code, reason, subject } = error;
-    const json = { ...subject, error: code, ...(reason === undefined ? {} : { reason }) };
-    io.err(`${io.format === "json" ? sortedJson(json) : `delivery-kit: ${refusalText(error)}`}\n`);
-    return EXIT_REFUSED;
-  }
-  io.err(
-    error instanceof ProblemsError
-      ? error.problems.map((problem) => `${problemLine("error", root, problem)}\n`).join("")
-      : `delivery-kit: ${errorMessage(error)}\n`,
-  );
-  return EXIT_INVALID;
-}
-
-/**
- * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
- * than `entry`, the one that runs. That copy is the version the root pins, so a kit on PATH hands
- * over to it. Undefined without one, for `completion bash`, whose script serves every root, and for bad
- * options or an unreadable root, which `main` reports.
- */
-export function pinnedCli(
-  { cwd, entry, env }: Pick<Io, "cwd" | "env"> & { readonly entry: string },
-  argv: readonly string[],
-): string | undefined {
-  const args = [...argv];
-  const { error, root } = extractGlobals(args);
-  if (error !== undefined || commandOf(args)?.command === "completion bash") {
-    return undefined;
-  }
+/** The one project that a command line names. */
+function namedProject(command: Command, args: string[]): string | undefined {
   try {
-    const pinned = realpathSync.native(pinnedCliPath(coordinationRoot(env, cwd, root)));
-    return pinned === realpathSync.native(entry) ? undefined : pinned;
+    return parseCommandArgs(command, args).project;
   } catch {
     return undefined;
   }
 }
 
-export async function main(io: Omit<Io, "format">, argv: readonly string[]): Promise<number> {
+/**
+ * Print what a command threw and return its exit code. A refusal is text, or the last stderr line
+ * as JSON with `--format json`; everything else is text in both formats. Each names the project, or
+ * else the workspace.
+ */
+function failure(
+  io: Io,
+  { command, rest }: { readonly command: Command; readonly rest: string[] },
+  workspace: string | undefined,
+  error: unknown,
+): number {
+  if (error instanceof UsageError) {
+    return usageError(io, command, error.message);
+  }
+  const project = namedProject(command, rest);
+  const owner = project ?? workspace;
+  if (error instanceof Refusal) {
+    const { code, reason, subject } = error;
+    if (io.format === "json") {
+      const about = { ...(project && { project }), ...(workspace && { workspace }), ...subject };
+      const why = reason === undefined ? {} : { reason };
+      io.err(`${sortedJson({ ...about, error: code, ...why })}\n`);
+      return EXIT_REFUSED;
+    }
+  }
+  const text = error instanceof Refusal ? refusalText(error) : errorMessage(error);
+  io.err(
+    error instanceof ProblemsError
+      ? error.problems.map((problem) => `${problemLine("error", owner ?? "", problem)}\n`).join("")
+      : `delivery-kit: ${owner === undefined ? text : naming(owner, text)}\n`,
+  );
+  return error instanceof Refusal ? EXIT_REFUSED : EXIT_INVALID;
+}
+
+/** The workspace search of a command line. */
+export const searchOf = (
+  { cwd, env }: Pick<Io, "cwd" | "env">,
+  argv: readonly string[],
+): WorkspaceSearch => new WorkspaceSearch(env, cwd, extractGlobals([...argv]).workspace);
+
+/** Commands of the copy that was called: a Tab runs no code of the folder it is pressed in. */
+const NEVER_PINNED: ReadonlySet<Command> = new Set(["completion bash", "completion suggest"]);
+
+/** The CLI to hand over to, and the folder of its workspace when the search found it. */
+interface PinnedCli {
+  readonly cli: string;
+  readonly workspace?: string;
+}
+
+/**
+ * The CLI that the workspace of `argv` pins in its `node_modules`, when it is another copy than `entry`,
+ * the one that runs, so that a kit on PATH hands over to it. The copy in the working directory comes before
+ * a search, which it makes itself. Undefined without one, for completion, and for what `main` reports: bad
+ * options, or a workspace that is not found.
+ */
+export function pinnedCli(
+  entry: string,
+  argv: readonly string[],
+  search: WorkspaceSearch,
+): PinnedCli | undefined {
+  const args = [...argv];
+  const { error, help, version } = extractGlobals(args);
+  const found = commandOf(args);
+  if (error !== undefined || (found !== undefined && NEVER_PINNED.has(found.command))) {
+    return undefined;
+  }
+  const own = otherPinnedCli(entry, search.folder);
+  if (own !== undefined) {
+    return { cli: own };
+  }
+  const settled = search.named !== undefined || help || version;
+  if (settled || found === undefined || found.command === "runner run") {
+    return undefined;
+  }
+  try {
+    const { workspace } = parseAndOpen(search, found.command, found.rest).listing;
+    const cli = otherPinnedCli(entry, workspace);
+    return cli === undefined ? undefined : { cli, workspace };
+  } catch {
+    return undefined;
+  }
+}
+
+export async function main(
+  io: Omit<Io, "format">,
+  argv: readonly string[],
+  search: WorkspaceSearch = searchOf(io, argv),
+): Promise<number> {
   const args = [...argv];
   const globals = extractGlobals(args);
   const [word] = args;
@@ -335,13 +385,11 @@ export async function main(io: Omit<Io, "format">, argv: readonly string[]): Pro
     return usageError(io, isNoun(word) ? word : undefined, unknownCommand(args));
   }
   const { command, rest } = found;
-  const root = coordinationRoot(io.env, io.cwd, globals.root);
-  const out =
-    format === "json" ? io.out : (text: string) => io.out(renderText(command, root, text));
+  const out = format === "json" ? io.out : (text: string) => io.out(renderText(command, text));
   const context: Io = { ...io, format, out };
   try {
-    return await HANDLERS[command](context, root, rest);
+    return await HANDLERS[command](context, search, rest);
   } catch (error) {
-    return failure(context, command, root, error);
+    return failure(context, found, search.workspace, error);
   }
 }

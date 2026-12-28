@@ -1,7 +1,7 @@
 // Final results and failures as Coordination Kit messages: a result that needs no action goes to
 // the event's project without a wake, a failure that does also to every `--notify` address and with a
 // wake, and any other event only to the log. Each is sent through the installed Coordination Kit
-// CLI of the resolved root, once per address: `msg send --from delivery-kit --to ADDRESS --key KEY
+// CLI of the resolved workspace, once per address: `msg send --from delivery-kit --to ADDRESS --key KEY
 // --body-file FILE --format json [--fyi]`. A bare `PROJECT` address reaches the project's default role.
 // The runner records each message in the bus outbox first and a background loop sends it, retrying
 // with bounded backoff. A usage error (exit 2) or refusal (exit 3) is permanent: the runner parks
@@ -115,9 +115,9 @@ function refusalLabel(refusal: Refusal): string {
 export function cliSend(context: {
   readonly cli: string;
   readonly env: NodeJS.ProcessEnv;
-  readonly root: string;
+  readonly workspace: string;
 }): Send {
-  const { cli, env, root } = context;
+  const { cli, env, workspace } = context;
   /**
    * A refusal by a Coordination Kit that this runner does not support, installed since it started
    * or half installed, says nothing about the message, so it is transient.
@@ -125,7 +125,7 @@ export function cliSend(context: {
   const classified = (outcome: SendOutcome): SendOutcome => {
     if (typeof outcome === "object" && "refused" in outcome) {
       try {
-        openCoordinationKit(env, root);
+        openCoordinationKit(env, workspace);
       } catch (error) {
         return { failed: errorMessage(error) };
       }
@@ -138,13 +138,23 @@ export function cliSend(context: {
         resolve("interrupted");
         return;
       }
-      const args = [cli, "--root", root, "msg", "send", "--from", SENDER, "--to", message.to];
+      const args = [
+        cli,
+        "--workspace",
+        workspace,
+        "msg",
+        "send",
+        "--from",
+        SENDER,
+        "--to",
+        message.to,
+      ];
       args.push("--key", message.key, "--body-file", message.file, "--format", "json");
       if (message.fyi) {
         args.push("--fyi");
       }
       const child = spawn(process.execPath, args, {
-        cwd: root,
+        cwd: workspace,
         env: childEnv(env),
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -259,9 +269,9 @@ export class DeliveryMessages {
     this.#opened = true;
     const { env, kit, log, signal } = this.#options;
     if (signal !== undefined) {
-      const send = (this.#options.send ?? ((cli) => cliSend({ cli, env, root: kit.root })))(
-        kit.cli,
-      );
+      const send = (
+        this.#options.send ?? ((cli) => cliSend({ cli, env, workspace: kit.workspace }))
+      )(kit.cli);
       this.delivering = this.#deliver(send, signal).catch((error: unknown) => {
         log(
           `sending messages stopped: ${errorMessage(error)}; they wait until the runner is replaced`,

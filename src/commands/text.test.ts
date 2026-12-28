@@ -21,8 +21,10 @@ describe("renderText", () => {
       ],
       runner: { identityStatus: "current", idle: false, status: "running" },
       schema: 1,
+      workspace: "/srv/ws",
     };
-    expect(renderText("status", "/root", `${JSON.stringify(report)}\n`).split("\n")).toEqual([
+    expect(renderText("status", `${JSON.stringify(report)}\n`).split("\n")).toEqual([
+      "Status of ws",
       "runner: running, not idle",
       "a: running, delivery paused, mode unknown, not idle",
       "  paused: hold",
@@ -46,7 +48,7 @@ describe("renderText", () => {
         pushSha: "0123456789abcdef",
       };
       const report = { projects: [{ delivery }], runner: {} };
-      return renderText("status", "/root", JSON.stringify(report)).split("\n").at(-1);
+      return renderText("status", JSON.stringify(report)).split("\n").at(-1);
     };
     const push = "  last push 0123456789ab: CI success, deployment pending";
     vi.useFakeTimers({ now, toFake: ["Date"] });
@@ -66,7 +68,7 @@ describe("renderText", () => {
   it("names a delivery request that waits for a paused project", () => {
     const project = { pausedRequests: ["0123456789abcdef"], projectId: "a" };
     const report = JSON.stringify({ projects: [project], runner: {} });
-    expect(renderText("status", "/root", report)).toContain(
+    expect(renderText("status", report)).toContain(
       "  delivery request of 0123456789ab waits for delivery resume",
     );
   });
@@ -77,7 +79,7 @@ describe("renderText", () => {
       projectId: "a",
     };
     const report = JSON.stringify({ projects: [project], runner: {} });
-    expect(renderText("status", "/root", report)).toContain(
+    expect(renderText("status", report)).toContain(
       "CI success, deployment failure; retry it in GitHub or fix forward",
     );
   });
@@ -115,8 +117,12 @@ describe("renderText", () => {
       },
       status: "running",
     };
-    const text = (report: object) =>
-      renderText("status", "/root", JSON.stringify(report)).split("\n");
+    const text = (report: object) => {
+      const lines = renderText("status", JSON.stringify({ ...report, workspace: "/srv/ws" }));
+      const [first, ...rest] = lines.split("\n");
+      expect(first).toBe("Status of ws");
+      return rest;
+    };
     expect(text({ projects: [project], runner, schema: 1 })).toEqual([
       "runner: running, idle, notify ops, b/lead",
       "a: running, delivery enabled, mode one-off, idle",
@@ -129,7 +135,7 @@ describe("renderText", () => {
     const managed = { ...runner, problems: [incompatible], service: "delivery-kit@ck.service" };
     expect(text({ projects: [], runner: managed, schema: 1 }).slice(0, 2)).toEqual([
       "runner: running, idle, notify ops, b/lead, service delivery-kit@ck.service",
-      "  error: /root: another protocol (runner-incompatible)",
+      "  error: /srv/ws: another protocol (runner-incompatible)",
     ]);
     const next = (headSkipped: string | null, nextDelivery: string | null) =>
       text({ projects: [{ ...project, headSkipped, nextDelivery }], runner, schema: 1 }).slice(2);
@@ -201,15 +207,16 @@ describe("renderText", () => {
     const report = {
       ci: "success",
       deployment: null,
+      projectId: "p",
       push: "b".repeat(40),
       sha: "a",
       state: "pushed",
     };
-    expect(renderText("delivery show", "/root", JSON.stringify(report))).toBe(
-      `a: pushed\n  push ${"b".repeat(12)}: CI success, deployment none`,
+    expect(renderText("delivery show", JSON.stringify(report))).toBe(
+      `p: a pushed\n  push ${"b".repeat(12)}: CI success, deployment none`,
     );
     const local = { ...report, ci: null, push: null, state: "merged" };
-    expect(renderText("delivery show", "/root", JSON.stringify(local))).toBe("a: merged");
+    expect(renderText("delivery show", JSON.stringify(local))).toBe("p: a merged");
   });
 
   it("prints each check problem with its subject, then one count line", () => {
@@ -223,36 +230,46 @@ describe("renderText", () => {
       warnings: [{ code: "z", message: "z" }],
     };
     const shared = { code: "schedule-shared", message: "shared" };
-    const text = (result: object) => renderText("check", "/root", JSON.stringify(result));
+    const text = (result: object) =>
+      renderText("check", JSON.stringify({ ...result, workspace: "/srv/ws" }));
     expect(text({ projects: [passing, failing], problems: [shared], warnings: [] })).toBe(
       [
-        "error: /root: shared (schedule-shared)",
+        "3 problems, 1 warning in 2 projects of ws",
+        "error: /srv/ws: shared (schedule-shared)",
         "error: b: x (x)",
         "error: /b: y (y)",
         "warning: b: z (z)",
-        "3 problems, 1 warning",
       ].join("\n"),
     );
     expect(text({ projects: [passing], problems: [], warnings: [] })).toBe(
-      "No problems in 1 project",
+      "No problems in a of ws",
+    );
+    expect(text({ projects: [{ ...passing, projectId: "ws" }], problems: [], warnings: [] })).toBe(
+      "No problems in ws",
     );
     expect(text({ projects: [{ ...failing, problems: [] }], problems: [], warnings: [] })).toBe(
-      "warning: b: z (z)\nNo problems, 1 warning",
+      "No problems, 1 warning in b of ws\nwarning: b: z (z)",
     );
   });
 
   it("states a stop, and of a failed stop only the signal it sent", () => {
-    const result = { method: "signal", pid: 42, problems: [], stopped: true };
+    const result = {
+      method: "signal",
+      pid: 42,
+      problems: [],
+      stopped: true,
+      workspace: "/srv/ws",
+    };
     const text = (fields: object) =>
-      renderText("runner stop", "/root", `${JSON.stringify({ ...result, ...fields })}\n`);
-    expect(text({})).toBe("stopped, method signal, pid 42\n");
-    expect(text({ stopped: false })).toBe("sent SIGTERM to PID 42\n");
+      renderText("runner stop", `${JSON.stringify({ ...result, ...fields })}\n`);
+    expect(text({})).toBe("stopped the runner of ws, method signal, pid 42\n");
+    expect(text({ stopped: false })).toBe("sent SIGTERM to the runner of ws, PID 42\n");
     expect(text({ method: "none", stopped: false })).toBe("");
   });
 
   it("prints other objects as key: value lines and passes other text through", () => {
     const other = { empty: [], list: ["a", "b"], nested: { n: 1, z: null }, objects: [{}] };
-    expect(renderText("delivery ship", "/root", JSON.stringify(other)).split("\n")).toEqual([
+    expect(renderText("delivery ship", JSON.stringify(other)).split("\n")).toEqual([
       "empty: none",
       "list: a, b",
       "nested.n: 1",
@@ -260,8 +277,11 @@ describe("renderText", () => {
       "objects: [{}]",
     ]);
     expect(
-      renderText("delivery ship", "/root", '{"schema": 1, "head": "abc", "state": "pending"}\n'),
-    ).toBe("head: abc\nstate: pending\n");
-    expect(renderText("delivery ship", "/root", "not json\n[1]\n")).toBe("not json\n[1]\n");
+      renderText(
+        "delivery ship",
+        '{"schema": 1, "head": "abc", "projectId": "p", "workspace": "/srv/ws"}\n',
+      ),
+    ).toBe("project: p\nworkspace: /srv/ws\nhead: abc\n");
+    expect(renderText("delivery ship", "not json\n[1]\n")).toBe("not json\n[1]\n");
   });
 });

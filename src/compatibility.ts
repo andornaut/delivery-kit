@@ -1,13 +1,13 @@
 // Delivery Kit package identity: its name, the embedded version and the running bundle's digest.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
 export const PACKAGE = "@andornaut/delivery-kit";
 
-/** The CLI of the Delivery Kit that `root` pins, in its own `node_modules`. */
-export const pinnedCliPath = (root: string): string =>
-  join(root, "node_modules", PACKAGE, "dist", "cli.js");
+/** The CLI of the Delivery Kit that `workspace` pins, in its own `node_modules`. */
+export const pinnedCliPath = (workspace: string): string =>
+  join(workspace, "node_modules", PACKAGE, "dist", "cli.js");
 
 declare const __DK_VERSION__: string;
 /** The version a CLI run from source reports; builds embed the package version. */
@@ -26,4 +26,17 @@ export function distSha256(version: string, entry: string | undefined): string {
     return SOURCE_DIGEST;
   }
   return createHash("sha256").update(readFileSync(entry)).digest("hex");
+}
+
+/**
+ * The CLI that `workspace` pins, when it is another copy than `entry`, the one that runs. That copy is the
+ * version of the workspace. Undefined without one.
+ */
+export function otherPinnedCli(entry: string | undefined, workspace: string): string | undefined {
+  try {
+    const pinned = realpathSync.native(pinnedCliPath(workspace));
+    return entry !== undefined && pinned === realpathSync.native(entry) ? undefined : pinned;
+  } catch {
+    return undefined;
+  }
 }

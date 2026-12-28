@@ -20,16 +20,16 @@ const KIT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** launchd waits 30 s before it starts a runner that ended again. */
 const RESTART_WAIT_MS = 90_000;
 
-const { base, repo, root } = makeProject((config) => {
+const { base, repo, workspace } = makeProject((config) => {
   delete config.cron;
   delete config.deploy;
 });
-installFakeCoordinationKit(root, { [PROJECT]: repo });
-const kit = join(root, "node_modules", "@andornaut", "delivery-kit");
+installFakeCoordinationKit(workspace, { [PROJECT]: repo });
+const kit = join(workspace, "node_modules", "@andornaut", "delivery-kit");
 symlinkSync(KIT, kit);
 
 const cli = (...args: string[]) =>
-  spawnSync(process.execPath, [join(kit, "dist", "cli.js"), "--root", root, ...args], {
+  spawnSync(process.execPath, [join(kit, "dist", "cli.js"), "--workspace", workspace, ...args], {
     encoding: "utf8",
   });
 
@@ -116,7 +116,7 @@ try {
   step("passed");
 } catch (error) {
   for (const name of ["runner.out", "runner.log"]) {
-    const file = join(root, ".delivery-kit", name);
+    const file = join(workspace, ".delivery-kit", name);
     console.error(`${name}:\n${existsSync(file) ? readFileSync(file, "utf8") : "missing"}`);
   }
   throw error;

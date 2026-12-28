@@ -1,5 +1,5 @@
 // The runner as a systemd user service: the template unit that `runner service` prints, and the
-// instance of a Coordination Kit root that `runner start` and `runner stop` act on when the unit
+// instance of a workspace that `runner start` and `runner stop` act on when the unit
 // is installed.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -19,7 +19,7 @@ import {
   type ServiceState,
 } from "./service.ts";
 
-/** The file name of the template unit; the instance is the escaped root. */
+/** The file name of the template unit; the instance is the escaped workspace. */
 const TEMPLATE = "delivery-kit@.service";
 /** A quoted word of a unit file, in which systemd expands `%` and reads `\` and `"`. */
 const quoted = (text: string): string =>
@@ -28,7 +28,7 @@ const quoted = (text: string): string =>
 /** A quoted word of ExecStart, where systemd also expands `$`. */
 const execWord = (text: string): string => quoted(text).replaceAll("$", "$$$$");
 
-/** The unit, whose instance `%f` is the root: it runs the Delivery Kit that the root pins. */
+/** The unit, whose instance `%f` is the workspace: it runs the Delivery Kit that the workspace pins. */
 export function unitText({ node, path }: { readonly node: string; readonly path: string }): string {
   const { runnerNotify } = busPaths("%f/.delivery-kit");
   const cli = pinnedCliPath("%f");
@@ -37,7 +37,7 @@ export function unitText({ node, path }: { readonly node: string; readonly path:
     "Description=Delivery Kit runner of %f",
     "",
     "[Service]",
-    `ExecStart=${execWord(node)} "${cli}" runner run --root "%f" --notify-file "${runnerNotify}"`,
+    `ExecStart=${execWord(node)} "${cli}" runner run --workspace "%f" --notify-file "${runnerNotify}"`,
     "WorkingDirectory=%f",
     `Environment=${quoted(`PATH=${path}`)}`,
     // A push by an agent can wait for a passphrase; without one Git uses the SSH configuration.
@@ -66,10 +66,10 @@ function managerDir(env: NodeJS.ProcessEnv): string | null {
 }
 
 /**
- * The file that systemd loads for `root`: the first in its folders for the instance, which an empty
+ * The file that systemd loads for `workspace`: the first in its folders for the instance, which an empty
  * file masks, else for the template. Null without one or a user service manager.
  */
-export function unitFile(env: NodeJS.ProcessEnv, root: string): string | null {
+export function unitFile(env: NodeJS.ProcessEnv, workspace: string): string | null {
   const runtimeDir = managerDir(env);
   if (runtimeDir === null) {
     return null;
@@ -83,7 +83,7 @@ export function unitFile(env: NodeJS.ProcessEnv, root: string): string | null {
   const folders = [config, ...configs, "/etc", runtimeDir, "/run", data, ...shared, ...libs];
   // As systemd-escape --path, without a child process.
   const hex = (text: string) => Buffer.from(text).toString("hex").replaceAll(/../gu, "\\x$&");
-  const escaped = root.slice(1).replaceAll(/[^\w:./]|^\./gu, hex);
+  const escaped = workspace.slice(1).replaceAll(/[^\w:./]|^\./gu, hex);
   const instance = `delivery-kit@${escaped.replaceAll("/", "-")}.service`;
   const paths = [instance, TEMPLATE].flatMap((name) =>
     folders.map((folder) => join(folder, "systemd", "user", name)),
@@ -111,13 +111,13 @@ function activityOf(active: string): ServiceState["activity"] {
 }
 
 /**
- * The installed unit instance of `root`. Null when there is no user service manager or
+ * The installed unit instance of `workspace`. Null when there is no user service manager or
  * `systemctl`, or when the unit is not installed or is masked. Throws when the service manager
  * runs but does not answer, or cannot load the unit.
  */
 export function systemdUnit(
   env: NodeJS.ProcessEnv,
-  root: string,
+  workspace: string,
   makeRun: (env: NodeJS.ProcessEnv) => RunCommand = commandRunner,
 ): RunnerService | null {
   const runtimeDir = managerDir(env);
@@ -130,7 +130,7 @@ export function systemdUnit(
   if (errnoCode(run("systemctl", ["--version"]).error) === "ENOENT") {
     return null;
   }
-  const name = output("systemd-escape", ["--path", `--template=${TEMPLATE}`, root]).trim();
+  const name = output("systemd-escape", ["--path", `--template=${TEMPLATE}`, workspace]).trim();
   const show = (): Map<string, string> => {
     const args = ["--user", "show", "--property=LoadState,ActiveState,MainPID", "--", name];
     return new Map(

@@ -1,4 +1,4 @@
-// runner start, runner stop and runner service: start the root's one runner, stop it once every project
+// runner start, runner stop and runner service: start the workspace's one runner, stop it once every project
 // is idle, or print the file that makes it a service.
 import { realpathSync } from "node:fs";
 
@@ -6,7 +6,7 @@ import { pinnedCliPath } from "../compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import type { ProjectListing } from "../lib/coordination.ts";
 import { sortedJson } from "../lib/json.ts";
-import { ProblemsError } from "../lib/problems.ts";
+import { nameOf, ProblemsError } from "../lib/problems.ts";
 import { deliveryProjects, kitStateDir } from "../lib/project.ts";
 import { TRUNCATED } from "../state/events.ts";
 import { busPaths } from "../state/paths.ts";
@@ -14,8 +14,8 @@ import {
   type ProjectReport,
   projectReport,
   receiptProblems,
-  rootRunnerReport,
-} from "../status/root.ts";
+  workspaceRunnerReport,
+} from "../status/workspace.ts";
 import {
   EXIT_WAIT_SECONDS,
   type RunnerStatus,
@@ -26,15 +26,8 @@ import {
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
 import { installedService, serviceFile } from "../supervision/platform.ts";
-import { checkRoot } from "./check.ts";
-import {
-  host,
-  notifyAddresses,
-  option,
-  parseAndOpen,
-  parseCommandArgs,
-  runningToolRoot,
-} from "./project.ts";
+import { checkWorkspace } from "./check.ts";
+import { host, notifyAddresses, option, parseAndOpen, runningToolRoot } from "./project.ts";
 import { durationSeconds } from "./spec.ts";
 
 /** The status reports of the delivery projects listed when the command started. */
@@ -46,14 +39,14 @@ function projectReports(listing: ProjectListing): () => ProjectReport[] {
     );
 }
 
-/** The root runner status poll over the delivery projects listed when the command started. */
-function rootStatus(io: Io, listing: ProjectListing): () => RunnerStatus {
+/** The workspace runner status poll over the delivery projects listed when the command started. */
+function runnerStatus(io: Io, listing: ProjectListing): () => RunnerStatus {
   const paths = busPaths(kitStateDir(listing));
   const reports = projectReports(listing);
   const toolRoot = runningToolRoot(io);
   const projects = deliveryProjects(listing);
   return () => ({
-    ...rootRunnerReport(paths, toolRoot, reports()),
+    ...workspaceRunnerReport(paths, toolRoot, reports()),
     receiptProblems: receiptProblems(projects),
   });
 }
@@ -101,27 +94,28 @@ export function stopFailureText(
     : undefined;
 }
 
-export const stop: Handler = async (io, root, args) => {
-  const { listing, values } = parseAndOpen(io, root, "runner stop", args);
+export const stop: Handler = async (io, search, args) => {
+  const { listing, values } = parseAndOpen(search, "runner stop", args);
   // The parser checks a given --timeout.
   const given = option(values, "timeout");
   const timeout = given === undefined ? STOP_TIMEOUT_SECONDS : (durationSeconds(given) ?? 0);
   const paths = busPaths(kitStateDir(listing));
-  const target = { paths, service: installedService(host(io), listing.root) };
+  const target = { paths, service: installedService(host(io), listing.workspace) };
   const idleBlockers = () =>
     projectReports(listing)().flatMap((project) =>
       project.idleBlockers.map((blocker) => `${project.projectId}: ${blocker}`),
     );
+  const command = `runner stop of ${nameOf(listing.workspace)}`;
   const onBusy = () => {
     if (io.format === "text") {
       const waiting = `waiting up to ${String(timeout)} s until idle${blockersText(idleBlockers())}`;
-      io.err(`delivery-kit: runner stop: ${waiting}\n`);
+      io.err(`delivery-kit: ${command}: ${waiting}\n`);
     }
   };
-  const lifecycle = systemLifecycle(rootStatus(io, listing));
+  const lifecycle = systemLifecycle(runnerStatus(io, listing));
   const outcome = await stopRunner(lifecycle, target, timeout, onBusy);
   const { failure, ...result } = outcome;
-  io.out(`${sortedJson(result)}\n`);
+  io.out(`${sortedJson({ ...result, workspace: listing.workspace })}\n`);
   if (failure === "receipts") {
     // A JSON result holds the problems, so stderr does not repeat them.
     if (io.format === "json") {
@@ -132,27 +126,33 @@ export const stop: Handler = async (io, root, args) => {
   const blockers = failure === "not-idle" ? idleBlockers() : [];
   const problem = stopFailureText(outcome, timeout, blockers);
   if (problem !== undefined) {
-    throw new Error(`runner stop: ${problem}`);
+    throw new Error(`${command}: ${problem}`);
   }
   return EXIT_OK;
 };
 
-/** The detached runner's arguments: `runner run` with the absolute root and the --notify values. */
-export function runArguments(root: string, notify: readonly string[]): string[] {
-  return ["runner", "run", "--root", root, ...notify.flatMap((address) => ["--notify", address])];
+/** The detached runner's arguments: `runner run` with the absolute workspace and the --notify values. */
+export function runArguments(workspace: string, notify: readonly string[]): string[] {
+  return [
+    "runner",
+    "run",
+    "--workspace",
+    workspace,
+    ...notify.flatMap((address) => ["--notify", address]),
+  ];
 }
 
-/** The Delivery Kit CLI in the root's own `node_modules`, or undefined without one. */
-function ownCli(root: string): string | undefined {
+/** The Delivery Kit CLI in the workspace's own `node_modules`, or undefined without one. */
+function ownCli(workspace: string): string | undefined {
   try {
-    return realpathSync.native(pinnedCliPath(root));
+    return realpathSync.native(pinnedCliPath(workspace));
   } catch {
     return undefined;
   }
 }
 
-export const service: Handler = (io, root, args) => {
-  parseCommandArgs("runner service", args);
+export const service: Handler = (io, search, args) => {
+  const { listing } = parseAndOpen(search, "runner service", args);
   const { PATH } = io.env;
   if (!PATH) {
     throw new Error("PATH is not set, and the runner needs it");
@@ -162,38 +162,39 @@ export const service: Handler = (io, root, args) => {
     serviceFile(host(io).platform, {
       node: process.execPath,
       path: PATH,
-      root: () => parseAndOpen(io, root, "runner service", args).listing.root,
+      workspace: listing.workspace,
     }),
   );
   return EXIT_OK;
 };
 
-export const start: Handler = async (io, root, args) => {
-  const { listing, values } = parseAndOpen(io, root, "runner start", args);
+export const start: Handler = async (io, search, args) => {
+  const { listing, values } = parseAndOpen(search, "runner start", args);
   if (io.entry === undefined) {
     throw new Error("the running CLI entry is unknown");
   }
   const cliPath = realpathSync.native(io.entry);
   const notify = notifyAddresses(values);
-  const result = await startRunner(systemLifecycle(rootStatus(io, listing)), {
-    check: () => checkRoot(io, listing, []).every,
+  const result = await startRunner(systemLifecycle(runnerStatus(io, listing)), {
+    check: () => checkWorkspace(io, listing, []).every,
     notify,
     paths: busPaths(kitStateDir(listing)),
-    // The service runs the root's own copy, so it cannot start another one.
-    service: ownCli(listing.root) === cliPath ? installedService(host(io), listing.root) : null,
+    // The service runs the workspace's own copy, so it cannot start another one.
+    service:
+      ownCli(listing.workspace) === cliPath ? installedService(host(io), listing.workspace) : null,
     spawn: {
-      args: runArguments(listing.root, notify),
+      args: runArguments(listing.workspace, notify),
       cliPath,
-      cwd: listing.root,
+      cwd: listing.workspace,
       env: io.env,
       node: process.execPath,
     },
     warn: (text) => {
       if (io.format === "text") {
-        io.err(`delivery-kit: runner start: ${text}\n`);
+        io.err(`delivery-kit: runner start of ${nameOf(listing.workspace)}: ${text}\n`);
       }
     },
   });
-  io.out(`${sortedJson(result)}\n`);
+  io.out(`${sortedJson({ ...result, workspace: listing.workspace })}\n`);
   return EXIT_OK;
 };

@@ -30,10 +30,10 @@ export async function invokeWith(
 }
 
 /**
- * Run `main` against the Coordination Kit root `root`, with an empty environment and JSON output
+ * Run `main` against the workspace `workspace`, with an empty environment and JSON output
  * unless `argv` names a format.
  */
-export function runAt(root: string, ...argv: string[]): Promise<CliResult> {
+export function runAt(workspace: string, ...argv: string[]): Promise<CliResult> {
   const format = argv.some((word) => word.startsWith("--format")) ? [] : ["--format", "json"];
-  return invokeWith({}, "--root", root, ...format, ...argv);
+  return invokeWith({}, "--workspace", workspace, ...format, ...argv);
 }

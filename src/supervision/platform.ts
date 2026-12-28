@@ -14,23 +14,27 @@ export interface Host {
 /** `status` has little time, and works without the name. */
 const NAME_TIMEOUT_MS = 1000;
 
-/** `root` as macOS stores it: a caller may write another case, and the label depends on the path. */
-const trueCase = (root: string): string => realpathSync.native(root);
+/** `workspace` as macOS stores it: a caller may write another case, and the label depends on the path. */
+const trueCase = (workspace: string): string => realpathSync.native(workspace);
 
-/** The installed service of `root`, or null without one or on another platform. */
-export function installedService({ env, platform }: Host, root: string): RunnerService | null {
+/** The installed service of `workspace`, or null without one or on another platform. */
+export function installedService({ env, platform }: Host, workspace: string): RunnerService | null {
   switch (platform) {
     case "linux":
-      return systemdUnit(env, root);
+      return systemdUnit(env, workspace);
     case "darwin":
-      return launchAgent(env, trueCase(root));
+      return launchAgent(env, trueCase(workspace));
     default:
       return null;
   }
 }
 
-/** The name of the service whose main process is `pid`, the runner of `root`; null when unknown. */
-export function serviceOfRunner({ env, platform }: Host, root: string, pid: number): string | null {
+/** The name of the service whose main process is `pid`, the runner of `workspace`; null when unknown. */
+export function serviceOfRunner(
+  { env, platform }: Host,
+  workspace: string,
+  pid: number,
+): string | null {
   if (platform === "linux") {
     return unitOfProcess(pid);
   }
@@ -38,48 +42,48 @@ export function serviceOfRunner({ env, platform }: Host, root: string, pid: numb
     return null;
   }
   try {
-    const agent = launchAgent(env, trueCase(root), commandRunner(env, NAME_TIMEOUT_MS));
+    const agent = launchAgent(env, trueCase(workspace), commandRunner(env, NAME_TIMEOUT_MS));
     return agent?.state().pid === pid ? agent.name : null;
   } catch {
     return null;
   }
 }
 
-/** The file that installs the service. systemd's is a template for every root, so it needs no `root`. */
+/** The file that installs the service of `workspace`. systemd's is a template for every workspace. */
 export function serviceFile(
   platform: NodeJS.Platform,
-  input: { readonly node: string; readonly path: string; readonly root: () => string },
+  input: { readonly node: string; readonly path: string; readonly workspace: string },
 ): string {
-  const { node, path, root } = input;
+  const { node, path, workspace } = input;
   switch (platform) {
     case "linux":
       return unitText({ node, path });
     case "darwin":
-      return agentPlist({ node, path, root: trueCase(root()) });
+      return agentPlist({ node, path, workspace: trueCase(workspace) });
     default:
       throw new Error(`there is no service for ${platform}`);
   }
 }
 
 /**
- * The installed file of the service of `root`, and whether it differs from the one that this Delivery
+ * The installed file of the service of `workspace`, and whether it differs from the one that this Delivery
  * Kit prints, apart from the paths of Node and `PATH`. Null without a file that can be read.
  */
 export function installedFile(
   { env, platform }: Host,
-  root: string,
+  workspace: string,
 ): { readonly outdated: boolean; readonly path: string } | null {
   if (platform !== "linux" && platform !== "darwin") {
     return null;
   }
   const mac = platform === "darwin";
-  const path = mac ? agentFile(env, trueCase(root)) : unitFile(env, root);
+  const path = mac ? agentFile(env, trueCase(workspace)) : unitFile(env, workspace);
   const text = path && readText(path);
   // A binary property list cannot be compared.
   if (!path || !text || text.startsWith("bplist")) {
     return null;
   }
   const settings = mac ? agentSettings : unitSettings;
-  const printed = serviceFile(platform, { node: "/node", path: "/bin", root: () => root });
+  const printed = serviceFile(platform, { node: "/node", path: "/bin", workspace });
   return { outdated: settings(text) !== settings(printed), path };
 }

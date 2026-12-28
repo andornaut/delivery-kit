@@ -12,28 +12,28 @@ import { commitFile, gitSync, PROJECT } from "../testing/project.ts";
 
 /** A fixture project with three commits on main, in order. */
 function fixture() {
-  const { repos, root } = makeFixture();
+  const { repos, workspace } = makeFixture();
   const repo = repos[PROJECT];
-  const paths = busPaths(fixtureProject(root, repo).busDir);
+  const paths = busPaths(fixtureProject(workspace, repo).busDir);
   mkdirSync(paths.ciDir, { recursive: true });
   mkdirSync(paths.deployDir, { recursive: true });
   mkdirSync(paths.gateFailedDir, { recursive: true });
   const commits = ["1", "2", "3"].map((text) => commitFile(repo, "a.txt", text));
   const show = async (commit: string): Promise<Record<string, unknown>> => {
-    const result = await run(root, "delivery", "show", PROJECT, commit);
+    const result = await run(workspace, "delivery", "show", PROJECT, commit);
     expect(result, result.err).toMatchObject({ code: EXIT_OK, err: "" });
     return JSON.parse(result.out) as Record<string, unknown>;
   };
-  return { commits: commits as [string, string, string], paths, repo, root, show };
+  return { commits: commits as [string, string, string], paths, repo, workspace, show };
 }
 
 describe("delivery show", () => {
   it("tells an unmerged commit from a merged and a pushed one without records", async () => {
-    const { commits, repo, root, show } = fixture();
+    const { commits, repo, show, workspace } = fixture();
     const [first, second, third] = commits;
     gitSync(repo, "checkout", "-qb", "feature");
     const feature = commitFile(repo, "b.txt", "x");
-    const nothing = { ci: null, deployment: null, push: null, schema: 1 };
+    const nothing = { workspace, ci: null, deployment: null, push: null, schema: 1 };
     expect(await show("feature")).toEqual({
       ...nothing,
       projectId: PROJECT,
@@ -44,7 +44,7 @@ describe("delivery show", () => {
     gitSync(repo, "update-ref", "refs/remotes/origin/main", first);
     expect(await show(first)).toMatchObject({ ...nothing, state: "pushed" });
     // Without REV, the local HEAD of main, whichever branch is checked out.
-    const head = await run(root, "delivery", "show", PROJECT);
+    const head = await run(workspace, "delivery", "show", PROJECT);
     expect(head).toMatchObject({ code: EXIT_OK, err: "" });
     expect(JSON.parse(head.out)).toMatchObject({ sha: third, state: "merged" });
     expect(await show(second.slice(0, 10))).toMatchObject({
@@ -96,13 +96,13 @@ describe("delivery show", () => {
   });
 
   it("exits 1 for an unreadable push or CI record instead of reporting the commit as unpushed", async () => {
-    const { commits, paths, root } = fixture();
+    const { commits, paths, workspace } = fixture();
     const [first, , third] = commits;
     const status = ciStatusFile(paths, third);
     mkdirSync(status);
     writeLines(paths.lastPushSha, third);
     const refused = { code: EXIT_INVALID, out: "" };
-    const show = () => run(root, "delivery", "show", PROJECT, first);
+    const show = () => run(workspace, "delivery", "show", PROJECT, first);
     expect(await show()).toMatchObject({ ...refused, err: expect.stringContaining("EISDIR") });
     rmSync(status, { recursive: true });
     rmSync(paths.lastPushSha);
@@ -111,15 +111,15 @@ describe("delivery show", () => {
   });
 
   it("refuses a revision that names no commit or could be an option", async () => {
-    const { repo, root } = fixture();
-    expect(await run(root, "delivery", "show", PROJECT, "missing")).toEqual({
+    const { repo, workspace } = fixture();
+    expect(await run(workspace, "delivery", "show", PROJECT, "missing")).toEqual({
       code: EXIT_INVALID,
       err: `delivery-kit: REV names no commit in ${repo}\n`,
       out: "",
     });
     for (const argv of [["--", "-x"], [""], ["a b"], ["main", "extra"]]) {
       // eslint-disable-next-line no-await-in-loop
-      const refused = await run(root, "delivery", "show", PROJECT, ...argv);
+      const refused = await run(workspace, "delivery", "show", PROJECT, ...argv);
       expect(refused, argv.join()).toMatchObject({ code: EXIT_USAGE, out: "" });
     }
   });

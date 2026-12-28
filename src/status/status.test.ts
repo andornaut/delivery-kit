@@ -183,7 +183,7 @@ describe("status report", () => {
     expect(runnerReport(bus, undefined).identityStatus).toBe("stale");
   });
 
-  it("reports a current root runner's --notify addresses", () => {
+  it("reports a current workspace runner's --notify addresses", () => {
     const bus = paths();
     const lock = holdLock(bus.runnerLock);
     recordIdentity(bus, {

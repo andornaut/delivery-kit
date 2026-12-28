@@ -13,14 +13,15 @@ export const DEFAULT_RESUME_REASON = "resumed";
 
 function setState(state: "enabled" | "paused"): Handler {
   const command = state === "paused" ? "delivery pause" : "delivery resume";
-  return (io, root, args) => {
-    const { listing, location, values } = locateProject(io, root, command, args);
+  return (io, search, args) => {
+    const { listing, location, project, values } = locateProject(search, command, args);
     assertRunner(listing);
     // The parser requires a pause reason and checks any given reason.
     const reason = option(values, "reason") ?? DEFAULT_RESUME_REASON;
     mkdirSync(location.state, { recursive: true });
     const record = setDesiredDelivery({ dir: location.state }, { reason, state });
-    io.out(`${sortedJson(record.desired)}\n`);
+    const about = { projectId: project, workspace: listing.workspace };
+    io.out(`${sortedJson({ ...record.desired, ...about })}\n`);
     return EXIT_OK;
   };
 }
