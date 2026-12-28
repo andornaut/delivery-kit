@@ -27,7 +27,14 @@ import {
 } from "../supervision/lifecycle.ts";
 import { installedService, serviceFile } from "../supervision/platform.ts";
 import { checkWorkspace } from "./check.ts";
-import { host, notifyAddresses, option, parseAndOpen, runningToolRoot } from "./project.ts";
+import {
+  host,
+  notifyAddresses,
+  option,
+  parseAndOpen,
+  parseCommandArgs,
+  runningToolRoot,
+} from "./project.ts";
 import { durationSeconds } from "./spec.ts";
 
 /** The status reports of the delivery projects listed when the command started. */
@@ -152,7 +159,7 @@ function ownCli(workspace: string): string | undefined {
 }
 
 export const service: Handler = (io, search, args) => {
-  const { listing } = parseAndOpen(search, "runner service", args);
+  parseCommandArgs("runner service", args);
   const { PATH } = io.env;
   if (!PATH) {
     throw new Error("PATH is not set, and the runner needs it");
@@ -162,7 +169,7 @@ export const service: Handler = (io, search, args) => {
     serviceFile(host(io).platform, {
       node: process.execPath,
       path: PATH,
-      workspace: listing.workspace,
+      workspace: () => parseAndOpen(search, "runner service", args).listing.workspace,
     }),
   );
   return EXIT_OK;

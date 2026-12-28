@@ -49,17 +49,17 @@ export function serviceOfRunner(
   }
 }
 
-/** The file that installs the service of `workspace`. systemd's is a template for every workspace. */
+/** The file that installs the service. systemd's is a template for every workspace, so it needs no `workspace`. */
 export function serviceFile(
   platform: NodeJS.Platform,
-  input: { readonly node: string; readonly path: string; readonly workspace: string },
+  input: { readonly node: string; readonly path: string; readonly workspace: () => string },
 ): string {
   const { node, path, workspace } = input;
   switch (platform) {
     case "linux":
       return unitText({ node, path });
     case "darwin":
-      return agentPlist({ node, path, workspace: trueCase(workspace) });
+      return agentPlist({ node, path, workspace: trueCase(workspace()) });
     default:
       throw new Error(`there is no service for ${platform}`);
   }
@@ -84,6 +84,10 @@ export function installedFile(
     return null;
   }
   const settings = mac ? agentSettings : unitSettings;
-  const printed = serviceFile(platform, { node: "/node", path: "/bin", workspace });
+  const printed = serviceFile(platform, {
+    node: "/node",
+    path: "/bin",
+    workspace: () => workspace,
+  });
   return { outdated: settings(text) !== settings(printed), path };
 }

@@ -7,10 +7,12 @@ import { describe, expect, it } from "vitest";
 import { agentFile } from "./launchd.ts";
 import { installedFile, installedService, serviceFile, serviceOfRunner } from "./platform.ts";
 
-const input = { node: "/node", path: "/bin", workspace: tmpdir() };
+const input = { node: "/node", path: "/bin", workspace: () => tmpdir() };
 
-it("prints the file of the platform's service manager, with a real folder for launchd's alone", () => {
-  expect(serviceFile("linux", { ...input, workspace: "/nonexistent" })).toContain("[Service]");
+it("prints the file of the platform's service manager, with the workspace for launchd's alone", () => {
+  expect(serviceFile("linux", { ...input, workspace: () => expect.fail("unused") })).toContain(
+    "[Service]",
+  );
   expect(serviceFile("darwin", input)).toContain("<key>Label</key>");
   expect(() => serviceFile("freebsd", input)).toThrow("no service for freebsd");
 });
@@ -52,7 +54,7 @@ describe("the installed file", () => {
       const printed = serviceFile(platform, {
         node: "/opt/no de/node",
         path: '/a b:/"c"',
-        workspace,
+        workspace: () => workspace,
       });
       write(path, printed);
       expect(installedFile(host, workspace)).toEqual({ outdated: false, path });

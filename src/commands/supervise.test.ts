@@ -192,13 +192,9 @@ describe("runner stop failure", () => {
 });
 
 describe("runner service", () => {
-  it("prints systemd's unit in both formats, and needs PATH", async () => {
-    const { workspace } = makeProject();
+  it("prints systemd's unit in both formats outside a workspace too, and needs PATH", async () => {
     const print = (env: NodeJS.ProcessEnv, format: string) =>
-      invokeWith(
-        { env, platform: "linux" },
-        ...["--workspace", workspace, "--format", format, "runner", "service"],
-      );
+      invokeWith({ env, platform: "linux" }, "--format", format, "runner", "service");
     for (const format of ["text", "json"]) {
       // eslint-disable-next-line no-await-in-loop
       const { code, err, out } = await print({ PATH: "/opt/bin" }, format);
@@ -207,7 +203,7 @@ describe("runner service", () => {
     }
     expect(await print({}, "text")).toMatchObject({
       code: EXIT_INVALID,
-      err: "delivery-kit: workspace: PATH is not set, and the runner needs it\n",
+      err: "delivery-kit: PATH is not set, and the runner needs it\n",
       out: "",
     });
   });

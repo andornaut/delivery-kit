@@ -49,8 +49,8 @@ the same directory of the repository's primary checkout.
 Outside a workspace:
 
 - `status` reports on every workspace with delivery projects.
-- `check` without a `PROJECT`, `runner start`, `runner stop` and `runner service` are refused with
-  `workspace-required` and list the workspaces.
+- `check` without a `PROJECT`, `runner start`, `runner stop` and, on macOS, `runner service` are refused
+  with `workspace-required` and list the workspaces.
 
 `runner run` never searches: it takes the option, the variable or the working directory itself.
 

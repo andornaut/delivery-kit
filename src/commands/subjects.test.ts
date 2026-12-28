@@ -175,7 +175,8 @@ describe("outside a workspace", () => {
     "%s refuses and lists the workspaces",
     async (command) => {
       const { base, env, plain, workspace } = outside();
-      const io = { cwd: base, env };
+      // On Linux, the service file is the same for every workspace.
+      const io = { cwd: base, env, platform: "darwin" } as const;
       const reason =
         "the working directory is in no workspace; name one with --workspace: " +
         `${workspace}, ${plain}`;
