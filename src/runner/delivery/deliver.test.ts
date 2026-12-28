@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { Exec, ExecResult, ExecSpec } from "../../lib/exec.ts";
+import { type Exec, type ExecResult, type ExecSpec, Interrupted } from "../../lib/exec.ts";
 import { writeLines } from "../../lib/files.ts";
 import { readPending } from "../../state/deployment-receipts.ts";
 import { pendingMessages } from "../../state/outbox.ts";
@@ -24,6 +24,7 @@ import {
 } from "../../testing/project.ts";
 import { deployAfterCi } from "../post-push/deploy.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
+import { reportDeliveryError } from "./attempt.ts";
 import { deliver } from "./deliver.ts";
 import { captureRequest, claimRequest, finishRequest, requestStore } from "./requests.ts";
 
@@ -657,6 +658,15 @@ describe("shutdown", () => {
     return { context: testContext(test, { events, exec }), events };
   }
   const killed: ExecResult = { signal: "SIGTERM", status: null, stderr: "", stdout: "" };
+
+  it("names no delivery when it interrupts only the reading of requests", () => {
+    const { context, events } = interruptible(makeProject(), () => false, killed);
+    reportDeliveryError(context, "1", new Interrupted("flock of requests.lock"), "requests");
+    expect(context.lines).toEqual([]);
+    reportDeliveryError(context, "1", new Interrupted("flock of delivery.lock"));
+    expect(context.lines.at(-1)).toContain("info delivery stopped by the shutdown: ");
+    expect(events.list).toEqual([]);
+  });
 
   it("ends quietly when a signal kills ls-remote, naming shutdown only during one", async () => {
     const test = makeProject();

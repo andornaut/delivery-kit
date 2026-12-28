@@ -117,7 +117,7 @@ export function unexpected(
 
 /**
  * Report an error that escaped a delivery before or around its attempt, keyed by `key`. A
- * shutdown is logged without a report.
+ * shutdown is logged without a report, and not at all while requests are read: no delivery ran.
  */
 export function reportDeliveryError(
   context: BusContext,
@@ -126,7 +126,9 @@ export function reportDeliveryError(
   point?: FailurePoint,
 ): void {
   if (error instanceof Interrupted) {
-    context.log(`delivery stopped by the shutdown: ${error.message}`);
+    if (point !== "requests") {
+      context.log(`delivery stopped by the shutdown: ${error.message}`);
+    }
     return;
   }
   unexpected(context, { key, when: stamp(context.timezone, context.clock.now()) }, error, point);
