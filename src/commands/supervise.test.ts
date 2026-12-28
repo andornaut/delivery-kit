@@ -197,14 +197,14 @@ describe("runner run --notify-file", () => {
   it("reads one address per line, none without the file, and refuses another line", async () => {
     const test = makeProject();
     const file = join(test.root, "notify");
-    let err = "";
-    const io = { err: (text: string) => (err += text) };
-    expect(fileAddresses(io, file)).toEqual([]);
-    expect(err).toContain(`${file} does not exist yet`);
+    const warnings: string[] = [];
+    const warn = (message: string) => warnings.push(message);
+    expect(fileAddresses(warn, file)).toEqual([]);
     writeFileSync(file, "");
-    expect(fileAddresses(io, file)).toEqual([]);
+    expect(fileAddresses(warn, file)).toEqual([]);
     writeFileSync(file, "ops\nb/lead\n");
-    expect(fileAddresses(io, file)).toEqual(["ops", "b/lead"]);
+    expect(fileAddresses(warn, file)).toEqual(["ops", "b/lead"]);
+    expect(warnings).toEqual([`${file} does not exist yet; failures go to each project alone`]);
     writeFileSync(file, "Not an address\n");
     expect(await runAt(test.root, "runner", "run", `--notify-file=${file}`)).toEqual({
       code: EXIT_INVALID,

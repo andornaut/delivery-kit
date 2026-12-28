@@ -229,7 +229,7 @@ demo: gate failed for 0f0852c1167c: step 1 (make typecheck) exited 1; log PATH (
 
 A project's `started` line has no version, since its runner is part of the root runner. A repeated
 `error` is also `debug`. In the journal, the levels are the priorities `err`, `warning`, `info` and
-`debug`. Output of the command itself, such as why the runner did not start, has no level and is a
+`debug`. What prevents a start is an `error` there. Output without a level, such as a crash, is a
 `warning` there. [Read the log](../guides/operations.md#read-the-log) has the commands. The output of
 gate commands is never in the log, only in `gate-logs`.
 

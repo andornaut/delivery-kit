@@ -42,7 +42,7 @@ export function unitText({ node, path }: { readonly node: string; readonly path:
     // A push by an agent can wait for a passphrase; without one Git uses the SSH configuration.
     "UnsetEnvironment=SSH_AUTH_SOCK",
     "SyslogIdentifier=delivery-kit",
-    // The runner's log lines have a level. What has none is a failure to start, or a crash.
+    // The runner's log lines have a level. What has none is a crash or a usage error.
     "SyslogLevel=warning",
     "Restart=always",
     // Too slow for systemd's start limit, so it never gives up.

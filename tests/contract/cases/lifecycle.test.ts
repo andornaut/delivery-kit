@@ -1,6 +1,6 @@
 // Runner start spawns the root runner from the running CLI, detached, with the absolute
 // Coordination Kit root. Runner stop signals it once every project is idle.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   closeSync,
@@ -151,16 +151,29 @@ suite("runner lifecycle", () => {
       });
       closeSync(fd);
       const exited = once(runner, "exit");
+      const second = join(ws.root, "second");
       try {
         await expect
           .poll(() => readFileSync(path, "utf8"), { timeout: 30_000 })
           .toContain(`\n<6>${ws.project}: started: next delivery `);
+        const other = openSync(second, "a");
+        const at = fstatSync(other);
+        const refused = spawnSync(argv[0]!, argv.slice(1), {
+          cwd,
+          env: { ...env, JOURNAL_STREAM: `${at.dev}:${at.ino}` },
+          stdio: ["ignore", "ignore", other],
+        });
+        closeSync(other);
+        expect(refused.status).toBe(3);
       } finally {
         runner.kill("SIGTERM");
         await exited;
       }
       const lines = readFileSync(path, "utf8").trimEnd().split("\n");
       expect(lines[0]).toMatch(new RegExp(`^<6>started \\S+: projects ${ws.project}$`, "u"));
+      expect(readFileSync(second, "utf8")).toBe(
+        "<3>a runner is already active for this Coordination Kit root (runner-active)\n",
+      );
       expect(lines.slice(-3)).toEqual([
         "<6>stopping: SIGTERM",
         `<6>${ws.project}: stopped`,
