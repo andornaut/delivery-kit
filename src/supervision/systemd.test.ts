@@ -46,6 +46,7 @@ describe("runner unit", () => {
         '--root "%f" --notify-file "%f/.delivery-kit/runner-notify"',
       "WorkingDirectory=%f",
       'Environment="PATH=/a%%b:/c\\"d:/$e"',
+      "UnsetEnvironment=SSH_AUTH_SOCK",
       "StandardOutput=append:%f/.delivery-kit/runner.out",
       "StandardError=append:%f/.delivery-kit/runner.out",
       "Restart=always",

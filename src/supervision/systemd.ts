@@ -37,6 +37,8 @@ export function unitText({ node, path }: { readonly node: string; readonly path:
     `ExecStart=${execWord(node)} "${cli}" runner run --root "%f" --notify-file "${runnerNotify}"`,
     "WorkingDirectory=%f",
     `Environment=${quoted(`PATH=${path}`)}`,
+    // A push by an agent can wait for a passphrase; without one Git uses the SSH configuration.
+    "UnsetEnvironment=SSH_AUTH_SOCK",
     `StandardOutput=append:${runnerOut}`,
     `StandardError=append:${runnerOut}`,
     "Restart=always",

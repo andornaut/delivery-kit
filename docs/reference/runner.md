@@ -194,7 +194,8 @@ outcome. A scheduled minute sends no event of its own; read the delivery state w
 
 [`runner start` and `runner stop`](commands.md#command-semantics) supervise the root runner in
 `<root>/.delivery-kit/`. A detached root runner inherits the environment of the `runner start`
-caller, and one under systemd has that of the user's service manager with the `PATH` in the unit.
+caller, and one under systemd has that of the user's service manager with the `PATH` in the
+unit and without `SSH_AUTH_SOCK`, so Git pushes with the keys of the SSH configuration.
 Git push and `gh` authentication must work there. The root `runner.lock` admits only one root runner
 when starts race. See [Replace the runner](../guides/operations.md#replace-the-runner).
 
