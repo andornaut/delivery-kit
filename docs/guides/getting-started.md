@@ -154,7 +154,7 @@ systemd, the runner does not start again after a reboot: run `runner start` agai
 
 ### Run under systemd
 
-With a systemd user unit, the runner starts again after a crash or a reboot. One unit file serves
+With a systemd user unit, the runner starts again after a crash and at login. One unit file serves
 every root ([Systemd unit](../reference/runner.md#systemd-unit)). From the Coordination Kit root, in a
 login shell, because the unit records its `PATH`, which must find Git, `gh`, `flock` and what the gates
 run:
@@ -167,13 +167,15 @@ node $dk runner unit > ~/.config/systemd/user/delivery-kit@.service
 systemctl --user daemon-reload
 node $dk runner start
 systemctl --user enable "$(systemd-escape --path --template=delivery-kit@.service "$PWD")"
-loginctl enable-linger
 node $dk status
 ```
 
 - `runner stop` first ends a detached runner, which would keep the unit from starting.
 - `runner start` takes the same `--notify` addresses as before. The unit reuses them at each later start.
-- `enable` starts the runner at boot, and `enable-linger` keeps the user's services without a login.
+- `enable` starts the runner at login. Where the home directory is mounted only at login, systemd looks for the
+  unit too early: run `runner start`, or Coordination Kit's `session start`, after each login instead.
+- systemd stops the runner at the last logout. On a host without logins, `loginctl enable-linger` starts it at
+  boot and keeps it.
 - `status` names the unit on its first line.
 
 For another root, stop its runner, then run the last `runner start` and `enable` lines there. Each root
