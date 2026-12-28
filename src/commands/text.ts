@@ -130,9 +130,10 @@ function statusText(report: Fields, root: string): string[] {
     if (typeof delivery.pushSha === "string") {
       const since = delivery.deploymentPendingSince;
       const waited = typeof since === "string" ? ` for ${elapsed(since)}` : "";
+      const failed = delivery.deployment === "failure" ? "; retry it in GitHub or fix forward" : "";
       lines.push(
         `  last push ${delivery.pushSha.slice(0, 12)}: CI ${word(delivery.ci)}, ` +
-          `deployment ${word(delivery.deployment, "none")}${waited}`,
+          `deployment ${word(delivery.deployment, "none")}${waited}${failed}`,
       );
     }
     const observed = fields(control.observed);

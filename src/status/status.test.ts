@@ -255,9 +255,7 @@ describe("status report", () => {
       bus.deployPending,
       JSON.stringify({ attempt: "1", remote, schema: 2, sha: "a".repeat(40) }),
     );
-    expect(statusReport(bus).idleBlockers[1]).toBe(
-      "deploy_pending: failed in GitHub run 420 attempt 2; retry it in GitHub or fix forward",
-    );
+    expect(statusReport(bus).idleBlockers).not.toContain("deploy_pending");
     // A paused project keeps a pending request without starting it.
     setDesiredDelivery({ dir: bus.dir }, { reason: "hold", state: "paused" });
     expect(statusReport(bus).idleBlockers.filter((name) => name.startsWith("request_"))).toEqual([

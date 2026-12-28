@@ -34,7 +34,7 @@ reference](../reference/runner.md).
   so a stale `runner.json` never leads to a signal. If the runner is not idle by the timeout, it stays
   untouched (dk-0028).
 - A pending request of a paused project does not hold up a stop, since the runner cannot start it and the
-  next runner keeps it (dk-0171).
+  next runner keeps it. Neither does a failed deployment, which the next runner observes again (dk-0171).
 - `runner start` succeeds only when the lock is held and the record names the process it spawned,
   for the same reason (dk-0028).
 - Neither command changes a project's existing enabled or paused state (dk-0028).

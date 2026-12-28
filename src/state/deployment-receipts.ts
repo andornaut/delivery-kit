@@ -135,20 +135,18 @@ export function inspectDeploymentReceipt(file: string): ReceiptInspection {
 }
 
 /**
- * Whether a valid pending receipt awaits deployment, and an idle blocker and a problem for each
- * unreadable or invalid receipt. Probe prepared first, since promotion renames it to pending.
+ * Whether a valid pending receipt awaits deployment, which a failed one does not until a person acts, and
+ * an idle blocker and a problem for each unreadable or invalid receipt. Probe prepared first, since
+ * promotion renames it to pending.
  */
 export function deploymentReceipts(paths: BusPaths): {
   readonly pending: boolean;
-  /** The hosted run in which the pending deployment failed; undefined while it has not. */
-  readonly failed?: RemoteDeploymentReceipt;
   readonly blockers: readonly string[];
   readonly problems: readonly Problem[];
 } {
   const blockers: string[] = [];
   const problems: Problem[] = [];
   let pending = false;
-  let failed: RemoteDeploymentReceipt | undefined;
   for (const [kind, file] of [
     ["prepared", preparedFile(paths)],
     ["pending", paths.deployPending],
@@ -162,11 +160,8 @@ export function deploymentReceipts(paths: BusPaths): {
         path: file,
       });
     } else if (kind === "pending") {
-      pending = receipt.state === "valid";
-      if (receipt.state === "valid" && receipt.receipt.remote?.state === "failure") {
-        failed = receipt.receipt.remote;
-      }
+      pending = receipt.state === "valid" && receipt.receipt.remote?.state !== "failure";
     }
   }
-  return { blockers, pending, problems, ...(failed === undefined ? {} : { failed }) };
+  return { blockers, pending, problems };
 }

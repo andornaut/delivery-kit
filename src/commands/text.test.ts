@@ -63,6 +63,17 @@ describe("renderText", () => {
     }
   });
 
+  it("says what clears a failed deployment", () => {
+    const project = {
+      delivery: { ci: "success", deployment: "failure", pushSha: "0123456789abcdef" },
+      projectId: "a",
+    };
+    const report = JSON.stringify({ projects: [project], runner: {} });
+    expect(renderText("status", "/root", report)).toContain(
+      "CI success, deployment failure; retry it in GitHub or fix forward",
+    );
+  });
+
   it("adds no line to a healthy status and one line per exception", () => {
     const digest = (letter: string) => letter.repeat(64);
     const project = {

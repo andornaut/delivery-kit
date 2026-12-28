@@ -327,13 +327,7 @@ export function statusReport(paths: BusPaths): StatusReport {
   }
   const deployment = deploymentReceipts(paths);
   if (deployment.pending) {
-    const { failed } = deployment;
-    blockers.push(
-      failed === undefined
-        ? "deploy_pending"
-        : `deploy_pending: failed in GitHub run ${String(failed.runId)} attempt ` +
-            `${String(failed.attempt)}; retry it in GitHub or fix forward`,
-    );
+    blockers.push("deploy_pending");
   }
   blockers.push(...deployment.blockers);
   blockers.push(...pushBlockers(paths));
