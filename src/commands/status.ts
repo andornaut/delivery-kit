@@ -77,8 +77,11 @@ export const status: Handler = (io, search, args) => {
   }
   // As in its own folder, the Delivery Kit that a workspace pins reports on it.
   const reported = found
-    .filter((listing) => deliveryProjects(listing).length > 0)
-    .map((listing) => {
+    .filter((one) => "error" in one || deliveryProjects(one).length > 0)
+    .map((listing): Reported => {
+      if ("error" in listing) {
+        return { complete: false, report: { ...listing, schema: 1 } };
+      }
       const cli = otherPinnedCli(io.entry, listing.workspace);
       return cli === undefined
         ? workspaceStatus(io, listing, [])

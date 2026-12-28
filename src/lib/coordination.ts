@@ -153,12 +153,10 @@ export interface ListedProject {
   readonly path: string | null;
 }
 
-/** What Delivery Kit reads from `session list`: the real workspace folder, its projects and role addresses. */
+/** What Delivery Kit reads from `session list`: the real workspace folder and its projects. */
 export interface ProjectListing {
   readonly workspace: string;
   readonly projects: readonly ListedProject[];
-  /** The address of each role; empty when Coordination Kit reports none. */
-  readonly roles: readonly string[];
 }
 
 /** One workspace's report, with each project path resolved against its folder when relative. */
@@ -179,18 +177,16 @@ function listingOf(report: unknown): ProjectListing {
     const path = typeof entry.path === "string" && entry.path !== "" ? entry.path : null;
     return [{ path: path === null ? null : resolve(workspace, path), project: entry.project }];
   });
-  const roles = (Array.isArray(report.roles) ? report.roles : [])
-    .filter(isRecord)
-    .flatMap(({ address }) => (typeof address === "string" ? [address] : []));
-  return { projects, roles, workspace };
+  return { projects, workspace };
 }
 
 /**
  * The JSON of `session list`. A Coordination Kit refusal such as `config-missing` throws a Refusal with
  * its code and reason; any other failure throws an Error.
  */
-function sessionList(env: NodeJS.ProcessEnv, caller: Caller, project: readonly string[]): unknown {
-  const result = runCli(env, caller, ["session", "list", ...project, "--format", "json"]);
+function sessionList(env: NodeJS.ProcessEnv, caller: Caller, project?: string): unknown {
+  const named = project === undefined ? [] : [project];
+  const result = runCli(env, caller, ["session", "list", ...named, "--format", "json"]);
   if (result.status === EXIT_REFUSED) {
     const refused = refusalOf(result.stderr);
     throw new Refusal(
@@ -214,12 +210,34 @@ function sessionList(env: NodeJS.ProcessEnv, caller: Caller, project: readonly s
 
 /** The projects of the kit's own workspace. */
 export const listProjects = (env: NodeJS.ProcessEnv, kit: CoordinationKit): ProjectListing =>
-  listingOf(sessionList(env, callerOf(kit), []));
+  listingOf(sessionList(env, callerOf(kit)));
+
+/** A workspace that Coordination Kit cannot read: its folder, and the code and reason of the refusal. */
+export interface UnreadWorkspace {
+  readonly workspace: string;
+  readonly error: string;
+  readonly reason: string;
+}
+
+type Several = readonly (ProjectListing | UnreadWorkspace)[];
 
 /** The one workspace that a command is about, or every workspace when it is about none. */
-export type Found = ProjectListing | readonly ProjectListing[];
+export type Found = ProjectListing | Several;
 
-export const isSeveral = (found: Found): found is readonly ProjectListing[] => Array.isArray(found);
+export const isSeveral = (found: Found): found is Several => Array.isArray(found);
+
+/** One of several workspaces, of which Coordination Kit reports each on its own. */
+function oneOf(report: unknown): ProjectListing | UnreadWorkspace {
+  if (
+    isRecord(report) &&
+    typeof report.workspace === "string" &&
+    typeof report.error === "string"
+  ) {
+    const { error, reason, workspace } = report;
+    return { error, reason: typeof reason === "string" ? reason : error, workspace };
+  }
+  return listingOf(report);
+}
 
 /** What a refusal adds when no Coordination Kit can search. */
 const UNSEARCHED =
@@ -283,18 +301,25 @@ export class WorkspaceSearch {
     if (this.named !== undefined) {
       return this.own().listing;
     }
-    const report = sessionList(this.#env, this.#searcher(), project === undefined ? [] : [project]);
+    const searcher = this.#searcher();
+    const report = sessionList(this.#env, searcher, project);
     if (project === undefined && isRecord(report) && Array.isArray(report.workspaces)) {
-      return report.workspaces.map(listingOf);
+      return report.workspaces.map(oneOf);
     }
     const listing = listingOf(report);
-    this.#found = listing.workspace;
-    return listing;
+    const { workspace } = listing;
+    this.#found = workspace;
+    if (project === undefined) {
+      return listing;
+    }
+    // The report about a project has that project alone.
+    const command = [...searcher.command, "--workspace", workspace] as const;
+    return listingOf(sessionList(this.#env, { ...searcher, command }));
   }
 
   /**
    * The named workspace, else the current one, else the one that has `project`. Without a project and
-   * outside a workspace, every workspace. Coordination Kit is asked once for each project.
+   * outside a workspace, every workspace. Each project is searched once.
    */
   find(project?: string): Found {
     const key = project ?? "";

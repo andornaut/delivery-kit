@@ -37,7 +37,6 @@ function listing() {
       { project: "no-path", path: null },
       { project: "Bad_ID", path: project("bad", true) },
     ],
-    roles: [],
     workspace,
   };
 }
@@ -54,7 +53,6 @@ function sharedListing() {
       { project: "one", path },
       { project: "two", path: join(workspace, ".", "shared") },
     ],
-    roles: [],
     workspace,
   };
 }

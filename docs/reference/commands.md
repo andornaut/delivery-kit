@@ -247,8 +247,8 @@ in the caller's own records.
 
 - `status [PROJECT...]` prints `{schema, projects, runner, workspace}` and creates no state. Outside a
   workspace, it prints `{schema, workspaces}` with one such report for each workspace with delivery projects.
-  The Delivery Kit that a workspace pins makes its report, so its fields are those of that version; when it
-  gives none, the entry is `{schema, error, reason, workspace}` and `status` exits 1. It exits 1 after
+  The Delivery Kit that a workspace pins makes its report, so its fields are those of that version. For a
+  workspace without a report, or that Coordination Kit cannot read, the entry is `{schema, error, reason, workspace}` and `status` exits 1. It exits 1 after
   the report when a source of it could not be read or parsed: `runner.json`, the control record, the
   outbox, a bus directory, the last push, a CI record, a request or deployment receipt, or a
   project's `delivery-kit.json` or Git remotes. A stopped runner, state that does not exist yet and

@@ -22,11 +22,12 @@ const refuse = (error, reason) => {
 };
 const fakeOf = (folder) =>
   JSON.parse(readFileSync(join(folder, "fake-coordination-kit.json"), "utf8"));
-const report = (folder) => {
+const report = (folder, project) => {
   if (!existsSync(join(folder, "coordination-kit.json"))) {
-    refuse("config-missing", "no config");
+    return { schema: 3, error: "config-missing", reason: "no config", workspace: folder };
   }
-  const { projects, roles } = fakeOf(folder);
+  const { projects: every, roles } = fakeOf(folder);
+  const projects = every.filter((entry) => project === undefined || entry.project === project);
   return { schema: 3, revision: 1, workspace: folder, stateDir: folder, projects, roles };
 };
 const has = (folder, project) => fakeOf(folder).projects.some((entry) => entry.project === project);
@@ -57,9 +58,11 @@ if (args.join(" ") === "--version --format json") {
       ? current
       : known.find((folder) => has(folder, project));
   if (found !== undefined) {
-    print(report(found));
+    const { error, reason, ...rest } = report(found, project);
+    if (error !== undefined) refuse(error, reason);
+    print(rest);
   } else if (project === undefined) {
-    print({ schema: 3, workspaces: known.map(report) });
+    print({ schema: 3, workspaces: known.map((folder) => report(folder)) });
   } else {
     refuse("address-unknown", "no workspace has " + project);
   }

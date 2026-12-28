@@ -89,6 +89,24 @@ describe("WorkspaceSearch", () => {
     expect(search.workspace).toBeUndefined();
   });
 
+  it("lists every project of the workspace that has the named one", () => {
+    const { a, bin, env, one, outside } = two();
+    installFakeCoordinationKit(one, { a, more: null });
+    const search = new WorkspaceSearch(env, outside, undefined);
+    expect(search.find("a")).toEqual({
+      projects: [
+        { path: a, project: "a" },
+        { path: null, project: "more" },
+      ],
+      workspace: one,
+    });
+    expect(kitCalls(bin)).toEqual([
+      "--version --format json",
+      "session list a --format json",
+      `--workspace ${one} session list --format json`,
+    ]);
+  });
+
   it("asks the kit of the working directory before the one on PATH", () => {
     const { bin, env, one, other } = two();
     const search = new WorkspaceSearch(env, one, undefined);
@@ -184,7 +202,6 @@ describe("listProjects", () => {
     });
     const kit = openCoordinationKit({}, workspace);
     expect(listProjects({}, kit)).toEqual({
-      roles: [],
       projects: [
         { project: "no-path", path: null },
         { project: "relative", path: join(workspace, "games", "relative") },

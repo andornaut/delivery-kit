@@ -66,6 +66,7 @@ if (words[0] === "--version") {
 if (words[0] === "session" && words[1] === "list") {
   const workspace = named ? args[1] : process.cwd();
   const projects = Object.entries(readJson(join(dir, "coordination-kit-projects.json"), {}))
+    .filter(([project]) => words[2] === "--format" || words[2] === project)
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([project, path]) => ({ project, name: project, path }));
   process.stdout.write(

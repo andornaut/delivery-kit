@@ -232,6 +232,25 @@ describe("outside a workspace", () => {
     });
   });
 
+  it("status shows a workspace that Coordination Kit cannot read beside the others", async () => {
+    const { base, env, plain, workspace } = outside();
+    rmSync(join(plain, "coordination-kit.json"));
+    const io = { cwd: base, env };
+    const json = await invokeWith(io, "status", "--format=json");
+    expect(json).toMatchObject({ code: EXIT_INVALID, err: "" });
+    expect(JSON.parse(json.out).workspaces).toMatchObject([
+      { projects: [{ projectId: PROJECT }], workspace },
+      { error: "config-missing", reason: "no config", schema: 1, workspace: plain },
+    ]);
+    expect((await invokeWith(io, "status")).out).toContain(
+      "\n\nStatus of plain\n  error: no config (config-missing)\n",
+    );
+    expect(await invokeWith(io, "check")).toMatchObject({
+      code: EXIT_REFUSED,
+      err: expect.stringContaining(`${workspace}, ${plain} (workspace-required)`),
+    });
+  });
+
   it("status takes the report of the Delivery Kit that each workspace pins", async () => {
     const { base, env, plain, repo, workspace } = outside();
     installFakeCoordinationKit(plain, { [PROJECT]: repo });
