@@ -7,13 +7,12 @@ import { basename, join } from "node:path";
 
 import { pinnedCliPath } from "../compatibility.ts";
 import { isFile } from "../lib/files.ts";
-import { errnoCode } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
 import {
-  commandError,
   commandRunner,
   KILL_SECONDS,
   RESTART_SECONDS,
+  runChecked,
   type RunCommand,
   type RunnerService,
   type ServiceState,
@@ -141,13 +140,8 @@ export function launchAgent(
   const domain = `gui/${String(process.getuid?.())}`;
   const service = `${domain}/${name}`;
   const { runnerOut } = busPaths(join(root, ".delivery-kit"));
-  const launchctl = (args: readonly string[], accepted: readonly (number | null)[] = [0]) => {
-    const result = run("launchctl", args);
-    if (result.error !== undefined || !accepted.includes(result.status)) {
-      throw commandError("launchctl", args, result);
-    }
-    return result;
-  };
+  const launchctl = (args: readonly string[], accepted?: readonly (number | string | null)[]) =>
+    runChecked(run, "launchctl", args, accepted);
   const read = (): ServiceState & { readonly runs: number } => {
     const { status, stdout } = launchctl(["print", service], [0, NOT_LOADED]);
     if (status === NOT_LOADED) {
@@ -184,12 +178,8 @@ export function launchAgent(
       return { activity, pid };
     },
     stop: () => {
-      const args = ["bootout", service];
-      const result = run("launchctl", args);
       // launchctl may wait for the runner, which can take longer than the command may.
-      if (errnoCode(result.error) !== "ETIMEDOUT" && !STOP_ACCEPTED.includes(result.status)) {
-        throw commandError("launchctl", args, result);
-      }
+      launchctl(["bootout", service], [...STOP_ACCEPTED, "ETIMEDOUT"]);
     },
   };
 }

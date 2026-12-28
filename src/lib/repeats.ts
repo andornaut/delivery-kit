@@ -7,7 +7,8 @@ import { duration } from "./time.ts";
  * What differs each time in the text of one cause: how long a connection took, which address of a host
  * it tried, and the random part of the name of a temporary file.
  */
-const VARYING = /\b\d+ ms\b|\b\d+(?:\.\d+){3}\b|\.[0-9a-f]{12}\.tmp\b/gu;
+const VARYING =
+  /\b\d+ ms\b|\b\d+(?:\.\d+){3}\b|(?<![\w:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:])|\.[0-9a-f]{12}\.tmp\b/giu;
 
 export class Repeats {
   readonly #log: Log;

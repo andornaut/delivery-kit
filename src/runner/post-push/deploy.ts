@@ -105,6 +105,7 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<vo
     context.log(waits, context.repeats.level("deployment waits", waits, "info"));
     return;
   }
+  context.repeats.end("deployment waits");
   let result: Awaited<ReturnType<typeof observeRemoteDeployment>>;
   try {
     result = await observeRemoteDeployment(context, sha, pending.remote);

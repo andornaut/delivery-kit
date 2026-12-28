@@ -100,14 +100,14 @@ function target(pid: number | null = PID): Target {
 function fakeService(
   calls: string[],
   state: ServiceState,
-  on: { start?: () => void; stop?: () => void } = {},
+  on: { start?: (warn?: (text: string) => void) => void; stop?: () => void } = {},
 ): RunnerService {
   return {
     log: "the log",
     name: "delivery-kit.ck",
-    start: () => {
+    start: (warn) => {
       calls.push("service start");
-      on.start?.();
+      on.start?.(warn);
       return () => state.activity !== "running";
     },
     state: () => ({ ...state }),
@@ -463,7 +463,7 @@ describe("runner start", () => {
         self.calls.length === 0 ? STOPPED : runningStatus({ identity: { pid: 1111, token: "t" } }),
     });
     await expect(startRunner(lifecycle, t)).rejects.toThrow(
-      `did not come up within ${START_WAIT_SECONDS} s`,
+      `did not come up within ${START_WAIT_SECONDS} s and was left running`,
     );
     expect(lifecycle.elapsed()).toBe(START_WAIT_SECONDS);
   });

@@ -88,5 +88,19 @@ describe("the installed file", () => {
     symlinkSync("/dev/null", join(dirname(shared), instance));
     expect(installedFile(host, root)).toBeNull();
     expect(installedFile(host, "/srv/other")).toEqual({ outdated: true, path: own });
+    const extra = write(
+      join(dir, "extra", "systemd/user", "delivery-kit@srv-more.service"),
+      "[Service]\n",
+    );
+    for (const name of ["XDG_CONFIG_DIRS", "XDG_DATA_DIRS"]) {
+      const searching = { ...host, env: { ...env, [name]: `/nonexistent:${join(dir, "extra")}` } };
+      expect(installedFile(searching, "/srv/more")?.path).toBe(extra);
+    }
+  });
+
+  it("is unknown on macOS when it is a binary property list", () => {
+    const { env, root, write } = home();
+    write(agentFile(env, realpathSync(root)), "bplist00\u0001");
+    expect(installedFile({ env, platform: "darwin" }, root)).toBeNull();
   });
 });

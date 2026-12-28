@@ -308,8 +308,10 @@ in the caller's own records.
   directory, with output appended to `<root>/.delivery-kit/runner.out`. Stdout is one JSON line
   `{schema, method, pid, started, status}` with `method` `spawn`, `started` true and `status`
   `{running, idle}`. After the launch, the command waits up to 30 s to
-  attest startup. It exits 1 if attestation fails or the root runner exits during startup, and names
-  `runner.out` or the `journalctl` command that shows the cause.
+  attest startup. It exits 1 if attestation fails, with the runner left running, or if the root runner
+  exits during startup, and names `runner.out` or the `journalctl` command that shows the cause. In text
+  format, stderr shows what `systemctl` says although the start succeeded, such as that a changed unit
+  file needs a `daemon-reload`.
 
 For `runner stop`, a project is idle with no active delivery, deploy retry, CI watch or pending
 delivery request; pending Coordination Kit messages never delay it, and a recycled PID is never

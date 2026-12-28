@@ -43,6 +43,7 @@ interface Runner {
   readonly identity: { readonly pid: number } | null;
   readonly status: string;
   readonly unit: string | null;
+  readonly unitOutdated: boolean | null;
 }
 const runner = () => json("status").runner as Runner;
 
@@ -80,6 +81,7 @@ writeFileSync(plist, printed.stdout);
 try {
   step("start");
   assertUnloaded();
+  assert.equal(runner().unitOutdated, false);
   const first = start();
 
   step("start again after a crash");
@@ -105,6 +107,8 @@ try {
 
   step("a start that fails");
   execFileSync("plutil", ["-replace", "ProgramArguments.0", "-string", "/usr/bin/false", plist]);
+  execFileSync("plutil", ["-replace", "ExitTimeOut", "-integer", "90", plist]);
+  assert.equal(runner().unitOutdated, true);
   const failed = cli("runner", "start");
   assert.equal(failed.status, 1, failed.stdout);
   assert.match(failed.stderr, /exited during startup; see .*runner\.out/u);

@@ -207,8 +207,12 @@ export async function stopRunner(
   });
 }
 
-function startService(lifecycle: Lifecycle, service: RunnerService): StartedRunner {
-  const exited = service.start();
+function startService(
+  lifecycle: Lifecycle,
+  service: RunnerService,
+  warn?: (text: string) => void,
+): StartedRunner {
+  const exited = service.start(warn);
   return {
     abandon: async () => {
       service.stop();
@@ -244,6 +248,8 @@ export async function startRunner(
     /** The complete `--notify` set, recorded for later starts by the service manager. */
     readonly notify: readonly string[];
     readonly spawn: Omit<SpawnSpec, "output">;
+    /** Gets what the service manager says although the start succeeded. */
+    readonly warn?: (text: string) => void;
   },
 ): Promise<StartResult> {
   const { paths, service } = target;
@@ -267,7 +273,7 @@ export async function startRunner(
   const child =
     service === null
       ? lifecycle.spawnRunner({ ...target.spawn, output: paths.runnerOut })
-      : startService(lifecycle, service);
+      : startService(lifecycle, service, target.warn);
   const output = service?.log ?? paths.runnerOut;
   const deadline = lifecycle.now() + START_WAIT_SECONDS * 1000;
   for (;;) {
@@ -290,7 +296,9 @@ export async function startRunner(
       throw new Error(`the runner exited during startup; see ${output}`);
     }
     if (lifecycle.now() >= deadline) {
-      throw new Error(`the runner did not come up within ${START_WAIT_SECONDS} s; see ${output}`);
+      throw new Error(
+        `the runner did not come up within ${START_WAIT_SECONDS} s and was left running; see ${output}`,
+      );
     }
     // eslint-disable-next-line no-await-in-loop
     await lifecycle.sleep(POLL_MS);

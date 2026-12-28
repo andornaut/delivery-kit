@@ -188,6 +188,11 @@ export const start: Handler = async (io, root, args) => {
       env: io.env,
       node: process.execPath,
     },
+    warn: (text) => {
+      if (io.format === "text") {
+        io.err(`delivery-kit: runner start: ${text}\n`);
+      }
+    },
   });
   io.out(`${sortedJson(result)}\n`);
   return EXIT_OK;

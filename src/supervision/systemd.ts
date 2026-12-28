@@ -10,10 +10,10 @@ import { isDirectory } from "../lib/files.ts";
 import { errnoCode } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
 import {
-  commandError,
   commandRunner,
   KILL_SECONDS,
   RESTART_SECONDS,
+  runChecked,
   type RunCommand,
   type RunnerService,
   type ServiceState,
@@ -76,9 +76,11 @@ export function unitFile(env: NodeJS.ProcessEnv, root: string): string | null {
   }
   const home = env.HOME || homedir();
   const config = env.XDG_CONFIG_HOME || join(home, ".config");
+  const configs = (env.XDG_CONFIG_DIRS || "/etc/xdg").split(":");
   const data = env.XDG_DATA_HOME || join(home, ".local", "share");
-  const shared = ["/usr/local/share", "/usr/share", "/usr/local/lib", "/usr/lib"];
-  const folders = [config, "/etc/xdg", "/etc", runtimeDir, "/run", data, ...shared];
+  const shared = (env.XDG_DATA_DIRS || "/usr/local/share:/usr/share").split(":");
+  const libs = ["/usr/local/lib", "/usr/lib"];
+  const folders = [config, ...configs, "/etc", runtimeDir, "/run", data, ...shared, ...libs];
   // As systemd-escape --path, without a child process.
   const hex = (text: string) => Buffer.from(text).toString("hex").replaceAll(/../gu, "\\x$&");
   const escaped = root.slice(1).replaceAll(/[^\w:./]|^\./gu, hex);
@@ -123,13 +125,8 @@ export function systemdUnit(
     return null;
   }
   const run = makeRun({ ...env, XDG_RUNTIME_DIR: runtimeDir });
-  const output = (command: string, args: readonly string[]): string => {
-    const result = run(command, args);
-    if (result.error !== undefined || result.status !== 0) {
-      throw commandError(command, args, result);
-    }
-    return result.stdout;
-  };
+  const output = (command: string, args: readonly string[]): string =>
+    runChecked(run, command, args).stdout;
   if (errnoCode(run("systemctl", ["--version"]).error) === "ENOENT") {
     return null;
   }
@@ -166,9 +163,13 @@ export function systemdUnit(
     // Quoted: the name has backslashes.
     log: `journalctl --user -u '${name}'`,
     name,
-    start: () => {
+    start: (warn) => {
       // `start` would wait until a unit that failed restarts by itself.
-      output("systemctl", ["--user", "restart", "--", name]);
+      const { stderr } = runChecked(run, "systemctl", ["--user", "restart", "--", name]);
+      if (stderr.trim() !== "") {
+        // Such as a unit file that changed without a daemon-reload.
+        warn?.(stderr.trim());
+      }
       return () => state().activity !== "running";
     },
     state,

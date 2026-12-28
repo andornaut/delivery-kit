@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { logText } from "../lib/log.ts";
 import { CI_EVENTS } from "../runner/post-push/ci.ts";
 import {
   EVENT_TYPES,
@@ -146,6 +147,8 @@ describe("log lines", () => {
     expect(line.endsWith(`${TRUNCATED}; the next delivery tries again (push_blocked)`)).toBe(true);
     const kept = line.slice(line.indexOf(": ") + 2, line.indexOf(TRUNCATED));
     expect(cause.startsWith(kept)).toBe(true);
+    const escaped = eventLine("push_blocked", SHA, { cause: "a\n".repeat(2000) });
+    expect(Buffer.byteLength(logText(escaped), "utf8")).toBeLessThan(LINE_LIMIT);
   });
 });
 

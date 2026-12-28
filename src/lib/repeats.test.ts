@@ -25,6 +25,7 @@ it("shows the first failure of a run and each new cause, then counts the run at 
 it.each([
   ["failed to connect after 21 ms", "failed to connect after 134 ms"],
   ["closed by 140.82.112.3 port 22", "closed by 140.82.114.4 port 22"],
+  ["connect to 2606:50c0:8000::153 port 22", "connect to 2606:50c0:8003::153 port 22"],
   ["open '/bus/.push.42.0123456789ab.tmp'", "open '/bus/.push.42.ba9876543210.tmp'"],
 ])("takes one cause for a repeat whatever its wait, address or temporary file: %s", (...causes) => {
   const repeats = new Repeats(() => undefined);

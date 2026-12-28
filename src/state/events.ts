@@ -181,7 +181,8 @@ export function eventLine(type: EventType, commit: string | null, log: EventLog)
   const text = entry.text.replace("COMMIT", commit ?? "a commit");
   const next = log.next ?? entry.next;
   return fitted(
-    log.cause ?? "",
+    // As the log shows it, so that the limit holds for the written line.
+    (log.cause ?? "").replaceAll(/\r?\n/gu, "\\n"),
     (cause) =>
       `${text}${cause === "" ? "" : `: ${cause}`}${next === undefined ? "" : `; ${next}`} (${type})`,
   );

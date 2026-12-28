@@ -148,6 +148,7 @@ describe("pending deployment lifecycle", () => {
   it("retains a deployment unobserved once the remote main names another commit", async () => {
     const { context, events, observations, pending, remote } = setup();
     writePending(context, pending);
+    const own = remote.result;
     remote.result = ok(`${"e".repeat(40)}\trefs/heads/main\n`);
     await retryDeploy(context);
     await retryDeploy(context);
@@ -156,6 +157,16 @@ describe("pending deployment lifecycle", () => {
     expect(observations).toEqual([]);
     expect(readPending(context.paths)).toEqual(pending);
     expect(events.list).toEqual([]);
+
+    // Once the remote main was this commit again, another commit is news.
+    const other = remote.result;
+    remote.result = own;
+    await retryDeploy(context);
+    expect(observations).toHaveLength(1);
+    remote.result = other;
+    context.lines.length = 0;
+    await retryDeploy(context);
+    expect(context.lines).toEqual([`info ${waits}`]);
   });
 
   it("propagates an interrupted remote lookup and releases the lifecycle lock", async () => {

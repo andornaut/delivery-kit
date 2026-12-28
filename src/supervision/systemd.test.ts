@@ -92,7 +92,10 @@ describe("the installed unit", () => {
     expect(unit.state()).toEqual({ activity: "running", pid: 7 });
     expect(unit.log).toBe(`journalctl --user -u '${NAME}'`);
     calls.length = 0;
-    unit.start();
+    const warnings: string[] = [];
+    unit.start((text) => warnings.push(text));
+    // What systemctl says although it succeeded, such as that the file changed without a daemon-reload.
+    expect(warnings).toEqual(["no bus"]);
     unit.stop();
     expect(calls).toEqual([
       `systemctl --user restart -- ${NAME}`,

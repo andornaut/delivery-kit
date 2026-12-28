@@ -75,7 +75,8 @@ export function installedFile(
   const mac = platform === "darwin";
   const path = mac ? agentFile(env, trueCase(root)) : unitFile(env, root);
   const text = path && readText(path);
-  if (!path || !text) {
+  // A binary property list cannot be compared.
+  if (!path || !text || text.startsWith("bplist")) {
     return null;
   }
   const settings = mac ? agentSettings : unitSettings;
