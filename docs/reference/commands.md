@@ -370,9 +370,9 @@ complete. It prints one suggestion per line, each the whole word, or the line `<
 name goes, which bash completes.
 
 - Commands, options and the values of `--format` are those of the help, without `completion suggest`.
-- `PROJECT` is a project and `ADDRESS` a project or role of any workspace, or of the one that `--workspace`
-  among the words names. They come from the completion of the `coordination-kit` on `PATH`, so a project
-  without `delivery-kit.json` is suggested too.
+- `PROJECT` is a delivery project, and `ADDRESS` a project or role of a workspace with delivery projects. They
+  are of any workspace, or of the one that `--workspace` among the words names. The names come from the
+  `coordination-kit` on `PATH`.
 - `REV` gets no suggestions.
 - What is already typed, or does not fit there, is not suggested.
 

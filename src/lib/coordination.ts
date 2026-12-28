@@ -58,6 +58,7 @@ export function firstLine(text: string): string {
 interface Caller {
   readonly command: readonly [string, ...string[]];
   readonly cwd: string;
+  readonly timeout?: number;
 }
 
 /** The calls of the CLI at `cli` that name `workspace`. */
@@ -68,7 +69,7 @@ const callerOf = ({ cli, workspace }: Pick<CoordinationKit, "cli" | "workspace">
 
 function runCli(
   env: NodeJS.ProcessEnv,
-  { command: [file, ...first], cwd }: Caller,
+  { command: [file, ...first], cwd, timeout = TIMEOUT_MS }: Caller,
   args: readonly string[],
 ): SpawnSyncReturns<string> {
   return spawnSync(file, [...first, ...args], {
@@ -76,7 +77,7 @@ function runCli(
     encoding: "utf8",
     env: childEnv(env),
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: TIMEOUT_MS,
+    timeout,
   });
 }
 
@@ -237,6 +238,17 @@ function oneOf(report: unknown): ProjectListing | UnreadWorkspace {
     return { error, reason: typeof reason === "string" ? reason : error, workspace };
   }
   return listingOf(report);
+}
+
+/**
+ * Every workspace that the Coordination Kit on PATH knows and can read. Asked outside a workspace, it answers
+ * itself and runs no code of any folder.
+ */
+export function everyWorkspace(env: NodeJS.ProcessEnv, timeout: number): readonly ProjectListing[] {
+  const unnamed = { ...env, COORDINATION_KIT_WORKSPACE: undefined };
+  const report = sessionList(unnamed, { command: ["coordination-kit"], cwd: "/", timeout });
+  const reports = isRecord(report) && Array.isArray(report.workspaces) ? report.workspaces : [];
+  return reports.map(oneOf).flatMap((one) => ("error" in one ? [] : [one]));
 }
 
 /** What a refusal adds when no Coordination Kit can search. */

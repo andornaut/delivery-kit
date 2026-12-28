@@ -1,12 +1,13 @@
 // `completion bash` and `completion suggest`: what a person can type next. Commands, options and
 // fixed values come from SPECS; a placeholder says which names its value takes. It only reads, and a
 // failed lookup gives no suggestions. A Tab runs no code of the folder it is pressed in, so the names
-// come from the Coordination Kit on PATH, whose completion runs none either.
+// come from the Coordination Kit on PATH, asked in ways that run none either.
 import { spawnSync } from "node:child_process";
 import type { ParseArgsConfig } from "node:util";
 
 import { EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
-import { childEnv } from "../lib/coordination.ts";
+import { childEnv, everyWorkspace, type ProjectListing } from "../lib/coordination.ts";
+import { deliveryProjects } from "../lib/project.ts";
 import { PROJECT_ID } from "../lib/project-config.ts";
 import { MESSAGE_ADDRESS } from "../lib/values.ts";
 import { BASH_SCRIPT, FILES } from "./completionScript.ts";
@@ -20,20 +21,25 @@ import {
   WORKSPACE_OPTION,
 } from "./spec.ts";
 
-/** The projects and the PROJECT/ROLE addresses that start with the word. */
-type Addresses = () => readonly string[];
-type Source = (addresses: Addresses) => readonly string[];
+/** What Coordination Kit completes the word with, of the workspaces that use Delivery Kit. */
+interface Names {
+  /** The delivery projects. */
+  readonly projects: () => readonly string[];
+  /** The projects and PROJECT/ROLE addresses. */
+  readonly addresses: () => readonly string[];
+}
+type Source = (names: Names) => readonly string[];
 
 const nothing: Source = () => [];
 const files: Source = () => [FILES];
 
 /** What each placeholder of a value takes. */
 const SOURCES: Readonly<Record<string, Source>> = {
-  ADDRESS: (addresses) => addresses(),
+  ADDRESS: ({ addresses }) => addresses(),
   DIR: files,
   DURATION: nothing,
   FILE: files,
-  PROJECT: (addresses) => addresses().filter((address) => PROJECT_ID.test(address)),
+  PROJECT: ({ projects }) => projects(),
   // The branches would need Git in the checkout.
   REV: nothing,
   TEXT: nothing,
@@ -57,6 +63,24 @@ function addressesFrom(io: Io, word: string, workspace: string | undefined): rea
     timeout: LOOKUP_TIMEOUT_MS,
   });
   return (stdout ?? "").split("\n").filter((line) => MESSAGE_ADDRESS.test(line));
+}
+
+/** Of `names`, those whose project `select` picks from a workspace with delivery projects. */
+function ofDelivery(
+  io: Io,
+  names: readonly string[],
+  select: (listing: ProjectListing, delivery: readonly string[]) => readonly string[],
+): readonly string[] {
+  if (names.length === 0) {
+    return names;
+  }
+  const selected = new Set(
+    everyWorkspace(io.env, LOOKUP_TIMEOUT_MS).flatMap((listing) => {
+      const delivery = deliveryProjects(listing).map(({ id }) => id);
+      return delivery.length === 0 ? [] : select(listing, delivery);
+    }),
+  );
+  return names.filter((name) => selected.has(name.split("/")[0]!));
 }
 
 /** What `placeholder` takes, or undefined when nothing decides it. One such as `text|json` lists its values. */
@@ -165,8 +189,18 @@ function suggestions(io: Io, asTyped: readonly string[]): string[] {
       .map((value) => (value === FILES ? value : `${prefix}${value}`))
       .filter((value) => value === FILES || value.startsWith(word));
   const values = (placeholder: string | null | undefined, prefix = ""): string[] => {
-    const addresses = () => addressesFrom(io, word.slice(prefix.length), workspace);
-    return matching(sourceOf(placeholder ?? "")?.(addresses) ?? [], prefix);
+    const found = () => addressesFrom(io, word.slice(prefix.length), workspace);
+    const names: Names = {
+      addresses: () =>
+        ofDelivery(io, found(), ({ projects }) => projects.map(({ project }) => project)),
+      projects: () =>
+        ofDelivery(
+          io,
+          found().filter((name) => PROJECT_ID.test(name)),
+          (_, delivery) => delivery,
+        ),
+    };
+    return matching(sourceOf(placeholder ?? "")?.(names) ?? [], prefix);
   };
 
   const many = found !== undefined && SPECS[found.command].project === "many";

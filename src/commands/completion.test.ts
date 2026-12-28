@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -105,7 +106,7 @@ describe("completion suggest", () => {
     expect(await suggest(scratch(), words)).toEqual(expected);
   });
 
-  /** A workspace of a delivery project and a plain one, and another one, that a kit on PATH knows. */
+  /** A workspace with a delivery project and a plain one, and one without delivery, that a kit on PATH knows. */
   function known() {
     const { base, repo, workspace } = makeProject();
     const roles = [`${PROJECT}/art`, `${PROJECT}/tech`, "plain"];
@@ -119,9 +120,16 @@ describe("completion suggest", () => {
 
   it("completes projects and addresses with the completion of the Coordination Kit on PATH", async () => {
     const { bin, env, repo, workspace } = known();
-    expect(await suggest(repo, ["status", ""], env)).toEqual([PROJECT, "plain", "another"]);
-    expect(kitCalls(bin)).toEqual(["completion suggest -- session list "]);
-    expect(await suggest(repo, ["status", PROJECT, "a"], env)).toEqual(["another"]);
+    expect(await suggest(repo, ["status", ""], env)).toEqual([PROJECT]);
+    expect(kitCalls(bin)).toEqual([
+      "completion suggest -- session list ",
+      "session list --format json",
+    ]);
+    // Neither a project without delivery nor a workspace without any.
+    expect(await suggest(repo, ["status", "p"], env)).toEqual([]);
+    expect(await suggest(repo, ["runner", "start", "--notify", "an"], env)).toEqual([]);
+    const named = { ...env, COORDINATION_KIT_WORKSPACE: workspace };
+    expect(await suggest(repo, ["status", ""], named)).toEqual([PROJECT]);
     expect(await suggest(repo, ["delivery", "pause", PROJECT, ""], env)).toEqual(["--reason"]);
     expect(await suggest(repo, ["delivery", "show", PROJECT, ""], env)).toEqual([]);
     const addresses = [`${PROJECT}/art`, `${PROJECT}/tech`];
@@ -141,19 +149,23 @@ describe("completion suggest", () => {
 
   it("passes the typed workspace on as typed", async () => {
     const { bin, env, other, repo, workspace } = known();
-    expect(await suggest(repo, ["--workspace", workspace, "status", ""], env)).toEqual([
-      PROJECT,
-      "plain",
-    ]);
-    expect(await suggest(repo, [`--workspace=${workspace}`, "check", "p"], env)).toEqual(["plain"]);
+    expect(await suggest(repo, ["--workspace", workspace, "status", ""], env)).toEqual([PROJECT]);
+    expect(await suggest(repo, [`--workspace=${other}`, "status", ""], env)).toEqual([]);
     await suggest(repo, ["--workspace", `"${other}"`, "status", ""], env);
-    expect(kitCalls(bin).at(-1)).toBe(`completion suggest -- --workspace "${other}" session list `);
+    expect(kitCalls(bin)).toContain(`completion suggest -- --workspace "${other}" session list `);
   });
 
   it("reads the finished words as bash does", async () => {
     const { env, repo } = known();
-    expect(await suggest(repo, ["'status'", '"another"', ""], env)).toEqual([PROJECT, "plain"]);
+    expect(await suggest(repo, ["'status'", `"${PROJECT}"`, ""], env)).toEqual([]);
+    expect(await suggest(repo, ["'status'", '"another"', ""], env)).toEqual([PROJECT]);
     expect(await suggest(repo, ["runner", "st\\op", "--timeout", "1m", "--t"], env)).toEqual([]);
+  });
+
+  it("suggests a workspace that it can read beside one that it cannot", async () => {
+    const { env, other, repo } = known();
+    rmSync(join(other, "coordination-kit.json"));
+    expect(await suggest(repo, ["status", ""], env)).toEqual([PROJECT]);
   });
 
   it("suggests nothing when the kit on PATH prints no names", async () => {
