@@ -61,9 +61,10 @@ interrupted gate keeps it for diagnosis.
 
 ## Retention
 
-At its start and then daily, each project runner deletes a commit's finished records once the newest
-of them is 30 days old: `ci/<sha>.*`, the terminal `deploy/<sha>.*` records, `gate-failed/<sha>`
-and the commit's `gate-logs/` directory. It keeps, whatever their age, the records of the last
+At startup and then daily, each project runner checks each directory separately. It deletes a
+commit's finished records in that directory when the newest is more than 30 days old. This applies
+to `ci/<sha>.*`, the terminal `deploy/<sha>.*` records, `gate-failed/<sha>` and the commit's
+`gate-logs/` directory. It keeps, whatever their age, the records of the last
 push, deployment, skipped deployment and complete commit, and of every pending deployment, push
 intent, CI recheck and running CI watch. A commit whose `gate-failed` record is deleted can be
 gated again; `delivery ship` deletes it too. An unreadable record stops that day's deletion with a log line. Logs, request receipts

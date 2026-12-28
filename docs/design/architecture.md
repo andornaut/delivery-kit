@@ -26,8 +26,9 @@ Delivery Kit adds scheduled, gated delivery for each project whose checkout hold
 3. A passing commit is pushed by fast-forward. A commit whose gate fails is recorded, and
    no schedule gates it again while the [record](../reference/state.md#retention) exists; the next
    commit fixes forward, or `delivery ship` retries the same one.
-4. The runner watches every push workflow run of the pushed commit and, for Cloudflare projects,
-   observes the [protected GitHub deployment](../reference/cloudflare-delivery.md), which builds
+4. For the pushed commit, the runner watches the newest run of each push workflow on the delivered
+   branch, excluding the hosted delivery workflow. For Cloudflare projects, it separately observes
+   the [protected GitHub deployment](../reference/cloudflare-delivery.md), which builds
    and deploys the admitted commit in GitHub Actions.
 5. The final result goes through the project's outbox to its default role, and a failure also to any
    `--notify` recipients.

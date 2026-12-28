@@ -15,19 +15,20 @@ than the installed one, a changed configuration, an invalid control record, an u
 parked messages. It exits 1 when a source of the report could not be read. `--format json` prints
 the full report as one JSON line, with these fields:
 
-| Field                                      | Shows                                                                                                            |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `runner.identityStatus`, `runnerLockHeld`  | Whether a current root runner holds the root lock                                                                |
-| `runner.service`                           | The systemd unit or launchd agent that runs the root runner, or null for a detached one                          |
-| `runner.protocol`, `runner.problems`       | Whether the running runner and the installed release [work together](../reference/runner.md#runner-protocol)     |
-| `projects[].control`                       | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))     |
-| `projects[].delivery`                      | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status))    |
-| `projects[].nextDelivery`                  | The next scheduled delivery, or null when none is due                                                            |
-| `projects[].headSkipped`                   | Why the local HEAD will not be delivered: `gate-failed` or `pushed`                                              |
-| `projects[].idle`, `idleBlockers`          | Whether `runner stop` can proceed, and what holds it ([Project status](../reference/commands.md#project-status)) |
-| `projects[].problems`                      | Configuration [problems](../reference/commands.md#problems)                                                      |
-| `projects[].configStatus`                  | Whether the loaded `delivery-kit.json` still matches the file                                                    |
-| `projects[].outboxPending`, `outboxParked` | Delivery messages waiting to be sent, and messages Coordination Kit refused                                      |
+| Field                                                 | Shows                                                                                                            |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `runner.identityStatus`, `runner.runnerLockHeld`      | Whether a current root runner holds the root lock                                                                |
+| `runner.service`                                      | The systemd unit or launchd agent that runs the root runner, or null for a detached one                          |
+| `runner.protocol`, `runner.problems`                  | Whether the running runner and the installed release [work together](../reference/runner.md#runner-protocol)     |
+| `projects[].control`                                  | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))     |
+| `projects[].delivery`                                 | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status))    |
+| `projects[].nextDelivery`                             | The next scheduled delivery, or null when none is due                                                            |
+| `projects[].headSkipped`                              | Why the local HEAD will not be delivered: `gate-failed` or `pushed`                                              |
+| `projects[].idle`, `projects[].idleBlockers`          | Whether `runner stop` can proceed, and what holds it ([Project status](../reference/commands.md#project-status)) |
+| `projects[].pausedRequests`                           | Requests waiting for delivery to resume. They do not prevent an idle stop.                                       |
+| `projects[].problems`                                 | Configuration [problems](../reference/commands.md#problems)                                                      |
+| `projects[].configStatus`                             | Whether the loaded `delivery-kit.json` still matches the file                                                    |
+| `projects[].outboxPending`, `projects[].outboxParked` | Delivery messages waiting to be sent, and messages Coordination Kit refused                                      |
 
 ## Read the log
 
@@ -112,8 +113,9 @@ steps are the same with a [systemd unit](../reference/runner.md#systemd-unit) or
    [install without npm](getting-started.md#install-without-npm) with the new version. Change
    Coordination Kit in the same step when the release requires another [Coordination Kit
    release](getting-started.md#prerequisites), and apply any configuration changes its release
-   notes list. When `status` then says that the installed unit or agent differs, [write its file
-   again](getting-started.md#run-under-systemd).
+   notes list. If `status` says the installed service file differs, rewrite the
+   [systemd unit](getting-started.md#run-under-systemd) or
+   [launchd agent](getting-started.md#run-under-launchd).
 3. `delivery-kit check`, then `delivery-kit runner start` with the same `--notify` addresses.
 4. Verify with `status` that the runner and each project are `running`, with no exception line
    ([Read the state](#read-the-state)). Observe the next scheduled delivery where configured.
@@ -153,25 +155,31 @@ for good.
 
 ## Respond to a blocked delivery
 
-Delivery fixes forward: a commit whose gate or CI fails is not delivered again, so the next commit
-carries the fix. The first line of each message is the project ID and one of the texts below, with the
+Merge a fix when the commit caused the failure. Otherwise, retry a failed gate with
+`delivery ship PROJECT`. If GitHub reruns pass for the last push, update its failed CI result with
+`delivery recheck PROJECT`.
+
+The first line of each message is the project ID and one of the texts below, with the
 short commit SHA for `COMMIT`; the next line has the details. A [repeated
 failure](../reference/runner.md#repeated-failures) wakes nobody: [read the log](#read-the-log) to see
 whether it goes on.
 
-| Message                                                            | Meaning                                                                                        | Action                                                                                                |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| the gate failed; nothing was pushed.                               | A gate command failed; no scheduled delivery gates the SHA again for 30 days                   | Commit a fix to the delivered branch, or run `delivery ship PROJECT` when the commit is not the cause |
-| the gate could not run or finish; nothing was pushed.              | The gate could not run, or source admission refused a tracked path                             | Fix the named cause; a refused path needs a new commit                                                |
-| the push did not succeed.                                          | The remote branch's head is not an ancestor of the local HEAD, or the push failed or timed out | Merge the remote branch into the local delivered branch, or repair push access                        |
-| the delivery stopped: the local branch could not be read.          | The local delivered branch is missing or Git failed                                            | Repair the checkout; the next delivery retries                                                        |
-| the delivery stopped: the remote branch could not be read.         | The remote is unreachable or refused access                                                    | Repair remote access if it persists; the next delivery retries                                        |
-| the delivery stopped on an unexpected error.                       | An error that Delivery Kit does not expect, named in the message                               | Fix the named cause if it recurs; the next delivery retries                                           |
-| the request for COMMIT was dropped because the branch moved.       | A commit was merged after `delivery ship` captured its HEAD                                    | Run `delivery ship PROJECT` again for the new commit                                                  |
-| CI failed for COMMIT.                                              | A push run or job failed                                                                       | Commit a fix, or once GitHub reruns pass, run `delivery recheck PROJECT`                              |
-| the CI result of COMMIT is unknown: the watch timed out.           | The runs did not finish within `ci.timeoutSeconds`                                             | None; the next delivery restarts the watch                                                            |
-| the CI result of COMMIT is unknown: GitHub refused authentication. | `gh` is not logged in for the runner                                                           | Repair authentication; the next delivery restarts the watch                                           |
-| the deployment of COMMIT failed.                                   | The hosted deployment failed, or could not be staged                                           | Rerun it in GitHub Actions, or deliver a new commit                                                   |
+| Message                                                            | Meaning                                                                                                   | Action                                                                                                |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| the gate failed; nothing was pushed.                               | Scheduled deliveries skip the SHA while its [gate failure record](../reference/state.md#retention) exists | Commit a fix to the delivered branch, or run `delivery ship PROJECT` when the commit is not the cause |
+| the gate could not run or finish; nothing was pushed.              | The gate could not run, or source admission refused a tracked path                                        | Fix the named cause; a refused path needs a new commit                                                |
+| the push did not succeed.                                          | The remote branch's head is not an ancestor of the local HEAD, or the push failed or timed out            | Merge the remote branch into the local delivered branch, or repair push access                        |
+| the delivery stopped: the local branch could not be read.          | The local delivered branch is missing or Git failed                                                       | Repair the checkout; the next delivery retries                                                        |
+| the delivery stopped: the remote branch could not be read.         | The remote is unreachable or refused access                                                               | Repair remote access if it persists; the next delivery retries                                        |
+| the delivery stopped on an unexpected error.                       | An error that Delivery Kit does not expect, named in the message                                          | Fix the named cause if it recurs; the next delivery retries                                           |
+| the request for COMMIT was dropped because the branch moved.       | A commit was merged after `delivery ship` captured its HEAD                                               | Run `delivery ship PROJECT` again for the new commit                                                  |
+| CI failed for COMMIT.                                              | A push run or job failed                                                                                  | Commit a fix, or once GitHub reruns pass, run `delivery recheck PROJECT`                              |
+| the CI result of COMMIT is unknown: the watch timed out.           | The runs did not finish within `ci.timeoutSeconds`                                                        | None; the next delivery restarts the watch                                                            |
+| the CI result of COMMIT is unknown: GitHub refused authentication. | `gh` is not logged in for the runner                                                                      | Repair authentication; the next delivery restarts the watch                                           |
+| the deployment of COMMIT failed.                                   | The hosted deployment failed, or could not be staged                                                      | Rerun it in GitHub Actions, or deliver a new commit                                                   |
+
+After a timeout or authentication failure, a project without a schedule resumes the watch on the
+next delivery request for a new HEAD. Restarting the runner alone does not resume it.
 
 See [Deliveries](../reference/runner.md#deliveries) for the full rules, and
 [Events](../reference/runner.md#events) for the event type behind each message.

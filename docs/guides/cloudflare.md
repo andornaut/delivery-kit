@@ -1,8 +1,8 @@
 # Set up Cloudflare delivery
 
 These steps add Cloudflare deployment to a project that Delivery Kit already
-[delivers](getting-started.md). After each push, the project's GitHub workflow builds the commit and
-deploys it. [Protected Cloudflare delivery](../reference/cloudflare-delivery.md) defines the
+[delivers](getting-started.md). The project's GitHub workflow builds and deploys commits that
+Delivery Kit admits for deployment. [Protected Cloudflare delivery](../reference/cloudflare-delivery.md) defines the
 workflow's interface, checks and limits. Run the `gh` commands in the project's checkout, and check
 first that the repository's GitHub plan has [environments and
 rulesets](../reference/cloudflare-delivery.md#github-capabilities).

@@ -1,7 +1,7 @@
 # Protected Cloudflare delivery
 
-A project's caller workflow, .github/workflows/delivery-artifact.yml, builds and deploys the commits
-that Delivery Kit pushes. [Set up Cloudflare delivery](../guides/cloudflare.md) lists the steps to
+A project's caller workflow, `.github/workflows/delivery-artifact.yml`, builds and deploys commits
+that Delivery Kit admits for deployment. [Set up Cloudflare delivery](../guides/cloudflare.md) lists the steps to
 add it. The caller pins the full commit of a Delivery Kit release that
 [`check`](commands.md#problems) accepts; the pin stays valid until a release changes the hosted
 code. The workflow calls .github/workflows/cloudflare-delivery.yml on pushes to the repository's

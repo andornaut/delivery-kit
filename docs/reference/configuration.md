@@ -48,8 +48,9 @@ project and is ignored.
   secret-like variable inline (for example `TOKEN=x npm ci`) is rejected. Keep full lint, tests
   and the protected build in hosted CI when the local gate is a subset.
 - `ci` (optional): `pollSeconds` (1 to 3600, default 60) and `timeoutSeconds` (1 to 86400,
-  default 1800) of the CI watch, which waits for every push workflow run on the pushed commit
-  ([Deliveries](runner.md#deliveries)). No check names are configured.
+  default 1800) control the [CI watch](runner.md#deliveries). For the pushed commit, it tracks
+  the newest run of each push workflow on the delivered branch, excluding the hosted delivery
+  workflow. No check names are configured.
 - `deploy` (optional): without it, Delivery Kit does not deploy; a delivery pushes and watches CI
   only. `mode` is `cloudflare`, the
   [protected GitHub delivery workflow](cloudflare-delivery.md) on the delivered branch. The

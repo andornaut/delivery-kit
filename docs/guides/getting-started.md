@@ -98,8 +98,9 @@ The project's checkout is the root, so its configuration is
 }
 ```
 
-Use the project's own commands in `gate`. After a push, delivery waits for every push workflow run on
-the commit to pass. Without `deploy`, nothing is deployed. `ci.pollSeconds` and
+Use the project's own commands in `gate`. For the pushed commit, Delivery Kit watches the newest
+run of each push workflow on the delivered branch, excluding the hosted delivery workflow.
+Without `deploy`, nothing is deployed. `ci.pollSeconds` and
 `ci.timeoutSeconds` default when omitted (see the [basic
 example](https://github.com/andornaut/delivery-kit/blob/main/examples/basic/delivery-kit.json)).
 
@@ -118,28 +119,26 @@ now or after its first delivery.
 ## Validate and commit the configuration
 
 ```sh
-node node_modules/@andornaut/delivery-kit/dist/cli.js check example
+node node_modules/@andornaut/delivery-kit/dist/cli.js check
 ```
 
-It prints one `error:` line per problem, then the count, such as `No problems in 1 project`. Without the
-project ID, `check` validates every delivery project of the root and reports scheduled
-minutes of the week that projects share ([Commands](../reference/commands.md)). For a workflow that pins
-another Delivery Kit commit than the installed release accepts, it prints the commit to pin.
+`check` validates every delivery project of the root and reports scheduled minutes of the week that
+projects share ([Commands](../reference/commands.md)). It prints one `error:` line per problem, then
+the count, such as `No problems in 1 project`. If a workflow pins a Delivery Kit commit that the
+installed release rejects, `check` prints the commit to pin.
 
 Once `check` reports no problems, commit `delivery-kit.json` and any workflow in the project's checkout.
 
 ## Start
 
+Each project runner sends each delivery's final result and every failure to its project's default role.
+Only a failure that needs action wakes it. To send every project's failures to
+[other recipients](../reference/commands.md#message-recipients), append `--notify ADDRESS` for each
+project or role, such as `--notify example/lead`. Repeat the full set on every explicit `runner start`,
+including the systemd and launchd examples below.
+
 ```sh
 node node_modules/@andornaut/delivery-kit/dist/cli.js runner start
-```
-
-Each project runner sends each delivery's final result and every failure to its project's default role; only
-a failure that needs action wakes it. Add other recipients of failures with `--notify`
-([Message recipients](../reference/commands.md#message-recipients)), a project or one of its roles:
-
-```sh
-node node_modules/@andornaut/delivery-kit/dist/cli.js runner start --notify example/lead
 ```
 
 The runner starts every configured project. On first claim it initializes missing control from

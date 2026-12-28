@@ -18,10 +18,9 @@ observer; runtime control governs delivery admission.
   project runner is left, the root runner stops too ([Commands](commands.md)).
 - **Delivery errors:** an unexpected error in one scheduled or requested delivery ends that
   delivery only. The project runner reports `delivery_error` with the error, logs its stack at `debug` and
-  keeps its schedule. After an error outside a request's delivery, such as a request
-  receipt that cannot be read or written, pending requests wait for the next scheduled minute, or
-  retry after 60 seconds in one-off-only mode. A runner that stops for any other reason is not
-  restarted.
+  keeps its schedule. It reports an unreadable receipt and continues processing other requests.
+  If an error prevents request processing, the runner retries at the next scheduled minute or
+  after 60 seconds in one-off-only mode. A runner that stops for any other reason is not restarted.
 - **Time:** the cron schedule and day boundaries use the system time zone. A local time that a
   daylight saving change skips does not run, and a matching minute of a repeated hour runs once,
   at its first occurrence. Stored timestamps are UTC.
@@ -396,14 +395,15 @@ metadata when adding or removing a gate worktree and can update the remote-track
 - **Fix forward:** a red gate (a gate command that exits nonzero, ends by a signal or times out)
   reports `gate_failed` naming the step and command, leaves the SHA unpushed and records
   `gate-failed/<sha>`, so no scheduled delivery gates that SHA while the record exists. When the
-  commit is not the cause, `delivery ship` gates it again. Red CI
-  requires a new commit. A failed deployment with passing CI retains its exact attempt identity
+  commit is not the cause, `delivery ship` gates it again. After a CI failure, commit a fix or
+  run `delivery recheck PROJECT` once the reruns for the last push pass.
+  A failed deployment with passing CI retains its exact attempt identity
   for retry or supersession. A hosted refusal to deploy a commit whose CI failed sends no
   `deploy_failure`, since `ci_failure` reports it: while the CI watch runs, a failed protected job
   is not reported.
 - **Forbidden tracked path:** when source admission refuses a tracked path by name (see
   [Gate](#gate)), no gate command runs. The delivery reports `gate_blocked` naming the path and
-  records `gate-failed/<sha>`, so no scheduled delivery gates that SHA again; the next one gates a new HEAD.
+  records `gate-failed/<sha>`. Scheduled deliveries skip that SHA while the [record](state.md#retention) exists.
 - **Docs-only range:** when every path changed from the remote branch's head to HEAD starts with
   `docs/` (both sides of a rename count) and no deployment is pending, the delivery runs no gate.
   It pushes the exact SHA as in step 6, records `last-deploy-skipped.sha` and
