@@ -24,7 +24,7 @@ start the [root runner](docs/reference/runner.md).
 [Remove Delivery Kit](docs/guides/operations.md#remove-delivery-kit) takes it out again.
 
 To have an agent add Delivery Kit, give it this README. To have it set up a workspace first, use the
-[setup skill](https://github.com/andornaut/coordination-kit/blob/main/skills/coordination-kit-setup/SKILL.md).
+[setup skill](https://github.com/andornaut/coordination-kit/blob/main/skills/coordination-kit/SKILL.md).
 
 ## Documentation
 
