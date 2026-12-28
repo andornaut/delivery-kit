@@ -6,8 +6,8 @@ updated: 2026-12-28
 
 ## Current state
 
-`runner start` starts one root runner per Coordination Kit root, through its systemd user unit or launchd agent
-when that is installed and detached otherwise. It holds the root lock, records its identity and runs one
+`runner start` starts one workspace runner per workspace, through its systemd user unit or launchd agent
+when that is installed and detached otherwise. It holds the workspace lock, records its identity and runs one
 project runner per delivery project in its process. Each project runner has its own lock, a delivery
 loop and an observer that wakes every minute. `runner stop` waits until every project is idle, stops
 the runner and waits for the lock. See the [runner design](../design/runner.md) and the [runner
@@ -42,9 +42,9 @@ reference](../reference/runner.md).
   runner, so that a caller that passes an emptied list clears the recipients (dk-0124).
 - `runner start` runs the checks of `delivery-kit check` first and starts nothing when they report a
   problem (dk-0123).
-- One root runner hosts every project of the root, and a project that fails to load or stops leaves the
+- One workspace runner hosts every project of the workspace, and a project that fails to load or stops leaves the
   others running (dk-0120).
-- systemd is optional. `runner service` (dk-0170) prints one template for every root and installs nothing;
+- systemd is optional. `runner service` (dk-0170) prints one template for every workspace and installs nothing;
   `runner start` and `runner stop` use it when it is installed, with the same JSON, so Coordination Kit
   needs no change (dk-0165, which replaces dk-0084).
 - A unit's runner is stopped through systemd, never by a direct signal, since `Restart=always` would start it
@@ -61,7 +61,7 @@ reference](../reference/runner.md).
   [log](../reference/runner.md#log)).
 - `runner start` records its complete `--notify` set for the starts that the service manager makes (dk-0165).
 - On macOS, launchd takes the place of systemd behind one interface, with the same commands and JSON. It has no
-  templates, so each root has its own file, whose label has a digest of the root (dk-0167).
+  templates, so each workspace has its own file, whose label has a digest of the workspace (dk-0167).
 - A stop unloads the launchd agent, since `KeepAlive` would start it again, and waits until launchd no longer
   knows it, since a load before that fails (dk-0167).
 - What the commands and a running runner exchange has its own protocol number, so an install needs no restart
@@ -70,7 +70,7 @@ reference](../reference/runner.md).
 
 ### Coordination Kit calls
 
-- The runner starts the CLI installed at the root with its own Node binary, never through `npx`. A
+- The runner starts the CLI installed in the workspace with its own Node binary, never through `npx`. A
   send has a time limit, does not hold `delivery.lock` and never delays a delivery (dk-0022,
   dk-0120).
 - Each recipient of an event has its own key, derived from the event and the address, so a retry after a

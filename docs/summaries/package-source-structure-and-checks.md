@@ -45,7 +45,7 @@ commands, the layer table and the release procedure.
 
 ### Command line
 
-- Help needs no Coordination Kit. `--root` may stand anywhere before `--` and only once.
+- Help needs no Coordination Kit. `--workspace` may stand anywhere before `--` and only once.
   Usage errors go to stderr with a hint and never print an option's value (dk-0055, dk-0155).
 
 ### Tests and CI

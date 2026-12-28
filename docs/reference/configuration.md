@@ -1,12 +1,12 @@
 # Configuration
 
 Each delivery project has one `delivery-kit.json`, in its checkout: the `path` that Coordination Kit
-`session list` reports for the project ([Commands](commands.md)). In a single-project root the checkout is
-the root, so the file is `<root>/delivery-kit.json`. Commit it with the project. Delivery Kit has no
-root or workspace configuration; its state lives in `<root>/.delivery-kit/` ([State](state.md)).
+`session list` reports for the project ([Commands](commands.md)). In a single-project workspace the checkout is
+the workspace, so the file is `<workspace>/delivery-kit.json`. Commit it with the project. Delivery Kit has no
+configuration of the workspace; its state lives in `<workspace>/.delivery-kit/` ([State](state.md)).
 Configuration contains paths and settings. Use existing local Git and GitHub authentication for
 credentials. The project runner loads this file and the checkout's [Git settings](#git-settings) once,
-when the root runner starts; [replace the runner](../guides/operations.md#replace-the-runner) to
+when the workspace runner starts; [replace the runner](../guides/operations.md#replace-the-runner) to
 apply a change.
 
 ## Project `delivery-kit.json`
@@ -37,7 +37,7 @@ project and is ignored.
   matches if either matches. As in Vixie cron and cronie, a day field that starts with `*` (such as
   `*/2`) is unrestricted for this rule, so `0 0 */2 * 1` runs on odd days of the month that are
   Mondays. A local time that a daylight saving change skips does not run, and a matching minute of a
-  repeated hour runs once. Projects of one root with schedules must not share a minute of the week on
+  repeated hour runs once. Projects of one workspace with schedules must not share a minute of the week on
   any date, including initially paused projects; `check` reports the first shared minute. Omit `cron`
   for one-off-only delivery via `delivery ship PROJECT`; the runner still observes CI and deployment.
 - `gate` (required): a non-empty list of shell commands, such as `["make lint", "make test"]`. Each runs in

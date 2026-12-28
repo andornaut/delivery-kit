@@ -1,24 +1,27 @@
 # Operations
 
-Run these commands from the Coordination Kit root, with the account that has access to the
-repositories, the bus and the existing Git and GitHub authentication.
-[Commands](../reference/commands.md) defines their syntax, output and exit codes. The examples
-write `delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`.
+Run these commands in the workspace's folder or in the checkout of one of its projects, with the account that
+has access to the repositories, the bus and the existing Git and GitHub authentication.
+[Commands](../reference/commands.md) defines their syntax, output and exit codes. The examples write
+`delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`, which works only in the
+workspace's folder; elsewhere, [install it on `PATH`](getting-started.md#install-on-path).
 
 ## Read the state
 
-`delivery-kit status [PROJECT...]` prints the root runner and each project's report without changing
+`delivery-kit status [PROJECT...]` prints the workspace runner and each project's report without changing
 anything: for each project its state, last pushed commit, CI, deployment and how long it has been
 pending, next delivery or why the local HEAD will not be delivered, blockers and problems. A line is
 added only for an exception: a runner identity that is not current, a runner that runs another build
 than the installed one, a changed configuration, an invalid control record, an unreadable outbox or
 parked messages. It exits 1 when a source of the report could not be read. `--format json` prints
-the full report as one JSON line, with these fields:
+the full report as one JSON line, with these fields. Outside a workspace, it prints
+the report of every workspace with delivery projects:
 
 | Field                                                 | Shows                                                                                                            |
 | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `runner.identityStatus`, `runner.runnerLockHeld`      | Whether a current root runner holds the root lock                                                                |
-| `runner.service`                                      | The systemd unit or launchd agent that runs the root runner, or null for a detached one                          |
+| `workspace`                                           | The folder of the workspace                                                                                      |
+| `runner.identityStatus`, `runner.runnerLockHeld`      | Whether a current workspace runner holds the workspace lock                                                      |
+| `runner.service`                                      | The systemd unit or launchd agent that runs the workspace runner, or null for a detached one                     |
 | `runner.protocol`, `runner.problems`                  | Whether the running runner and the installed release [work together](../reference/runner.md#runner-protocol)     |
 | `projects[].control`                                  | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))     |
 | `projects[].delivery`                                 | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status))    |
@@ -32,8 +35,8 @@ the full report as one JSON line, with these fields:
 
 ## Read the log
 
-A runner under a [systemd unit](../reference/runner.md#systemd-unit) logs to the systemd journal. From the
-Coordination Kit root:
+A runner under a [systemd unit](../reference/runner.md#systemd-unit) logs to the systemd journal. In the
+workspace's folder:
 
 ```sh
 unit="$(systemd-escape --path --template=delivery-kit@.service "$PWD")"
@@ -47,9 +50,9 @@ journald limits the size of the journal by its own settings and removes the olde
 detached or under a [launchd agent](../reference/runner.md#launchd-agent) logs to files that are never
 trimmed:
 
-- `runner.log` in `<root>/.delivery-kit/` and in each project's bus. Each line has a time and a
+- `runner.log` in `<workspace>/.delivery-kit/` and in each project's bus. Each line has a time and a
   [level](../reference/runner.md#log), so `grep -v ' debug '` leaves out the routine.
-- `runner.out` in `<root>/.delivery-kit/`, which shows why a runner did not start.
+- `runner.out` in `<workspace>/.delivery-kit/`, which shows why a runner did not start.
 
 With either log, the output of a failed gate is in the `gate-logs` file that the log names
 ([State](../reference/state.md)).
@@ -99,7 +102,7 @@ starts rejects the request, and the project gets a message: run it again for the
 
 ## Replace the runner
 
-Replace the root runner in a quiet window to apply a changed `delivery-kit.json`, to add or
+Replace the workspace runner in a quiet window to apply a changed `delivery-kit.json`, to add or
 remove a project, or to change the installed release. The runner reads `session list` and each project's
 configuration once, at startup. Each project's bus and control state stay in place. A running runner
 keeps working after an install until you replace it, unless `status` reports `runner-incompatible`. The
@@ -107,9 +110,9 @@ steps are the same with a [systemd unit](../reference/runner.md#systemd-unit) or
 [launchd agent](../reference/runner.md#launchd-agent).
 
 1. `delivery-kit runner stop` waits until every project is idle (`--timeout 15m` by default), then
-   stops the root runner. When it fails, stderr gives the cause, such as the blockers of a
+   stops the workspace runner. When it fails, stderr gives the cause, such as the blockers of a
    runner that did not become idle.
-2. To change the release, change the root's pin and lockfile and run `npm ci`, or repeat the
+2. To change the release, change the workspace's pin and lockfile and run `npm ci`, or repeat the
    [install without npm](getting-started.md#install-without-npm) with the new version. Change
    Coordination Kit in the same step when the release requires another [Coordination Kit
    release](getting-started.md#prerequisites), and apply any configuration changes its release
@@ -132,23 +135,23 @@ the project's `delivery-kit.json` is deleted.
 4. `delivery-kit runner start` with the same `--notify` addresses, if other delivery projects remain.
    `status` no longer lists the project.
 
-The project's state stays in `<root>/.delivery-kit/projects/PROJECT/`. Its paused control applies again if the project
-returns, until `delivery resume PROJECT`. The root's owner can delete that directory once the project is gone
-for good.
+The project's state stays in `<workspace>/.delivery-kit/projects/PROJECT/`. Its paused control applies again
+if the project returns, until `delivery resume PROJECT`. The workspace's owner can delete that directory once
+the project is gone for good.
 
 ## Remove Delivery Kit
 
 1. `delivery-kit runner stop`. With a [systemd unit](../reference/runner.md#systemd-unit), also run
-   `systemctl --user disable` for the root's instance. With a
+   `systemctl --user disable` for the workspace's instance. With a
    [launchd agent](../reference/runner.md#launchd-agent), delete its file from `~/Library/LaunchAgents/`.
-   After the last root of the user, delete `~/.config/systemd/user/delivery-kit@.service` and run
+   After the last workspace of the user, delete `~/.config/systemd/user/delivery-kit@.service` and run
    `systemctl --user daemon-reload`.
 2. Delete `delivery-kit.json` from each project's checkout, with any call of the
    [protected delivery workflow](../reference/cloudflare-delivery.md), and commit.
 3. Delete `launch.delivery` from `coordination-kit.json`, if it is there.
-4. Remove the package and its pin from the root, such as with `npm uninstall @andornaut/delivery-kit`,
+4. Remove the package and its pin from the workspace, such as with `npm uninstall @andornaut/delivery-kit`,
    and any line about Delivery Kit from the agents' instructions.
-5. Delete `<root>/.delivery-kit/`. This removes every record Delivery Kit keeps
+5. Delete `<workspace>/.delivery-kit/`. This removes every record Delivery Kit keeps
    ([State](../reference/state.md)): delivery control with its pauses, request receipts, the push,
    CI, deployment and gate failure records that `delivery show` reads, a pending deployment,
    unsent and parked messages, and the logs.
@@ -189,7 +192,7 @@ See [Deliveries](../reference/runner.md#deliveries) for the full rules, and
 The runner parks a message that Coordination Kit refuses permanently, such as one to an
 unregistered recipient, and never retries it
 ([Delivery messages](../reference/runner.md#delivery-messages)).
-After fixing the cause, in the project's bus (`<root>/.delivery-kit/projects/PROJECT/bus/`):
+After fixing the cause, in the project's bus (`<workspace>/.delivery-kit/projects/PROJECT/bus/`):
 
 1. Move `outbox/parked/KEY.txt` or `KEY.fyi` back to `outbox/`.
 2. Remove `outbox/parked/KEY.cause`.

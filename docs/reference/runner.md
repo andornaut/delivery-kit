@@ -1,21 +1,21 @@
 # Resident runner
 
-Run one root runner per Coordination Kit root with `delivery-kit runner run` in the foreground or
-`delivery-kit runner start` in the background, [under systemd](#systemd-unit),
-[under launchd](#launchd-agent) or detached. The root runner hosts one project runner per delivery project ([Commands](commands.md)) in its process. Each
-project runner loads its project's `delivery-kit.json` and uses its optional delivery schedule
-(`cron`, in the system time zone), with its own bus, locks, receipts, control, outbox and messages.
-Use `delivery ship PROJECT` for an authorized one-off against the exact local HEAD of the delivered
-branch. Omit `cron` for one-off-only delivery. Initially paused projects still host the runner and
-observer; runtime control governs delivery admission.
+Run one workspace runner per workspace with `delivery-kit runner run` in the foreground or
+`delivery-kit runner start` in the background, [under systemd](#systemd-unit), [under launchd](#launchd-agent)
+or detached. The workspace runner hosts one project runner per delivery project ([Commands](commands.md)) in
+its process. Each project runner loads its project's `delivery-kit.json` and uses its optional delivery
+schedule (`cron`, in the system time zone), with its own bus, locks, receipts, control, outbox and messages.
+Use `delivery ship PROJECT` for an authorized one-off against the exact local HEAD of the delivered branch.
+Omit `cron` for one-off-only delivery. Initially paused projects still host the runner and observer; runtime
+control governs delivery admission.
 
-- **Project set:** the root runner reads `session list` once, at startup. Projects added to or removed from
-  it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
+- **Project set:** the workspace runner reads `session list` once, at startup. Projects added to or removed from
+  it, and new or removed `delivery-kit.json` files, take effect at the next workspace runner start;
   there is no live reload.
 - **Isolation:** a project whose configuration fails to load or whose project lock is held is logged by the
-  root runner as `PROJECT: not started: ...`, and one whose runner fails as `PROJECT: stopped: ...`, while the
-  other projects keep running. `status` lists a configuration problem in that project's `problems`. Once no
-  project runner is left, the root runner stops too ([Commands](commands.md)).
+  workspace runner as `PROJECT: not started: ...`, and one whose runner fails as `PROJECT: stopped: ...`,
+  while the other projects keep running. `status` lists a configuration problem in that project's `problems`.
+  Once no project runner is left, the workspace runner stops too ([Commands](commands.md)).
 - **Delivery errors:** an unexpected error in one scheduled or requested delivery ends that
   delivery only. The project runner reports `delivery_error` with the error, logs its stack at `debug` and
   keeps its schedule. It reports an unreadable receipt and continues processing other requests.
@@ -32,11 +32,11 @@ that needs no action goes to the project with `--fyi`, which wakes nobody: the p
 inbox check. A failure that needs action goes to the project and every `--notify` address, and wakes
 them. A [repeated failure](#repeated-failures) of a delivery goes at most to the project, with `--fyi`.
 The [event table](#events) names the recipients of each type. It sends through the
-installed CLI at the Coordination Kit root. It runs the running Node binary with the CLI file and
+Coordination Kit installed in the workspace. It runs the running Node binary with the CLI file and
 an argument array, without a shell:
 
 ```sh
-node <root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> \
+node <workspace>/node_modules/@andornaut/coordination-kit/dist/cli.js --workspace <workspace> \
   msg send --from delivery-kit --to PROJECT --key KEY --body-file FILE --format json [--fyi]
 ```
 
@@ -48,10 +48,10 @@ The child inherits the runner's environment without the agent session variables
 `PI_SESSION_ID` and `VIBE_SESSION`, so the store
 attributes each message to the `delivery-kit` sender alone.
 
-- **Startup:** messaging is always on. Before the root runner starts, the command checks that the
-  CLI file exists and that `--root <root> --version --format json` reports a
+- **Startup:** messaging is always on. Before the workspace runner starts, the command checks that the
+  CLI file exists and that `--workspace <workspace> --version --format json` reports a
   [supported release](../guides/getting-started.md#prerequisites): one whose
-  `interface` is 5. It then reads the projects with `session list`; otherwise it exits without
+  `interface` is 6. It then reads the projects with `session list`; otherwise it exits without
   starting ([Commands](commands.md)). Each project runner names the
   recipients of failures in its `started` line.
 - **Recipients:** each address gets a message once, so a `--notify` address equal to the project ID
@@ -183,11 +183,11 @@ recheck](#deliveries) that found every rerun passing. A scheduled minute sends n
 
 ## Supervision
 
-[`runner start` and `runner stop`](commands.md#command-semantics) supervise the root runner in
-`<root>/.delivery-kit/`. A detached root runner inherits the environment of the `runner start`
+[`runner start` and `runner stop`](commands.md#command-semantics) supervise the workspace runner in
+`<workspace>/.delivery-kit/`. A detached workspace runner inherits the environment of the `runner start`
 caller. One under systemd or launchd has that of the user's service manager with the `PATH` in the
 unit or agent and without an SSH agent, so Git pushes with the keys of the SSH configuration.
-Git push and `gh` authentication must work there. The root `runner.lock` admits only one root runner
+Git push and `gh` authentication must work there. The workspace `runner.lock` admits only one workspace runner
 when starts race. See [Replace the runner](../guides/operations.md#replace-the-runner).
 
 The output of `runner start` and `runner stop` is the same with a unit, with an agent and detached. Both
@@ -198,13 +198,13 @@ fail with the cause when the service manager fails. A start that the service man
 
 ### Log
 
-The root runner logs its own lines, and each project runner those of its project.
+The workspace runner logs its own lines, and each project runner those of its project.
 
-| Runner                                  | Root runner                       | Project runner          |
-| --------------------------------------- | --------------------------------- | ----------------------- |
-| Detached, or `runner run` in a terminal | `<root>/.delivery-kit/runner.log` | `runner.log` in the bus |
-| Under a launchd agent                   | `<root>/.delivery-kit/runner.log` | `runner.log` in the bus |
-| Under a systemd unit                    | The journal                       | The journal             |
+| Runner                                  | Workspace runner                       | Project runner          |
+| --------------------------------------- | -------------------------------------- | ----------------------- |
+| Detached, or `runner run` in a terminal | `<workspace>/.delivery-kit/runner.log` | `runner.log` in the bus |
+| Under a launchd agent                   | `<workspace>/.delivery-kit/runner.log` | `runner.log` in the bus |
+| Under a systemd unit                    | The journal                            | The journal             |
 
 The runner uses the journal when its stderr is the stream that systemd names in `JOURNAL_STREAM`, so a unit
 that redirects its output to a file keeps the files. Coordination Kit's service writes its log by the same
@@ -219,7 +219,8 @@ convention:
   - `warning`: it failed and is tried again, or the runner works with less.
   - `info`: a start, a stop, a change or a result.
   - `debug`: routine without a change, such as "nothing new on main" or a message that was sent.
-- **Lifecycle:** `started VERSION: FACTS`, `stopping: SIGNAL`, `stopped`.
+- **Lifecycle:** `started VERSION for WORKSPACE: FACTS`, with the name of the workspace's folder,
+  `stopping: SIGNAL`, `stopped`.
 - **Repeats:** a failure that is tried again ends with `; next try in 5 s` or names what tries it. The first of
   a run is a warning and repeats are `debug` until the cause changes. The end of a run is
   `works again after 12 failures`, at `info`.
@@ -228,13 +229,13 @@ convention:
   `2026-12-28T02:00:00-05:00 warning demo: ...`.
 
 ```text
-started 0.36.0: projects demo
+started 0.36.0 for example: projects demo
 demo: started: next delivery 2026-12-28 03:00 EST, deployment cloudflare, failures go to demo, lead
 demo: gate failed for 0f0852c1167c: step 1 (make typecheck) exited 1; log PATH (gate_failed)
 ```
 
 A project's `started` line names the next delivery, or that only one-off deliveries run. It has no
-version, since its runner is part of the root runner. A repeated `error` is also `debug`. Causes that
+version, since its runner is part of the workspace runner. A repeated `error` is also `debug`. Causes that
 differ only in a time in milliseconds, an IP address or the name of a temporary file count as the same.
 
 In the journal, the levels are the priorities `err`, `warning`, `info` and `debug`. What prevents a
@@ -245,13 +246,13 @@ never in the log, only in `gate-logs`.
 ### Systemd unit
 
 `runner service` prints a systemd user unit, the template `delivery-kit@.service`. Its instance is the
-absolute root escaped with `systemd-escape --path`, so one file serves every root of the user and each
-instance runs the Delivery Kit in its own root's `node_modules`. See [Run under
+absolute workspace escaped with `systemd-escape --path`, so one file serves every workspace of the user and each
+instance runs the Delivery Kit in its own workspace's `node_modules`. See [Run under
 systemd](../guides/getting-started.md#run-under-systemd).
 
 `runner start` and `runner stop` use the instance when the user's service manager runs, which they tell
 from `systemd/` in `$XDG_RUNTIME_DIR` or `/run/user/UID`, and knows the unit. An instance need not be
-enabled for that; `systemctl --user mask` keeps one root on detached runners. A service manager that runs
+enabled for that; `systemctl --user mask` keeps one workspace on detached runners. A service manager that runs
 but does not answer or cannot load the unit is a failure.
 
 - systemd starts the runner again 30 seconds after it ends for any reason except a stop.
@@ -261,8 +262,8 @@ but does not answer or cannot load the unit is a failure.
 
 ### Launchd agent
 
-On macOS, `runner service` prints the property list of a launchd agent for one root, so it needs the root. Its
-`Label` is `delivery-kit.NAME.DIGEST`, from the name of the root's folder and a digest of its absolute path.
+On macOS, `runner service` prints the property list of a launchd agent for one workspace. Its
+`Label` is `delivery-kit.NAME.DIGEST`, from the name of the workspace's folder and a digest of its absolute path.
 Save it as `~/Library/LaunchAgents/LABEL.plist`. See [Run under
 launchd](../guides/getting-started.md#run-under-launchd).
 
@@ -271,14 +272,14 @@ launchd](../guides/getting-started.md#run-under-launchd).
 
 - launchd starts the runner again 30 seconds after its last start, or at once if it ran longer.
 - A stop unloads the agent, since launchd would start a runner again that only got a signal. `runner start`
-  and the next login load it. To keep one root on detached runners, delete the file.
+  and the next login load it. To keep one workspace on detached runners, delete the file.
 - A stop signals the runner, which ends its gate. launchd kills it after 180 seconds.
 
 ### Runner protocol
 
 The commands and a running runner exchange files: `runner.json`, `runner.lock`, delivery control,
 delivery requests and the CI recheck request ([State](state.md)). Their formats together have a number, the
-runner protocol, apart from the package version. A runner keeps working when its root installs another
+runner protocol, apart from the package version. A runner keeps working when its workspace installs another
 release, and needs no restart, while both use the same protocol. `status` then says which build runs.
 
 With another protocol, the commands that write these files are refused with `runner-incompatible` and
@@ -291,23 +292,23 @@ works across protocols.
 
 ## Runner record
 
-At startup, while holding its `runner.lock`, the root runner, and each project runner in its bus, writes
+At startup, while holding its `runner.lock`, the workspace runner, and each project runner in its bus, writes
 one record, `runner.json`, then writes its `token` into `runner.lock`:
 
-| Field                                 | Content                                                                                   |
-| ------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `schema`                              | `2`.                                                                                      |
-| `pid`, `token`                        | The runner process and its instance token, `PID:UUID`.                                    |
-| `started_at`                          | The start time in ISO seconds.                                                            |
-| `protocol`                            | The [runner protocol](#runner-protocol).                                                  |
-| `version`, `source_commit`            | The loaded Delivery Kit version and its `SOURCE_COMMIT`, or null.                         |
-| `cli_path`, `cli_sha256`, `tool_root` | The loaded `dist/cli.js`, its SHA-256 at startup, and its package directory.              |
-| `config`, `config_sha256`             | The project's `delivery-kit.json` and its SHA-256 as loaded, or null for the root runner. |
-| `notify`                              | The root runner's `--notify` addresses, or null for a project runner.                     |
-| `state_dir`                           | The directory that holds the record.                                                      |
+| Field                                 | Content                                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `schema`                              | `2`.                                                                                           |
+| `pid`, `token`                        | The runner process and its instance token, `PID:UUID`.                                         |
+| `started_at`                          | The start time in ISO seconds.                                                                 |
+| `protocol`                            | The [runner protocol](#runner-protocol).                                                       |
+| `version`, `source_commit`            | The loaded Delivery Kit version and its `SOURCE_COMMIT`, or null.                              |
+| `cli_path`, `cli_sha256`, `tool_root` | The loaded `dist/cli.js`, its SHA-256 at startup, and its package directory.                   |
+| `config`, `config_sha256`             | The project's `delivery-kit.json` and its SHA-256 as loaded, or null for the workspace runner. |
+| `notify`                              | The workspace runner's `--notify` addresses, or null for a project runner.                     |
+| `state_dir`                           | The directory that holds the record.                                                           |
 
 `status` attests the record only while `runner.lock` is held with its `token`. The runner reads
-no project pin: it runs only the package installed in the root.
+no project pin: it runs only the package installed in the workspace.
 
 ## Recent delivery status
 
@@ -341,8 +342,8 @@ while CI or deployment for a newer push is pending or failed.
 
 - `installed` reads the package that runs the status command: its version, `SOURCE_COMMIT` and
   CLI digest. Missing, unreadable or invalid evidence is null.
-- `resident` uses the startup capture in the root `runner.json`, including its `cli_sha256`.
-  It is `attested` only with the root lock held under the current identity token and a valid
+- `resident` uses the startup capture in the workspace `runner.json`, including its `cli_sha256`.
+  It is `attested` only with the workspace lock held under the current identity token and a valid
   startup digest. Otherwise its fields are null and `residentStatus` is `unknown`.
 - Compare `resident.cliSha256` with `installed.cliSha256` to see whether the runner still runs
   the installed CLI. Version and source are metadata claims; hashing today's installed file

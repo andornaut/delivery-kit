@@ -1,18 +1,18 @@
 # Architecture
 
-Delivery Kit delivers the projects of a Coordination Kit root from their local delivered branches.
-Coordination Kit defines the [root, projects and roles](https://github.com/andornaut/coordination-kit/blob/main/docs/README.md);
-Delivery Kit adds scheduled, gated delivery for each project whose checkout holds a
-`delivery-kit.json`.
+Delivery Kit delivers the projects of a workspace from their local delivered branches. Coordination Kit
+defines the
+[workspace, projects and roles](https://github.com/andornaut/coordination-kit/blob/main/docs/README.md);
+Delivery Kit adds scheduled, gated delivery for each project whose checkout holds a `delivery-kit.json`.
 
 ## Concepts
 
 | Concept          | Meaning                                                                                                                                                                       |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Delivery project | A Coordination Kit project whose checkout, as `session list` reports it, holds [`delivery-kit.json`](../reference/configuration.md).                                          |
-| Root runner      | The one resident process per root. It holds the root lock and hosts one project runner per delivery project ([Runner](../reference/runner.md)).                               |
+| Workspace runner | The one resident process per workspace. It holds the workspace lock and hosts one project runner per delivery project ([Runner](../reference/runner.md)).                     |
 | Project runner   | One project's delivery loop, per-minute observer, CI watches and outbox, with its own bus, locks and `cron` schedule.                                                         |
-| Bus              | A project's state directory, `<root>/.delivery-kit/projects/<id>/bus/` ([State](../reference/state.md)).                                                                      |
+| Bus              | A project's state directory, `<workspace>/.delivery-kit/projects/<id>/bus/` ([State](../reference/state.md)).                                                                 |
 | Delivery         | One scheduled or requested attempt to gate, push and observe the delivered branch's local HEAD ([Deliveries](../reference/runner.md#deliveries)).                             |
 | Gate             | The project's own commands, run on the host in a detached worktree of the exact commit after source admission ([Gate](../reference/runner.md#gate)).                          |
 | Delivery control | The desired `enabled` or `paused` state of a project and the runner's observed state ([State](../reference/state.md#desired-and-observed-delivery-control)).                  |
@@ -35,18 +35,19 @@ Delivery Kit adds scheduled, gated delivery for each project whose checkout hold
 
 ## Coordination Kit boundary
 
-Delivery Kit never imports Coordination Kit. It runs the root's installed Coordination Kit CLI as
+Delivery Kit never imports Coordination Kit. It runs the workspace's installed Coordination Kit CLI as
 a child process:
 
-| Call           | Use                                                              |
-| -------------- | ---------------------------------------------------------------- |
-| `session list` | Resolve the root, each project ID and its checkout.              |
-| `msg send`     | Send final results and failures as messages from `delivery-kit`. |
+| Call                 | Use                                                              |
+| -------------------- | ---------------------------------------------------------------- |
+| `session list`       | Find the workspace, its projects and their checkouts.            |
+| `completion suggest` | Complete projects and addresses at a Tab.                        |
+| `msg send`           | Send final results and failures as messages from `delivery-kit`. |
 
 Coordination Kit owns the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/design/registry.md),
 [messages and wakes](https://github.com/andornaut/coordination-kit/blob/main/docs/design/messages.md)
 and the [work protocol](https://github.com/andornaut/coordination-kit/blob/main/docs/design/work-protocol.md).
-Trusted local access to the project checkout and the root, not the registry, authorizes Delivery Kit
+Trusted local access to the project checkout and the workspace, not the registry, authorizes Delivery Kit
 operations.
 
 ## Design areas

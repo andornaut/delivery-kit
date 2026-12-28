@@ -6,21 +6,21 @@ Coordination Kit owns its own state, such as the registry and messages; see the
 [Coordination Kit store reference](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md).
 Delivery Kit reads it only through the Coordination Kit CLI.
 
-Delivery Kit keeps all of its state in `<root>/.delivery-kit/`, where `<root>` is the `root`
+Delivery Kit keeps all of its state in `<workspace>/.delivery-kit/`, where `<workspace>` is the `workspace`
 that Coordination Kit `session list` reports (a real path). Ignore it in the root repository with
 `.delivery-kit/`, or `/.*-kit/` for every kit's state.
 
-- The root runner keeps `runner.lock`, `runner.json`, `runner.log`, `runner.out` (the output of a
-  root runner that is detached or under launchd) and `runner-notify` (the `--notify` addresses
-  of the last `runner start`, one per line) directly in `<root>/.delivery-kit/`. `status` prints the
+- The workspace runner keeps `runner.lock`, `runner.json`, `runner.log`, `runner.out` (the output of a
+  workspace runner that is detached or under launchd) and `runner-notify` (the `--notify` addresses
+  of the last `runner start`, one per line) directly in `<workspace>/.delivery-kit/`. `status` prints the
   path as `runner.state`.
-- Each delivery project's bus is `<root>/.delivery-kit/projects/<id>/bus/`. `status` prints the absolute
+- Each delivery project's bus is `<workspace>/.delivery-kit/projects/<id>/bus/`. `status` prints the absolute
   path as the project's `state`. The bus ignores files it does not use.
 
 The project bus holds:
 
 - `runner.lock` and `delivery.lock`, plus the [runner record](runner.md#runner-record)
-  `runner.json`. The project runner runs in the root runner's process, so it names the root runner's
+  `runner.json`. The project runner runs in the workspace runner's process, so it names the workspace runner's
   PID.
 - `active-delivery`: the running delivery's start epoch, empty when none.
 - `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`. The next gated

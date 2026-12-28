@@ -12,8 +12,9 @@ computed values and external schemas are out of scope; stored records keep their
 outside the product. See [Development](../guides/development.md) for package contents, checks and release
 procedure.
 
-A copy on `PATH` hands over to the one in the root's `node_modules`, in the same process, so two
-versions never write one root's state.
+A copy on `PATH` hands over to the one in the workspace's `node_modules`, in the same process, so two
+versions never write one workspace's state. Completion does not hand over: a Tab runs no code of the folder
+it is pressed in.
 
 The source is layered, so that each module imports only its own group and lower layers
 ([Source layout](../guides/development.md#source-layout)). ESLint resolves relative import and

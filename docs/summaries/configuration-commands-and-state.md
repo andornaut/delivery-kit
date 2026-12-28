@@ -7,7 +7,7 @@ updated: 2026-12-28
 ## Current state
 
 Each delivery project has one `delivery-kit.json` in its checkout. Coordination Kit names the projects
-and their paths, and the checkout supplies the Git settings. All state is in `<root>/.delivery-kit/`. See
+and their paths, and the checkout supplies the Git settings. All state is in `<workspace>/.delivery-kit/`. See
 [configuration](../reference/configuration.md), [commands](../reference/commands.md) and
 [state](../reference/state.md).
 
@@ -20,12 +20,12 @@ and their paths, and the checkout supplies the Git settings. All state is in `<r
   from the checkout, whose URL is read before any `insteadOf` rewrite, so an alias is not resolved
   (dk-0122).
 - `cron` is one standard 5-field expression in the system time zone, parsed without a dependency
-  (dk-0120, dk-0122). Two projects of a root may not share a minute on any date; `check` reports it
+  (dk-0120, dk-0122). Two projects of a workspace may not share a minute on any date; `check` reports it
   (dk-0122).
 - `gate` has no default. The CI watch settings have defaults, and so has `enabled` (dk-0122, dk-0147).
 - Without `deploy` Delivery Kit does not deploy; there is no mode that means "none" (dk-0129).
 - A key that is not known is an error, and an old key gets no special message (dk-0131, dk-0135).
-- Projects do not pin Delivery Kit: the version in the root is the only one (dk-0120). A project pins
+- Projects do not pin Delivery Kit: the version in the workspace is the only one (dk-0120). A project pins
   only its [hosted workflow](hosted-cloudflare-delivery.md#maintenance).
 - Every Boolean that may be omitted defaults to false (dk-0136,
   [packaging](../design/packaging.md)), except `enabled` and the parameter that carries it, which default to true so that configurations
@@ -36,21 +36,28 @@ and their paths, and the checkout supplies the Git settings. All state is in `<r
 - Per-project actions are verbs of `delivery`, runner actions are verbs of `runner`, and `status`,
   `check` and `help` stand alone. `completion` serves the shell. A renamed command gets no alias and no hint (dk-0131, dk-0141, dk-0142).
 - The [completion](../reference/commands.md#completion) script for bash holds no command names, so it
-  needs no update with the kit. Suggestions come from the table that parses arguments and prints help, and
-  from the one root that the command would use. Completion only reads, and is silent on an error
-  (dk-0175).
+  needs no update with the kit. Suggestions come from the table that parses arguments and prints help.
+  Completion only reads, and is silent on an error (dk-0175).
+- A Tab runs no code of the folder it is pressed in: completion never hands over to the pinned copy and asks
+  only the `coordination-kit` on `PATH`, with its own completion, for names. So it suggests projects without
+  delivery too, and no revisions, which would need Git in the checkout (dk-0174).
+- The option is `--workspace`, as in Coordination Kit. Coordination Kit alone decides
+  [which workspace](../reference/commands.md#workspace) a command is about, so both kits agree (dk-0174).
+- Outside a workspace, `status` shows all of them, each reported by the version that it pins. A command that
+  changes something is refused instead of choosing one (dk-0174).
+- Every output names its project or workspace, so that no caller has to guess (dk-0174).
 - Printed JSON uses camelCase keys. State files and events keep their own field names, some of them
   snake_case (dk-0131).
 - A problem is an object with a code, a message and, where known, a path or subject (dk-0131).
 - On a paused project, `delivery ship` warns about a pending request. A request that already
   started continues through a pause (dk-0173).
 - `check` makes no network call (dk-0130).
-- Trusted local access to the root and the checkouts authorizes every command; Delivery Kit does not
+- Trusted local access to the workspace and the checkouts authorizes every command; Delivery Kit does not
   check who calls it (dk-0112, [architecture](../design/architecture.md#coordination-kit-boundary)).
 
 ### State
 
-- Delivery Kit writes its state under the root and nothing into a checkout except Git metadata and the
+- Delivery Kit writes its state under the workspace and nothing into a checkout except Git metadata and the
   effects of gate commands (dk-0120, [state](../reference/state.md#repository-writes)).
 - The product has no migrations and reads no old formats. When a format changes, check the live state,
   convert it once with a command outside the product, and then remove the old reader (dk-0135).
