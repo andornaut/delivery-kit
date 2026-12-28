@@ -76,7 +76,7 @@ and parked messages have no limit: the operator deletes them.
 
 Durable record replacement uses a temporary file, file fsync, rename and directory fsync. Outbox
 messages use the same procedure, and their removal syncs the directory. Locks use
-`flock(1)`.
+`flock(1)` on Linux and `open(2)` on macOS.
 
 ## Desired and observed delivery control
 

@@ -95,6 +95,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      # The tests hold locks from a shell.
+      - name: Install flock
+        run: brew install flock
       - name: Install
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Build
