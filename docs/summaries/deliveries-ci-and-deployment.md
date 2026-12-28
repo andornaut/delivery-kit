@@ -77,7 +77,6 @@ one. A failed gate is recorded, and no schedule gates the commit while that reco
   deployment at once (dk-0038).
 - A remote lookup that fails leaves the pending deployment and the runner in place for the next
   observation (dk-0038).
-
 - A GitHub quota refusal makes the deployment observer wait until the time that GitHub names, or with a
   growing delay when it names none, instead of asking every minute (dk-0109,
   [remote deployment](../../src/runner/post-push/remote-deploy.ts)).

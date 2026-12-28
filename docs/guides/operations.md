@@ -43,12 +43,15 @@ journalctl --user -u "$unit" -p warning                     # warnings and error
 ```
 
 journald limits the size of the journal by its own settings and removes the oldest entries. A runner that is
-detached or under a [launchd agent](../reference/runner.md#launchd-agent) logs to files that are never trimmed:
-`runner.log` in `<root>/.delivery-kit/`, and
-`runner.log` in each project's bus. Each line there has a time and a [level](../reference/runner.md#log), so
-`grep -v ' debug '` leaves out the routine.
-`runner.out`, beside the first, shows why a runner did not start. In both cases, the output of a failed gate is in the `gate-logs` file that the
-log names ([State](../reference/state.md)).
+detached or under a [launchd agent](../reference/runner.md#launchd-agent) logs to files that are never
+trimmed:
+
+- `runner.log` in `<root>/.delivery-kit/` and in each project's bus. Each line has a time and a
+  [level](../reference/runner.md#log), so `grep -v ' debug '` leaves out the routine.
+- `runner.out` in `<root>/.delivery-kit/`, which shows why a runner did not start.
+
+With either log, the output of a failed gate is in the `gate-logs` file that the log names
+([State](../reference/state.md)).
 
 ## See whether a commit has shipped
 
