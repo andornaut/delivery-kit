@@ -1,9 +1,10 @@
 // The service manager of the platform that a command runs on: systemd on Linux, launchd on macOS.
 import { realpathSync } from "node:fs";
 
-import { agentPlist, launchAgent } from "./launchd.ts";
+import { readText } from "../lib/files.ts";
+import { agentFile, agentPlist, agentSettings, launchAgent } from "./launchd.ts";
 import { commandRunner, type RunnerService } from "./service.ts";
-import { systemdUnit, unitOfProcess, unitText } from "./systemd.ts";
+import { systemdUnit, unitFile, unitOfProcess, unitSettings, unitText } from "./systemd.ts";
 
 export interface Host {
   readonly env: NodeJS.ProcessEnv;
@@ -58,4 +59,26 @@ export function serviceFile(
     default:
       throw new Error(`there is no service for ${platform}`);
   }
+}
+
+/**
+ * The installed file of the service of `root`, and whether it differs from the one that this Delivery
+ * Kit prints, apart from the paths of Node and `PATH`. Null without a file that can be read.
+ */
+export function installedFile(
+  { env, platform }: Host,
+  root: string,
+): { readonly outdated: boolean; readonly path: string } | null {
+  if (platform !== "linux" && platform !== "darwin") {
+    return null;
+  }
+  const mac = platform === "darwin";
+  const path = mac ? agentFile(env, trueCase(root)) : unitFile(env, root);
+  const text = path && readText(path);
+  if (!path || !text) {
+    return null;
+  }
+  const settings = mac ? agentSettings : unitSettings;
+  const printed = serviceFile(platform, { node: "/node", path: "/bin", root: () => root });
+  return { outdated: settings(text) !== settings(printed), path };
 }

@@ -1,7 +1,8 @@
 // The runner as a systemd user service: the template unit that `runner unit` prints, and the
 // instance of a Coordination Kit root that `runner start` and `runner stop` act on when the unit
 // is installed.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { pinnedCliPath } from "../compatibility.ts";
@@ -58,6 +59,47 @@ export function unitText({ node, path }: { readonly node: string; readonly path:
   ].join("\n");
 }
 
+/** The user's runtime directory, or null when no user service manager runs in it. */
+function managerDir(env: NodeJS.ProcessEnv): string | null {
+  const dir = env.XDG_RUNTIME_DIR || `/run/user/${String(process.getuid?.())}`;
+  return isDirectory(join(dir, "systemd")) ? dir : null;
+}
+
+/**
+ * The file that systemd loads for `root`: the first in its folders for the instance, which an empty
+ * file masks, else for the template. Null without one or a user service manager.
+ */
+export function unitFile(env: NodeJS.ProcessEnv, root: string): string | null {
+  const runtimeDir = managerDir(env);
+  if (runtimeDir === null) {
+    return null;
+  }
+  const home = env.HOME || homedir();
+  const config = env.XDG_CONFIG_HOME || join(home, ".config");
+  const data = env.XDG_DATA_HOME || join(home, ".local", "share");
+  const shared = ["/usr/local/share", "/usr/share", "/usr/local/lib", "/usr/lib"];
+  const folders = [config, "/etc/xdg", "/etc", runtimeDir, "/run", data, ...shared];
+  // As systemd-escape --path, without a child process.
+  const hex = (text: string) => Buffer.from(text).toString("hex").replaceAll(/../gu, "\\x$&");
+  const escaped = root.slice(1).replaceAll(/[^\w:./]|^\./gu, hex);
+  const instance = `delivery-kit@${escaped.replaceAll("/", "-")}.service`;
+  const paths = [instance, TEMPLATE].flatMap((name) =>
+    folders.map((folder) => join(folder, "systemd", "user", name)),
+  );
+  return paths.find((path) => existsSync(path)) ?? null;
+}
+
+/** What a unit file sets, without comments, spacing and the paths of the shell that printed it. */
+export const unitSettings = (text: string): string =>
+  `${text}\n`
+    .replaceAll(/^\s*(?:[#;].*)?\n/gmu, "")
+    .replaceAll(/[\t ]+/gu, " ")
+    .replaceAll(/^ | $/gmu, "")
+    .replaceAll(/^(\w+) ?= ?/gmu, "$1=")
+    .replace(/^ExecStart=(?:"(?:[^"\\]|\\.)*"|\S+)/mu, "ExecStart=")
+    .replace(/^Environment="?PATH=.*/mu, "")
+    .trim();
+
 /** systemd's ActiveState as the activity of a service. A unit that waits to restart is activating. */
 function activityOf(active: string): ServiceState["activity"] {
   if (active === "active") {
@@ -76,8 +118,8 @@ export function systemdUnit(
   root: string,
   makeRun: (env: NodeJS.ProcessEnv) => RunCommand = commandRunner,
 ): RunnerService | null {
-  const runtimeDir = env.XDG_RUNTIME_DIR || `/run/user/${String(process.getuid?.())}`;
-  if (!isDirectory(join(runtimeDir, "systemd"))) {
+  const runtimeDir = managerDir(env);
+  if (runtimeDir === null) {
     return null;
   }
   const run = makeRun({ ...env, XDG_RUNTIME_DIR: runtimeDir });

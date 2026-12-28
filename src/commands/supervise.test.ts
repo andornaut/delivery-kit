@@ -99,6 +99,9 @@ describe("runner stop failure", () => {
     expect(stopFailureText({ ...outcome, failure: "lock" }, 900, [])).toBe(
       "PID 42 got SIGTERM but did not release the runner lock within 150 s",
     );
+    expect(stopFailureText({ ...outcome, failure: "lock", pid: null }, 900, [])).toBe(
+      "a runner started during the stop and held the runner lock after 150 s",
+    );
   });
 
   it("prints problems once: in the JSON result, or as text on stderr with nothing done", async () => {
@@ -139,6 +142,26 @@ describe("runner stop failure", () => {
           `chibis-way-home: ci_watch:${sha}); the runner was left running\n`,
       });
       expect(JSON.parse(stopped.out)).toMatchObject({ method: "none", stopped: false });
+    } finally {
+      holder.release();
+    }
+  });
+
+  it("says once in text, and never in JSON, what the wait for an idle runner is for", async () => {
+    const test = makeProject();
+    const holder = holdLock(busPaths(join(test.root, ".delivery-kit")).runnerLock);
+    writeFileSync(busPaths(test.project.busDir).activeDelivery, "1\n");
+    const blockers = "(archies-dog-walks: active_delivery)";
+    const failed = `delivery-kit: runner stop: not idle within 2 s ${blockers}; the runner was left running\n`;
+    const stop = (format: string) =>
+      runAt(test.root, "runner", "stop", "--timeout=2s", `--format=${format}`);
+    try {
+      expect(await stop("text")).toEqual({
+        code: EXIT_INVALID,
+        err: `delivery-kit: runner stop: waiting up to 2 s until idle ${blockers}\n${failed}`,
+        out: "",
+      });
+      expect(await stop("json")).toMatchObject({ code: EXIT_INVALID, err: failed });
     } finally {
       holder.release();
     }
@@ -190,6 +213,38 @@ describe("runner unit", () => {
       out: agentPlist({ node: process.execPath, path: "/opt/bin", root: test.root }),
     });
     expect(await invokeWith(io, "runner", "unit")).toMatchObject({ code: EXIT_REFUSED, out: "" });
+  });
+});
+
+describe("status of an installed service file", () => {
+  it("names a file that this release does not print, in text and as a field, and exits 0", async () => {
+    const test = makeProject();
+    const env = { HOME: test.base, XDG_RUNTIME_DIR: join(test.base, "run") };
+    const io = { env, platform: "linux" } as const;
+    const status = (format: string) =>
+      invokeWith(io, "--root", test.root, "--format", format, "status");
+    const field = async () => {
+      const { code, out } = await status("json");
+      const { runner } = JSON.parse(out);
+      expect(runner).not.toHaveProperty("unitFile");
+      return [code, runner.unitOutdated];
+    };
+    expect(await field()).toEqual([0, null]);
+    const file = join(test.base, ".config/systemd/user/delivery-kit@.service");
+    mkdirSync(join(test.base, "run", "systemd"), { recursive: true });
+    mkdirSync(dirname(file), { recursive: true });
+    const printed = unitText({ node: "/node", path: "/bin" });
+    writeFileSync(file, printed);
+    expect(await field()).toEqual([0, false]);
+    expect((await status("text")).out).not.toContain(file);
+    writeFileSync(file, printed.replace("SyslogLevel=warning\n", ""));
+    expect(await field()).toEqual([0, true]);
+    const { code, out } = await status("text");
+    expect(code).toBe(0);
+    expect(out.split("\n").filter((line) => line.includes(file))).toEqual([
+      `  ${file} differs from what this release prints; write it again: ` +
+        'see "Run under systemd" in the getting started guide',
+    ]);
   });
 });
 

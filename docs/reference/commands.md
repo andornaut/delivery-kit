@@ -225,7 +225,9 @@ in the caller's own records.
   `--notify` addresses of a `current` runner, otherwise null), `provenance` ([Status
   provenance](runner.md#status-provenance)) and `state` (`<root>/.delivery-kit`), `unit` (the
   systemd unit or launchd agent that runs the current runner, otherwise null or when launchd does not
-  answer within a second), `protocol` (`{installed, resident}`, the [runner
+  answer within a second), `unitOutdated` (whether the root's installed unit or agent file differs from
+  what `runner unit` prints, apart from the paths of Node and `PATH`, comments and spacing; null without
+  a file that can be read; drop-ins do not count; the text output names the file), `protocol` (`{installed, resident}`, the [runner
   protocol](runner.md#runner-protocol) of this release and of a `current`
   runner, otherwise null), `problems`, plus `idle` over every delivery project, also with `PROJECT`.
   `identityStatus` is `current` when `runner.lock` is held with the identity record's token,
@@ -282,7 +284,8 @@ in the caller's own records.
   exits 1 before signalling, with its `deploy-receipt-*` problem and the project ID as `subject` in
   `problems`, even if no runner runs. Any other failure prints its cause as one stderr line in both
   formats, `delivery-kit: runner stop: CAUSE`; a timeout names the idle blockers of each project,
-  cut after 300 characters. `DURATION` is a whole number from 1 to 9999999 without leading zeros
+  cut after 300 characters. The text output also names them on stderr when the wait begins, as
+  `delivery-kit: runner stop: waiting up to 900 s until idle (BLOCKERS)`. `DURATION` is a whole number from 1 to 9999999 without leading zeros
   followed by `s`, `m` or `h`, such as `90s` or `15m`; a bare number exits 2. See
   [Supervision](runner.md#supervision).
 - `runner run [--notify ADDRESS]... [--notify-file FILE]`: holds the root lock, then starts one

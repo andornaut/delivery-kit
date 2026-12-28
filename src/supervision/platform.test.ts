@@ -1,8 +1,11 @@
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { installedService, serviceFile, serviceOfRunner } from "./platform.ts";
+import { agentFile } from "./launchd.ts";
+import { installedFile, installedService, serviceFile, serviceOfRunner } from "./platform.ts";
 
 const input = { node: "/node", path: "/bin", root: () => tmpdir() };
 
@@ -19,4 +22,71 @@ it("has no service on another platform", () => {
   const host = { env: {}, platform: "freebsd" } as const;
   expect(installedService(host, "/srv/ws")).toBeNull();
   expect(serviceOfRunner(host, "/srv/ws", process.pid)).toBeNull();
+  expect(installedFile(host, "/srv/ws")).toBeNull();
+});
+
+/** A home folder with a user service manager and a root, and writers of its files. */
+function home() {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "home-")));
+  const root = join(dir, "ws");
+  mkdirSync(root);
+  mkdirSync(join(dir, "run", "systemd"), { recursive: true });
+  const write = (path: string, text: string): string => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+    return path;
+  };
+  return { dir, env: { HOME: dir, XDG_RUNTIME_DIR: join(dir, "run") }, root, write };
+}
+
+describe("the installed file", () => {
+  const TEMPLATE = "systemd/user/delivery-kit@.service";
+
+  it.each(["linux", "darwin"] as const)(
+    "is outdated on %s only when it sets something else, whatever its Node, PATH and layout",
+    (platform) => {
+      const { dir, env, root, write } = home();
+      const host = { env, platform };
+      const path =
+        platform === "linux" ? join(dir, ".config", TEMPLATE) : agentFile(env, realpathSync(root));
+      expect(installedFile(host, root)).toBeNull();
+      const printed = serviceFile(platform, {
+        node: "/opt/no de/node",
+        path: '/a b:/"c"',
+        root: () => root,
+      });
+      write(path, printed);
+      expect(installedFile(host, root)).toEqual({ outdated: false, path });
+      const comment = platform === "linux" ? "\n  # mine\n; = me\n" : "\n\n<!-- mine\n<a> -->\n";
+      const spaced = printed
+        .replaceAll("\n", comment)
+        .replaceAll("Restart=always", " Restart = always ");
+      write(path, spaced);
+      expect(installedFile(host, root)).toEqual({ outdated: false, path });
+      for (const [from, to] of [
+        ["180", "90"],
+        ["--notify-file", "--notify"],
+      ] as const) {
+        expect(printed).toContain(from);
+        write(path, printed.replace(from, to));
+        expect(installedFile(host, root)).toEqual({ outdated: true, path });
+      }
+    },
+  );
+
+  it("is the one that systemd loads: the user's before the system's, unless the instance is masked", () => {
+    const { dir, env, write } = home();
+    const host = { env, platform: "linux" } as const;
+    const root = "/srv/a-b/.c é:_x";
+    const shared = write(join(dir, ".local", "share", TEMPLATE), "[Service]\n");
+    expect(installedFile(host, root)).toEqual({ outdated: true, path: shared });
+    const own = write(join(dir, ".config", TEMPLATE), "[Service]\n");
+    expect(installedFile(host, root)).toEqual({ outdated: true, path: own });
+    expect(installedFile({ ...host, env: { HOME: dir, XDG_RUNTIME_DIR: dir } }, root)).toBeNull();
+    // The name that systemd-escape --path prints for the root.
+    const instance = "delivery-kit@srv-a\\x2db-.c\\x20\\xc3\\xa9:_x.service";
+    symlinkSync("/dev/null", join(dirname(shared), instance));
+    expect(installedFile(host, root)).toBeNull();
+    expect(installedFile(host, "/srv/other")).toEqual({ outdated: true, path: own });
+  });
 });

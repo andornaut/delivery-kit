@@ -61,6 +61,13 @@ function rootStatus(io: Io, listing: ProjectListing): () => RunnerStatus {
 /** The most characters of idle blockers a stop failure names. */
 const BLOCKERS_LIMIT = 300;
 
+/** The idle blockers in parentheses after a space, or nothing without any. */
+function blockersText(blockers: readonly string[]): string {
+  const all = blockers.join(", ");
+  const named = all.length > BLOCKERS_LIMIT ? `${all.slice(0, BLOCKERS_LIMIT)}${TRUNCATED}` : all;
+  return named === "" ? "" : ` (${named})`;
+}
+
 /**
  * Why a stop failed, for stderr, when its result reports no problem. `blockers` are the idle
  * blockers, each with its project, of a runner that was not idle within `timeoutSeconds`.
@@ -72,10 +79,7 @@ export function stopFailureText(
 ): string | undefined {
   const { failure, pid } = outcome;
   if (failure === "not-idle") {
-    const all = blockers.join(", ");
-    const named = all.length > BLOCKERS_LIMIT ? `${all.slice(0, BLOCKERS_LIMIT)}${TRUNCATED}` : all;
-    const waiting = named === "" ? "" : ` (${named})`;
-    return `not idle within ${String(timeoutSeconds)} s${waiting}; the runner was left running`;
+    return `not idle within ${String(timeoutSeconds)} s${blockersText(blockers)}; the runner was left running`;
   }
   if (failure === "identity") {
     const cause =
@@ -86,6 +90,10 @@ export function stopFailureText(
   }
   if (failure === "service") {
     return `the service manager did not stop the runner within ${String(EXIT_WAIT_SECONDS)} s`;
+  }
+  if (failure === "lock" && pid === null) {
+    // No runner held the lock when the stop began.
+    return `a runner started during the stop and held the runner lock after ${String(EXIT_WAIT_SECONDS)} s`;
   }
   return failure === "lock"
     ? `PID ${String(pid)} got SIGTERM but did not release the runner lock within ` +
@@ -100,7 +108,18 @@ export const stop: Handler = async (io, root, args) => {
   const timeout = given === undefined ? STOP_TIMEOUT_SECONDS : (durationSeconds(given) ?? 0);
   const paths = busPaths(kitStateDir(listing));
   const target = { paths, service: installedService(host(io), listing.root) };
-  const outcome = await stopRunner(systemLifecycle(rootStatus(io, listing)), target, timeout);
+  const idleBlockers = () =>
+    projectReports(listing)().flatMap((project) =>
+      project.idleBlockers.map((blocker) => `${project.projectId}: ${blocker}`),
+    );
+  const onBusy = () => {
+    if (io.format === "text") {
+      const waiting = `waiting up to ${String(timeout)} s until idle${blockersText(idleBlockers())}`;
+      io.err(`delivery-kit: runner stop: ${waiting}\n`);
+    }
+  };
+  const lifecycle = systemLifecycle(rootStatus(io, listing));
+  const outcome = await stopRunner(lifecycle, target, timeout, onBusy);
   const { failure, ...result } = outcome;
   io.out(`${sortedJson(result)}\n`);
   if (failure === "receipts") {
@@ -110,12 +129,7 @@ export const stop: Handler = async (io, root, args) => {
     }
     throw new ProblemsError(result.problems);
   }
-  const blockers =
-    failure === "not-idle"
-      ? projectReports(listing)().flatMap((project) =>
-          project.idleBlockers.map((blocker) => `${project.projectId}: ${blocker}`),
-        )
-      : [];
+  const blockers = failure === "not-idle" ? idleBlockers() : [];
   const problem = stopFailureText(outcome, timeout, blockers);
   if (problem !== undefined) {
     throw new Error(`runner stop: ${problem}`);

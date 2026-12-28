@@ -73,6 +73,12 @@ function runnerText(runner: Fields, root: string): string[] {
   const unit = typeof runner.unit === "string" ? `, unit ${runner.unit}` : "";
   const lines = [`runner: ${word(runner.status)}, ${idle}${recipients}${unit}`];
   lines.push(...identityText(runner), ...problemLines(root, runner).map((line) => `  ${line}`));
+  if (runner.unitOutdated === true) {
+    const file = word(runner.unitFile);
+    const manager = file.endsWith(".plist") ? "launchd" : "systemd";
+    const guide = `see "Run under ${manager}" in the getting started guide`;
+    lines.push(`  ${file} differs from what this release prints; write it again: ${guide}`);
+  }
   const provenance = fields(runner.provenance);
   const installed = fields(provenance.installed);
   const resident = fields(provenance.resident);

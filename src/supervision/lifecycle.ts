@@ -130,12 +130,14 @@ async function waitFor(lifecycle: Lifecycle, condition: () => boolean): Promise<
  * manager when its service runs that PID. A service that is not stopped is stopped in any case, since it
  * would start a runner again. Wait for the runner lock to be free and the service to be stopped. On a
  * timeout, or when the PID no longer holds the runner identity, the runner is left untouched. An unreadable or
- * invalid deployment receipt refuses the stop immediately, also when no runner runs.
+ * invalid deployment receipt refuses the stop immediately, also when no runner runs. `onBusy` is called
+ * once, when the wait for an idle runner begins.
  */
 export async function stopRunner(
   lifecycle: Lifecycle,
   target: Target,
   timeoutSeconds: number = STOP_TIMEOUT_SECONDS,
+  onBusy: () => void = () => undefined,
 ): Promise<StopOutcome> {
   const { paths, service } = target;
   const result = (
@@ -144,6 +146,7 @@ export async function stopRunner(
   ): StopOutcome => ({ failure: null, problems: [], schema: 1, warnings: [], ...fields });
   const deadline = lifecycle.now() + timeoutSeconds * 1000;
   let report = lifecycle.status();
+  let waiting = false;
   for (;;) {
     const blockers = report.receiptProblems;
     if (blockers.length > 0) {
@@ -165,6 +168,10 @@ export async function stopRunner(
         pid: recordedPid(paths),
         stopped: false,
       });
+    }
+    if (!waiting) {
+      waiting = true;
+      onBusy();
     }
     // eslint-disable-next-line no-await-in-loop
     await lifecycle.sleep(POLL_MS);

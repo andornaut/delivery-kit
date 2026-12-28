@@ -182,8 +182,8 @@ node $dk status
 For another root, stop its runner, then run the last `runner start` and `enable` lines there. Each root
 needs a Delivery Kit that has `runner unit`.
 
-The unit also records the path of Node. After Node or `PATH` changes, or a release changes the unit, write it
-again, run `daemon-reload`, and replace the runner.
+The unit also records the path of Node. After Node or `PATH` changes, or when `status` says that the file
+differs from what the release prints, write it again, run `daemon-reload`, and replace the runner.
 
 ### Run under launchd
 
@@ -210,8 +210,8 @@ node $dk status
   stopped until `runner start` or the next login.
 - `status` names the agent on its first line.
 
-The file also records the path of Node and of the root. After one of them or `PATH` changes, or a release
-changes the file, run the same commands again. After the root moves, also delete the file with the old label.
+The file also records the path of Node and of the root. After one of them or `PATH` changes, or when
+`status` says that the file differs from what the release prints, run the same commands again. After the root moves, also delete the file with the old label.
 
 ## Tell the agents
 

@@ -105,6 +105,19 @@ export function agentPlist(input: {
   ].join("\n");
 }
 
+/** Where the agent of `root` is installed. */
+export const agentFile = (env: NodeJS.ProcessEnv, root: string): string =>
+  join(env.HOME || homedir(), "Library", "LaunchAgents", `${agentLabel(root)}.plist`);
+
+/** What a property list sets, without comments, spacing and the paths of the shell that printed it. */
+export const agentSettings = (text: string): string =>
+  text
+    .replaceAll(/<!--.*?-->/gsu, "")
+    .replaceAll(/>\s+</gu, "><")
+    .replace(/(?<=<key>PATH<\/key><string>)[^<]*/u, "")
+    .replace(/(?<=<key>ProgramArguments<\/key><array><string>)[^<]*/u, "")
+    .trim();
+
 /** A number that `launchctl print` shows for the service itself, not for a part of it. */
 function shown(text: string, name: string): number | null {
   const match = new RegExp(`^\\t${name} = (\\d+)$`, "mu").exec(text);
@@ -121,7 +134,7 @@ export function launchAgent(
   run: RunCommand = commandRunner(env),
 ): RunnerService | null {
   const name = agentLabel(root);
-  const file = join(env.HOME || homedir(), "Library", "LaunchAgents", `${name}.plist`);
+  const file = agentFile(env, root);
   if (!isFile(file)) {
     return null;
   }
