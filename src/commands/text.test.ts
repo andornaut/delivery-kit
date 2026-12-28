@@ -113,6 +113,15 @@ describe("renderText", () => {
     expect(next("gate-failed", null)).toEqual([
       "  nothing to deliver: the gate failed for the local HEAD; merge a fix, or gate it again with delivery ship",
     ]);
+    const failed = (headSkipped: string | null, sha: string | null) => {
+      const control = { ...project.control, observed: { sha, state: "failed" } };
+      return text({ projects: [{ ...project, control, headSkipped }], runner, schema: 1 }).slice(2);
+    };
+    expect(failed(null, "a".repeat(40))).toEqual([
+      "  last delivery of aaaaaaaaaaaa failed; the runner log has the cause",
+    ]);
+    expect(failed(null, null)).toEqual(["  last delivery failed; the runner log has the cause"]);
+    expect(failed("gate-failed", "a".repeat(40))).toEqual(next("gate-failed", null));
     expect(next("pushed", null)).toEqual([
       "  nothing to deliver: the local HEAD is already pushed",
     ]);

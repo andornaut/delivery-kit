@@ -6,7 +6,13 @@ import { describe, expect, it } from "vitest";
 
 import { initCheckout, projectConfig } from "../testing/fixtures.ts";
 import { Refusal } from "./problems.ts";
-import { deliveryProjects, kitStateDir, loadProject, namedProject } from "./project.ts";
+import {
+  deliveryProjects,
+  kitStateDir,
+  loadProject,
+  namedProject,
+  projectProblems,
+} from "./project.ts";
 
 function scratch(): string {
   return realpathSync(mkdtempSync(join(tmpdir(), "delivery-kit-project-")));
@@ -101,6 +107,15 @@ describe("delivery projects", () => {
       id: "zeta_2",
       repo: join(listed.root, "zeta_2"),
     });
+  });
+
+  it("name the path of an unparsable delivery-kit.json once", () => {
+    const listed = listing();
+    const location = namedProject(listed, "zeta_2");
+    writeFileSync(location.config, "{");
+    expect(projectProblems(location).problems).toEqual([
+      { code: "config-unreadable", message: "invalid JSON", path: location.config },
+    ]);
   });
 
   it("ignore a delivery-kit.json outside every listed project path", () => {

@@ -18,7 +18,7 @@ import { recordSkipped } from "../post-push/final.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
 import { updateDeliveryWork } from "../session.ts";
 import { DOCS_PREFIX, recordPush } from "../trunk.ts";
-import { type Attempt, blocked, REMEDY } from "./attempt.ts";
+import { type Attempt, blocked, REMEDY, retried } from "./attempt.ts";
 
 export function nonFastForward(
   context: BusContext,
@@ -77,9 +77,9 @@ export async function pushHead(
       cause: `stopped after ${PUSH_TIMEOUT_MINUTES} min without an end`,
       message:
         `push of main ${head} timed out after ${PUSH_TIMEOUT_MINUTES} minutes and was stopped; ` +
-        "the next delivery records it if it landed",
-      next: "the next delivery records it if it landed and otherwise tries again",
-      remedy: `otherwise ${REMEDY.retry}; an operator fix is required if the push keeps timing out`,
+        `${context.nextDelivery} records it if it landed`,
+      next: `${context.nextDelivery} records it if it landed and otherwise tries again`,
+      remedy: `otherwise ${retried(context)}; an operator fix is required if the push keeps timing out`,
     });
   }
   if (push.status !== 0) {
@@ -91,7 +91,7 @@ export async function pushHead(
     return blocked(context, attempt, "push_blocked", {
       cause,
       message: `push of main ${head} failed: ${cause}`,
-      remedy: `${REMEDY.retry}; an operator fix is required if the push keeps failing`,
+      remedy: `${retried(context)}; an operator fix is required if the push keeps failing`,
     });
   }
   recordPush(context, head);
@@ -183,9 +183,9 @@ export async function finishGatedPush(
       head,
       [
         `Deployment of pushed ${head} could not be staged (${cause}).`,
-        "The next delivery can recover the CI deployment once its staging path is writable.",
+        `Once its staging path is writable, ${context.nextDelivery} can recover the CI deployment.`,
       ].join(" "),
-      { log: { cause: `not staged: ${cause}`, next: "a later delivery can recover it" } },
+      { log: { cause: `not staged: ${cause}`, next: `${context.nextDelivery} can recover it` } },
     );
   }
   watchPush(context, head, recovered);

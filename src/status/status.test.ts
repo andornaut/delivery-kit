@@ -250,6 +250,14 @@ describe("status report", () => {
         "request_unreadable:r2",
       ],
     });
+    const remote = { attempt: 2, jobId: 3, runId: 420, state: "failure" };
+    writeFileSync(
+      bus.deployPending,
+      JSON.stringify({ attempt: "1", remote, schema: 2, sha: "a".repeat(40) }),
+    );
+    expect(statusReport(bus).idleBlockers[1]).toBe(
+      "deploy_pending: failed in GitHub run 420 attempt 2; retry it in GitHub or fix forward",
+    );
     // The report has exactly these fields: no events, reporter or Coordination Kit fields.
     expect(Object.keys(statusReport(bus)).sort()).toEqual([
       "configStatus",

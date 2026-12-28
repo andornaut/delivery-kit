@@ -135,6 +135,12 @@ function statusText(report: Fields, root: string): string[] {
           `deployment ${word(delivery.deployment, "none")}${waited}`,
       );
     }
+    const observed = fields(control.observed);
+    // A failed gate has its own line below.
+    if (observed.state === "failed" && project.headSkipped !== "gate-failed") {
+      const commit = typeof observed.sha === "string" ? ` of ${observed.sha.slice(0, 12)}` : "";
+      lines.push(`  last delivery${commit} failed; the runner log has the cause`);
+    }
     const skipped = SKIPPED[word(project.headSkipped)];
     if (skipped !== undefined) {
       lines.push(`  nothing to deliver: ${skipped}`);

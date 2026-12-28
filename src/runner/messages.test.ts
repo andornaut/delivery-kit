@@ -276,6 +276,7 @@ function harness(notify: readonly string[] = ["games-workspace"]): Harness {
         clock,
         env: {},
         log: recordingLog(lines),
+        nextDelivery: "the next delivery",
         notify,
         paths,
         repo: test.repo,

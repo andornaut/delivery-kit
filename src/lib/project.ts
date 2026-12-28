@@ -111,7 +111,14 @@ export function namedProject(listing: ProjectListing, project: string): ProjectL
 function configProblems(path: string, error: unknown): Problem[] {
   return error instanceof ValidationError
     ? error.issues.map((message) => ({ code: "config-invalid", message, path }))
-    : [{ code: "config-unreadable", message: errorMessage(error), path }];
+    : [
+        {
+          code: "config-unreadable",
+          // The problem names the path itself.
+          message: errorMessage(error).replace(`${path}: `, ""),
+          path,
+        },
+      ];
 }
 
 /**

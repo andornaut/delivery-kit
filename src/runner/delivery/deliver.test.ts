@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import type { Exec, ExecResult, ExecSpec } from "../../lib/exec.ts";
+import { type Exec, type ExecResult, type ExecSpec, spawnExec } from "../../lib/exec.ts";
 import { writeLines } from "../../lib/files.ts";
 import { readPending } from "../../state/deployment-receipts.ts";
 import { pendingMessages } from "../../state/outbox.ts";
@@ -245,7 +245,7 @@ describe("trunk-based deliveries", () => {
     expect(events.list.at(-1)).toEqual([
       "gate_blocked",
       expect.any(String),
-      expect.stringContaining("Git status or reported-file fingerprints changed during checks"),
+      expect.stringMatching(/gate discarded: files changed during checks: stray\.txt; main /u),
       head,
     ]);
     expect(events.list.at(-1)?.[2]).toMatch(/the next delivery gates it again\.$/);
@@ -1017,6 +1017,24 @@ describe("the wake of a repeated failure", () => {
       "warning delivery stopped on an unexpected error: disk full; the next delivery tries again (delivery_error)",
       expect.stringMatching(/^debug Error: disk full\\n {4}at /u),
     ]);
+  });
+
+  it("names the command that tries again when the project has no schedule", async () => {
+    const test = makeProject((config) => {
+      delete config.cron;
+    });
+    mergeFastForward(test, "feature");
+    const exec = (spec: ExecSpec) =>
+      gitCall(spec, "ls-remote") ? Promise.resolve(failure("down")) : spawnExec(spec);
+    const context = testContext(test, { events: "log", exec });
+    const store = requestStore(context);
+    await captureRequest(store);
+    expect(await deliver(context, { requested: await claimRequest(store) })).toBe(1);
+    const ship = "`delivery ship archies-dog-walks`";
+    expect(context.lines.at(-1)).toContain(`; ${ship} tries again (fetch_blocked)`);
+    expect(readFileSync(pendingMessages(context.paths)[0]!.file, "utf8")).toContain(
+      `${ship} retries it`,
+    );
   });
 
   it("wakes again after a runner restart", async () => {

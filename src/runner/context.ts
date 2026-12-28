@@ -45,6 +45,8 @@ export interface BusContext {
   readonly repeats: Repeats;
   /** The addresses that get failures. */
   readonly failuresTo: readonly string[];
+  /** What delivers next, as the subject of a sentence: the schedule, or without one only a request. */
+  readonly nextDelivery: string;
   /** The IANA time zone of scheduled minutes and report stamps: the system time zone. */
   readonly timezone: string;
   /** The resident's shutdown signal for independently grouped transports. */
@@ -75,6 +77,8 @@ export function busContext(
   const paths = busPaths(project.busDir);
   const log = options.log ?? fileLog(paths.runnerLog, project.id);
   const clock = options.clock ?? systemClock;
+  const nextDelivery =
+    config.cron === undefined ? `\`delivery ship ${project.id}\`` : "the next delivery";
   return {
     clock,
     config,
@@ -85,6 +89,7 @@ export function busContext(
         env: options.env ?? process.env,
         kit: routing.kit,
         log,
+        nextDelivery,
         notify: routing.notify,
         paths,
         projectId: project.id,
@@ -94,6 +99,7 @@ export function busContext(
     exec: options.exec ?? spawnExec,
     failuresTo: failureRecipients(project.id, routing.notify),
     log,
+    nextDelivery,
     paths,
     project,
     repeats: new Repeats(log),

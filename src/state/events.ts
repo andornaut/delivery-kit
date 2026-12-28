@@ -101,11 +101,11 @@ interface LogEntry {
   readonly level: LogLevel;
   /** What happened; COMMIT stands for the commit. */
   readonly text: string;
-  /** What tries it again or what a person has to do. */
+  /** What tries it again or what a person has to do; DELIVERY stands for what delivers next. */
   readonly next?: string;
 }
 
-const NEXT_DELIVERY = "the next delivery tries again";
+const NEXT_DELIVERY = "DELIVERY tries again";
 
 /** The log line of each event, before its cause and its type. */
 const LOG_ENTRIES: Readonly<Record<EventCase | EventType, LogEntry>> = {
@@ -115,12 +115,12 @@ const LOG_ENTRIES: Readonly<Record<EventCase | EventType, LogEntry>> = {
   ci_superseded: { level: "info", text: "CI superseded for COMMIT" },
   ci_timeout: {
     level: "warning",
-    next: "the next delivery resumes the watch",
+    next: "DELIVERY resumes the watch",
     text: "CI result unknown for COMMIT",
   },
   ci_unauthenticated: {
     level: "error",
-    next: "restore the gh login, then the next delivery resumes the watch",
+    next: "restore the gh login, then DELIVERY resumes the watch",
     text: "CI result unknown for COMMIT",
   },
   delivery_error: {
@@ -135,7 +135,7 @@ const LOG_ENTRIES: Readonly<Record<EventCase | EventType, LogEntry>> = {
   fetch_blocked: { level: "warning", next: NEXT_DELIVERY, text: "remote branch unreadable" },
   gate_blocked: {
     level: "warning",
-    next: "the next delivery gates it again",
+    next: "DELIVERY gates it again",
     text: "gate gave no result for COMMIT",
   },
   gate_failed: { level: "error", text: "gate failed for COMMIT" },
@@ -175,11 +175,19 @@ export function eventLevel(entry: EventCase | EventType): LogLevel {
   return LOG_ENTRIES[entry].level;
 }
 
-/** The one log line of an event: what happened, its cause, what comes next and the type. */
-export function eventLine(type: EventType, commit: string | null, log: EventLog): string {
+/**
+ * The one log line of an event: what happened, its cause, what comes next and the type. `nextDelivery` is
+ * what delivers next.
+ */
+export function eventLine(
+  nextDelivery: string,
+  type: EventType,
+  commit: string | null,
+  log: EventLog,
+): string {
   const entry = LOG_ENTRIES[log.case ?? type];
   const text = entry.text.replace("COMMIT", commit ?? "a commit");
-  const next = log.next ?? entry.next;
+  const next = log.next ?? entry.next?.replace("DELIVERY", () => nextDelivery);
   return fitted(
     // As the log shows it, so that the limit holds for the written line.
     (log.cause ?? "").replaceAll(/\r?\n/gu, "\\n"),

@@ -127,27 +127,34 @@ describe("log lines", () => {
 
   it("states what happened, its cause, what comes next and the type", () => {
     const cause = "step 1 (make typecheck) exited 1; log /bus/1.log";
-    expect(eventLine("gate_failed", SHA, { cause })).toBe(
+    expect(eventLine("the next delivery", "gate_failed", SHA, { cause })).toBe(
       `gate failed for ${SHA}: ${cause} (gate_failed)`,
     );
-    expect(eventLine("push_blocked", SHA, { cause: "denied" })).toBe(
+    expect(eventLine("the next delivery", "push_blocked", SHA, { cause: "denied" })).toBe(
       `push failed for ${SHA}: denied; the next delivery tries again (push_blocked)`,
     );
-    expect(eventLine("push", SHA, { case: "recovered", next: "CI pending" })).toBe(
-      `recovered the push of ${SHA}; CI pending (push)`,
+    expect(eventLine("`delivery ship demo`", "ci_timeout", SHA, {})).toBe(
+      `CI result unknown for ${SHA}; \`delivery ship demo\` resumes the watch (ci_timeout)`,
     );
-    expect(eventLine("ci_success", SHA, {})).toBe(`CI passed for ${SHA} (ci_success)`);
+    expect(
+      eventLine("the next delivery", "push", SHA, { case: "recovered", next: "CI pending" }),
+    ).toBe(`recovered the push of ${SHA}; CI pending (push)`);
+    expect(eventLine("the next delivery", "ci_success", SHA, {})).toBe(
+      `CI passed for ${SHA} (ci_success)`,
+    );
   });
 
   it("cuts a long cause and keeps the rest of the line", () => {
     const cause = `${"é".repeat(3000)}${"\u{1F600}".repeat(500)}`;
-    const line = eventLine("push_blocked", SHA, { cause });
+    const line = eventLine("the next delivery", "push_blocked", SHA, { cause });
     expect(Buffer.byteLength(line, "utf8")).toBeLessThan(LINE_LIMIT);
     expect(Buffer.byteLength(line, "utf8")).toBeGreaterThan(LINE_LIMIT - 16);
     expect(line.endsWith(`${TRUNCATED}; the next delivery tries again (push_blocked)`)).toBe(true);
     const kept = line.slice(line.indexOf(": ") + 2, line.indexOf(TRUNCATED));
     expect(cause.startsWith(kept)).toBe(true);
-    const escaped = eventLine("push_blocked", SHA, { cause: "a\n".repeat(2000) });
+    const escaped = eventLine("the next delivery", "push_blocked", SHA, {
+      cause: "a\n".repeat(2000),
+    });
     expect(Buffer.byteLength(logText(escaped), "utf8")).toBeLessThan(LINE_LIMIT);
   });
 });

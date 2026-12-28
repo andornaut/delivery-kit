@@ -9,6 +9,7 @@ import { rethrowInterrupted } from "../../lib/exec.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
 import { sortedJson } from "../../lib/json.ts";
 import { holdLock, LockBusy, type LockHandle } from "../../lib/lock.ts";
+import { nextTry } from "../../lib/repeats.ts";
 import { errnoCode, isoSeconds, SHA_PATTERN } from "../../lib/values.ts";
 import { unfinishedCiWatches } from "../../state/ci.ts";
 import { type BusPaths, ciStatusFile } from "../../state/paths.ts";
@@ -162,6 +163,9 @@ async function poll(
   // Poll at least once: a timeout must report what the runs were, not a deadline that lapsed
   // before the first query.
   let polled = false;
+  // Each watch counts its own failures.
+  const run = `CI ${sha}`;
+  context.repeats.end(run);
   const source = options.source ?? githubSource;
   while ((!polled || context.clock.now() < deadline) && !stopping(options.signal)) {
     polled = true;
@@ -169,6 +173,7 @@ async function poll(
       // Sequential polling is the mechanism.
       // eslint-disable-next-line no-await-in-loop
       const runs = await watchedRuns(context, source, sha, jobsByAttempt);
+      context.repeats.end(run, `reading the CI of ${sha}`);
       const encoded = sortedJson(runs);
       if (encoded !== last) {
         say(encoded);
@@ -198,6 +203,10 @@ async function poll(
         return { result: "unauthenticated", state };
       }
       state = { ...state, queryError };
+      context.log(
+        `CI of ${sha} not read: ${queryError}; ${nextTry(ci.pollSeconds)}`,
+        context.repeats.level(run, queryError),
+      );
     }
     // eslint-disable-next-line no-await-in-loop
     await context.clock.sleep(ci.pollSeconds, options.signal);
@@ -259,7 +268,13 @@ export async function watchCi(
     const { timeoutSeconds } = context.config.ci;
     finishCi(context, sha, result, {
       cause: ciOutcomeCause(timeoutSeconds, result, state),
-      detail: ciOutcomeDetail(context.project.id, timeoutSeconds, sha, result, state),
+      detail: ciOutcomeDetail(
+        { nextDelivery: context.nextDelivery, projectId: context.project.id },
+        timeoutSeconds,
+        sha,
+        result,
+        state,
+      ),
     });
     return result;
   } finally {

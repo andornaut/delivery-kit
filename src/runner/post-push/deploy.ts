@@ -357,7 +357,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
   }
   const deferred = (cause: string): undefined => {
     context.log(
-      `deployment recovery of ${prepared.sha} deferred: ${cause}; the next delivery tries again`,
+      `deployment recovery of ${prepared.sha} deferred: ${cause}; ${context.nextDelivery} tries again`,
       context.repeats.level("recovery", cause),
     );
   };

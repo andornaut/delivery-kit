@@ -212,6 +212,8 @@ interface MessagesOptions {
   readonly kit: CoordinationKit;
   /** Recipients of failures in addition to the project itself. */
   readonly notify: readonly string[];
+  /** What delivers next, for the log line of an event that it tries again. */
+  readonly nextDelivery: string;
   readonly clock: Clock;
   readonly env: NodeJS.ProcessEnv;
   readonly log: Log;
@@ -275,7 +277,7 @@ export class DeliveryMessages {
    */
   emit(type: EventType, key: string, detail: string, about: EventAbout = {}): boolean {
     const { audience = EVENT_TYPES[type], log: line = {} } = about;
-    const { log, paths, projectId } = this.#options;
+    const { log, nextDelivery, paths, projectId } = this.#options;
     const id = eventId(projectId, type, key);
     const run = `queue ${id}`;
     const what = `message about ${type}`;
@@ -286,7 +288,7 @@ export class DeliveryMessages {
       }
       const sha = about.sha ?? (SHA_PATTERN.test(key) ? key : null);
       if (!this.#logged.has(id)) {
-        log(eventLine(type, sha, line), line.level ?? eventLevel(line.case ?? type));
+        log(eventLine(nextDelivery, type, sha, line), line.level ?? eventLevel(line.case ?? type));
         this.#logged.add(id);
       }
       const body = messageText({

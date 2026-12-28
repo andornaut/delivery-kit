@@ -257,6 +257,16 @@ describe("watchCi", () => {
     };
     expect(await watchCi(recovered.context, SHA, { source: flaky })).toBe("timeout");
     expect(recovered.events.list.at(-1)?.[2]).not.toContain("last query error");
+    // The log shows the failure when it happens, its repeats as routine, and its end.
+    const line = `CI of ${SHA.slice(0, 12)} not read: Error GitHub API returned`;
+    expect(failing.context.lines.slice(0, 2)).toEqual([
+      expect.stringMatching(new RegExp(`^warning ${line} 404; next try in `, "u")),
+      expect.stringMatching(new RegExp(`^debug ${line} 404; next try in `, "u")),
+    ]);
+    expect(recovered.context.lines).toEqual([
+      expect.stringMatching(new RegExp(`^warning ${line} 403; next try in `, "u")),
+      `info reading the CI of ${SHA.slice(0, 12)} works again after 1 failure`,
+    ]);
   });
 
   it("reads the push runs and jobs through gh, and names gh's stderr on a failed query", async () => {

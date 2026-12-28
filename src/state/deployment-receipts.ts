@@ -140,12 +140,15 @@ export function inspectDeploymentReceipt(file: string): ReceiptInspection {
  */
 export function deploymentReceipts(paths: BusPaths): {
   readonly pending: boolean;
+  /** The hosted run in which the pending deployment failed; undefined while it has not. */
+  readonly failed?: RemoteDeploymentReceipt;
   readonly blockers: readonly string[];
   readonly problems: readonly Problem[];
 } {
   const blockers: string[] = [];
   const problems: Problem[] = [];
   let pending = false;
+  let failed: RemoteDeploymentReceipt | undefined;
   for (const [kind, file] of [
     ["prepared", preparedFile(paths)],
     ["pending", paths.deployPending],
@@ -160,7 +163,10 @@ export function deploymentReceipts(paths: BusPaths): {
       });
     } else if (kind === "pending") {
       pending = receipt.state === "valid";
+      if (receipt.state === "valid" && receipt.receipt.remote?.state === "failure") {
+        failed = receipt.receipt.remote;
+      }
     }
   }
-  return { blockers, pending, problems };
+  return { blockers, pending, problems, ...(failed === undefined ? {} : { failed }) };
 }

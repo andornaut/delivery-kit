@@ -60,6 +60,9 @@ one. A failed gate is recorded, and no schedule gates the commit while that reco
 - A recheck that a shutdown cuts short stays pending for the next runner (dk-0141,
   [recheck](../../src/runner/post-push/ci-recheck.ts)).
 
+- A GitHub query that fails during a watch is in the runner log at once, with its repeats at `debug` and its end,
+  so an outage shows before the watch times out (dk-0171).
+
 ### Docs-only ranges
 
 - A range that changes only `docs/` is pushed without a gate and never deployed, but its CI is
@@ -85,6 +88,8 @@ one. A failed gate is recorded, and no schedule gates the commit while that reco
 
 - A failure that is tried again is a warning once, then `debug` until its cause changes or it ends, so a
   long outage does not hide other lines (dk-0168, [log](../reference/runner.md#log)).
+- Without a schedule, a report names `delivery ship PROJECT` as what tries again, because no delivery follows by
+  itself (dk-0171).
 - A message that cannot be queued is logged and does not stop the delivery (dk-0025).
 - The `work` list of a `deploy_success` or `deploy_skipped` event starts at the last commit that
   completed, not at the previous push, so the items of a superseded commit appear on the later one

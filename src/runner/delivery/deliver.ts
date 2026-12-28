@@ -12,7 +12,7 @@ import type { BusContext } from "../context.ts";
 import { retryPendingDelivery } from "../post-push/deploy.ts";
 import { beginDeliveryWork, endAlerts, endDeliveryWork, updateDeliveryWork } from "../session.ts";
 import { changedPaths, docsOnly, mainHead, remoteMain } from "../trunk.ts";
-import { type Attempt, blocked, REMEDY, unexpected } from "./attempt.ts";
+import { type Attempt, blocked, REMEDY, retried, unexpected } from "./attempt.ts";
 import { gateAndPush } from "./gated-push.ts";
 import { nonFastForward, pushDocs, reconcilePushIntent } from "./push.ts";
 import { rejectRequest, requestStore } from "./requests.ts";
@@ -76,7 +76,7 @@ export async function deliver(context: BusContext, options: DeliverOptions = {})
         } else {
           context.log(
             `delivery stopped by a signal from outside the runner: ${error.message}; ` +
-              "the next delivery tries again",
+              `${context.nextDelivery} tries again`,
             "warning",
           );
         }
@@ -158,7 +158,7 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
     return blocked(context, attempt, "fetch_blocked", {
       cause: errorMessage(error),
       message: `the remote main is unreadable (${String(error)})`,
-      remedy: `${REMEDY.retry}; an operator fix is required if the remote stays unreadable`,
+      remedy: `${retried(context)}; an operator fix is required if the remote stays unreadable`,
     });
   }
   await reconcilePushIntent(context, attempt, remote);

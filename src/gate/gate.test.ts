@@ -22,7 +22,7 @@ import {
   mergeWithCommit,
   testContext,
 } from "../testing/project.ts";
-import { runGate } from "./gate.ts";
+import { changedFiles, runGate } from "./gate.ts";
 
 /** A verification that keeps every passing gate. */
 const noVerification = (): Promise<undefined> => Promise.resolve(undefined);
@@ -274,4 +274,13 @@ describe("runGate", () => {
       reason: "tree changed",
     });
   });
+});
+
+it("names at most five files that a gate changed", () => {
+  const files = (names: string, digest = "1") =>
+    new Map([...names].map((name) => [name, digest] as const));
+  expect(changedFiles(files("ab"), files("ab"))).toBeUndefined();
+  expect(changedFiles(files("ab"), new Map([...files("a"), ...files("b", "2")]))).toBe("b");
+  expect(changedFiles(files("a"), files("b"))).toBe("a, b");
+  expect(changedFiles(new Map(), files("gfedcba"))).toBe("a, b, c, d, e and 2 more");
 });

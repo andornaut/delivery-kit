@@ -26,8 +26,10 @@ export const REMEDY = {
   fix: "a fix merged on main is required",
   merge: "merging the remote main into local main is required",
   operator: "an operator fix is required",
-  retry: "the next delivery retries it",
 } as const;
+
+/** The remedy of what the next delivery does again. */
+export const retried = (context: BusContext): string => `${context.nextDelivery} retries it`;
 
 /** What a blocked delivery reports: the message to the recipients and the cause for the log. */
 interface Block {
@@ -99,12 +101,13 @@ export function unexpected(
 ): number {
   // Without a schedule, the delivery loop reads the requests again after a minute.
   const soon = point === "requests" && context.config.cron === undefined;
+  const again = nextTry(REQUEST_RETRY_SECONDS);
   const result = blocked(context, attempt, "delivery_error", {
     cause: errorMessage(error),
     message: `unexpected error (${errorMessage(error)})`,
     point,
-    remedy: `${REMEDY.retry}; an operator fix is required if it recurs`,
-    ...(soon ? { next: nextTry(REQUEST_RETRY_SECONDS) } : {}),
+    remedy: `${soon ? again : retried(context)}; an operator fix is required if it recurs`,
+    ...(soon ? { next: again } : {}),
   });
   if (error instanceof Error && error.stack !== undefined) {
     context.log(error.stack, "debug");

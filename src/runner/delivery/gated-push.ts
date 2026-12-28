@@ -4,7 +4,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { runGate, treeFingerprint } from "../../gate/gate.ts";
+import { changedFiles, runGate, treeFingerprint } from "../../gate/gate.ts";
 import { git, rethrowInterrupted } from "../../lib/exec.ts";
 import { ensureDir, writeLines } from "../../lib/files.ts";
 import { errorMessage } from "../../lib/values.ts";
@@ -69,7 +69,7 @@ async function gateFailed(
       message:
         `${outcome.reason}; main ${head} was not gated and stays unpushed; no gate-failed record ` +
         "is written",
-      remedy: "the next delivery gates it again",
+      remedy: `${context.nextDelivery} gates it again`,
     });
   }
   const refused = outcome.failure === "refused";
@@ -105,10 +105,10 @@ async function gateWorktree(
   const logs = gateLogs(context, head);
   context.log(`gate started for ${head}; logs in ${logs}`);
   const before = await treeFingerprint(context.exec, work);
-  const unchanged = async (): Promise<string | undefined> =>
-    (await treeFingerprint(context.exec, work)) === before
-      ? undefined
-      : "gate discarded: Git status or reported-file fingerprints changed during checks";
+  const unchanged = async (): Promise<string | undefined> => {
+    const changed = changedFiles(before, await treeFingerprint(context.exec, work));
+    return changed && `gate discarded: files changed during checks: ${changed}`;
+  };
   const outcome = await runGate(context, unchanged, {
     logs,
     onCaptured: (sha) =>

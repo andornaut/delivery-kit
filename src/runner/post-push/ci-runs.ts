@@ -243,12 +243,13 @@ export function timeoutDetail(state: RunsState): string {
 
 /** The event detail for a finished watch of the pushed `sha`. */
 export function ciOutcomeDetail(
-  projectId: string,
+  about: { readonly nextDelivery: string; readonly projectId: string },
   timeoutSeconds: number,
   sha: string,
   result: CiOutcome,
   state: RunsState,
 ): string {
+  const { nextDelivery, projectId } = about;
   switch (result) {
     case "success":
       return `CI success for ${sha}; deployment completion is tracked separately.`;
@@ -269,14 +270,14 @@ export function ciOutcomeDetail(
     case "unauthenticated":
       return [
         `CI status unknown for pushed ${sha}: GitHub authentication failed; completion not`,
-        "confirmed. Restore the gh login on the runner host; the next delivery resumes the",
+        `confirmed. Restore the gh login on the runner host; ${nextDelivery} resumes the`,
         "watch, and a pending deployment runs once CI passes.",
       ].join(" ");
     default:
       return [
         `CI status unknown for pushed ${sha}: the watch timed out after`,
         `${String(timeoutSeconds)} seconds (${timeoutDetail(state)});`,
-        "completion not confirmed. The next delivery resumes the watch, and a pending",
+        `completion not confirmed; ${nextDelivery} resumes the watch, and a pending`,
         "deployment runs once CI passes.",
       ].join(" ");
   }

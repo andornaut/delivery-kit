@@ -173,6 +173,7 @@ delivery is sent that way or only logged.
 [record](state.md#retention) exists. It always wakes its recipients. `gate_blocked` is a gate that could not run, or a passing gate whose deployment intent could
 not be recorded; a forbidden tracked path refusal also records the SHA as failed.
 `delivery_error` is an unexpected error that ended one delivery; the next delivery tries again.
+Without a schedule, messages and log lines name `delivery ship PROJECT` instead of the next delivery.
 `request_rejected` is a `delivery ship` request whose commit is no longer the local HEAD.
 `deploy_skipped` reports a push that passed CI and is never deployed, with the reason in its detail:
 every changed path matches `deploy.skipPattern`, every changed path is under `docs/`, or the project has
@@ -416,7 +417,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   - source admission fails for a reason other than a forbidden tracked path
     ([Gate](#gate));
   - a gate command cannot start;
-  - the worktree fingerprint changes during a passing gate;
+  - the worktree fingerprint changes during a passing gate; the report names up to five changed files;
   - the deployment intent cannot be recorded after a passing gate.
 - **CI:** polls the GitHub Actions workflow runs of the exact pushed commit through the existing
   `gh` login. It waits for every `push` run of that commit on the delivered branch in the project's

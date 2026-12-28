@@ -45,11 +45,29 @@ function commandLabel(command: string): string {
     : `${command.slice(0, COMMAND_LABEL_LIMIT - 3)}...`;
 }
 
+/** A digest of the file or symbolic link at `path`; `missing` for anything else. */
+function contentDigest(path: string): string {
+  try {
+    const stat = lstatSync(path);
+    const content = stat.isSymbolicLink()
+      ? `link:${readlinkSync(path)}`
+      : stat.isFile()
+        ? readFileSync(path)
+        : undefined;
+    return content === undefined ? "missing" : createHash("sha256").update(content).digest("hex");
+  } catch {
+    return "missing";
+  }
+}
+
 /**
- * Digest of Git status plus the content of every file it reports, tracked and untracked, never
- * ignored stores. Compared before and after the gate.
+ * The path of every file that Git status reports, tracked and untracked, never ignored stores, with a
+ * digest of its status and content. Compared before and after the gate.
  */
-export async function treeFingerprint(exec: Exec, work: string): Promise<string> {
+export async function treeFingerprint(
+  exec: Exec,
+  work: string,
+): Promise<ReadonlyMap<string, string>> {
   // Untrimmed: a porcelain row may begin with a space.
   const status = await exec({
     args: ["-C", work, "status", "--porcelain=v1", "-z", "--untracked-files=all"],
@@ -58,38 +76,40 @@ export async function treeFingerprint(exec: Exec, work: string): Promise<string>
   if (status.status !== 0) {
     throw new Error(`git status failed in ${work}: ${status.stderr.trim()}`);
   }
-  const raw = status.stdout;
-  const rows = raw.split("\0");
-  const names: string[] = [];
+  const rows = status.stdout.split("\0");
+  const files = new Map<string, string>();
+  const add = (code: string, name: string): void => {
+    files.set(name, `${code} ${contentDigest(join(work, name))}`);
+  };
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index] ?? "";
     if (row === "") {
       continue;
     }
-    names.push(row.slice(3));
-    if (/[RC]/.test(row.slice(0, 2))) {
+    const code = row.slice(0, 2);
+    add(code, row.slice(3));
+    if (/[RC]/.test(code)) {
       index += 1;
-      names.push(rows[index] ?? "");
+      add(code, rows[index] ?? "");
     }
   }
-  const digest = createHash("sha256").update(raw);
-  for (const name of names) {
-    const path = join(work, name);
-    digest.update(`\0${name}\0`);
-    try {
-      const stat = lstatSync(path);
-      if (stat.isSymbolicLink()) {
-        digest.update(`link:${readlinkSync(path)}`);
-      } else if (stat.isFile()) {
-        digest.update(readFileSync(path));
-      } else {
-        digest.update("missing");
-      }
-    } catch {
-      digest.update("missing");
-    }
-  }
-  return digest.digest("hex");
+  return files;
+}
+
+/** The most changed files that a discarded gate names. */
+const CHANGED_LIMIT = 5;
+
+/** The files that differ between two fingerprints as text, or undefined when none does. */
+export function changedFiles(
+  before: ReadonlyMap<string, string>,
+  after: ReadonlyMap<string, string>,
+): string | undefined {
+  const names = [...new Set([...before.keys(), ...after.keys()])]
+    .filter((name) => before.get(name) !== after.get(name))
+    .sort();
+  const rest = names.length - CHANGED_LIMIT;
+  const shown = names.slice(0, CHANGED_LIMIT).join(", ");
+  return names.length === 0 ? undefined : `${shown}${rest > 0 ? ` and ${String(rest)} more` : ""}`;
 }
 
 interface GateInput {

@@ -342,21 +342,24 @@ The project runner runs in the root runner's process, whose report holds the PID
 `changed` when it differs (the runner keeps the loaded copy until an idle restart), `unknown` when
 either digest is unavailable, and null without a current runner.
 
+In text, `status` says when the last delivery failed (`control.observed.state` is `failed`); the runner log has
+the cause.
+
 Each idle blocker is local delivery state. Pending and parked messages never hold back `idle`,
 and missing deployment receipts are allowed.
 
-| Blocker                                                                      | Cause                                                                                                             |
-| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `active_delivery`                                                            | A delivery is running.                                                                                            |
-| `request_pending:SHA`, `request_started:SHA`                                 | A delivery request is pending or started.                                                                         |
-| `request_unreadable:STEM`                                                    | A request receipt, named by its file name stem, cannot be read.                                                   |
-| `ci_watch:SHA`                                                               | A CI watch is pending or running.                                                                                 |
-| `ci_watch_unrecorded:SHA`                                                    | The last push has no CI record.                                                                                   |
-| `last_push_unreadable: PATH (REASON)`, `ci_status_unreadable: PATH (REASON)` | `last-push` or `last-push.sha`, or a `ci/<sha>.status`, exists but cannot be read.                                |
-| `deploy_pending`                                                             | A valid `deploy-pending` receipt awaits its deployment.                                                           |
-| `deploy_KIND_STATE: PATH (REASON)`                                           | `deploy/prepared.json` (`prepared`) or `deploy-pending` (`pending`) is `unreadable` or `invalid`.                 |
-| `identity_unreadable`                                                        | The project's `runner.json` cannot be read.                                                                       |
-| `ci_dir_unreadable`, `requests_dir_unreadable`, `gate_failed_dir_unreadable` | The `ci/`, `requests/` or `gate-failed/` directory cannot be read. An unreadable directory never counts as empty. |
+| Blocker                                                                      | Cause                                                                                                                                 |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `active_delivery`                                                            | A delivery is running.                                                                                                                |
+| `request_pending:SHA`, `request_started:SHA`                                 | A delivery request is pending or started.                                                                                             |
+| `request_unreadable:STEM`                                                    | A request receipt, named by its file name stem, cannot be read.                                                                       |
+| `ci_watch:SHA`                                                               | A CI watch is pending or running.                                                                                                     |
+| `ci_watch_unrecorded:SHA`                                                    | The last push has no CI record.                                                                                                       |
+| `last_push_unreadable: PATH (REASON)`, `ci_status_unreadable: PATH (REASON)` | `last-push` or `last-push.sha`, or a `ci/<sha>.status`, exists but cannot be read.                                                    |
+| `deploy_pending`                                                             | A valid `deploy-pending` receipt awaits its deployment. After a failure, `: failed in GitHub run ID attempt N` and the remedy follow. |
+| `deploy_KIND_STATE: PATH (REASON)`                                           | `deploy/prepared.json` (`prepared`) or `deploy-pending` (`pending`) is `unreadable` or `invalid`.                                     |
+| `identity_unreadable`                                                        | The project's `runner.json` cannot be read.                                                                                           |
+| `ci_dir_unreadable`, `requests_dir_unreadable`, `gate_failed_dir_unreadable` | The `ci/`, `requests/` or `gate-failed/` directory cannot be read. An unreadable directory never counts as empty.                     |
 
 ## Coordination Kit commands
 
