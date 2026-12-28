@@ -299,10 +299,10 @@ export function pinnedCli(
     return undefined;
   }
   try {
-    const pinned = realpathSync(
+    const pinned = realpathSync.native(
       join(coordinationRoot(env, cwd, root), "node_modules", PACKAGE, "dist", "cli.js"),
     );
-    return pinned === realpathSync(entry) ? undefined : pinned;
+    return pinned === realpathSync.native(entry) ? undefined : pinned;
   } catch {
     return undefined;
   }

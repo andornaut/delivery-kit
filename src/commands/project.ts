@@ -24,6 +24,7 @@ import { compareText, MESSAGE_ADDRESS } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
 import { toolRootOf } from "../state/pin.ts";
 import { assertRunnerProtocol } from "../status/status.ts";
+import type { Host } from "../supervision/platform.ts";
 import { type Command, type OptionCheck, SPECS } from "./spec.ts";
 
 export type Values = Readonly<Record<string, string | readonly string[] | boolean | undefined>>;
@@ -166,6 +167,11 @@ export function locateProject(
   const opened = parseAndOpen(io, root, command, args);
   const project = opened.project as string;
   return { ...opened, location: namedProject(opened.listing, project), project };
+}
+
+/** What the choice of a service manager depends on. */
+export function host(io: Io): Host {
+  return { env: io.env, platform: io.platform ?? process.platform };
 }
 
 /** Refuse when the root's running runner does not understand what this command writes. */

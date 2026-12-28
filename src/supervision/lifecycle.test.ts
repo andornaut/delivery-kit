@@ -17,7 +17,7 @@ import {
   stopRunner,
   type Target,
 } from "./lifecycle.ts";
-import type { RunnerUnit } from "./systemd.ts";
+import type { RunnerService, ServiceState } from "./service.ts";
 
 const PID = 4242;
 
@@ -77,7 +77,7 @@ function fake(
     spawnRunner(spec) {
       lifecycle.calls.push(`spawn ${spec.node} ${spec.cliPath} ${spec.args.join(" ")} ${spec.cwd}`);
       return {
-        abandon: () => undefined,
+        abandon: () => Promise.resolve(),
         exited: () => options.exited ?? false,
         pid: () => options.spawnedPid ?? PID,
       };
@@ -93,24 +93,26 @@ function target(pid: number | null = PID): Target {
   if (pid !== null) {
     writeFileSync(paths.runnerJson, JSON.stringify({ pid, schema: 1 }));
   }
-  return { paths, unit: null };
+  return { paths, service: null };
 }
 
-/** A fake systemd unit that records its calls in `calls`. */
-function fakeUnit(
+/** A fake service that records its calls in `calls`. */
+function fakeService(
   calls: string[],
-  state: { active: string; mainPid: number | null },
+  state: ServiceState,
   on: { start?: () => void; stop?: () => void } = {},
-): RunnerUnit {
+): RunnerService {
   return {
-    name: "delivery-kit@ck.service",
+    log: "the log",
+    name: "delivery-kit.ck",
     start: () => {
-      calls.push("unit start");
+      calls.push("service start");
       on.start?.();
+      return () => state.activity !== "running";
     },
     state: () => ({ ...state }),
     stop: () => {
-      calls.push("unit stop");
+      calls.push("service stop");
       on.stop?.();
     },
   };
@@ -207,20 +209,25 @@ describe("runner stop", () => {
     expect(missing.calls).toEqual([]);
   });
 
-  it("stops the unit that runs the runner, and signals a detached one beside a unit", async () => {
+  it("stops the service that runs the runner, and signals a detached one beside a service", async () => {
     for (const [mainPid, call] of [
-      [PID, "unit stop"],
+      [PID, "service stop"],
       [null, `kill ${PID} SIGTERM`],
     ] as const) {
       const lifecycle = fake({ onKill: (self) => (self.current = STOPPED) });
       lifecycle.current = runningStatus();
-      const unit = fakeUnit(
-        lifecycle.calls,
-        { active: mainPid === null ? "activating" : "active", mainPid },
-        { stop: () => (lifecycle.current = STOPPED) },
-      );
+      const state: { -readonly [K in keyof ServiceState]: ServiceState[K] } = {
+        activity: mainPid === null ? "waiting" : "running",
+        pid: mainPid,
+      };
+      const service = fakeService(lifecycle.calls, state, {
+        stop: () => {
+          lifecycle.current = STOPPED;
+          state.activity = "stopped";
+        },
+      });
       // eslint-disable-next-line no-await-in-loop
-      expect(await stopRunner(lifecycle, { ...target(), unit })).toMatchObject({
+      expect(await stopRunner(lifecycle, { ...target(), service })).toMatchObject({
         failure: null,
         method: "signal",
         pid: PID,
@@ -230,18 +237,23 @@ describe("runner stop", () => {
     }
   });
 
-  it("stops a unit that waits to restart, and leaves a stopped one alone", async () => {
+  it("stops a service that waits to restart, and leaves a stopped one alone", async () => {
     const lifecycle = fake();
-    const state = { active: "activating", mainPid: null };
-    const unit = fakeUnit(lifecycle.calls, state, { stop: () => (state.active = "inactive") });
+    const state: { activity: ServiceState["activity"]; pid: null } = {
+      activity: "waiting",
+      pid: null,
+    };
+    const service = fakeService(lifecycle.calls, state, {
+      stop: () => (state.activity = "stopped"),
+    });
     const stopped = { failure: null, method: "none", pid: null, stopped: true };
-    expect(await stopRunner(lifecycle, { ...target(), unit })).toMatchObject(stopped);
-    expect(lifecycle.calls).toEqual(["unit stop"]);
-    expect(await stopRunner(lifecycle, { ...target(), unit })).toMatchObject(stopped);
-    expect(lifecycle.calls).toEqual(["unit stop"]);
-    const stuck = fakeUnit([], { active: "deactivating", mainPid: null });
-    expect(await stopRunner(lifecycle, { ...target(), unit: stuck })).toMatchObject({
-      failure: "unit",
+    expect(await stopRunner(lifecycle, { ...target(), service })).toMatchObject(stopped);
+    expect(lifecycle.calls).toEqual(["service stop"]);
+    expect(await stopRunner(lifecycle, { ...target(), service })).toMatchObject(stopped);
+    expect(lifecycle.calls).toEqual(["service stop"]);
+    const stuck = fakeService([], { activity: "waiting", pid: null });
+    expect(await stopRunner(lifecycle, { ...target(), service: stuck })).toMatchObject({
+      failure: "service",
       stopped: false,
     });
   });
@@ -413,34 +425,32 @@ describe("runner start", () => {
     ]);
   });
 
-  it("starts the installed unit instead, with the same result, and records the recipients", async () => {
+  it("starts the installed service instead, with the same result, and records the recipients", async () => {
     const t = startTarget(target());
     const lifecycle = fake({ files: [t.spawn.cliPath] });
-    const unit = fakeUnit(
+    const service = fakeService(
       lifecycle.calls,
-      { active: "active", mainPid: PID },
+      { activity: "running", pid: PID },
       { start: () => (lifecycle.current = runningStatus()) },
     );
-    expect(await startRunner(lifecycle, { ...t, unit })).toMatchObject({
+    expect(await startRunner(lifecycle, { ...t, service })).toMatchObject({
       method: "spawn",
       pid: PID,
       started: true,
     });
-    expect(lifecycle.calls).toEqual(["unit start"]);
+    expect(lifecycle.calls).toEqual(["service start"]);
     expect(readFileSync(t.paths.runnerNotify, "utf8")).toBe("ops\nb/lead\n");
     lifecycle.current = STOPPED;
-    await startRunner(lifecycle, { ...t, notify: [], unit });
+    await startRunner(lifecycle, { ...t, notify: [], service });
     expect(readFileSync(t.paths.runnerNotify, "utf8")).toBe("");
   });
 
-  it("stops the unit when its runner exits during startup", async () => {
+  it("stops the service when its runner exits during startup", async () => {
     const t = startTarget();
     const lifecycle = fake({ files: [t.spawn.cliPath] });
-    const unit = fakeUnit(lifecycle.calls, { active: "activating", mainPid: null });
-    await expect(startRunner(lifecycle, { ...t, unit })).rejects.toThrow(
-      `see journalctl --user -u '${unit.name}'`,
-    );
-    expect(lifecycle.calls).toEqual(["unit start", "unit stop"]);
+    const service = fakeService(lifecycle.calls, { activity: "waiting", pid: null });
+    await expect(startRunner(lifecycle, { ...t, service })).rejects.toThrow("see the log");
+    expect(lifecycle.calls).toEqual(["service start", "service stop"]);
   });
 
   it("does not accept a stale runner.json from an earlier runner", async () => {

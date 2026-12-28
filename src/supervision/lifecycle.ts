@@ -1,5 +1,5 @@
-// Start the root's one runner, or stop it once every project is idle: through systemd when its unit
-// is installed, else as a detached process.
+// Start the root's one runner, or stop it once every project is idle: through the service manager when
+// its service is installed, else as a detached process.
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -8,7 +8,7 @@ import { sleepMs } from "../lib/clock.ts";
 import { ensureDir, writeLines } from "../lib/files.ts";
 import { type Problem, ProblemsError, Refusal } from "../lib/problems.ts";
 import type { BusPaths } from "../state/paths.ts";
-import { type RunnerUnit, startUnit, unitUp } from "./systemd.ts";
+import type { RunnerService } from "./service.ts";
 
 /** Default `runner stop --timeout`, in seconds. */
 export const STOP_TIMEOUT_SECONDS = 900;
@@ -48,8 +48,8 @@ interface StartedRunner {
   readonly pid: () => number;
   /** Whether it has already exited. */
   readonly exited: () => boolean;
-  /** Keep a runner that exited from being started again. */
-  readonly abandon: () => void;
+  /** Keep a runner that exited from being started again; resolves once a next start can follow. */
+  readonly abandon: () => Promise<void>;
 }
 
 interface SpawnSpec {
@@ -66,8 +66,8 @@ interface SpawnSpec {
 /** The root runner's state paths. */
 export interface Target {
   readonly paths: BusPaths;
-  /** The root's installed systemd unit, or null without one. */
-  readonly unit: RunnerUnit | null;
+  /** The root's installed service, or null without one. */
+  readonly service: RunnerService | null;
 }
 
 /** The PID runner.json records, or null when it is absent or unreadable. */
@@ -103,9 +103,9 @@ interface StopResult {
 /**
  * Why a stop failed: the runner was not idle before the timeout (`not-idle`), no recorded PID holds
  * the runner identity (`identity`), the signalled runner kept its lock (`lock`), a deployment
- * receipt is unreadable or invalid (`receipts`), or systemd did not stop the unit (`unit`).
+ * receipt is unreadable or invalid (`receipts`), or the service manager did not stop the service (`service`).
  */
-export type StopFailure = "identity" | "lock" | "not-idle" | "receipts" | "unit";
+export type StopFailure = "identity" | "lock" | "not-idle" | "receipts" | "service";
 
 /** The printed stop result with the failure, which is not printed; null when the stop succeeded. */
 export type StopOutcome = StopResult & { readonly failure: StopFailure | null };
@@ -126,9 +126,10 @@ async function waitFor(lifecycle: Lifecycle, condition: () => boolean): Promise<
 }
 
 /**
- * Wait until the runner is idle, then send SIGTERM to the PID in runner.json, through systemd when
- * its unit runs that PID, and wait for the runner lock to be free. A unit without a runner that
- * holds the lock, such as one that waits to restart, is stopped too. On a timeout, or when
+ * Wait until the runner is idle, then send SIGTERM to the PID in runner.json, through the service
+ * manager when its service runs that PID. Wait for the runner lock to be free and that service to be
+ * stopped, so that it can start again. A service without a runner that holds the lock, such as one
+ * that waits to restart, is stopped too. On a timeout, or when
  * the PID no longer holds the runner identity, the runner is left untouched. An unreadable or
  * invalid deployment receipt refuses the stop immediately, also when no runner runs.
  */
@@ -137,7 +138,7 @@ export async function stopRunner(
   target: Target,
   timeoutSeconds: number = STOP_TIMEOUT_SECONDS,
 ): Promise<StopOutcome> {
-  const { paths, unit } = target;
+  const { paths, service } = target;
   const result = (
     fields: Omit<StopOutcome, "failure" | "problems" | "schema" | "warnings"> &
       Partial<Pick<StopOutcome, "failure" | "problems">>,
@@ -171,20 +172,22 @@ export async function stopRunner(
     report = lifecycle.status();
   }
   const pid = recordedPid(paths);
+  const serviceStopped = () => service === null || service.state().activity === "stopped";
   if (!report.runnerLockHeld) {
-    let stopped = true;
-    if (unit !== null && unitUp(unit.state())) {
-      unit.stop();
-      stopped = await waitFor(lifecycle, () => !unitUp(unit.state()));
+    let stopped = serviceStopped();
+    if (!stopped) {
+      service?.stop();
+      stopped = await waitFor(lifecycle, serviceStopped);
     }
-    return result({ failure: stopped ? null : "unit", method: "none", pid: null, stopped });
+    return result({ failure: stopped ? null : "service", method: "none", pid: null, stopped });
   }
   if (pid === null || !holdsIdentity(report, pid)) {
     return result({ failure: "identity", method: "none", pid, stopped: false });
   }
-  if (unit?.state().mainPid === pid) {
-    // systemd would start a runner again that only got a signal.
-    unit.stop();
+  const serves = service?.state().pid === pid;
+  if (serves) {
+    // The service manager would start a runner again that only got a signal.
+    service?.stop();
   } else {
     try {
       lifecycle.kill(pid, "SIGTERM");
@@ -193,12 +196,25 @@ export async function stopRunner(
     }
   }
   const freed = await waitFor(lifecycle, () => !lifecycle.status().runnerLockHeld);
+  const stopped = freed && (!serves || (await waitFor(lifecycle, serviceStopped)));
   return result({
-    failure: freed ? null : "lock",
+    failure: stopped ? null : freed ? "service" : "lock",
     method: "signal",
     pid,
-    stopped: freed,
+    stopped,
   });
+}
+
+function startService(lifecycle: Lifecycle, service: RunnerService): StartedRunner {
+  const exited = service.start();
+  return {
+    abandon: async () => {
+      service.stop();
+      await waitFor(lifecycle, () => service.state().activity === "stopped");
+    },
+    exited,
+    pid: () => service.state().pid ?? -1,
+  };
 }
 
 interface StartResult {
@@ -214,7 +230,7 @@ interface StartResult {
 
 /**
  * Throw a Refusal while the root lock is held, and a ProblemsError when a deployment receipt is
- * unreadable or invalid or the root check reports a problem. Otherwise start the root's systemd unit,
+ * unreadable or invalid or the root check reports a problem. Otherwise start the root's installed service,
  * or without one spawn the given CLI detached. Resolve once the held lock and a
  * current runner.json record attest startup, within START_WAIT_SECONDS.
  */
@@ -223,12 +239,12 @@ export async function startRunner(
   target: Target & {
     /** The root check: the problems `check` reports for every project and the root. */
     readonly check: () => readonly Problem[];
-    /** The complete `--notify` set, recorded for later starts by systemd. */
+    /** The complete `--notify` set, recorded for later starts by the service manager. */
     readonly notify: readonly string[];
     readonly spawn: Omit<SpawnSpec, "output">;
   },
 ): Promise<StartResult> {
-  const { paths, unit } = target;
+  const { paths, service } = target;
   const report = lifecycle.status();
   if (report.runnerLockHeld) {
     throw new Refusal("runner-active", "the root runner is already running; nothing started");
@@ -247,11 +263,10 @@ export async function startRunner(
   ensureDir(paths.dir);
   writeLines(paths.runnerNotify, ...target.notify);
   const child =
-    unit === null
+    service === null
       ? lifecycle.spawnRunner({ ...target.spawn, output: paths.runnerOut })
-      : startUnit(unit);
-  // Quoted: the name of a unit has backslashes.
-  const output = unit === null ? paths.runnerOut : `journalctl --user -u '${unit.name}'`;
+      : startService(lifecycle, service);
+  const output = service?.log ?? paths.runnerOut;
   const deadline = lifecycle.now() + START_WAIT_SECONDS * 1000;
   for (;;) {
     const report = lifecycle.status();
@@ -268,7 +283,8 @@ export async function startRunner(
       };
     }
     if (child.exited()) {
-      child.abandon();
+      // eslint-disable-next-line no-await-in-loop
+      await child.abandon();
       throw new Error(`the runner exited during startup; see ${output}`);
     }
     if (lifecycle.now() >= deadline) {
@@ -304,7 +320,11 @@ export function systemLifecycle(status: () => RunnerStatus): Lifecycle {
           exited = true;
         });
         child.unref();
-        return { abandon: () => undefined, exited: () => exited, pid: () => child.pid ?? -1 };
+        return {
+          abandon: () => Promise.resolve(),
+          exited: () => exited,
+          pid: () => child.pid ?? -1,
+        };
       } finally {
         closeSync(output);
       }

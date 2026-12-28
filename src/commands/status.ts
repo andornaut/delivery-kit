@@ -6,8 +6,8 @@ import { sortedJson } from "../lib/json.ts";
 import { kitStateDir, projectProblems } from "../lib/project.ts";
 import { busPaths } from "../state/paths.ts";
 import { projectReport, rootRunnerReport, sourceUnreadable } from "../status/root.ts";
-import { unitOfProcess } from "../supervision/systemd.ts";
-import { parseAndOpen, runningToolRoot, selectedProjects } from "./project.ts";
+import { serviceOfRunner } from "../supervision/platform.ts";
+import { host, parseAndOpen, runningToolRoot, selectedProjects } from "./project.ts";
 
 export const status: Handler = (io, root, args) => {
   const { listing, projects: named } = parseAndOpen(io, root, "status", args);
@@ -19,7 +19,7 @@ export const status: Handler = (io, root, args) => {
   const all = named.length === 0 ? projects : selectedProjects(listing, []).map(reportOf);
   const report = rootRunnerReport(busPaths(kitStateDir(listing)), runningToolRoot(io), all);
   const pid = report.identityStatus === "current" ? report.identity?.pid : undefined;
-  const runner = { ...report, unit: pid ? unitOfProcess(pid) : null };
+  const runner = { ...report, unit: pid ? serviceOfRunner(host(io), listing.root, pid) : null };
   io.out(`${sortedJson({ projects, runner, schema: 1 })}\n`);
   return sourceUnreadable(runner, projects) ? EXIT_INVALID : EXIT_OK;
 };

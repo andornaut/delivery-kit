@@ -1,5 +1,6 @@
 // Run the CLI in process and capture its exit code and output.
 import { main } from "../cli.ts";
+import type { Io } from "../lib/cli.ts";
 
 export interface CliResult {
   readonly code: number;
@@ -9,7 +10,7 @@ export interface CliResult {
 
 /** Run `main` with the given working directory (default /nonexistent), entry and environment. */
 export async function invokeWith(
-  io: { readonly cwd?: string; readonly entry?: string; readonly env?: NodeJS.ProcessEnv },
+  io: Partial<Pick<Io, "cwd" | "entry" | "env" | "platform">>,
   ...argv: string[]
 ): Promise<CliResult> {
   let out = "";
@@ -18,6 +19,7 @@ export async function invokeWith(
     {
       cwd: io.cwd ?? "/nonexistent",
       ...(io.entry === undefined ? {} : { entry: io.entry }),
+      ...(io.platform === undefined ? {} : { platform: io.platform }),
       env: io.env ?? {},
       err: (text) => (err += text),
       out: (text) => (out += text),

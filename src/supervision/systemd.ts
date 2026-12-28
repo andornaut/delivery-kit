@@ -1,7 +1,6 @@
 // The runner as a systemd user service: the template unit that `runner unit` prints, and the
 // instance of a Coordination Kit root that `runner start` and `runner stop` act on when the unit
 // is installed.
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -9,15 +8,18 @@ import { PACKAGE } from "../compatibility.ts";
 import { isDirectory } from "../lib/files.ts";
 import { errnoCode } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
+import {
+  commandError,
+  commandRunner,
+  KILL_SECONDS,
+  RESTART_SECONDS,
+  type RunCommand,
+  type RunnerService,
+  type ServiceState,
+} from "./service.ts";
 
 /** The file name of the template unit; the instance is the escaped root. */
 const TEMPLATE = "delivery-kit@.service";
-/** Longer than systemd's start limit interval allows five starts in, so it never gives up. */
-const RESTART_SECONDS = 30;
-/** Above EXIT_WAIT_SECONDS, within which a stopped runner ends its gate. */
-export const UNIT_STOP_SECONDS = 180;
-const SYSTEMCTL_TIMEOUT_MS = 10_000;
-
 /** A quoted word of a unit file, in which systemd expands `%` and reads `\` and `"`. */
 const quoted = (text: string): string =>
   `"${text.replaceAll("%", "%%").replaceAll(/["\\]/gu, "\\$&")}"`;
@@ -43,10 +45,11 @@ export function unitText({ node, path }: { readonly node: string; readonly path:
     // The runner's log lines have a level. What has none is a failure to start, or a crash.
     "SyslogLevel=warning",
     "Restart=always",
+    // Too slow for systemd's start limit, so it never gives up.
     `RestartSec=${String(RESTART_SECONDS)}`,
     "SuccessExitStatus=143",
     "KillMode=mixed",
-    `TimeoutStopSec=${String(UNIT_STOP_SECONDS)}`,
+    `TimeoutStopSec=${String(KILL_SECONDS)}`,
     "OOMPolicy=continue",
     "",
     "[Install]",
@@ -55,45 +58,12 @@ export function unitText({ node, path }: { readonly node: string; readonly path:
   ].join("\n");
 }
 
-interface CommandResult {
-  readonly status: number | null;
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly error?: Error | undefined;
-}
-
-export type RunCommand = (command: string, args: readonly string[]) => CommandResult;
-
-interface UnitState {
-  /** systemd's ActiveState, such as `active`, `activating` (also while it waits to restart) or `inactive`. */
-  readonly active: string;
-  /** The PID of the main process, or null without one. */
-  readonly mainPid: number | null;
-}
-
-/** The unit instance of one root. Each method throws when systemd does not answer. */
-export interface RunnerUnit {
-  readonly name: string;
-  readonly state: () => UnitState;
-  /** Start it now, also when it waits to restart. */
-  readonly start: () => void;
-  /** Ask systemd to stop it, without waiting. */
-  readonly stop: () => void;
-}
-
-/** Whether a unit in this state runs, starts, stops or waits to restart. */
-export function unitUp({ active }: UnitState): boolean {
-  return active !== "inactive" && active !== "failed";
-}
-
-function runner(env: NodeJS.ProcessEnv, runtimeDir: string): RunCommand {
-  return (command, args) =>
-    spawnSync(command, args, {
-      encoding: "utf8",
-      env: { ...env, XDG_RUNTIME_DIR: runtimeDir },
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: SYSTEMCTL_TIMEOUT_MS,
-    });
+/** systemd's ActiveState as the activity of a service. A unit that waits to restart is activating. */
+function activityOf(active: string): ServiceState["activity"] {
+  if (active === "active") {
+    return "running";
+  }
+  return active === "inactive" || active === "failed" ? "stopped" : "waiting";
 }
 
 /**
@@ -101,23 +71,22 @@ function runner(env: NodeJS.ProcessEnv, runtimeDir: string): RunCommand {
  * `systemctl`, or when the unit is not installed or is masked. Throws when the service manager
  * runs but does not answer, or cannot load the unit.
  */
-export function runnerUnit(
+export function systemdUnit(
   env: NodeJS.ProcessEnv,
   root: string,
-  makeRun: typeof runner = runner,
-): RunnerUnit | null {
+  makeRun: (env: NodeJS.ProcessEnv) => RunCommand = commandRunner,
+): RunnerService | null {
   const runtimeDir = env.XDG_RUNTIME_DIR || `/run/user/${String(process.getuid?.())}`;
   if (!isDirectory(join(runtimeDir, "systemd"))) {
     return null;
   }
-  const run = makeRun(env, runtimeDir);
+  const run = makeRun({ ...env, XDG_RUNTIME_DIR: runtimeDir });
   const output = (command: string, args: readonly string[]): string => {
-    const { error, status, stderr, stdout } = run(command, args);
-    if (error !== undefined || status !== 0) {
-      const cause = error?.message ?? (stderr.trim() || `exit ${String(status)}`);
-      throw new Error(`${command} ${args.join(" ")} failed: ${cause}`, { cause: error });
+    const result = run(command, args);
+    if (result.error !== undefined || result.status !== 0) {
+      throw commandError(command, args, result);
     }
-    return stdout;
+    return result.stdout;
   };
   if (errnoCode(run("systemctl", ["--version"]).error) === "ENOENT") {
     return null;
@@ -142,30 +111,26 @@ export function runnerUnit(
   if (loaded !== "loaded") {
     throw new Error(`systemd cannot load ${name}: LoadState is ${loaded ?? "unknown"}`);
   }
-  return {
-    name,
-    // `start` would wait until a unit that failed restarts by itself.
-    start: () => void output("systemctl", ["--user", "restart", "--", name]),
-    state: () => {
-      const shown = show();
-      const active = shown.get("ActiveState");
-      if (active === undefined) {
-        throw new Error(`systemctl shows no ActiveState for ${name}`);
-      }
-      const pid = Number(shown.get("MainPID"));
-      return { active, mainPid: Number.isSafeInteger(pid) && pid > 0 ? pid : null };
-    },
-    stop: () => void output("systemctl", ["--user", "stop", "--no-block", "--", name]),
+  const state = () => {
+    const shown = show();
+    const active = shown.get("ActiveState");
+    if (active === undefined) {
+      throw new Error(`systemctl shows no ActiveState for ${name}`);
+    }
+    const pid = Number(shown.get("MainPID"));
+    return { activity: activityOf(active), pid: Number.isSafeInteger(pid) && pid > 0 ? pid : null };
   };
-}
-
-/** Start `unit`: its main PID, and whether it has ended. */
-export function startUnit(unit: RunnerUnit) {
-  unit.start();
   return {
-    abandon: () => unit.stop(),
-    exited: () => unit.state().active !== "active",
-    pid: () => unit.state().mainPid ?? -1,
+    // Quoted: the name has backslashes.
+    log: `journalctl --user -u '${name}'`,
+    name,
+    start: () => {
+      // `start` would wait until a unit that failed restarts by itself.
+      output("systemctl", ["--user", "restart", "--", name]);
+      return () => state().activity !== "running";
+    },
+    state,
+    stop: () => void output("systemctl", ["--user", "stop", "--no-block", "--", name]),
   };
 }
 

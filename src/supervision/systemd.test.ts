@@ -5,14 +5,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { EXIT_WAIT_SECONDS } from "./lifecycle.ts";
-import {
-  type RunCommand,
-  runnerUnit,
-  UNIT_STOP_SECONDS,
-  unitInCgroup,
-  unitText,
-  unitUp,
-} from "./systemd.ts";
+import { KILL_SECONDS, type RunCommand } from "./service.ts";
+import { systemdUnit, unitInCgroup, unitText } from "./systemd.ts";
 
 const NAME = "delivery-kit@srv-a\\x2db.service";
 
@@ -60,31 +54,31 @@ describe("runner unit", () => {
       "WantedBy=default.target",
       "",
     ]);
-    expect(UNIT_STOP_SECONDS).toBeGreaterThan(EXIT_WAIT_SECONDS);
+    expect(KILL_SECONDS).toBeGreaterThan(EXIT_WAIT_SECONDS);
   });
 });
 
 describe("the installed unit", () => {
   it("is absent without a user service manager, without systemctl, uninstalled or masked", () => {
     const loaded = tools("LoadState=loaded\nActiveState=active\nMainPID=7\n");
-    expect(runnerUnit({ XDG_RUNTIME_DIR: "/nonexistent" }, "/srv/a-b", loaded)).toBeNull();
+    expect(systemdUnit({ XDG_RUNTIME_DIR: "/nonexistent" }, "/srv/a-b", loaded)).toBeNull();
     const missing = () => () => ({
       error: Object.assign(new Error("spawn"), { code: "ENOENT" }),
       status: null,
       stderr: "",
       stdout: "",
     });
-    expect(runnerUnit(withManager(), "/srv/a-b", missing)).toBeNull();
+    expect(systemdUnit(withManager(), "/srv/a-b", missing)).toBeNull();
     for (const state of ["not-found", "masked"]) {
-      expect(runnerUnit(withManager(), "/srv/a-b", tools(`LoadState=${state}\n`))).toBeNull();
+      expect(systemdUnit(withManager(), "/srv/a-b", tools(`LoadState=${state}\n`))).toBeNull();
     }
   });
 
   it("fails with the cause when systemd does not answer or cannot load it", () => {
     const silent = tools("", [], 1);
-    expect(() => runnerUnit(withManager(), "/srv/a-b", silent)).toThrow("failed: no bus");
+    expect(() => systemdUnit(withManager(), "/srv/a-b", silent)).toThrow("failed: no bus");
     const broken = tools("LoadState=bad-setting\n");
-    expect(() => runnerUnit(withManager(), "/srv/a-b", broken)).toThrow(
+    expect(() => systemdUnit(withManager(), "/srv/a-b", broken)).toThrow(
       `cannot load ${NAME}: LoadState is bad-setting`,
     );
   });
@@ -92,10 +86,11 @@ describe("the installed unit", () => {
   it("names the root's instance and acts on it", () => {
     const calls: string[] = [];
     const shown = "LoadState=loaded\nActiveState=active\nMainPID=7\n";
-    const unit = runnerUnit(withManager(), "/srv/a-b", tools(shown, calls))!;
+    const unit = systemdUnit(withManager(), "/srv/a-b", tools(shown, calls))!;
     expect(calls).toContain("systemd-escape --path --template=delivery-kit@.service /srv/a-b");
     expect(unit.name).toBe(NAME);
-    expect(unit.state()).toEqual({ active: "active", mainPid: 7 });
+    expect(unit.state()).toEqual({ activity: "running", pid: 7 });
+    expect(unit.log).toBe(`journalctl --user -u '${NAME}'`);
     calls.length = 0;
     unit.start();
     unit.stop();
@@ -103,11 +98,19 @@ describe("the installed unit", () => {
       `systemctl --user restart -- ${NAME}`,
       `systemctl --user stop --no-block -- ${NAME}`,
     ]);
-    const waiting = tools("LoadState=loaded\nActiveState=activating\nMainPID=0\n");
-    const state = runnerUnit(withManager(), "/srv/a-b", waiting)!.state();
-    expect(state).toEqual({ active: "activating", mainPid: null });
-    expect(unitUp(state)).toBe(true);
-    expect(unitUp({ active: "inactive", mainPid: null })).toBe(false);
+  });
+
+  it.each([
+    ["active", "running"],
+    ["activating", "waiting"],
+    ["deactivating", "waiting"],
+    ["inactive", "stopped"],
+    ["failed", "stopped"],
+  ])("that is %s counts as %s", (active, activity) => {
+    const shown = tools(`LoadState=loaded\nActiveState=${active}\nMainPID=0\n`);
+    const unit = systemdUnit(withManager(), "/srv/a-b", shown)!;
+    expect(unit.state()).toEqual({ activity, pid: null });
+    expect(unit.start()()).toBe(activity !== "running");
   });
 
   it("is found in the cgroup of its process", () => {

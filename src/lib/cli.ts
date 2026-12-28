@@ -20,6 +20,8 @@ export interface Io {
   readonly err: (text: string) => void;
   /** The running entry file (dist/cli.js in a build); absent for in-process callers. */
   readonly entry?: string;
+  /** The running platform when absent. */
+  readonly platform?: NodeJS.Platform;
 }
 
 /**

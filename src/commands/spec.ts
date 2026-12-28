@@ -119,7 +119,7 @@ export const SPECS = {
     arguments: "[--notify ADDRESS]...",
     details:
       `${NOTIFY_DETAILS}\nWithout --notify, the runner has no other recipients.\n` +
-      "With the unit of runner unit installed, systemd runs the runner. Otherwise it is detached.\n" +
+      "With the file of runner unit installed, systemd or launchd runs it. Otherwise it is detached.\n" +
       "Nothing starts while check reports a problem. A project with enabled false starts paused on first claim.",
     options: NOTIFY,
     project: "none",
@@ -141,11 +141,12 @@ export const SPECS = {
   "runner unit": {
     arguments: "",
     details:
-      "Save it as ~/.config/systemd/user/delivery-kit@.service, from a login shell: it records this PATH\n" +
-      "and this Node. Each root has its own instance and runs the Delivery Kit it pins. Installs nothing.",
+      "Run it from a login shell: the file records this PATH and this Node. Installs nothing.\n" +
+      "Linux: a systemd unit for every root. Save it as ~/.config/systemd/user/delivery-kit@.service.\n" +
+      "macOS: a launchd agent for this root. Save it as ~/Library/LaunchAgents/LABEL.plist, by its Label.",
     options: {},
     project: "none",
-    summary: "print a systemd user unit for the root runner",
+    summary: "print the systemd unit or launchd agent of the root runner",
   },
   status: {
     arguments: "[PROJECT...]",

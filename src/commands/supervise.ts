@@ -1,5 +1,5 @@
 // runner start, runner stop and runner unit: start the root's one runner, stop it once every project
-// is idle, or print a systemd unit for it.
+// is idle, or print the file that makes it a service.
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 
@@ -26,9 +26,10 @@ import {
   stopRunner,
   systemLifecycle,
 } from "../supervision/lifecycle.ts";
-import { runnerUnit, unitText } from "../supervision/systemd.ts";
+import { installedService, serviceFile } from "../supervision/platform.ts";
 import { checkRoot } from "./check.ts";
 import {
+  host,
   notifyAddresses,
   option,
   parseAndOpen,
@@ -84,8 +85,8 @@ export function stopFailureText(
         : `PID ${String(pid)} does not hold the runner identity`;
     return `${cause}; nothing was signalled`;
   }
-  if (failure === "unit") {
-    return `systemd did not stop the runner unit within ${String(EXIT_WAIT_SECONDS)} s`;
+  if (failure === "service") {
+    return `the service manager did not stop the runner within ${String(EXIT_WAIT_SECONDS)} s`;
   }
   return failure === "lock"
     ? `PID ${String(pid)} got SIGTERM but did not release the runner lock within ` +
@@ -99,7 +100,7 @@ export const stop: Handler = async (io, root, args) => {
   const given = option(values, "timeout");
   const timeout = given === undefined ? STOP_TIMEOUT_SECONDS : (durationSeconds(given) ?? 0);
   const paths = busPaths(kitStateDir(listing));
-  const target = { paths, unit: runnerUnit(io.env, listing.root) };
+  const target = { paths, service: installedService(host(io), listing.root) };
   const outcome = await stopRunner(systemLifecycle(rootStatus(io, listing)), target, timeout);
   const { failure, ...result } = outcome;
   io.out(`${sortedJson(result)}\n`);
@@ -131,20 +132,26 @@ export function runArguments(root: string, notify: readonly string[]): string[] 
 /** The Delivery Kit CLI in the root's own `node_modules`, or undefined without one. */
 function ownCli(root: string): string | undefined {
   try {
-    return realpathSync(join(root, "node_modules", PACKAGE, "dist", "cli.js"));
+    return realpathSync.native(join(root, "node_modules", PACKAGE, "dist", "cli.js"));
   } catch {
     return undefined;
   }
 }
 
-export const unit: Handler = (io, _root, args) => {
+export const unit: Handler = (io, root, args) => {
   parseCommandArgs("runner unit", args);
   const { PATH } = io.env;
   if (!PATH) {
-    throw new Error("PATH is not set, and the unit needs it");
+    throw new Error("PATH is not set, and the runner needs it");
   }
-  // Text in both formats: a unit file is not JSON.
-  io.out(unitText({ node: process.execPath, path: PATH }));
+  // Text in both formats: neither platform's file is JSON.
+  io.out(
+    serviceFile(host(io).platform, {
+      node: process.execPath,
+      path: PATH,
+      root: () => parseAndOpen(io, root, "runner unit", args).listing.root,
+    }),
+  );
   return EXIT_OK;
 };
 
@@ -153,12 +160,14 @@ export const start: Handler = async (io, root, args) => {
   if (io.entry === undefined) {
     throw new Error("the running CLI entry is unknown");
   }
-  const cliPath = realpathSync(io.entry);
+  const cliPath = realpathSync.native(io.entry);
   const notify = notifyAddresses(values);
   const result = await startRunner(systemLifecycle(rootStatus(io, listing)), {
     check: () => checkRoot(io, listing, []).every,
     notify,
     paths: busPaths(kitStateDir(listing)),
+    // The service runs the root's own copy, so it cannot start another one.
+    service: ownCli(listing.root) === cliPath ? installedService(host(io), listing.root) : null,
     spawn: {
       args: runArguments(listing.root, notify),
       cliPath,
@@ -166,8 +175,6 @@ export const start: Handler = async (io, root, args) => {
       env: io.env,
       node: process.execPath,
     },
-    // The unit runs the root's own copy, so it cannot start another one.
-    unit: ownCli(listing.root) === cliPath ? runnerUnit(io.env, listing.root) : null,
   });
   io.out(`${sortedJson(result)}\n`);
   return EXIT_OK;

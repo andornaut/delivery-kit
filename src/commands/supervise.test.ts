@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { EXIT_INVALID, EXIT_REFUSED } from "../lib/cli.ts";
 import { holdLock } from "../lib/lock.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
+import { agentPlist } from "../supervision/launchd.ts";
 import { unitText } from "../supervision/systemd.ts";
 import { invokeWith, runAt } from "../testing/cli.ts";
 import { makeProject } from "../testing/project.ts";
@@ -165,9 +166,9 @@ describe("runner stop failure", () => {
 });
 
 describe("runner unit", () => {
-  it("prints the unit in both formats without a root, and needs PATH", async () => {
+  it("prints systemd's unit in both formats without a root, and needs PATH", async () => {
     for (const format of ["text", "json"]) {
-      const io = { env: { PATH: "/opt/bin" } };
+      const io = { env: { PATH: "/opt/bin" }, platform: "linux" } as const;
       // eslint-disable-next-line no-await-in-loop
       const { code, err, out } = await invokeWith(io, "--format", format, "runner", "unit");
       expect({ code, err }).toEqual({ code: 0, err: "" });
@@ -175,9 +176,20 @@ describe("runner unit", () => {
     }
     expect(await invokeWith({}, "runner", "unit")).toMatchObject({
       code: EXIT_INVALID,
-      err: "delivery-kit: PATH is not set, and the unit needs it\n",
+      err: "delivery-kit: PATH is not set, and the runner needs it\n",
       out: "",
     });
+  });
+
+  it("prints launchd's agent of the root on macOS, and needs the root", async () => {
+    const test = makeProject();
+    const io = { env: { PATH: "/opt/bin" }, platform: "darwin" } as const;
+    expect(await invokeWith(io, "--root", test.root, "runner", "unit")).toEqual({
+      code: 0,
+      err: "",
+      out: agentPlist({ node: process.execPath, path: "/opt/bin", root: test.root }),
+    });
+    expect(await invokeWith(io, "runner", "unit")).toMatchObject({ code: EXIT_REFUSED, out: "" });
   });
 });
 
