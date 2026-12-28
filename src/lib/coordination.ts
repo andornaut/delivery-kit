@@ -142,10 +142,12 @@ export interface ListedProject {
   readonly path: string | null;
 }
 
-/** What Delivery Kit reads from `session list`: the real root path and its projects. */
+/** What Delivery Kit reads from `session list`: the real root path, its projects and role addresses. */
 export interface ProjectListing {
   readonly root: string;
   readonly projects: readonly ListedProject[];
+  /** The address of each role; empty when Coordination Kit reports none. */
+  readonly roles: readonly string[];
 }
 
 /**
@@ -191,5 +193,8 @@ export function listProjects(env: NodeJS.ProcessEnv, kit: CoordinationKit): Proj
     const path = typeof entry.path === "string" && entry.path !== "" ? entry.path : null;
     return [{ path: path === null ? null : resolve(root, path), project: entry.project }];
   });
-  return { projects, root: resolve(root) };
+  const roles = (Array.isArray(listed.roles) ? listed.roles : [])
+    .filter(isRecord)
+    .flatMap(({ address }) => (typeof address === "string" ? [address] : []));
+  return { projects, roles, root: resolve(root) };
 }

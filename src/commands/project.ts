@@ -42,7 +42,7 @@ interface ParsedArgs {
 }
 
 /** A REV positional: a commit SHA, branch or tag that Git cannot read as an option. */
-const REVISION = /^[^-\s]\S*$/u;
+export const REVISION = /^[^-\s]\S*$/u;
 
 /** The `--notify` addresses, once each. */
 export function notifyAddresses(values: Values): readonly string[] {

@@ -98,6 +98,7 @@ describe("listProjects", () => {
     });
     const kit = openCoordinationKit({}, root);
     expect(listProjects({}, kit)).toEqual({
+      roles: [],
       projects: [
         { project: "no-path", path: null },
         { project: "relative", path: join(root, "games", "relative") },

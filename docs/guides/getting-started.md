@@ -77,6 +77,25 @@ The command works on the root in the working directory, or on the one that `--ro
 [the version pinned there](../reference/commands.md). A root without a pinned Delivery Kit uses the
 global one. Coordination Kit must be installed in the root either way.
 
+### Complete commands in bash
+
+With the release [on `PATH`](#install-on-path), add this line to `~/.bashrc`:
+
+```sh
+eval "$(delivery-kit completion bash)"
+```
+
+With the `bash-completion` package, a file that bash loads at the first Tab does the same without a
+delay at the start of each shell:
+
+```sh
+mkdir -p ~/.local/share/bash-completion/completions
+delivery-kit completion bash > ~/.local/share/bash-completion/completions/delivery-kit
+```
+
+Tab then [completes](../reference/commands.md#completion) commands, options, projects, revisions and
+message addresses.
+
 ## Configure a project
 
 Write a [`delivery-kit.json`](../reference/configuration.md) in the project's checkout. Set the gate

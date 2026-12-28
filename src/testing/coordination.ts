@@ -19,7 +19,7 @@ const FAKE_CLI = [
   "  }",
   "  const rootPath = process.argv[3];",
   "  console.log(JSON.stringify({ schema: 1, revision: 1, root: rootPath, stateDir: rootPath,",
-  "    codexControlSocket: null, projects: fake.projects }));",
+  "    codexControlSocket: null, projects: fake.projects, roles: fake.roles }));",
   "} else {",
   '  process.stderr.write("coordination-kit: unknown command\\nHint: run coordination-kit --help\\n");',
   "  process.exit(2);",
@@ -42,6 +42,8 @@ export function installFakeCoordinationKit(
     readonly interface?: number | null;
     /** Leave out coordination-kit.json. */
     readonly bare?: boolean;
+    /** The role addresses to list; without it, the list has no `roles`. */
+    readonly roles?: readonly string[];
   } = {},
 ): void {
   const cli = join(root, COORDINATION_KIT_CLI);
@@ -59,6 +61,7 @@ export function installFakeCoordinationKit(
         path,
         project,
       })),
+      roles: options.roles?.map((address) => ({ address })),
       version: options.version ?? TEST_KIT_VERSION,
     }),
   );

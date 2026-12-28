@@ -19,7 +19,7 @@ root. See [Configuration](configuration.md) for `delivery-kit.json` and [State](
 `<root>/.delivery-kit/`.
 
 When the root has Delivery Kit in its own `node_modules`, that copy runs the command, whichever copy
-was called, `--version` and help included. A `delivery-kit` on `PATH` thus works at the version that
+was called, `--version` and help included, except for `completion bash`. A `delivery-kit` on `PATH` thus works at the version that
 each root pins.
 
 | Command                                                 | Purpose                                                                                                                                      |
@@ -35,6 +35,8 @@ each root pins.
 | `runner stop [--timeout DURATION]`                      | Wait until every project is idle, then stop the root runner.                                                                                 |
 | `runner run [--notify ADDRESS]... [--notify-file FILE]` | The root runner, in the foreground.                                                                                                          |
 | `runner service`                                        | Print the root runner's [systemd unit](runner.md#systemd-unit) or [launchd agent](runner.md#launchd-agent). Installs nothing.                |
+| `completion bash`                                       | Print the script that [completes](#completion) commands in bash. Writes no file.                                                             |
+| `completion suggest [-- WORD...]`                       | Run by that script on each Tab.                                                                                                              |
 | `help [COMMAND]`                                        | Usage.                                                                                                                                       |
 
 A verb without its noun, such as `stop` or `pause`, is an unknown command.
@@ -51,7 +53,8 @@ These options go anywhere before the `--` option terminator, each at most once.
 | `--version`           | Print the version, with `--format json` as [JSON](#output).                                                                                                                                                                                               |
 
 `help` prints the general help, `help runner` or `runner --help` the runner commands,
-`help delivery` or `delivery --help` the delivery commands, and `help COMMAND` the help of one
+`help delivery` or `delivery --help` the delivery commands, `help completion` or
+`completion --help` the completion commands, and `help COMMAND` the help of one
 command, such as `help runner stop`.
 
 `status` and `check` take any number of `PROJECT` positionals. Each named project counts once, and
@@ -84,6 +87,7 @@ exit codes below. Nothing is printed on both:
 | `runner stop`                                       | JSON: `{schema, method, pid, problems, stopped, warnings}`, also on exit 1.   |
 | `runner run`                                        | Nothing: the root runner writes text lines to its [log](runner.md#log).       |
 | `runner service`                                    | Text in both formats: the file.                                               |
+| `completion bash`, `completion suggest`             | Text in both formats: the script; one suggestion per line.                    |
 | `--version --format json`                           | JSON: `{schema, distSha256, version}`.                                        |
 | `--version`, `help`, `--help`                       | Text, for people.                                                             |
 
@@ -324,6 +328,27 @@ signalled. A detached `runner start` spawns the running Node binary directly in 
 Both kinds create `<root>/.delivery-kit/` if needed and attest the root lock, a current identity and
 a `runner.json` naming the new PID. Neither command changes desired delivery control. Repair a
 deployment receipt at the reported path before replacing the runner.
+
+### Completion
+
+`completion bash` prints the script that completes `delivery-kit` in bash 3.2 or later.
+[Complete commands in bash](../guides/getting-started.md#complete-commands-in-bash) installs it. The
+script holds no command names, so a new version needs no new script. On each Tab it runs
+`completion suggest` with the `delivery-kit` that is typed, which hands over to the version that the
+root pins. A version without that command suggests nothing.
+
+`completion suggest -- WORD...` takes the words before the cursor. The last one, possibly empty, is the one to
+complete. It prints one suggestion per line, each the whole word, or the line `<FILE>` where a file
+name goes, which bash completes.
+
+- Commands, options and the values of `--format` are those of the help, without `completion suggest`.
+- `PROJECT` is a delivery project of the root, without those already typed.
+- `REV` is a local branch or tag of the project's checkout.
+- `ADDRESS` is a project or role that Coordination Kit `session list` reports.
+- The root is the one that the command would use. `--root` among the words selects it too.
+
+It writes nothing and makes no network call. When a lookup fails, it suggests nothing, prints no
+error and exits 0. Unknown options before `--` are a usage error.
 
 ### Project status
 

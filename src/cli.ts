@@ -1,19 +1,27 @@
 // delivery-kit command dispatcher. `status` and `check` are top-level verbs that take PROJECT
 // positionals, Coordination Kit project IDs; the per-project delivery actions are
 // `delivery ship|show|pause|resume|recheck PROJECT`, and the runner commands are
-// `runner start|stop|run|service` and act on the root's one runner. The global options go anywhere before
-// --. The dispatcher renders JSON results as text unless --format is json and prints errors
-// thrown by handlers. When stderr is attached to the journal, `runner run` logs its own errors
-// except for usage errors.
+// `runner start|stop|run|service` and act on the root's one runner. `completion bash|suggest` serve
+// the shell. The global options go anywhere before --. The dispatcher renders JSON results as text
+// unless --format is json and prints errors thrown by handlers. When stderr is attached to the
+// journal, `runner run` logs its own errors except for usage errors.
 import { realpathSync } from "node:fs";
 
 import { check } from "./commands/check.ts";
 import { recheck } from "./commands/ci.ts";
+import { completionBash, completionSuggest, typedRoot } from "./commands/completion.ts";
 import { pause, resume } from "./commands/control.ts";
 import { ship } from "./commands/deliver.ts";
 import { run } from "./commands/run.ts";
 import { show } from "./commands/show.ts";
-import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
+import {
+  type Command,
+  commandOf,
+  commandUsage,
+  ROOT_OPTION,
+  SPECS,
+  synopsis,
+} from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { service, start, stop } from "./commands/supervise.ts";
 import { renderText } from "./commands/text.ts";
@@ -41,8 +49,10 @@ const DELIVERY_COMMANDS = [
   "delivery recheck",
 ] as const;
 const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run", "runner service"] as const;
+const COMPLETION_COMMANDS = ["completion bash", "completion suggest"] as const;
 /** The nouns whose commands are the noun and a verb: the commands and their verbs as text. */
 const NOUNS: Readonly<Record<string, { commands: readonly Command[]; verbs: string }>> = {
+  completion: { commands: COMPLETION_COMMANDS, verbs: "bash or suggest" },
   delivery: { commands: DELIVERY_COMMANDS, verbs: "ship, show, pause, resume or recheck" },
   runner: { commands: RUNNER_COMMANDS, verbs: "start, stop, run or service" },
 };
@@ -71,10 +81,13 @@ export const USAGE = [
   "Runner:",
   ...commandLines(RUNNER_COMMANDS),
   "",
+  "Shell completion:",
+  ...commandLines(COMPLETION_COMMANDS),
+  "",
   "  help [COMMAND]      print this text, or command help",
   "",
   "Global options, anywhere before --:",
-  "  --root DIR          The root; else COORDINATION_KIT_ROOT, else the working directory. A linked",
+  `  ${`--${ROOT_OPTION} DIR`.padEnd(20)}The root; else COORDINATION_KIT_ROOT, else the working directory. A linked`,
   "                      worktree means its repository's primary checkout.",
   "  --format text|json  Text by default; JSON for programs.",
   "  -h, --help          The help of the command or topic the other words name.",
@@ -86,6 +99,8 @@ export const USAGE = [
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
   check,
+  "completion bash": completionBash,
+  "completion suggest": completionSuggest,
   "delivery pause": pause,
   "delivery recheck": recheck,
   "delivery resume": resume,
@@ -108,11 +123,14 @@ interface Globals {
   readonly error?: string;
 }
 
-const VALUE_OPTIONS = ["root", "format"] as const;
+const VALUE_OPTIONS = [ROOT_OPTION, "format"] as const;
 
-/** Remove the global options before the option terminator from `args` and return them. */
+/**
+ * Remove the global options before the option terminator from `args` and return them. The root of
+ * `completion suggest` is also one among the words that it completes.
+ */
 function extractGlobals(args: string[]): Globals {
-  const values: { root?: string; format?: string } = {};
+  const values: Partial<Record<(typeof VALUE_OPTIONS)[number], string>> = {};
   let help = false;
   let version = false;
   let error: string | undefined;
@@ -149,28 +167,19 @@ function extractGlobals(args: string[]): Globals {
       values[name] = value;
     }
   }
-  return { ...values, ...(error === undefined ? {} : { error }), help, version };
+  const root = values[ROOT_OPTION] ?? typedRoot(args);
+  return {
+    ...(error === undefined ? {} : { error }),
+    ...(values.format === undefined ? {} : { format: values.format }),
+    help,
+    ...(root === undefined ? {} : { root }),
+    version,
+  };
 }
 
 /** The name of an option token: the text before `=`, or a dash and one letter; never a value. */
 function optionName(token: string): string {
   return token.startsWith("--") ? token.split("=", 1)[0]! : token.slice(0, 2);
-}
-
-function isCommand(name: string): name is Command {
-  return Object.hasOwn(HANDLERS, name);
-}
-/** The command a line names: its first word, or a noun and the verb after it. */
-function commandOf(args: readonly string[]):
-  | {
-      command: Command;
-      rest: string[];
-    }
-  | undefined {
-  const [first = "", second = ""] = args;
-  const noun = isNoun(first);
-  const name = noun ? `${first} ${second}` : first;
-  return isCommand(name) ? { command: name, rest: args.slice(noun ? 2 : 1) } : undefined;
 }
 
 /** The problem with a line that names no command. */
@@ -284,15 +293,16 @@ function failure(io: Io, command: Command, root: string, error: unknown): number
 /**
  * The CLI installed in the `node_modules` of the root that `argv` names, when it is another copy
  * than `entry`, the one that runs. That copy is the version the root pins, so a kit on PATH hands
- * over to it. Undefined without one, and for bad options or an unreadable root, which `main`
- * reports.
+ * over to it. Undefined without one, for `completion bash`, whose script serves every root, and for bad
+ * options or an unreadable root, which `main` reports.
  */
 export function pinnedCli(
   { cwd, entry, env }: Pick<Io, "cwd" | "env"> & { readonly entry: string },
   argv: readonly string[],
 ): string | undefined {
-  const { error, root } = extractGlobals([...argv]);
-  if (error !== undefined) {
+  const args = [...argv];
+  const { error, root } = extractGlobals(args);
+  if (error !== undefined || commandOf(args)?.command === "completion bash") {
     return undefined;
   }
   try {

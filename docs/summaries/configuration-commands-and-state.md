@@ -34,7 +34,11 @@ and their paths, and the checkout supplies the Git settings. All state is in `<r
 ### Commands and output
 
 - Per-project actions are verbs of `delivery`, runner actions are verbs of `runner`, and `status`,
-  `check` and `help` stand alone. A renamed command gets no alias and no hint (dk-0131, dk-0141, dk-0142).
+  `check` and `help` stand alone. `completion` serves the shell. A renamed command gets no alias and no hint (dk-0131, dk-0141, dk-0142).
+- The [completion](../reference/commands.md#completion) script for bash holds no command names, so it
+  needs no update with the kit. Suggestions come from the table that parses arguments and prints help, and
+  from the one root that the command would use. Completion only reads, and is silent on an error
+  (dk-0175).
 - Printed JSON uses camelCase keys. State files and events keep their own field names, some of them
   snake_case (dk-0131).
 - A problem is an object with a code, a message and, where known, a path or subject (dk-0131).

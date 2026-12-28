@@ -3,6 +3,16 @@ import type { ParseArgsConfig } from "node:util";
 
 import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
+/** The global option that names the Coordination Kit root. */
+export const ROOT_OPTION = "root";
+/** The global options, each with the placeholder of its value, or null for a flag. */
+export const GLOBAL_OPTIONS: Readonly<Record<string, string | null>> = {
+  [ROOT_OPTION]: "DIR",
+  format: "text|json",
+  help: null,
+  version: null,
+};
+
 const NOTIFY = { notify: { multiple: true, type: "string" } } as const;
 const NOTIFY_DETAILS =
   "Results and failures go to each project's default role. Each --notify ADDRESS (PROJECT or PROJECT/ROLE)\n" +
@@ -54,6 +64,24 @@ export const SPECS = {
     options: {},
     project: "many",
     summary: "validate delivery-kit.json and hosted workflow pins",
+  },
+  "completion bash": {
+    arguments: "",
+    details:
+      'Add eval "$(delivery-kit completion bash)" to ~/.bashrc. Writes no file. The script holds no\n' +
+      "command names, so a new version needs no new script.",
+    options: {},
+    project: "none",
+    summary: "print the script that completes commands, options and names in bash",
+  },
+  "completion suggest": {
+    arguments: "[-- WORD...]",
+    details:
+      "Takes the words before the cursor, of which the last is the one to complete. Prints one\n" +
+      "suggestion per line, or <FILE> for file names. Reads only.",
+    options: {},
+    project: "none",
+    summary: "run by that script on each Tab, not by hand",
   },
   "delivery pause": {
     arguments: "PROJECT --reason TEXT",
@@ -174,6 +202,20 @@ export const SPECS = {
   >
 >;
 export type Command = keyof typeof SPECS;
+export const COMMANDS = Object.keys(SPECS) as readonly Command[];
+
+/** The command that `args` start with and the arguments after it. */
+export function commandOf(
+  args: readonly string[],
+): { readonly command: Command; readonly rest: string[] } | undefined {
+  const command = COMMANDS.find((name) =>
+    name.split(" ").every((word, index) => args[index] === word),
+  );
+  return command === undefined
+    ? undefined
+    : { command, rest: args.slice(command.split(" ").length) };
+}
+
 export function synopsis(command: Command): string {
   return `${command} ${SPECS[command].arguments}`.trimEnd();
 }
