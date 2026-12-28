@@ -14,15 +14,18 @@ export function sleepMs(milliseconds: number, signal?: AbortSignal): Promise<voi
       resolve();
       return;
     }
-    const timer = setTimeout(resolve, Math.max(0, milliseconds));
-    signal?.addEventListener(
-      "abort",
+    const abort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(
       () => {
-        clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
         resolve();
       },
-      { once: true },
+      Math.max(0, milliseconds),
     );
+    signal?.addEventListener("abort", abort, { once: true });
   });
 }
 
