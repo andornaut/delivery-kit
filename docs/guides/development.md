@@ -65,7 +65,7 @@ prints. The result always has `immutableCommitClaim: false` and names no commit.
 
 The CI workflow runs on pushes to `main` and `release-*` branches and on pull requests. The `lint`,
 `build`, `test` and `contract` jobs run the same `make` targets as local checks, in the same
-containers and admission.
+containers and admission. The `macos` job runs without a container.
 
 | Job               | Runs                                                                                                                             |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -73,12 +73,14 @@ containers and admission.
 | `build`           | `make build`                                                                                                                     |
 | `test`            | `make unit`                                                                                                                      |
 | `contract`        | `make contract`                                                                                                                  |
+| `macos`           | The unit tests, the contract suite and `scripts/launchd-check.ts`, which runs the runner under a real launchd                    |
 | `package`         | `make pack` for the exact commit, after `build` passes. On `main`, retains the three files as `delivery-kit-release-SHA-ATTEMPT` |
 | `hosted-producer` | The hosted delivery workflow without admission, on pushes to `main` that change more than `docs/`                                |
 
 A push or pull request that changes only `docs/` runs `lint` alone. An empty diff, a forced push, a
-new branch or a base that is not a verified ancestor runs `build`, `test`, `contract` and `package`
-too. The AI attributions workflow checks every push and pull request with
+new branch or a base that is not a verified ancestor runs `build`, `test`, `contract`, `macos` and
+`package` too. `scripts/launchd-check.ts` installs an agent for the current user, so it refuses to run outside GitHub Actions.
+The AI attributions workflow checks every push and pull request with
 [`andornaut/ai-attributions`](https://github.com/andornaut/ai-attributions).
 
 ## Source layout
