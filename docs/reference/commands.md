@@ -22,20 +22,20 @@ When the root has Delivery Kit in its own `node_modules`, that copy runs the com
 was called, `--version` and help included. A `delivery-kit` on `PATH` thus works at the version that
 each root pins.
 
-| Command                                                 | Purpose                                                                                                               |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `status [PROJECT...]`                                   | Read-only root runner and project report.                                                                             |
-| `check [PROJECT...]`                                    | Validate each project's `delivery-kit.json` and hosted workflow pins, with no network use or gate.                    |
-| `delivery ship PROJECT`                                 | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it.                     |
-| `delivery show PROJECT [REV]`                           | Print whether a commit is merged, failed its gate, is pushed, passed CI and deployed. Read-only, without network use. |
-| `delivery pause PROJECT --reason TEXT`                  | Persist paused delivery control with its reason.                                                                      |
-| `delivery resume PROJECT [--reason TEXT]`               | Persist enabled delivery control with its reason.                                                                     |
-| `delivery recheck PROJECT`                              | Ask the runner to re-read the last push's failed CI; it records success if every run passes.                          |
-| `runner start [--notify ADDRESS]...`                    | Start the root runner in the background: its [systemd unit](runner.md#systemd-unit) if installed, else detached.      |
-| `runner stop [--timeout DURATION]`                      | Wait until every project is idle, then stop the root runner.                                                          |
-| `runner run [--notify ADDRESS]... [--notify-file FILE]` | The root runner, in the foreground.                                                                                   |
-| `runner unit`                                           | Print a [systemd user unit](runner.md#systemd-unit) for the root runner. Installs nothing.                            |
-| `help [COMMAND]`                                        | Usage.                                                                                                                |
+| Command                                                 | Purpose                                                                                                                                      |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status [PROJECT...]`                                   | Read-only root runner and project report.                                                                                                    |
+| `check [PROJECT...]`                                    | Validate each project's `delivery-kit.json` and hosted workflow pins, with no network use or gate.                                           |
+| `delivery ship PROJECT`                                 | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it.                                            |
+| `delivery show PROJECT [REV]`                           | Print whether a commit is merged, failed its gate, is pushed, passed CI and deployed. Read-only, without network use.                        |
+| `delivery pause PROJECT --reason TEXT`                  | Persist paused delivery control with its reason.                                                                                             |
+| `delivery resume PROJECT [--reason TEXT]`               | Persist enabled delivery control with its reason.                                                                                            |
+| `delivery recheck PROJECT`                              | Ask the runner to re-read the last push's failed CI; it records success if every run passes.                                                 |
+| `runner start [--notify ADDRESS]...`                    | Start the root runner in the background: its [unit](runner.md#systemd-unit) or [agent](runner.md#launchd-agent) if installed, else detached. |
+| `runner stop [--timeout DURATION]`                      | Wait until every project is idle, then stop the root runner.                                                                                 |
+| `runner run [--notify ADDRESS]... [--notify-file FILE]` | The root runner, in the foreground.                                                                                                          |
+| `runner unit`                                           | Print the root runner's [systemd unit](runner.md#systemd-unit) or [launchd agent](runner.md#launchd-agent). Installs nothing.                |
+| `help [COMMAND]`                                        | Usage.                                                                                                                                       |
 
 A verb without its noun, such as `stop` or `pause`, is an unknown command.
 
@@ -83,7 +83,7 @@ exit codes below. Nothing is printed on both:
 | `runner start`                                      | JSON: `{schema, method, pid, started, status}`.                               |
 | `runner stop`                                       | JSON: `{schema, method, pid, problems, stopped, warnings}`, also on exit 1.   |
 | `runner run`                                        | Nothing: the root runner writes text lines to its [log](runner.md#log).       |
-| `runner unit`                                       | Text in both formats: the unit file.                                          |
+| `runner unit`                                       | Text in both formats: the file.                                               |
 | `--version --format json`                           | JSON: `{schema, distSha256, version}`.                                        |
 | `--version`, `help`, `--help`                       | Text, for people.                                                             |
 
@@ -224,7 +224,8 @@ in the caller's own records.
   `status`, `identity` (null or only the PID), `identityStatus`, `runnerLockHeld`, `notify` (the
   `--notify` addresses of a `current` runner, otherwise null), `provenance` ([Status
   provenance](runner.md#status-provenance)) and `state` (`<root>/.delivery-kit`), `unit` (the
-  systemd unit that the current runner runs in, otherwise null), `protocol` (`{installed,
+  systemd unit or launchd agent that runs the current runner, otherwise null or when launchd does not
+  answer within a second), `protocol` (`{installed,
 resident}`, the [runner protocol](runner.md#runner-protocol) of this release and of a `current`
   runner, otherwise null), `problems`, plus `idle` over every delivery project, also with `PROJECT`.
   `identityStatus` is `current` when `runner.lock` is held with the identity record's token,
@@ -271,10 +272,11 @@ resident}`, the [runner protocol](runner.md#runner-protocol) of this release and
 - `runner stop [--timeout DURATION]`: waits up to `DURATION` (default `15m`) until every project is
   idle, then sends `SIGTERM` to the root `runner.json` PID while that PID holds the root runner
   identity token. When that PID is the main process of the root's installed [systemd
-  unit](runner.md#systemd-unit), systemd sends it, so that the unit stays stopped. After the stop
-  action it waits up to another 150 s for the root `runner.lock` to be free. The result is one JSON
+  unit](runner.md#systemd-unit) or [launchd agent](runner.md#launchd-agent), the service manager sends
+  it, so that the runner stays stopped. After the stop
+  action it waits up to another 150 s for the root `runner.lock` to be free and the unit or agent to be stopped. The result is one JSON
   line `{schema, method, pid, problems, stopped, warnings}` with `method` `signal` when the signal
-  was sent, otherwise `none`. Without a runner, it stops an installed unit that waits to restart.
+  was sent, otherwise `none`. Without a runner, it stops an installed unit or agent that waits to restart.
   Exit 0 with `stopped` true when the lock is free or no root runner runs; 1 on a timeout, a missing
   PID or one that does not hold the identity, or a runner that does not exit, leaving the runner
   untouched in the first two cases. An unreadable or invalid deployment receipt of any project also
@@ -289,19 +291,21 @@ resident}`, the [runner protocol](runner.md#runner-protocol) of this release and
   held is logged and left untouched while the other projects run. `--notify-file` adds the addresses
   in `FILE`, one per line. A `FILE` that does not exist adds none, which stderr says; one with
   another line exits 1.
-- `runner unit`: prints the [systemd user unit](runner.md#systemd-unit) with the running Node and the
-  caller's `PATH`. It needs no Coordination Kit root and exits 1 without a `PATH`.
+- `runner unit`: prints the [systemd user unit](runner.md#systemd-unit) on Linux, which needs no
+  Coordination Kit root, or the root's [launchd agent](runner.md#launchd-agent) on macOS, with the running
+  Node and the caller's `PATH`. It exits 1 without a `PATH` and on another platform.
 - `runner start [--notify ADDRESS]...`: starts nothing and is refused with `runner-active` while the
   root lock is held. It exits 1 while a deployment receipt of any project is unreadable or invalid
   or while `check` with no `PROJECT` reports a problem, and prints each problem on stderr as an
   `error:` line. It records the `--notify` values in `<root>/.delivery-kit/runner-notify`. With the
-  [systemd unit](runner.md#systemd-unit) installed for the root, and the root's own Delivery Kit
-  running the command, systemd then starts the runner; it stops the unit again if the runner exits
+  [systemd unit](runner.md#systemd-unit) or [launchd agent](runner.md#launchd-agent) installed for the
+  root, and the root's own Delivery Kit running the command, the service manager then starts the runner;
+  the command stops the unit or agent again if the runner exits
   during startup. Otherwise it spawns the running Delivery Kit CLI as `runner run --root ROOT`, with
   the absolute Coordination Kit root and only the given `--notify` values, detached, in the root
   directory, with output appended to `<root>/.delivery-kit/runner.out`. Stdout is one JSON line
   `{schema, method, pid, started, status}` with `method` `spawn`, `started` true and `status`
-  `{running, idle}`. After the launch, by systemd or detached, the command waits up to 30 s to
+  `{running, idle}`. After the launch, the command waits up to 30 s to
   attest startup. It exits 1 if attestation fails or the root runner exits during startup, and names
   `runner.out` or the `journalctl` command that shows the cause.
 

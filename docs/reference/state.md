@@ -11,7 +11,7 @@ that Coordination Kit `session list` reports (a real path). Ignore it in the roo
 `.delivery-kit/`, or `/.*-kit/` for every kit's state.
 
 - The root runner keeps `runner.lock`, `runner.json`, `runner.log`, `runner.out` (the output of a
-  detached root runner) and `runner-notify` (the `--notify` addresses
+  root runner that is detached or under launchd) and `runner-notify` (the `--notify` addresses
   of the last `runner start`, one per line) directly in `<root>/.delivery-kit/`. `status` prints the
   path as `runner.state`.
 - Each delivery project's bus is `<root>/.delivery-kit/projects/<id>/bus/`. `status` prints the absolute

@@ -18,7 +18,7 @@ the full report as one JSON line, with these fields:
 | Field                                      | Shows                                                                                                            |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
 | `runner.identityStatus`, `runnerLockHeld`  | Whether a current root runner holds the root lock                                                                |
-| `runner.unit`                              | The systemd unit that runs the root runner, or null for a detached one                                           |
+| `runner.unit`                              | The systemd unit or launchd agent that runs the root runner, or null for a detached one                          |
 | `runner.protocol`, `runner.problems`       | Whether the running runner and the installed release [work together](../reference/runner.md#runner-protocol)     |
 | `projects[].control`                       | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))     |
 | `projects[].delivery`                      | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status))    |
@@ -41,9 +41,10 @@ journalctl --user -u "$unit" --since today --grep '^demo: ' # one project
 journalctl --user -u "$unit" -p warning                     # warnings and errors
 ```
 
-journald limits the size of the journal by its own settings and removes the oldest entries. A detached
-runner logs to files that are never trimmed: `runner.log` and `runner.out` in `<root>/.delivery-kit/`, and
-`runner.log` in each project's bus. In both cases, the output of a failed gate is in the `gate-logs` file that the
+journald limits the size of the journal by its own settings and removes the oldest entries. A runner that is
+detached or under a [launchd agent](../reference/runner.md#launchd-agent) logs to files that are never trimmed:
+`runner.log` in `<root>/.delivery-kit/`, and
+`runner.log` in each project's bus. `runner.out`, beside the first, shows why a runner did not start. In both cases, the output of a failed gate is in the `gate-logs` file that the
 log names ([State](../reference/state.md)).
 
 ## See whether a commit has shipped
@@ -95,7 +96,8 @@ Replace the root runner in a quiet window to apply a changed `delivery-kit.json`
 remove a project, or to change the installed release. The runner reads `session list` and each project's
 configuration once, at startup. Each project's bus and control state stay in place. A running runner
 keeps working after an install until you replace it, unless `status` reports `runner-incompatible`. The
-steps are the same with a [systemd unit](../reference/runner.md#systemd-unit).
+steps are the same with a [systemd unit](../reference/runner.md#systemd-unit) or a
+[launchd agent](../reference/runner.md#launchd-agent).
 
 1. `delivery-kit runner stop` waits until every project is idle (`--timeout 15m` by default), then
    stops the root runner. When it fails, stderr gives the cause, such as the blockers of a
@@ -128,7 +130,8 @@ for good.
 ## Remove Delivery Kit
 
 1. `delivery-kit runner stop`. With a [systemd unit](../reference/runner.md#systemd-unit), also run
-   `systemctl --user disable` for the root's instance.
+   `systemctl --user disable` for the root's instance. With a
+   [launchd agent](../reference/runner.md#launchd-agent), delete its file from `~/Library/LaunchAgents/`.
 2. Delete `delivery-kit.json` from each project's checkout, with any call of the
    [protected delivery workflow](../reference/cloudflare-delivery.md), and commit.
 3. Delete `launch.delivery` from `coordination-kit.json`, if it is there.

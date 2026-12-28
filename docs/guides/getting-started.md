@@ -12,7 +12,7 @@ that root. To take it out again, see [Remove Delivery Kit](operations.md#remove-
   `node_modules/@andornaut/coordination-kit/`. See
   [Coordination Kit getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
   Commands that read the projects refuse any other interface with `kit-unsupported`.
-- Node.js 26.15.1 or later, Git and `flock`.
+- Linux or macOS, with Node.js 26.15.1 or later and Git. On Linux, also `flock`.
 - A project checkout with exactly one remote, whose URL is a GitHub repository, and a remote HEAD
   (`git remote set-head origin --auto`). See
   [Git settings](../reference/configuration.md#git-settings).
@@ -149,7 +149,8 @@ to override the default at runtime. Restart the root runner to change a cron sch
 
 `status` then reports the runner and each project as `running`
 ([Read the state](operations.md#read-the-state)). See [Read the log](operations.md#read-the-log) for
-what it does. Without systemd, the runner does not start again after a reboot: run `runner start` again.
+what it does. A detached runner does not start again after a reboot: run `runner start` again,
+or let [systemd](#run-under-systemd) or [launchd](#run-under-launchd) run it.
 
 ### Run under systemd
 
@@ -184,6 +185,34 @@ needs a Delivery Kit that has `runner unit`.
 The unit also records the path of Node. After Node or `PATH` changes, or a release changes the unit, write it
 again, run `daemon-reload`, and replace the runner. A unit from 0.35.0 keeps the log in files until then;
 afterwards, delete `runner.log` and `runner.out` in `<root>/.delivery-kit/` and each project's `runner.log`.
+
+### Run under launchd
+
+On macOS, a launchd agent starts the runner again after a crash and at login. Each root has its own file
+([Launchd agent](../reference/runner.md#launchd-agent)), whose name is the label in it. From the Coordination
+Kit root, in a login shell, because the file records its `PATH`, which must find Git, `gh` and what the gates
+run:
+
+```sh
+dk=node_modules/@andornaut/delivery-kit/dist/cli.js
+node $dk runner stop
+mkdir -p ~/Library/LaunchAgents
+node $dk runner unit > .delivery-kit/agent.plist
+label="$(plutil -extract Label raw .delivery-kit/agent.plist)"
+mv .delivery-kit/agent.plist ~/Library/LaunchAgents/"$label".plist
+node $dk runner start
+node $dk status
+```
+
+- `runner stop` first ends a detached runner, which would keep the agent from starting, and unloads an agent
+  that is already installed, so that `runner start` reads the new file.
+- `runner start` takes the same `--notify` addresses as before. The agent reuses them at each later start.
+- launchd starts the runner at each login to the desktop and stops it at logout. After `runner stop`, it stays
+  stopped until `runner start` or the next login.
+- `status` names the agent on its first line.
+
+The file also records the path of Node and of the root. After one of them or `PATH` changes, or a release
+changes the file, run the same commands again. After the root moves, also delete the file with the old label.
 
 ## Tell the agents
 

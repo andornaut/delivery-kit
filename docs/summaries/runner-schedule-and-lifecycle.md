@@ -6,8 +6,8 @@ updated: 2026-12-28
 
 ## Current state
 
-`runner start` starts one root runner per Coordination Kit root, through its systemd user unit when
-that is installed and detached otherwise. It holds the root lock, records its identity and runs one
+`runner start` starts one root runner per Coordination Kit root, through its systemd user unit or launchd agent
+when that is installed and detached otherwise. It holds the root lock, records its identity and runs one
 project runner per delivery project in its process. Each project runner has its own lock, a delivery
 loop and an observer that wakes every minute. `runner stop` waits until every project is idle, stops
 the runner and waits for the lock. See the [runner design](../design/runner.md) and the [runner
@@ -51,7 +51,11 @@ reference](../reference/runner.md).
 - Under the unit, the log goes to the journal with a level for each line and the project in its text, and to files
   otherwise. The runner decides by comparing its stderr with `JOURNAL_STREAM`, so any pair of unit and
   release works (dk-0166, [log](../reference/runner.md#log)).
-- `runner start` records its complete `--notify` set for the starts that systemd makes (dk-0165).
+- `runner start` records its complete `--notify` set for the starts that the service manager makes (dk-0165).
+- On macOS, launchd takes the place of systemd behind one interface, with the same commands and JSON. It has no
+  templates, so each root has its own file, whose label has a digest of the root (dk-0167).
+- A stop unloads the launchd agent, since `KeepAlive` would start it again, and waits until launchd no longer
+  knows it, since a load before that fails (dk-0167).
 - What the commands and a running runner exchange has its own protocol number, so an install needs no restart
   unless that number changes, and a mismatch is refused and reported. Raise `RUNNER_PROTOCOL` with an
   incompatible change to those files (dk-0165, [runner protocol](../reference/runner.md#runner-protocol)).

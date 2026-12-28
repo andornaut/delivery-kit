@@ -1,7 +1,7 @@
 # Resident runner
 
 Run one root runner per Coordination Kit root with `delivery-kit runner run` in the foreground or
-`delivery-kit runner start` in the background, [under systemd](#systemd-unit) or detached. The root
+`delivery-kit runner start` in the background, [under systemd](#systemd-unit), [under launchd](#launchd-agent) or detached. The root
 runner hosts one project runner per delivery project ([Commands](commands.md)) in its process. Each
 project runner loads its project's `delivery-kit.json` and uses its optional delivery schedule
 (`cron`, in the system time zone), with its own bus, locks, receipts, control, outbox and messages.
@@ -194,8 +194,8 @@ outcome. A scheduled minute sends no event of its own; read the delivery state w
 
 [`runner start` and `runner stop`](commands.md#command-semantics) supervise the root runner in
 `<root>/.delivery-kit/`. A detached root runner inherits the environment of the `runner start`
-caller, and one under systemd has that of the user's service manager with the `PATH` in the
-unit and without `SSH_AUTH_SOCK`, so Git pushes with the keys of the SSH configuration.
+caller. One under systemd or launchd has that of the user's service manager with the `PATH` in the
+unit or agent and without an SSH agent, so Git pushes with the keys of the SSH configuration.
 Git push and `gh` authentication must work there. The root `runner.lock` admits only one root runner
 when starts race. See [Replace the runner](../guides/operations.md#replace-the-runner).
 
@@ -206,6 +206,7 @@ The root runner logs its own lines, and each project runner those of its project
 | Runner                                  | Root runner                       | Project runner                      |
 | --------------------------------------- | --------------------------------- | ----------------------------------- |
 | Detached, or `runner run` in a terminal | `<root>/.delivery-kit/runner.log` | `runner.log` in the bus             |
+| Under a launchd agent                   | `<root>/.delivery-kit/runner.log` | `runner.log` in the bus             |
 | Under a systemd unit                    | The journal, as `bus: ...`        | The journal, as `PROJECT: bus: ...` |
 
 The runner uses the journal when its stderr is the stream that systemd names in `JOURNAL_STREAM`, so a unit
@@ -234,6 +235,24 @@ without a unit.
 - A stop signals only the runner, which ends its gate. What is left after it ends is killed, as is
   everything after 180 seconds.
 - A process of a gate that the kernel kills for lack of memory does not stop the runner.
+
+### Launchd agent
+
+On macOS, `runner unit` prints the property list of a launchd agent for one root, so it needs the root. Its
+`Label` is `delivery-kit.NAME.DIGEST`, from the name of the root's folder and a digest of its absolute path.
+Save it as `~/Library/LaunchAgents/LABEL.plist`. See [Run under
+launchd](../guides/getting-started.md#run-under-launchd).
+
+`runner start` and `runner stop` use the agent when that file exists, in the `gui/UID` domain of
+`launchctl`: it needs a user who is logged in to the desktop. When `launchctl` fails, both fail with the
+cause. Their output is the same with and without an agent.
+
+- launchd starts the runner again 30 seconds after its last start, or at once if it ran longer. A start by
+  launchd runs no `check`: a project whose configuration is invalid is logged and the others run.
+- The runner takes the `--notify` addresses of the last `runner start` from `runner-notify`.
+- A stop unloads the agent, since launchd would start a runner again that only got a signal. `runner start`
+  and the next login load it. To keep one root on detached runners, delete the file.
+- A stop signals the runner, which ends its gate. launchd kills it after 180 seconds.
 
 ### Runner protocol
 
