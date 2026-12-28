@@ -121,6 +121,10 @@ describe("renderText", () => {
       "runner: running, idle, notify ops, b/lead",
       "a: running, delivery enabled, mode one-off, idle",
     ]);
+    const missing = { ...project, control: { desired: null, mismatchReason: "control_missing" } };
+    expect(text({ projects: [missing], runner }).slice(2)).toEqual([
+      "  if control stays missing, run delivery pause or delivery resume",
+    ]);
     const incompatible = { code: "runner-incompatible", message: "another protocol" };
     const managed = { ...runner, problems: [incompatible], service: "delivery-kit@ck.service" };
     expect(text({ projects: [], runner: managed, schema: 1 }).slice(0, 2)).toEqual([
@@ -158,6 +162,10 @@ describe("renderText", () => {
     expect(text({ projects: [], runner: stopped, schema: 1 })).toEqual([
       "runner: not running, idle",
       "no delivery projects",
+    ]);
+    const firstRun = { ...missing, status: "not running" };
+    expect(text({ projects: [firstRun], runner: stopped }).slice(2)).toEqual([
+      "  initial delivery enabled",
     ]);
     const unhealthy = {
       projects: [

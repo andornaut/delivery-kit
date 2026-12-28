@@ -4,16 +4,13 @@
 // object pass through unchanged.
 import { type Problem, problemLine } from "../lib/problems.ts";
 import { stamp, systemTimeZone } from "../lib/time.ts";
+import { isRecord } from "../lib/values.ts";
 import type { Command } from "./spec.ts";
 
 type Fields = Readonly<Record<string, unknown>>;
 
-function isFields(value: unknown): value is Fields {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function fields(value: unknown): Fields {
-  return isFields(value) ? value : {};
+  return isRecord(value) ? value : {};
 }
 
 function list(value: unknown): readonly unknown[] {
@@ -119,6 +116,8 @@ function statusText(report: Fields, root: string): string[] {
     }
     if (control.mismatchReason === "control_invalid") {
       lines.push("  control record invalid");
+    } else if (control.mismatchReason === "control_missing" && project.status === "running") {
+      lines.push("  if control stays missing, run delivery pause or delivery resume");
     } else if (desired.state === undefined && typeof project.initialEnabled === "boolean") {
       // The configured default matters only until the project has a control record.
       lines.push(`  initial delivery ${project.initialEnabled ? "enabled" : "paused"}`);
@@ -222,7 +221,7 @@ function scalar(value: unknown): string {
 
 function flattened(prefix: string, object: Fields): string[] {
   return Object.entries(object).flatMap(([key, value]) =>
-    isFields(value) && Object.keys(value).length > 0
+    isRecord(value) && Object.keys(value).length > 0
       ? flattened(`${prefix}${key}.`, value)
       : [`${prefix}${key}: ${scalar(value)}`],
   );
@@ -248,7 +247,7 @@ const RENDERERS: Partial<Record<Command, (object: Fields, root: string) => strin
 function parsedObject(line: string): Fields | undefined {
   try {
     const value: unknown = JSON.parse(line);
-    return isFields(value) ? value : undefined;
+    return isRecord(value) ? value : undefined;
   } catch {
     return undefined;
   }

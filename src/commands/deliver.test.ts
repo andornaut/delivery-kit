@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { holdLock } from "../lib/lock.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import { busPaths } from "../state/paths.ts";
 import { invokeWith, runAt as run } from "../testing/cli.ts";
@@ -35,6 +36,23 @@ describe("delivery ship", () => {
       err: `delivery-kit: ${PROJECT} is paused (hold); the request waits for \`delivery resume ${PROJECT}\`\n`,
       out: `head: ${head}\nstate: pending\n`,
     });
+  });
+
+  it("joins a request started before a pause without suggesting a resume", async () => {
+    const test = makeProject();
+    const head = mergeFastForward(test, "feature");
+    const paths = busPaths(test.project.busDir);
+    mkdirSync(paths.requestsDir, { recursive: true });
+    const receipt = join(paths.requestsDir, `${head}.json`);
+    writeFileSync(receipt, JSON.stringify({ head, state: "started" }));
+    const runner = holdLock(paths.runnerLock);
+    try {
+      setDesiredDelivery({ dir: paths.dir }, { reason: "hold", state: "paused" });
+      const text = await invokeWith({}, "--root", test.root, "delivery", "ship", PROJECT);
+      expect(text).toEqual({ code: 0, err: "", out: `head: ${head}\nstate: started\n` });
+    } finally {
+      runner.release();
+    }
   });
 
   it("refuses a HEAD that is already pushed and records nothing", async () => {

@@ -7,6 +7,7 @@ import { printable } from "../lib/values.ts";
 import { captureRequest } from "../runner/delivery/requests.ts";
 import { readDeliveryControl } from "../state/control.ts";
 import { busPaths } from "../state/paths.ts";
+import type { RequestRecord } from "../state/request-receipts.ts";
 import { assertRunner, resolveProject } from "./project.ts";
 
 /** Why the project is paused, or undefined when it is not or its control cannot tell. */
@@ -30,9 +31,10 @@ export const ship: Handler = async (io, root, args) => {
     projectId: project,
     repo: deliveryProject.repo,
   };
-  io.out(await captureRequest(store));
-  const paused = pauseReason(deliveryProject.busDir);
-  if (paused !== undefined && io.format === "text") {
+  const receipt = await captureRequest(store);
+  io.out(receipt);
+  const paused = io.format === "text" ? pauseReason(deliveryProject.busDir) : undefined;
+  if (paused !== undefined && (JSON.parse(receipt) as RequestRecord).state === "pending") {
     io.err(
       `delivery-kit: ${project} is paused (${printable(paused)}); the request waits for ` +
         `\`delivery resume ${project}\`\n`,

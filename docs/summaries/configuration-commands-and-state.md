@@ -1,7 +1,7 @@
 ---
 title: Configuration, commands and state
 read-when: You add or change a configuration key, command, option, output field, refusal code or state file
-updated: 2026-12-26
+updated: 2026-12-28
 ---
 
 ## Current state
@@ -38,6 +38,8 @@ and their paths, and the checkout supplies the Git settings. All state is in `<r
 - Printed JSON uses camelCase keys. State files and events keep their own field names, some of them
   snake_case (dk-0131).
 - A problem is an object with a code, a message and, where known, a path or subject (dk-0131).
+- On a paused project, `delivery ship` warns about a pending request. A request that already
+  started continues through a pause (dk-0173).
 - `check` makes no network call (dk-0130).
 - Trusted local access to the root and the checkouts authorizes every command; Delivery Kit does not
   check who calls it (dk-0112, [architecture](../design/architecture.md#coordination-kit-boundary)).
@@ -54,5 +56,7 @@ and their paths, and the checkout supplies the Git settings. All state is in `<r
   written again, but only an explicit command replaces a deleted one (dk-0171).
 - A request receipt that cannot be read is kept and reported with its path, and holds back no other request
   (dk-0171).
+- [Retention](../reference/state.md#retention) skips deletion when it cannot read the records that
+  identify the latest and unfinished commits (dk-0151, dk-0173).
 - A project without a control record gets one from `enabled` when the runner first claims it.
   `delivery pause` and `delivery resume` override the setting, also before that claim (dk-0121, dk-0147).

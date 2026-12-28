@@ -241,8 +241,9 @@ in the caller's own records.
   receipts](state.md#delivery-request-receipts)). It joins a request for that commit that is
   `pending`, or `started` by the running runner, and makes one that ended without shipping the
   commit `pending` again. A new request for a HEAD whose gate failed removes that record, so the gate
-  runs again. A HEAD that is already pushed is refused with `head-pushed`, `project` and `sha`. The request
-  of a paused project waits for `delivery resume`, which stderr says in text format.
+  runs again. A HEAD that is already pushed is refused with `head-pushed`, `project` and `sha`. When the
+  project is paused, text output on stderr says that a pending request waits for `delivery resume`.
+  A started request continues.
 - `delivery show PROJECT [REV]` reports one commit of the project's checkout from its branches and the
   runner's records. `REV` is a SHA, also abbreviated, a branch or a tag, by default the local HEAD
   of the delivered branch; one that names no commit exits 1. `state` is the furthest the commit has
