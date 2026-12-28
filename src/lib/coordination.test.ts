@@ -128,19 +128,17 @@ describe("WorkspaceSearch", () => {
     expect(foldersOf(search, "b")).toBe(one);
   });
 
-  it("takes only the working directory itself without a kit of its interface on PATH", () => {
+  it("refuses a folder without a kit when PATH has none of its interface", () => {
     const { a, env, one } = two();
     const none = { PATH: "/nonexistent" };
-    const only =
-      "without it, only --workspace, COORDINATION_KIT_WORKSPACE and the working directory itself name a workspace";
     expect(foldersOf(new WorkspaceSearch(none, one, undefined))).toBe(one);
     const missing = new WorkspaceSearch(none, a, undefined);
     expect(refusal(() => missing.find())).toBe("kit-missing");
-    expect(() => missing.find()).toThrow(`and so is coordination-kit on PATH; ${only}`);
+    expect(() => missing.find()).toThrow(/^Coordination Kit is not installed: .* on PATH$/u);
     const old = installKitOnPath(join(a, "bin"), [one], 5);
     const unsupportedKit = new WorkspaceSearch({ ...env, ...old }, a, undefined);
     expect(refusal(() => unsupportedKit.find())).toBe("kit-unsupported");
-    expect(() => unsupportedKit.find()).toThrow(/has interface 5, not 6; .*; without it, only/u);
+    expect(() => unsupportedKit.find()).toThrow("has interface 5, not 6; ");
   });
 });
 

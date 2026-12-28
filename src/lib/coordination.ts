@@ -267,10 +267,6 @@ export function everyWorkspace(env: NodeJS.ProcessEnv, timeout: number): readonl
   return reports.map(oneOf).flatMap((one) => ("error" in one ? [] : [one]));
 }
 
-/** What a refusal adds when no Coordination Kit can search. */
-const UNSEARCHED =
-  "without it, only --workspace, COORDINATION_KIT_WORKSPACE and the working directory itself name a workspace";
-
 /**
  * The search for the workspace of one command line. `--workspace`, else a nonempty
  * COORDINATION_KIT_WORKSPACE, wins; without them, Coordination Kit searches from the working directory. A
@@ -308,21 +304,14 @@ export class WorkspaceSearch {
       return caller;
     }
     const caller: Caller = { command: ["coordination-kit"], cwd: this.#cwd };
-    const without = this.named === undefined ? `; ${UNSEARCHED}` : "";
     const result = runCli(this.#env, caller, VERSION_ARGS);
     if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
       throw new Refusal(
         "kit-missing",
-        `Coordination Kit is not installed: ${cli} is missing, and so is coordination-kit on PATH${without}`,
+        `Coordination Kit is not installed: ${cli} is missing, and so is coordination-kit on PATH`,
       );
     }
-    try {
-      supportedVersion("coordination-kit on PATH", result);
-    } catch (error) {
-      throw error instanceof Refusal
-        ? new Refusal(error.code, `${error.message}${without}`)
-        : error;
-    }
+    supportedVersion("coordination-kit on PATH", result);
     return caller;
   }
 

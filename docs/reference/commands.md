@@ -42,9 +42,7 @@ A command is about one workspace, the folder in which Coordination Kit is instal
 
 Coordination Kit finds the last two: Delivery Kit runs `session list [PROJECT]` in the working directory. It uses
 the Coordination Kit in the `node_modules` of the named folder or the working directory, else the
-`coordination-kit` on `PATH`; the runner takes only that of its workspace. Without one that has a
-[supported interface](../guides/getting-started.md#prerequisites), only the option, the variable and the
-working directory itself name a workspace, and the refusal says so. A directory in a linked Git worktree means
+`coordination-kit` on `PATH`; the runner takes only that of its workspace. A directory in a linked Git worktree means
 the same directory of the repository's primary checkout.
 
 Outside a workspace:
