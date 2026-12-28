@@ -19,6 +19,7 @@ import {
   refusalOf,
 } from "../lib/coordination.ts";
 import type { Log } from "../lib/log.ts";
+import { nextTry, Repeats } from "../lib/repeats.ts";
 import { errorMessage, isoSeconds, SHA_PATTERN } from "../lib/values.ts";
 import { Completion } from "../state/completion.ts";
 import {
@@ -27,9 +28,9 @@ import {
   EVENT_TYPES,
   eventId,
   eventLevel,
+  eventLine,
+  type EventLog,
   type EventType,
-  formatLine,
-  makeEvent,
   messageKey,
   messageText,
 } from "../state/events.ts";
@@ -188,6 +189,21 @@ export function cliSend(context: {
     });
 }
 
+/** The addresses that get a failure, once each. */
+export function failureRecipients(projectId: string, notify: readonly string[]): string[] {
+  return [...new Set([projectId, ...notify])];
+}
+
+/** What an event is about, besides its type, key and message detail. */
+export interface EventAbout {
+  /** The commit, by default the key when that is one. */
+  readonly sha?: string | undefined;
+  /** By default that of the type. */
+  readonly audience?: Audience | undefined;
+  /** What the log line says. */
+  readonly log?: EventLog;
+}
+
 interface MessagesOptions {
   readonly projectId: string;
   readonly paths: BusPaths;
@@ -210,6 +226,7 @@ export class DeliveryMessages {
   readonly #options: MessagesOptions;
   readonly #ids = new Set<string>();
   readonly #completion: Completion;
+  readonly #repeats: Repeats;
   #opened = false;
   #dirty = false;
   #wake: (() => void) | undefined;
@@ -219,6 +236,7 @@ export class DeliveryMessages {
   constructor(options: MessagesOptions) {
     this.#options = options;
     this.#completion = new Completion(options);
+    this.#repeats = new Repeats(options.log);
   }
 
   /** The addresses an audience names, once each. */
@@ -227,7 +245,7 @@ export class DeliveryMessages {
     if (audience === "log") {
       return [];
     }
-    return audience === "project" ? [projectId] : [...new Set([projectId, ...notify])];
+    return audience === "project" ? [projectId] : failureRecipients(projectId, notify);
   }
 
   /** Start the send loop once, at runner start. */
@@ -237,15 +255,13 @@ export class DeliveryMessages {
     }
     this.#opened = true;
     const { env, kit, log, signal } = this.#options;
-    const failures = this.recipients("all").join(", ");
-    log(`bus: Coordination Kit ${kit.version} messaging on; failures go to ${failures}`);
     if (signal !== undefined) {
       const send = (this.#options.send ?? ((cli) => cliSend({ cli, env, root: kit.root })))(
         kit.cli,
       );
       this.delivering = this.#deliver(send, signal).catch((error: unknown) => {
         log(
-          `bus: message delivery stopped (${errorMessage(error)}); operator review required`,
+          `sending messages stopped: ${errorMessage(error)}; they wait until the runner is replaced`,
           "error",
         );
       });
@@ -253,37 +269,30 @@ export class DeliveryMessages {
   }
 
   /**
-   * Record one event at most once per (type, key) for this runner, sent to `audience`; false when
-   * it was not.
+   * Log one event and queue its messages, at most once per (type, key) for this runner; false when
+   * it was not recorded.
    */
-  emit(
-    type: EventType,
-    key: string,
-    detail: string,
-    sha?: string | null,
-    audience: Audience = EVENT_TYPES[type].to,
-  ): boolean {
-    const { clock, log, paths, projectId } = this.#options;
+  emit(type: EventType, key: string, detail: string, about: EventAbout = {}): boolean {
+    const { audience = EVENT_TYPES[type], log: line = {} } = about;
+    const { log, paths, projectId } = this.#options;
     try {
       this.open();
       const id = eventId(projectId, type, key);
       if (this.#ids.has(id)) {
         return false;
       }
-      const commit = sha ?? (SHA_PATTERN.test(key) ? key : null);
-      const event = makeEvent(
-        {
-          at: isoSeconds(clock.now() * 1000),
-          detail: cleanDetail(detail),
-          projectId,
-          sha: commit,
-          work: this.#completion.work(type, commit),
-        },
-        type,
-        key,
+      const sha = about.sha ?? (SHA_PATTERN.test(key) ? key : null);
+      log(
+        eventLine(type, { ...line, commit: line.commit ?? sha ?? undefined }),
+        line.level ?? eventLevel(line.case ?? type),
       );
-      log(`bus: event ${formatLine(event).trimEnd()}`, eventLevel(type));
-      const body = messageText(type, event);
+      const body = messageText({
+        detail: cleanDetail(detail),
+        projectId,
+        sha,
+        type,
+        work: this.#completion.work(type, sha),
+      });
       if (body !== undefined) {
         for (const to of this.recipients(audience)) {
           enqueueMessage(paths, messageKey(id, to), body, audience === "project");
@@ -291,15 +300,12 @@ export class DeliveryMessages {
       }
       // Only a fully queued event counts as sent; a failed enqueue leaves the next emit to retry.
       this.#ids.add(id);
-      this.#completion.record(event);
+      this.#completion.record({ sha, type });
       this.#dirty = true;
       this.#wake?.();
       return true;
     } catch (error) {
-      log(
-        `bus: event ${type} ${key} not recorded (${errorMessage(error)}); operator review required`,
-        "error",
-      );
+      log(`message about ${type} not queued: ${errorMessage(error)}`, "error");
       return false;
     }
   }
@@ -328,6 +334,7 @@ export class DeliveryMessages {
   /** Send pending messages until shutdown, retrying each failed key with bounded backoff. */
   async #deliver(send: Send, signal: AbortSignal): Promise<void> {
     const { clock, log, paths } = this.#options;
+    const repeats = this.#repeats;
     const retries = new Map<string, { readonly at: number; readonly delay: number }>();
     const backoff = (key: string): number => {
       const retry = retries.get(key);
@@ -343,10 +350,14 @@ export class DeliveryMessages {
       message: PendingMessage,
       outcome: Exclude<SendOutcome, "interrupted">,
     ): void => {
-      const head = `bus: message ${message.key} to ${message.to}`;
+      const head = `message ${message.key} to ${message.to}`;
+      const removal = `remove ${message.key}`;
       if (typeof outcome === "object" && "failed" in outcome) {
-        const delay = backoff(message.key);
-        log(`${head} not sent (${outcome.failed}); retrying in ${String(delay)} s`, "warning");
+        const wait = nextTry(backoff(message.key));
+        log(
+          `${head} not sent: ${outcome.failed}; ${wait}`,
+          repeats.level(message.key, outcome.failed),
+        );
         return;
       }
       if (typeof outcome === "object") {
@@ -357,32 +368,42 @@ export class DeliveryMessages {
             at: isoSeconds(clock.now() * 1000),
           });
         } catch (error) {
-          const delay = backoff(message.key);
-          log(
-            `${head} refused (${label}) but not parked (${errorMessage(error)}); retrying in ${String(delay)} s`,
-            "warning",
-          );
+          const cause = `refused with ${label} but not parked: ${errorMessage(error)}`;
+          const wait = nextTry(backoff(message.key));
+          log(`${head} ${cause}; ${wait}`, repeats.level(message.key, cause));
           return;
         }
         retries.delete(message.key);
+        repeats.end(message.key);
         log(`${head} parked: ${label}`, "error");
         return;
       }
       retries.delete(message.key);
+      repeats.end(message.key, `sending ${head}`);
+      log(`${head} ${outcome === "duplicate" ? "already stored" : "sent"}`, "debug");
       try {
         removeMessage(message);
+        repeats.end(removal, `removing ${head} from the outbox`);
       } catch (error) {
-        log(`bus: stored message ${message.key} not removed (${errorMessage(error)})`, "warning");
+        const cause = errorMessage(error);
+        log(
+          `${head} not removed from the outbox: ${cause}; the next message tries again`,
+          repeats.level(removal, cause),
+        );
       }
-      log(`${head} ${outcome === "duplicate" ? "already stored" : "sent"}`);
     };
     while (!signal.aborted) {
       this.#dirty = false;
       let pending: PendingMessage[];
       try {
         pending = pendingMessages(paths);
+        repeats.end("outbox", "reading the outbox");
       } catch (error) {
-        log(`bus: outbox unreadable (${errorMessage(error)}); retrying`, "warning");
+        const cause = errorMessage(error);
+        log(
+          `outbox unreadable: ${cause}; ${nextTry(RETRY_MAX_SECONDS)}`,
+          repeats.level("outbox", cause),
+        );
         // eslint-disable-next-line no-await-in-loop
         await this.#idle(signal, RETRY_MAX_SECONDS);
         continue;

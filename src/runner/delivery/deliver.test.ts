@@ -152,8 +152,8 @@ describe("trunk-based deliveries", () => {
       exec.calls.filter((call) => call.command === "sh").map((call) => [call.args, call.cwd]),
     ).toEqual(context.config.gate.map((command) => [["-c", command], work]));
     expect(context.lines.filter((line) => line.endsWith(" passed"))).toEqual([
-      expect.stringMatching(/ {2}step 1 \(test -f README\.md\) passed$/u),
-      expect.stringMatching(/ {2}step 2 \(echo checked\) passed$/u),
+      "debug step 1 (test -f README.md) passed",
+      "debug step 2 (echo checked) passed",
     ]);
     // The gate worktree was detached at HEAD and is gone after a push with no deployment.
     expect(existsSync(join(test.project.busDir, `gate-${head}`))).toBe(false);
@@ -168,11 +168,11 @@ describe("trunk-based deliveries", () => {
     const head = mergeFastForward(test, "feature");
     const remoteAtGate: string[] = [];
     const record = events.emit.bind(events);
-    events.emit = (type, key, message, sha) => {
+    events.emit = (type, key, message, about) => {
       if (type === "gate_passed") {
         remoteAtGate.push(originMain(test));
       }
-      return record(type, key, message, sha);
+      return record(type, key, message, about);
     };
     expect(await deliver(context)).toBe(0);
     expect(events.list.filter(([kind]) => kind === "gate_passed")).toEqual([
@@ -191,7 +191,7 @@ describe("trunk-based deliveries", () => {
     expect(await deliver(context)).toBe(0);
     expect(gates()).toBe(0);
     expect(events.list).toEqual([]);
-    expect(context.lines.at(-1)).toContain("nothing new on main; no delivery.");
+    expect(context.lines).toEqual(["debug nothing new on main"]);
   });
 
   it("records a failed gate, never re-gates it by schedule and delivers the fix merged next", async () => {
@@ -670,11 +670,11 @@ describe("shutdown", () => {
     shutdown.abort();
     expect(await deliver(context, { signal: shutdown.signal })).toBe(1);
     expect(events.list).toEqual([]);
-    expect(context.lines.at(-1)).toContain("bus: delivery stopped by shutdown (");
+    expect(context.lines.at(-1)).toContain("info delivery stopped by the shutdown: ");
     expect(await deliver(context, { signal: new AbortController().signal })).toBe(1);
     expect(events.list).toEqual([]);
     expect(context.lines.at(-1)).toContain(
-      "bus: delivery stopped by a signal from outside the runner (",
+      "warning delivery stopped by a signal from outside the runner: ",
     );
   });
 
@@ -706,7 +706,7 @@ describe("shutdown", () => {
     writeLines(context.paths.lastPushSha, head);
     expect(await deliver(context)).toBe(0);
     expect(events.list).toEqual([]);
-    expect(context.lines.at(-1)).toContain("nothing new on main");
+    expect(context.lines.at(-1)).toBe("debug nothing new on main");
 
     writePushIntent(context.paths, { deploy: false, gated: false, key: "1", sha: head });
     expect(await deliver(context)).toBe(1);
@@ -815,13 +815,19 @@ describe("the wake of a repeated failure", () => {
     expect(await next()).toBe("quiet");
     mergeFastForward(test, "second");
     expect(await next()).toBe("quiet");
-    expect(context.lines.filter((line) => line.includes(`"type":"${type}"`))).toHaveLength(3);
+    const failures = () => context.lines.filter((line) => line.endsWith(` (${type})`));
+    const first = type === "main_blocked" ? "error" : "warning";
+    expect(failures().map((line) => line.split(" ")[0])).toEqual([first, "debug", "debug"]);
 
     child.fault = () => undefined;
     expect(await next()).toBe("none");
+    expect(context.lines).toContainEqual(
+      expect.stringMatching(/^info .* works again after 3 failures$/u),
+    );
     mergeFastForward(test, "third");
     child.fault = fault;
     expect(await next()).toBe("wake");
+    expect(failures().at(-1)).toMatch(new RegExp(`^${first} `, "u"));
   });
 
   it("ends a remote outage at any successful read of the remote branch", async () => {
@@ -954,9 +960,58 @@ describe("the wake of a repeated failure", () => {
     child.fault = (spec) => (gitCall(spec, "ls-remote") ? failure("down") : undefined);
     writeFileSync(context.paths.outboxDir, "");
     await deliver(context);
-    expect(context.lines.at(-1)).toContain("not recorded");
+    expect(context.lines.at(-1)).toMatch(/^error message about fetch_blocked not queued: /u);
     rmSync(context.paths.outboxDir);
     expect(await next()).toBe("wake");
+  });
+
+  it("logs why a gate failed, was refused or gave no result, at the level it needs", async () => {
+    const { child, context, next, test } = hourly();
+    const events = () =>
+      context.lines.filter((line) => / \(gate_(?:blocked|failed)\)$/u.test(line));
+    const short = () => gitSync(test.repo, "rev-parse", "main").slice(0, 12);
+    child.fault = (spec) => (spec.command === "sh" ? new Error("no container image") : undefined);
+    await next();
+    expect(events().at(-1)).toBe(
+      `warning gate gave no result for ${short()}: no container image; ` +
+        "the next delivery gates it again (gate_blocked)",
+    );
+    child.fault = (spec) =>
+      spec.command === "sh" ? { status: 1, stderr: "", stdout: "" } : undefined;
+    await next();
+    const log = String.raw`\S+/gate-logs/gate-${short()}/attempt\.\w+/1\.log`;
+    expect(events().at(-1)).toMatch(
+      new RegExp(
+        String.raw`^error gate failed for ${short()}: step 1 \(.*\) exited 1; log ${log} \(gate_failed\)$`,
+        "u",
+      ),
+    );
+    mergeFastForward(test, "settings", ".env");
+    await next();
+    expect(events().at(-1)).toMatch(
+      new RegExp(
+        `^error gate refused ${short()}: .*\\.env; a fix merged on main is required `,
+        "u",
+      ),
+    );
+    expect(events()).toHaveLength(3);
+  });
+
+  it("logs the diagnostic of a failed push, and an error's stack after its line", async () => {
+    const { child, context, next } = hourly();
+    child.fault = (spec) =>
+      gitCall(spec, "push") ? failure("remote: denied\nfatal: no") : undefined;
+    await next();
+    expect(context.lines.at(-1)).toMatch(
+      /^warning push failed for [0-9a-f]{12}: remote: denied\\nfatal: no; .* \(push_blocked\)$/u,
+    );
+    child.fault = (spec) =>
+      gitCall(spec, "worktree") && spec.args.includes("add") ? new Error("disk full") : undefined;
+    await next();
+    expect(context.lines.slice(-2)).toEqual([
+      "warning delivery stopped on an unexpected error: disk full; the next delivery tries again (delivery_error)",
+      expect.stringMatching(/^debug Error: disk full\\n {4}at /u),
+    ]);
   });
 
   it("wakes again after a runner restart", async () => {

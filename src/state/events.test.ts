@@ -8,24 +8,29 @@ import { describe, expect, it } from "vitest";
 import { CI_EVENTS } from "../runner/post-push/ci.ts";
 import {
   EVENT_TYPES,
+  type EventCase,
   eventId,
   eventLevel,
+  eventLine,
   type EventType,
-  formatLine,
   LINE_LIMIT,
-  makeEvent,
   messageAddress,
   messageKey,
   messageText,
-  type RunnerEvent,
-  startedDetail,
   TRUNCATED,
   workStatus,
 } from "./events.ts";
 
 const PROJECT = "archies-dog-walks";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
-const FIELDS = { projectId: PROJECT, at: "x", sha: null, work: null };
+/** The cases with a log line of their own; the record names every one of them. */
+const CASES = Object.keys({
+  "non-fast-forward": true,
+  prepare: true,
+  recovered: true,
+  refused: true,
+  requests: true,
+} satisfies Record<EventCase, true>);
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 
 function sources(directory: string): string[] {
@@ -40,10 +45,10 @@ function sources(directory: string): string[] {
 
 /**
  * Every event type the source emits: literal emit() types, what blocked() reports, the CI watch
- * outcomes and runner_started.
+ * outcomes.
  */
 function emittedTypes(): string[] {
-  const types = new Set<string>(["runner_started", ...Object.values(CI_EVENTS)]);
+  const types = new Set<string>(Object.values(CI_EVENTS));
   for (const path of sources(SRC)) {
     const text = readFileSync(path, "utf8");
     for (const match of text.matchAll(/events\.emit\(\s*"([^"]+)"/gu)) {
@@ -69,26 +74,22 @@ describe("the event type table", () => {
     expect(Object.keys(EVENT_TYPES).sort()).toEqual(emitted);
   });
 
-  it("assigns the current event families and statuses", () => {
-    expect(EVENT_TYPES.ci_success).toMatchObject({ kind: "ci", status: "ok" });
-    expect(EVENT_TYPES.gate_failed).toMatchObject({ kind: "gate", status: "failed" });
-    expect(EVENT_TYPES.gate_passed).toMatchObject({ kind: "gate", status: "ok" });
-    expect(EVENT_TYPES.gate_skipped).toMatchObject({ kind: "gate", status: "skipped" });
-    expect(EVENT_TYPES.ci_timeout).toMatchObject({ kind: "ci", status: "timeout" });
-    expect(EVENT_TYPES.ci_superseded).toMatchObject({ kind: "ci", status: "skipped" });
-  });
-
-  it("sends failures that need action to all, other results to the project and logs the rest", () => {
-    const failed = new Set<string | null>(["blocked", "failed", "timeout"]);
-    const audiences = Object.entries(EVENT_TYPES).map(([type, { status, to }]) => ({
-      status,
-      to,
-      type,
-    }));
-    for (const { status, to, type } of audiences) {
-      expect(to === "all", type).toBe(failed.has(status));
-    }
-    expect(audiences.filter(({ to }) => to === "project").map(({ type }) => type)).toEqual([
+  it("sends each failure to all, each other result to the project and logs the rest", () => {
+    const types = (to: string) =>
+      Object.entries(EVENT_TYPES).flatMap(([type, audience]) => (audience === to ? [type] : []));
+    expect(types("all")).toEqual([
+      "ci_failure",
+      "ci_timeout",
+      "ci_unauthenticated",
+      "delivery_error",
+      "deploy_failure",
+      "fetch_blocked",
+      "gate_blocked",
+      "gate_failed",
+      "main_blocked",
+      "push_blocked",
+    ]);
+    expect(types("project")).toEqual([
       "ci_superseded",
       "deploy_skipped",
       "deploy_success",
@@ -98,91 +99,77 @@ describe("the event type table", () => {
   });
 });
 
-function parse(line: string): RunnerEvent {
-  return JSON.parse(line) as RunnerEvent;
-}
+describe("log lines", () => {
+  it("gives each event the level that says whether someone has to act", () => {
+    const entries = [...Object.keys(EVENT_TYPES), ...CASES] as (EventCase | EventType)[];
+    const at = (level: string) => entries.filter((entry) => eventLevel(entry) === level);
+    expect(at("error")).toEqual([
+      "ci_failure",
+      "ci_unauthenticated",
+      "deploy_failure",
+      "gate_failed",
+      "main_blocked",
+      "non-fast-forward",
+      "prepare",
+      "refused",
+    ]);
+    expect(at("warning")).toEqual([
+      "ci_timeout",
+      "delivery_error",
+      "fetch_blocked",
+      "gate_blocked",
+      "push_blocked",
+      "requests",
+    ]);
+    expect(at("debug")).toEqual(["attempt_captured"]);
+  });
 
-it("logs a failed event as an error and a blocked one as a warning", () => {
-  expect(eventLevel("gate_failed")).toBe("error");
-  expect(eventLevel("ci_timeout")).toBe("error");
-  expect(eventLevel("fetch_blocked")).toBe("warning");
-  expect(eventLevel("push")).toBeUndefined();
-  expect(eventLevel("runner_started")).toBeUndefined();
+  it("states what happened, its cause, what comes next and the type", () => {
+    const cause = "step 1 (make typecheck) exited 1; log /bus/1.log";
+    expect(eventLine("gate_failed", { cause, commit: SHA })).toBe(
+      `gate failed for ${SHA}: ${cause} (gate_failed)`,
+    );
+    expect(eventLine("push_blocked", { cause: "denied", commit: SHA })).toBe(
+      `push failed for ${SHA}: denied; the next delivery tries again (push_blocked)`,
+    );
+    expect(eventLine("push", { case: "recovered", commit: SHA, next: "CI pending" })).toBe(
+      `recovered the push of ${SHA}; CI pending (push)`,
+    );
+    expect(eventLine("ci_success", { commit: SHA })).toBe(`CI passed for ${SHA} (ci_success)`);
+  });
+
+  it("cuts a long cause and keeps the rest of the line", () => {
+    const cause = `${"é".repeat(3000)}${"\u{1F600}".repeat(500)}`;
+    const line = eventLine("push_blocked", { cause, commit: SHA });
+    expect(Buffer.byteLength(line, "utf8")).toBeLessThan(LINE_LIMIT);
+    expect(Buffer.byteLength(line, "utf8")).toBeGreaterThan(LINE_LIMIT - 16);
+    expect(line.endsWith(`${TRUNCATED}; the next delivery tries again (push_blocked)`)).toBe(true);
+    const kept = line.slice(line.indexOf(": ") + 2, line.indexOf(TRUNCATED));
+    expect(cause.startsWith(kept)).toBe(true);
+  });
 });
 
-describe("message bodies", () => {
+describe("event IDs", () => {
   it("derives the ID from project ID, type and key", () => {
     expect(eventId(PROJECT, "push", SHA)).toBe(
       createHash("sha256").update(`${PROJECT}\npush\n${SHA}`).digest("hex"),
     );
     expect(eventId(PROJECT, "push", SHA)).not.toBe(eventId(PROJECT, "ci_success", SHA));
   });
-
-  it("writes every field in the documented order", () => {
-    const event = makeEvent(
-      { projectId: PROJECT, at: "2026-11-18T21:30:00Z", detail: "pushed", sha: SHA, work: null },
-      "push",
-      SHA,
-    );
-    expect(parse(formatLine(event))).toEqual({
-      projectId: PROJECT,
-      at: "2026-11-18T21:30:00Z",
-      detail: "pushed",
-      id: eventId(PROJECT, "push", SHA),
-      key: SHA,
-      kind: "push",
-      schema: 1,
-      sha: SHA,
-      status: "ok",
-      type: "push",
-      work: null,
-    });
-    expect(Object.keys(event)).toEqual([
-      "schema",
-      "id",
-      "projectId",
-      "kind",
-      "type",
-      "key",
-      "at",
-      "sha",
-      "status",
-      "detail",
-      "work",
-    ]);
-  });
-
-  it("keeps a short line whole and newline-terminated", () => {
-    const event = makeEvent({ ...FIELDS, detail: "short" }, "attempt_captured", "k");
-    const line = formatLine(event);
-    expect(line.endsWith("\n")).toBe(true);
-    expect(line.slice(0, -1)).not.toContain("\n");
-    expect(parse(line).detail).toBe("short");
-  });
-
-  it("cuts a long detail below the line limit", () => {
-    const detail = `${"é".repeat(3000)}${"\u{1F600}".repeat(500)}`;
-    const line = formatLine(makeEvent({ ...FIELDS, detail }, "attempt_captured", "k"));
-    expect(Buffer.byteLength(line, "utf8")).toBeLessThan(LINE_LIMIT);
-    expect(Buffer.byteLength(line, "utf8")).toBeGreaterThan(LINE_LIMIT - 16);
-    const parsed = parse(line);
-    expect(parsed.detail.endsWith(TRUNCATED)).toBe(true);
-    expect(detail.startsWith(parsed.detail.slice(0, -TRUNCATED.length))).toBe(true);
-  });
-
-  it("refuses a line that cannot fit even without its detail", () => {
-    const event = makeEvent({ ...FIELDS, detail: "d" }, "attempt_captured", "k".repeat(LINE_LIMIT));
-    expect(() => formatLine(event)).toThrow(/exceeds 4096 bytes/u);
-  });
 });
 
 describe("message text", () => {
-  const event = (type: EventType, key: string, detail: string, work?: string[]) =>
-    makeEvent({ ...FIELDS, detail, sha: key === SHA ? SHA : null, work: work ?? null }, type, key);
+  const event = (type: EventType, sha: string, detail: string, work: string[] | null = null) => ({
+    detail,
+    projectId: PROJECT,
+    sha,
+    type,
+    work,
+  });
 
   it("states a result, the work it completes and that it needs no action", () => {
     const done = event("deploy_success", SHA, "Run 1 succeeded.", ["at-0001", "at-0002"]);
-    expect(messageText("deploy_success", done)).toBe(
+    expect(messageText(done)).toBe(
       [
         `${PROJECT}: delivered ${SHA.slice(0, 12)}: CI passed, deployed.`,
         "Run 1 succeeded.",
@@ -191,29 +178,27 @@ describe("message text", () => {
         "",
       ].join("\n"),
     );
-    expect(messageText("deploy_skipped", event("deploy_skipped", SHA, "d", []))).not.toContain(
-      "Work done",
-    );
+    expect(messageText(event("deploy_skipped", SHA, "d", []))).not.toContain("Work done");
   });
 
   it("states a failure and its detail, and never that it needs no action", () => {
     const failed = event("gate_failed", SHA, "Step 1 failed; a fix is required.");
-    expect(messageText("gate_failed", failed)).toBe(
+    expect(messageText(failed)).toBe(
       `${PROJECT}: the gate failed; nothing was pushed.\nStep 1 failed; a fix is required.\n`,
     );
   });
 
   it("names the command that requests the new commit after a rejected request", () => {
     const rejected = event("request_rejected", SHA, "main moved.");
-    expect(messageText("request_rejected", rejected)).toBe(
+    expect(messageText(rejected)).toBe(
       `${PROJECT}: the request for ${SHA.slice(0, 12)} was dropped because the branch moved; ` +
         `run \`delivery ship ${PROJECT}\` again for the new commit.\nmain moved.\n`,
     );
   });
 
   it("has a text for exactly the events that are sent", () => {
-    for (const [type, { to }] of Object.entries(EVENT_TYPES) as [EventType, { to: string }][]) {
-      const text = messageText(type, event(type, SHA, "detail"));
+    for (const [type, to] of Object.entries(EVENT_TYPES) as [EventType, string][]) {
+      const text = messageText(event(type, SHA, "detail"));
       expect(text === undefined, type).toBe(to === "log");
       expect(text ?? "", type).not.toContain("COMMIT");
       expect(text ?? "", type).not.toContain("PROJECT");
@@ -224,7 +209,7 @@ describe("message text", () => {
   });
 
   it("cuts a long detail and keeps the lines around it", () => {
-    const text = messageText("deploy_skipped", event("deploy_skipped", SHA, "é".repeat(4000)));
+    const text = messageText(event("deploy_skipped", SHA, "é".repeat(4000)));
     expect(Buffer.byteLength(text ?? "", "utf8")).toBeLessThan(LINE_LIMIT);
     expect(text).toMatch(/ \[truncated\]\nNo action needed\.\n$/u);
   });
@@ -260,19 +245,11 @@ describe("message keys", () => {
   });
 });
 
-describe("work files and runner_started", () => {
+describe("work files", () => {
   it("reads the front matter status of a work file", () => {
     expect(workStatus("---\nid: dk-0001\nstatus: done\n---\n\nBody\n")).toBe("done");
     expect(workStatus('---\nstatus: "done"\n---\n')).toBe("done");
     expect(workStatus("---\nid: dk-0001\n---\nstatus: done\n")).toBeUndefined();
     expect(workStatus("status: done\n")).toBeUndefined();
-  });
-
-  it("serializes runner_started with the three Delivery Kit identity fields", () => {
-    expect(
-      JSON.parse(
-        startedDetail({ cliSha256: "c".repeat(64), deliveryKitVersion: "6.1.0", token: "1:2:3" }),
-      ),
-    ).toEqual({ cliSha256: "c".repeat(64), deliveryKitVersion: "6.1.0", token: "1:2:3" });
   });
 });

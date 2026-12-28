@@ -16,7 +16,7 @@ import { recordIdentity } from "../state/identity.ts";
 import type { BusPaths } from "../state/paths.ts";
 import { loadedIdentity, toolRootOf } from "../state/pin.ts";
 import type { BusContext } from "./context.ts";
-import { holdSingleton, runRunner } from "./run.ts";
+import { holdSingleton, RunnerRefused, runRunner } from "./run.ts";
 
 /** Every project runner stopped, or none started, without a shutdown request. */
 export class RootStopped extends Error {
@@ -27,11 +27,12 @@ export class RootStopped extends Error {
 }
 
 interface RootOptions {
+  /** The shutdown signal; its reason names the process signal that asked for it. */
   readonly signal: AbortSignal;
   /** The loaded bundle, recorded in runner.json; defaults to the running script. */
   readonly cliPath?: string;
-  /** The root runner's log; defaults to appending to runner.log in the root state. */
-  readonly log?: Log;
+  /** The root runner's log, about one project if given; defaults to runner.log in the root state. */
+  readonly log?: (project?: string) => Log;
   /** The `--notify` addresses, recorded in runner.json. */
   readonly notify?: readonly string[];
 }
@@ -55,7 +56,9 @@ export async function runRoot(
   makeContext: ProjectContext,
 ): Promise<void> {
   ensureDir(paths.dir);
-  const log = options.log ?? fileLog(paths.runnerLog);
+  const logOf = options.log ?? ((project) => fileLog(paths.runnerLog, project));
+  const log = logOf();
+  const stopping = (): void => log(`stopping: ${String(options.signal.reason)}`);
   const lock = holdSingleton(paths, "a runner is already active for this Coordination Kit root");
   try {
     const cliPath = options.cliPath ?? realpathSync(process.argv[1] ?? "");
@@ -73,19 +76,24 @@ export async function runRoot(
       });
     } catch (error) {
       log(
-        `bus: root runner record unavailable: ${errorMessage(error)}; status reports it unattested`,
+        `runner record not written: ${errorMessage(error)}; status reports the runner as unattested`,
         "warning",
       );
     }
-    const ids = projects.map((project) => project.id).join(", ") || "none";
-    log(`bus: root runner ${VERSION} started; delivery projects: ${ids}`);
+    const ids = projects.map((project) => project.id).join(", ");
+    log(`started ${VERSION}: ${ids === "" ? "no projects" : `projects ${ids}`}`);
+    if (options.signal.aborted) {
+      stopping();
+    } else {
+      options.signal.addEventListener("abort", stopping, { once: true });
+    }
     const failures: { id: string; error: unknown }[] = [];
     const running = projects.flatMap((location) => {
       let loadedProject: ReturnType<typeof loadProject>;
       try {
         loadedProject = loadProject(location);
       } catch (error) {
-        log(`bus: ${location.id}: not started: ${errorMessage(error)}`, "error");
+        logOf(location.id)(`not started: ${errorMessage(error)}`, "error");
         failures.push({ error, id: location.id });
         return [];
       }
@@ -93,20 +101,21 @@ export async function runRoot(
       return [
         runRunner({ cliPath, signal: options.signal }, (startCi, signal) =>
           makeContext(project, config, startCi, signal),
-        ).then(
-          () => log(`bus: ${project.id}: stopped`),
-          (error: unknown) => {
-            log(`bus: ${project.id}: runner stopped: ${errorMessage(error)}`, "error");
-            failures.push({ error, id: project.id });
-          },
-        ),
+        ).catch((error: unknown) => {
+          const what = error instanceof RunnerRefused ? "not started" : "stopped";
+          logOf(project.id)(`${what}: ${errorMessage(error)}`, "error");
+          failures.push({ error, id: project.id });
+        }),
       ];
     });
     await Promise.all(running);
     if (!options.signal.aborted) {
+      log("stopped: no delivery project is running", "error");
       throw new RootStopped(failures);
     }
+    log("stopped");
   } finally {
+    options.signal.removeEventListener("abort", stopping);
     lock.release();
   }
 }

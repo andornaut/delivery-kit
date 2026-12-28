@@ -16,6 +16,7 @@ import type { BusContext } from "../context.ts";
 import {
   ciDecision,
   type CiOutcome,
+  ciOutcomeCause,
   ciOutcomeDetail,
   deliveredBranch,
   newerRunCommit,
@@ -225,9 +226,9 @@ export function finishCi(
   context: BusContext,
   sha: string,
   outcome: CiOutcome,
-  detail: string,
+  report: { readonly cause: string; readonly detail: string },
 ): void {
-  context.events.emit(CI_EVENTS[outcome], sha, detail);
+  context.events.emit(CI_EVENTS[outcome], sha, report.detail, { log: { cause: report.cause } });
   if (outcome === "success") {
     reportUndeployed(context, sha);
   }
@@ -255,14 +256,11 @@ export async function watchCi(
     if (result === "busy") {
       return result;
     }
-    const detail = ciOutcomeDetail(
-      context.project.id,
-      context.config.ci.timeoutSeconds,
-      sha,
-      result,
-      state,
-    );
-    finishCi(context, sha, result, detail);
+    const { timeoutSeconds } = context.config.ci;
+    finishCi(context, sha, result, {
+      cause: ciOutcomeCause(timeoutSeconds, result, state),
+      detail: ciOutcomeDetail(context.project.id, timeoutSeconds, sha, result, state),
+    });
     return result;
   } finally {
     lock.release();
@@ -273,7 +271,7 @@ export async function watchCi(
 export function resumeStoppedCi(context: BusContext, shas: readonly (string | undefined)[]): void {
   for (const sha of new Set(shas)) {
     if (sha !== undefined && RESUMABLE.has(readTrimmed(ciStatusFile(context.paths, sha)) ?? "")) {
-      context.log(`bus: resuming the CI watch of ${sha}`);
+      context.log(`CI watch resumed for ${sha}`, context.repeats.level("CI resumed", sha, "info"));
       context.startCi(sha);
     }
   }

@@ -4,7 +4,7 @@ import { ensureDir, truncate, writeLines } from "../../lib/files.ts";
 import { stamp, untilNext } from "../../lib/time.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endAlerts, endDeliveryWork } from "../session.ts";
-import { reportDeliveryError } from "./attempt.ts";
+import { reportDeliveryError, REQUEST_RETRY_SECONDS } from "./attempt.ts";
 import { deliver } from "./deliver.ts";
 import {
   claimRequest,
@@ -104,11 +104,11 @@ export async function deliveryLoop(context: BusContext, signal: AbortSignal): Pr
       cron === undefined ? Infinity : now + untilNext(timezone, cron, now);
     let next = nextSlot(context.clock.now());
     // Logged after the first clock reading: the contract harness waits for this line.
+    const mode =
+      cron === undefined ? "one-off deliveries only" : `next delivery ${stamp(timezone, next)}`;
     context.log(
-      cron === undefined
-        ? `bus: one-off only, deployment route ${config.deploy?.mode ?? "none"}`
-        : `bus: scheduled ${cron.text} (${timezone}), deployment route ${config.deploy?.mode ?? "none"}; ` +
-            `next delivery at ${stamp(timezone, next)}`,
+      `started: ${mode}, deployment ${config.deploy?.mode ?? "none"}, ` +
+        `failures go to ${context.failuresTo.join(", ")}`,
     );
     // Back off after unexpected request errors.
     let requestsFrom = 0;
@@ -133,7 +133,7 @@ export async function deliveryLoop(context: BusContext, signal: AbortSignal): Pr
             endAlerts(context, "requests");
           } catch (error) {
             reportDeliveryError(context, String(now), error, "requests");
-            requestsFrom = cron === undefined ? context.clock.now() + 60 : next;
+            requestsFrom = cron === undefined ? context.clock.now() + REQUEST_RETRY_SECONDS : next;
           }
         }
         if (served) {

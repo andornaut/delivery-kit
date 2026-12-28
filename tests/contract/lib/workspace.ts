@@ -105,6 +105,24 @@ export interface Call {
   cwd: string;
 }
 
+export interface LogLine {
+  level: string;
+  /** The message, without the project. */
+  text: string;
+}
+
+/** An event as its log line tells it. */
+export interface LoggedEvent extends LogLine {
+  type: string;
+  /** The first 12 characters of its commit. */
+  commit: string | undefined;
+}
+
+const LOG_LINE =
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d (error|warning|info|debug) ([\w-]+): (.*)$/u;
+const EVENT_CODE =
+  / \((push|(?:attempt|ci|delivery|deploy|fetch|gate|main|push|request)_[a-z]+)\)$/u;
+
 export class Workspace {
   readonly root: string;
   readonly home: string;
@@ -382,15 +400,26 @@ export class Workspace {
     return statSync(this.path(...parts)).ino;
   }
 
-  /** The events runner.log records, oldest first, whether or not they were sent. */
-  events(): Array<Record<string, unknown>> {
+  /** The lines of runner.log about the project; a line in any other form fails the case. */
+  logLines(): LogLine[] {
     if (!this.exists("runner.log")) return [];
-    return this.read("runner.log")
-      .split("\n")
-      .flatMap((line) => {
-        const body = /^bus: event (?:not sent: )?(\{.*\})$/u.exec(line)?.[1];
-        return body === undefined ? [] : [JSON.parse(body) as Record<string, unknown>];
-      });
+    const lines = this.read("runner.log").split("\n");
+    // The runner may be writing the last line.
+    return lines.slice(0, -1).map((line) => {
+      const [, level, subject, text] = LOG_LINE.exec(line) ?? [];
+      if (level === undefined || text === undefined || subject !== this.project)
+        throw new Error(`not a log line of ${this.project}: ${line}`);
+      return { level, text };
+    });
+  }
+
+  /** The events that runner.log names, oldest first, whether or not they were sent. */
+  events(): LoggedEvent[] {
+    return this.logLines().flatMap(({ level, text }) => {
+      const type = EVENT_CODE.exec(text)?.[1];
+      const commit = /\b[0-9a-f]{12}\b/u.exec(text)?.[0];
+      return type === undefined ? [] : [{ commit, level, text, type }];
+    });
   }
 
   /**
@@ -436,6 +465,13 @@ export class Workspace {
       .split("\n")
       .filter(Boolean)
       .map((line) => JSON.parse(line) as CoordinationKitCall);
+  }
+
+  /** The body of each message the runner sent or still holds in its outbox. */
+  messageBodies(): string[] {
+    const sent = this.coordinationKitCalls().flatMap(({ body }) => body ?? []);
+    const pending = this.list("outbox").filter((name) => /\.(?:fyi|txt)$/u.test(name));
+    return [...sent, ...pending.map((name) => this.read("outbox", name))];
   }
 
   /** The messages the fake Coordination Kit stored, by key. */

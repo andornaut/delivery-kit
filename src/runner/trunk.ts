@@ -103,6 +103,9 @@ export async function removeWorktree(
   });
   if (removed.status !== 0 && existsSync(work)) {
     const cause = removed.stderr.trim() || `exit ${String(removed.status)}`;
-    context.log(`bus: gate worktree ${work} not removed (${cause})`, "warning");
+    context.log(
+      `gate worktree ${work} not removed: ${cause}; the next gated delivery tries again`,
+      "warning",
+    );
   }
 }

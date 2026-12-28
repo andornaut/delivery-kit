@@ -45,12 +45,9 @@ function pushes(ws: Workspace): number {
   return pushCalls(ws).length;
 }
 
-/** The event types a delivery appended; runner_started belongs to every start. */
+/** The event types the deliveries logged. */
 function kinds(ws: Workspace): string[] {
-  return ws
-    .events()
-    .map((event) => String(event.type))
-    .filter((type) => type !== "runner_started");
+  return ws.events().map((event) => event.type);
 }
 
 async function deliverOnce(ws: Workspace, done: () => boolean, speed = 30): Promise<Resident> {
@@ -114,7 +111,11 @@ suite("delivery", () => {
 
     // Every gate command ran on the host, in order, before the push.
     const log = ws.read("runner.log");
-    const steps = ["step 1 (echo check) passed", "step 2 (echo test) passed", `pushed ${sha}`];
+    const steps = [
+      "step 1 (echo check) passed",
+      "step 2 (echo test) passed",
+      `pushed ${sha.slice(0, 12)}`,
+    ];
     const at = steps.map((line) => log.indexOf(line));
     expect(
       at.every((index) => index >= 0),
@@ -149,7 +150,7 @@ suite("delivery", () => {
       const runner = await startRunnerAt(ws, at(59, 58), 30);
       try {
         await runner.until(() =>
-          runner.output().stdout.includes("missing its exact admission ref"),
+          runner.output().stdout.includes("no admission tag for exactly this commit"),
         );
       } finally {
         await runner.stop();
@@ -247,10 +248,8 @@ suite("delivery", () => {
     const runner = await deliverOnce(ws, () => kinds(ws).includes("gate_failed"));
     await runner.stop();
     const blocked = ws.events().filter((event) => event.type === "gate_failed");
-    expect(blocked).toEqual([expect.objectContaining({ kind: "gate", status: "failed" })]);
-    expect(String(blocked[0]?.detail)).toContain(
-      `the gate failed for main ${SHA}: step 2 (echo failing >&2; exit 4) exited 4`,
-    );
+    const step = "step 2 (echo failing >&2; exit 4) exited 4";
+    expect(ws.messageBodies()[0]).toContain(`the gate failed for main ${SHA}: ${step}`);
     expect(pushes(ws)).toBe(0);
     expect(ws.exists("deploy-pending")).toBe(false);
     expect(ws.read("gate-failed", SHA)).toContain(
@@ -258,6 +257,14 @@ suite("delivery", () => {
     );
     const [attempt] = ws.list(GATE_ATTEMPTS);
     const payload = ws.path(GATE_ATTEMPTS, attempt!);
+    expect(blocked).toEqual([
+      {
+        commit: SHA.slice(0, 12),
+        level: "error",
+        text: `gate failed for ${SHA.slice(0, 12)}: ${step}; log ${payload}/2.log (gate_failed)`,
+        type: "gate_failed",
+      },
+    ]);
     expect(readFileSync(`${payload}/1.log`, "utf8")).toBe("check\n");
     expect(readFileSync(`${payload}/2.log`, "utf8")).toBe("failing\n");
     expect(existsSync(`${payload}/3.log`)).toBe(false);
@@ -370,7 +377,9 @@ suite("delivery", () => {
     );
     // Let the delivery itself finish; only the in-runner watch remains.
     await runner.until(
-      () => runner.output().stdout.includes(`pushed ${SHA}`) && ws.read("active-delivery") === "",
+      () =>
+        runner.output().stdout.includes(`pushed ${SHA.slice(0, 12)}`) &&
+        ws.read("active-delivery") === "",
     );
     await runner.terminateLeader();
     await sleep(300);

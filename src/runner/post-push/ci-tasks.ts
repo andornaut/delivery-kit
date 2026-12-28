@@ -1,9 +1,11 @@
+import { Interrupted } from "../../lib/exec.ts";
+import { errorMessage } from "../../lib/values.ts";
 import { readPending } from "../../state/deployment-receipts.ts";
 import type { BusContext } from "../context.ts";
 import { beginDeliveryWork, endDeliveryWork, updateDeliveryWork } from "../session.ts";
 import { unfinishedCi, watchCi } from "./ci.ts";
 import { recheckCi } from "./ci-recheck.ts";
-import { deployAfterCi, observeHostedDeployment, supersedeAfterCi } from "./deploy.ts";
+import { deployAfterCi, NEXT_MINUTE, observeHostedDeployment, supersedeAfterCi } from "./deploy.ts";
 
 /** In-runner CI watches, at most one per SHA. Aborted watches resume in the next runner. */
 export class CiTasks {
@@ -15,6 +17,19 @@ export class CiTasks {
 
   constructor(signal: AbortSignal) {
     this.#signal = signal;
+  }
+
+  /** Whether `error` is only the shutdown, which leaves the work to the next runner. */
+  #stopped(error: unknown): boolean {
+    return this.#signal.aborted && error instanceof Interrupted;
+  }
+
+  /** Log a failure in `run` of what the observer does again at its next minute. */
+  #deferred(context: BusContext, run: string, what: string, error: unknown): void {
+    if (!this.#stopped(error)) {
+      const cause = errorMessage(error);
+      context.log(`${what}: ${cause}; ${NEXT_MINUTE}`, context.repeats.level(run, cause));
+    }
   }
 
   /** Resume the persisted watches before the runner admits a delivery. */
@@ -47,7 +62,10 @@ export class CiTasks {
         if (activity !== undefined && !this.#signal.aborted) {
           updateDeliveryWork(context, activity, "failed", sha);
         }
-        context.log(`bus: CI watch ${sha} failed: ${String(error)}`, "error");
+        if (this.#stopped(error)) {
+          return;
+        }
+        context.log(`CI and deployment of ${sha} not followed: ${errorMessage(error)}`, "error");
       })
       .finally(() => {
         const activity = this.#activities.get(sha);
@@ -76,18 +94,24 @@ export class CiTasks {
     }
     try {
       const pending = readPending(context.paths);
+      context.repeats.end("pending", "reading the pending deployment");
       if (pending === undefined) {
         return;
       }
       this.#observation = observeHostedDeployment(context, pending.sha)
+        .then(() => context.repeats.end("outcome", "recording the deployment"))
         .catch((error: unknown) =>
-          context.log(`bus: hosted deployment observation deferred: ${String(error)}`, "warning"),
+          this.#deferred(context, "outcome", `deployment of ${pending.sha} not recorded`, error),
         )
         .finally(() => {
           this.#observation = undefined;
         });
     } catch (error) {
-      context.log(`bus: hosted deployment state unreadable: ${String(error)}`, "error");
+      const cause = errorMessage(error);
+      context.log(
+        `pending deployment unreadable: ${cause}`,
+        context.repeats.level("pending", cause, "error"),
+      );
     }
   }
 
@@ -97,9 +121,8 @@ export class CiTasks {
       return;
     }
     this.#recheck = recheckCi(context, { signal: this.#signal })
-      .catch((error: unknown) =>
-        context.log(`bus: CI recheck deferred: ${String(error)}`, "warning"),
-      )
+      .then(() => context.repeats.end("recheck", "the CI recheck"))
+      .catch((error: unknown) => this.#deferred(context, "recheck", "CI recheck deferred", error))
       .finally(() => {
         this.#recheck = undefined;
       });

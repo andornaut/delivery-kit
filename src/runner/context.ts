@@ -6,26 +6,20 @@ import { type Exec, spawnExec } from "../lib/exec.ts";
 import { fileLog, type Log } from "../lib/log.ts";
 import type { DeliveryProject } from "../lib/project.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
+import { Repeats } from "../lib/repeats.ts";
 import { systemTimeZone } from "../lib/time.ts";
-import {
-  type Audience,
-  type EventType,
-  type RunnerStarted,
-  startedDetail,
-} from "../state/events.ts";
+import type { EventType } from "../state/events.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";
-import { DeliveryMessages } from "./messages.ts";
+import { DeliveryMessages, type EventAbout, failureRecipients } from "./messages.ts";
 
 export interface Events {
   /** Start sending pending messages at runner start. */
   open(): void;
   /**
-   * Record one event at most once per (type, key) for this runner, for the audience of its type
-   * unless `audience` is given; false when it was not recorded.
+   * Log one event and send it with `detail`, at most once per (type, key) for this runner; false
+   * when it was not recorded.
    */
-  emit(type: EventType, key: string, detail: string, sha?: string, audience?: Audience): boolean;
-  /** Record `runner_started` for this start, keyed by the runner token. */
-  started(key: string, started: RunnerStarted): void;
+  emit(type: EventType, key: string, detail: string, about?: EventAbout): boolean;
 }
 
 /** The Coordination Kit that sends delivery messages, and the recipients after the project. */
@@ -43,7 +37,11 @@ export interface BusContext {
   readonly events: Events;
   /** The project's runner log. */
   readonly log: Log;
-  /** The IANA time zone of scheduled minutes and log stamps: the system time zone. */
+  /** The runs of failures that the log shows once. */
+  readonly repeats: Repeats;
+  /** The addresses that get failures. */
+  readonly failuresTo: readonly string[];
+  /** The IANA time zone of scheduled minutes and report stamps: the system time zone. */
   readonly timezone: string;
   /** The resident's shutdown signal for independently grouped transports. */
   readonly signal?: AbortSignal;
@@ -57,14 +55,11 @@ export interface BusContext {
  */
 function busEvents(messages: DeliveryMessages): Events {
   return {
-    emit(type, key, detail, sha, audience) {
-      return messages.emit(type, key, detail, sha, audience);
+    emit(type, key, detail, about) {
+      return messages.emit(type, key, detail, about);
     },
     open() {
       messages.open();
-    },
-    started(key, started) {
-      messages.emit("runner_started", key, startedDetail(started));
     },
   };
 }
@@ -89,7 +84,7 @@ export function busContext(
   config: ProjectConfig,
 ): BusContext {
   const paths = busPaths(project.busDir);
-  const log = options.log ?? fileLog(paths.runnerLog);
+  const log = options.log ?? fileLog(paths.runnerLog, project.id);
   const clock = options.clock ?? systemClock;
   return {
     clock,
@@ -110,12 +105,15 @@ export function busContext(
         }),
       ),
     exec: options.exec ?? spawnExec,
+    failuresTo: failureRecipients(project.id, routing.notify),
     log,
     paths,
     project,
+    repeats: new Repeats(log),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
     startCi:
-      options.startCi ?? ((sha) => log(`bus: no CI watcher in this process for ${sha}`, "warning")),
+      options.startCi ??
+      ((sha) => log(`CI of ${sha} not watched: this process has no CI watcher`, "warning")),
     timezone: options.timezone ?? systemTimeZone(),
   };
 }

@@ -62,20 +62,15 @@ async function gateFailed(
 ): Promise<number> {
   const { paths } = context;
   const { sha: head, work } = gated;
-  context.log(
-    outcome.failure === "step" ? `${outcome.reason}; see ${outcome.log}` : outcome.reason,
-    outcome.failure === "infrastructure" ? "warning" : "error",
-  );
   if (outcome.failure === "infrastructure") {
     await removeWorktree(context, work);
-    return blocked(
-      context,
-      attempt,
-      "gate_blocked",
-      `${outcome.reason}; main ${head} was not gated and stays unpushed; no gate-failed record ` +
+    return blocked(context, attempt, "gate_blocked", {
+      cause: outcome.reason,
+      message:
+        `${outcome.reason}; main ${head} was not gated and stays unpushed; no gate-failed record ` +
         "is written",
-      "the next delivery gates it again",
-    );
+      remedy: "the next delivery gates it again",
+    });
   }
   const refused = outcome.failure === "refused";
   ensureDir(paths.gateFailedDir);
@@ -89,16 +84,15 @@ async function gateFailed(
   const [type, cause] = refused
     ? (["gate_blocked", `the gate refused main ${head} (${outcome.reason})`] as const)
     : (["gate_failed", `the gate failed for main ${head}: ${outcome.reason}`] as const);
-  return blocked(
-    context,
-    attempt,
-    type,
-    `${cause}; main stays unpushed and no scheduled delivery gates this SHA again`,
-    refused
+  return blocked(context, attempt, type, {
+    cause: outcome.failure === "step" ? `${outcome.reason}; log ${outcome.log}` : outcome.reason,
+    message: `${cause}; main stays unpushed and no scheduled delivery gates this SHA again`,
+    refused,
+    remedy: refused
       ? REMEDY.fix
       : `${REMEDY.fix}, or, when the commit is not the cause, ` +
-          `\`delivery-kit delivery ship ${context.project.id}\` gates it again`,
-  );
+        `\`delivery-kit delivery ship ${context.project.id}\` gates it again`,
+  });
 }
 
 /** Gate the exact-commit worktree `gated.work`, then push it. */
@@ -109,7 +103,7 @@ async function gateWorktree(
 ): Promise<number> {
   const { needed, sha: head, work } = gated;
   const logs = gateLogs(context, head);
-  context.log(`${attempt.when} bus delivers main ${head}; gate logs: ${logs}`);
+  context.log(`gate started for ${head}; logs in ${logs}`);
   const before = await treeFingerprint(context.exec, work);
   const unchanged = async (): Promise<string | undefined> =>
     (await treeFingerprint(context.exec, work)) === before
@@ -122,7 +116,7 @@ async function gateWorktree(
         "attempt_captured",
         attempt.key,
         `${attempt.when} captured verified gate snapshot for main ${sha}.`,
-        sha,
+        { sha },
       ),
     sha: head,
     work,
@@ -132,7 +126,7 @@ async function gateWorktree(
   }
   endAlerts(context, "gate_blocked");
   for (const line of outcome.output.split("\n").filter((row) => row !== "")) {
-    context.log(`${attempt.when}  ${line}`);
+    context.log(line, "debug");
   }
   // The gate outcome a completion consumer needs; gate_skipped is the docs-only counterpart.
   context.events.emit("gate_passed", head, `Gate passed for ${head}.`);
@@ -144,14 +138,12 @@ async function gateWorktree(
     rethrowInterrupted(error);
     // No push was attempted for this checkout.
     await removeWorktree(context, work);
-    return blocked(
-      context,
-      attempt,
-      "gate_blocked",
-      `CI deployment for ${head} could not be prepared (${errorMessage(error)}); nothing pushed`,
-      REMEDY.operator,
-      "prepare",
-    );
+    return blocked(context, attempt, "gate_blocked", {
+      cause: errorMessage(error),
+      message: `CI deployment for ${head} could not be prepared (${errorMessage(error)}); nothing pushed`,
+      point: "prepare",
+      remedy: REMEDY.operator,
+    });
   }
   endAlerts(context, "prepare");
   const failed = await pushHead(

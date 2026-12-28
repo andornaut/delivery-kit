@@ -17,7 +17,14 @@ import {
 } from "../../testing/project.ts";
 import { NO_RUNS_SETTLE_SECONDS, resumeStoppedCi, unfinishedCi, watchCi } from "./ci.ts";
 import { recheckCi } from "./ci-recheck.ts";
-import { pushRuns, type RunJob } from "./ci-runs.ts";
+import {
+  type CiOutcome,
+  ciOutcomeCause,
+  pushRuns,
+  type RunJob,
+  type RunsState,
+  runsState,
+} from "./ci-runs.ts";
 import { type CiSource, GitHubAuthError } from "./ci-source.ts";
 import { recordSkipped } from "./final.ts";
 
@@ -323,6 +330,30 @@ describe("watchCi", () => {
     );
     resumeStoppedCi(context, [...shas, shas[0], undefined]);
     expect(started).toEqual([shas[0], shas[1]]);
+    resumeStoppedCi(context, [shas[1]]);
+    expect(context.lines).toEqual([
+      `info CI watch resumed for ${"a".repeat(12)}`,
+      `info CI watch resumed for ${"b".repeat(12)}`,
+      `debug CI watch resumed for ${"b".repeat(12)}`,
+    ]);
+  });
+
+  it("names the cause of each outcome for the log", () => {
+    const state = { ...runsState([]), failed: ["Test / unit (failure)", "Lint (failure)"] };
+    const cause = (result: CiOutcome, extra: Partial<RunsState> = {}) =>
+      ciOutcomeCause(1800, result, { ...state, ...extra });
+    expect(cause("failure")).toBe("Test / unit (failure), Lint (failure)");
+    expect(cause("failure", { notSuperseded: "Test has no newer push run on main" })).toBe(
+      "Test / unit (failure), Lint (failure); not superseded: Test has no newer push run on main",
+    );
+    expect(cause("superseded", { supersededBy: LATER })).toBe(
+      `the push of ${LATER} cancelled its push runs`,
+    );
+    expect(cause("timeout", { queryError: "HTTP 502" })).toBe(
+      "the watch timed out after 30 min: no push runs found; last query error: HTTP 502",
+    );
+    expect(cause("unauthenticated")).toBe("GitHub refused authentication");
+    expect(cause("success")).toBe("");
   });
 
   it("treats only a missing ci/ directory as nothing to resume", () => {
@@ -438,6 +469,10 @@ describe("recheckCi", () => {
       expect(test.runs(), reason).toBe(OLD_RUNS);
       expect(test.events.list, reason).toEqual([]);
       expect(test.request(), reason).toEqual({ reason, schema: 1, sha: SHA, state: "unchanged" });
+      const short = SHA.slice(0, 12);
+      expect(test.context.lines).toEqual([
+        `info CI recheck of ${short} changed nothing: ${reason.replaceAll(SHA, short)}`,
+      ]);
     }
   });
 
@@ -455,6 +490,10 @@ describe("recheckCi", () => {
       expect(test.status(), reason).toBe(`${recorded}\n`);
       expect(test.events.list, reason).toEqual([]);
       expect(test.request(), reason).toEqual({ reason, schema: 1, sha: SHA, state: "unchanged" });
+      const short = SHA.slice(0, 12);
+      expect(test.context.lines).toEqual([
+        `info CI recheck of ${short} changed nothing: ${reason.replaceAll(SHA, short)}`,
+      ]);
     }
   });
 });

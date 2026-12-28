@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { fsyncDirectory, removeDurable } from "../../lib/durable.ts";
 import { git, rethrowInterrupted } from "../../lib/exec.ts";
 import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
+import { nextTry } from "../../lib/repeats.ts";
+import { errorMessage } from "../../lib/values.ts";
 import {
   type CiDeploy,
   type GatedWorktree,
@@ -20,7 +22,12 @@ import { type DeploymentAttempt, type PendingLifecycle, withPendingLifecycle } f
 import { recordPush, remoteMain, remoteRead, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
 import { recordSkipped } from "./final.ts";
-import { admissionRef, DELIVERY_WORKFLOW_PATH, observeRemoteDeployment } from "./remote-deploy.ts";
+import {
+  admissionRef,
+  DELIVERY_WORKFLOW_PATH,
+  GitHubLimit,
+  observeRemoteDeployment,
+} from "./remote-deploy.ts";
 
 function movePending(
   context: BusContext,
@@ -50,29 +57,35 @@ export function deployNeeded(
 }
 
 /**
- * Retire a pending deployment that a later push superseded; `why` completes the log line. With CI
- * passed, this is the commit's final result; otherwise the end of its CI watch reports one.
+ * Retire a pending deployment that a later push superseded. With CI passed, this is the commit's final
+ * result; otherwise the end of its CI watch reports one. `why` completes the message.
  */
-function retire(context: BusContext, pending: CiDeploy, why: string): void {
+function retire(context: BusContext, pending: CiDeploy, cause: string, why = `: ${cause}`): void {
   if (readTrimmed(ciStatusFile(context.paths, pending.sha)) === "success") {
     context.events.emit(
       "deploy_superseded",
       pending.sha,
       `Deployment of ${pending.sha} superseded${why}.`,
+      { log: { cause } },
     );
+  } else {
+    context.log(`deployment superseded for ${pending.sha}: ${cause}`);
   }
   movePending(context, pending, "superseded");
-  context.log(`deployment pending ${pending.sha} superseded${why}`);
 }
 
-const CANCELLED = ": a later push cancelled its push runs";
+const CANCELLED = "a later push cancelled its push runs";
+
+/** What observes a pending deployment again. */
+export const NEXT_MINUTE = "the next minute tries again";
 
 /** Observe the hosted deployment of `pending` while it is the remote main. */
 async function finishPending(context: BusContext, pending: CiDeploy): Promise<void> {
   const { config, paths } = context;
   const { sha } = pending;
   if (config.deploy === undefined) {
-    context.log(`deployment pending for ${sha}; deploy must be set before retrying`, "warning");
+    const waits = `deployment pending for ${sha}, but delivery-kit.json has no deploy`;
+    context.log(waits, context.repeats.level("deployment waits", waits, "error"));
     return;
   }
   let current: string | undefined;
@@ -80,16 +93,16 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<vo
     current = await remoteMain(context);
   } catch (error) {
     rethrowInterrupted(error);
+    const cause = errorMessage(error);
     context.log(
-      `deployment pending ${sha}; remote main lookup failed (${String(error)}); retained`,
-      "warning",
+      `deployment of ${sha} not observed: remote branch unreadable: ${cause}; ${NEXT_MINUTE}`,
+      context.repeats.level("fetch_blocked", cause),
     );
     return;
   }
   if (current !== sha) {
-    context.log(
-      `deployment pending ${sha} differs from the remote main (${current ?? "absent"}); retained`,
-    );
+    const waits = `deployment of ${sha} not observed: the remote main is ${current ?? "absent"}`;
+    context.log(waits, context.repeats.level("deployment waits", waits, "info"));
     return;
   }
   let result: Awaited<ReturnType<typeof observeRemoteDeployment>>;
@@ -97,9 +110,11 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<vo
     result = await observeRemoteDeployment(context, sha, pending.remote);
   } catch (error) {
     rethrowInterrupted(error);
+    const cause = errorMessage(error);
+    const next = error instanceof GitHubLimit ? nextTry(error.seconds) : NEXT_MINUTE;
     context.log(
-      `bus: hosted deployment observation deferred for ${sha}: ${String(error)}`,
-      "warning",
+      `deployment of ${sha} not observed: ${cause}; ${next}`,
+      context.repeats.level("deployment", cause),
     );
     return;
   }
@@ -110,7 +125,7 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<vo
     retire(
       context,
       pending,
-      `: GitHub delivery run ${result.runId} attempt ${result.attempt} ended without ` +
+      `GitHub delivery run ${result.runId} attempt ${result.attempt} ended without ` +
         "deploying after a later push cancelled its push runs",
     );
     return;
@@ -119,6 +134,7 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<vo
   // The record holds the receipt alone; its reader refuses any other key.
   const remote: RemoteDeploymentReceipt = { attempt, jobId, runId, state };
   const observed = { ...pending, remote };
+  const run = `GitHub run ${runId} attempt ${attempt} job ${jobId}`;
   const detail = `GitHub delivery for ${sha}, run ${remote.runId} attempt ${remote.attempt} job ${remote.jobId}`;
   if (remote.state === "failure") {
     const ci = readTrimmed(ciStatusFile(paths, sha));
@@ -134,32 +150,40 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<vo
         "deploy_failure",
         key,
         `${detail}: ${failure ?? "failed"}. Inspect that Actions attempt, retry in GitHub or fix forward.`,
-        sha,
+        {
+          log: {
+            cause: `${run}: ${failure ?? "failed"}`,
+            next: "retry it in GitHub or fix forward",
+          },
+          sha,
+        },
       );
+    } else {
+      context.log(`deployment of ${sha} refused by GitHub, since its CI failed: ${run}`);
     }
     writeLines(paths.deployPending, JSON.stringify(observed));
-    context.log(
-      `${detail}: ${failure ?? "failed"}; retained for exact retry or supersession`,
-      "error",
-    );
     return;
   }
   if (readTrimmed(ciStatusFile(paths, sha)) !== "success") {
     return;
   }
   writeLines(paths.deployPending, JSON.stringify(observed));
-  completePending(context, observed, `${detail} succeeded; CI passed.`);
+  completePending(context, observed, `${detail} succeeded; CI passed.`, run);
 }
 
-function completePending(context: BusContext, pending: CiDeploy, detail: string): void {
+function completePending(
+  context: BusContext,
+  pending: CiDeploy,
+  detail: string,
+  cause: string,
+): void {
   const { paths } = context;
   const { sha } = pending;
   // First, so that an interruption leaves the deployment pending and repeats the report.
-  context.events.emit("deploy_success", sha, detail);
+  context.events.emit("deploy_success", sha, detail, { log: { cause } });
   writeLines(paths.lastDeploySha, sha);
   writeLines(paths.lastDeploy, String(context.clock.now()));
   movePending(context, pending, "completed");
-  context.log(`deployed ${sha}`);
 }
 
 /** Observe the deployment of `pending` once, sharing an attempt that finished meanwhile. */
@@ -243,7 +267,8 @@ export async function retryDeploy(context: BusContext): Promise<void> {
     if (ci !== "success") {
       if (ci === "failure") {
         context.log(
-          `deployment pending ${pending.sha} has failing CI; it waits for a fix merged on main`,
+          `deployment of ${pending.sha} waits: its CI failed; a fix merged on main is required`,
+          "debug",
         );
       }
       return;
@@ -273,7 +298,7 @@ export async function retryPendingDelivery(context: BusContext): Promise<void> {
 function supersede(context: BusContext, sha: string): void {
   const previous = readPending(context.paths);
   if (previous !== undefined && previous.sha !== sha) {
-    retire(context, previous, ` by pushed ${sha}`);
+    retire(context, previous, `${sha} was pushed`, ` by pushed ${sha}`);
   }
 }
 
@@ -320,7 +345,7 @@ function promotePrepared(context: BusContext, prepared: CiDeploy): void {
   renameSync(preparedFile(paths), paths.deployPending);
   fsyncDirectory(paths.dir);
   fsyncDirectory(paths.deployDir);
-  context.log(`deployment of ${prepared.sha} staged; it runs when CI passes`);
+  context.log(`deployment of ${prepared.sha} staged; it runs when CI passes`, "debug");
 }
 
 async function recoverPrepared(context: BusContext): Promise<string | undefined> {
@@ -329,6 +354,12 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
   if (prepared === undefined) {
     return undefined;
   }
+  const deferred = (cause: string): undefined => {
+    context.log(
+      `deployment recovery of ${prepared.sha} deferred: ${cause}; the next delivery tries again`,
+      context.repeats.level("recovery", cause),
+    );
+  };
   try {
     const current = await remoteMain(context);
     if (current !== prepared.sha) {
@@ -342,11 +373,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
       remoteRead(context.signal),
     );
     if (actual !== `${prepared.sha}\t${ref}`) {
-      context.log(
-        `bus: deployment recovery for ${prepared.sha} is missing its exact admission ref`,
-        "warning",
-      );
-      return undefined;
+      return deferred("the remote has no admission tag for exactly this commit");
     }
     if (readTrimmed(paths.lastPushSha) !== prepared.sha) {
       recordPush(context, prepared.sha);
@@ -355,21 +382,16 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
       "push",
       prepared.sha,
       `Recovered exact pushed SHA ${prepared.sha}; CI pending.`,
+      { log: { case: "recovered", next: "CI and deployment pending" } },
     );
     promotePrepared(context, prepared);
     await removeWorktree(context, gateWorktreeDir(paths, prepared.sha));
+    context.repeats.end("recovery", "deployment recovery");
     return prepared.sha;
   } catch (error) {
     rethrowInterrupted(error);
-    context.log(`deployment recovery for ${prepared.sha} deferred: ${String(error)}`, "warning");
-    return undefined;
+    return deferred(errorMessage(error));
   }
-}
-
-/** Record that the pushed `sha` is never deployed, with the reason its final report gives. */
-export function skipDeploy(context: BusContext, sha: string, reason: string): void {
-  recordSkipped(context.paths, sha, reason);
-  context.log(`deploy skipped for ${sha}: ${reason}`);
 }
 
 /**
@@ -411,8 +433,8 @@ async function stagePending(
     recordAbandoned(paths, previous);
     removeDurable(preparedFile(paths));
   }
-  skipDeploy(
-    context,
+  recordSkipped(
+    paths,
     sha,
     needed ? "delivery-kit.json has no deploy" : "every changed path matches deploy.skipPattern",
   );

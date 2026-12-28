@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import type { ProjectLocation } from "../lib/project.ts";
 import { busPaths } from "../state/paths.ts";
 import { lockHeld } from "../status/locks.ts";
-import { makeProject, manualClock, testContext } from "../testing/project.ts";
+import { makeProject, manualClock, recordingLog, testContext } from "../testing/project.ts";
 import { until } from "../testing/wait.ts";
 import { RootStopped, runRoot } from "./root.ts";
 
@@ -33,14 +33,15 @@ it("hosts each loadable project, logs one that is not, and refuses a second root
     state: join(paths.dir, "projects", "broken", "bus"),
   };
   const lines: string[] = [];
-  const log = (line: string) => lines.push(line);
+  const log = (id?: string) => recordingLog(lines, id);
   const controller = new AbortController();
   const clock = manualClock(Date.UTC(2026, 10, 4, 3, 15, 0) / 1000);
+  const context = testContext(test, { clock });
   const running = runRoot(
     { cliPath, log, notify: ["games-workspace"], signal: controller.signal },
     paths,
     [good, broken],
-    () => testContext(test, { clock }),
+    () => context,
   );
   const project = busPaths(test.project.busDir);
   await until(() => lockHeld(project.runnerLock));
@@ -52,16 +53,19 @@ it("hosts each loadable project, logs one that is not, and refuses a second root
     state_dir: paths.dir,
   });
   expect(lines[0]).toBe(
-    `bus: root runner ${JSON.parse(readFileSync(paths.runnerJson, "utf8")).version} started; ` +
-      `delivery projects: ${test.project.id}, broken`,
+    `info started ${JSON.parse(readFileSync(paths.runnerJson, "utf8")).version}: ` +
+      `projects ${test.project.id}, broken`,
   );
-  expect(lines[1]).toMatch(/^bus: broken: not started: .*delivery-kit\.json: \/gate: is required/u);
+  expect(lines).toContainEqual(
+    expect.stringMatching(/^error broken: not started: .*delivery-kit\.json: \/gate: is required/u),
+  );
   await expect(
     runRoot({ cliPath, log, signal: controller.signal }, paths, [], () => testContext(test)),
   ).rejects.toThrow("a runner is already active for this Coordination Kit root");
-  controller.abort();
+  controller.abort("SIGTERM");
   await running;
-  expect(lines.at(-1)).toBe(`bus: ${test.project.id}: stopped`);
+  expect(lines.slice(-2)).toEqual(["info stopping: SIGTERM", "info stopped"]);
+  expect(context.lines.at(-1)).toBe("info stopped");
   expect([lockHeld(paths.runnerLock), lockHeld(project.runnerLock)]).toEqual([false, false]);
 });
 
@@ -75,9 +79,16 @@ it("stops with every project's cause once no project runner is left", async () =
     sharedWith: [],
     state: join(paths.dir, "projects", "missing", "bus"),
   };
-  const options = { log: () => undefined, signal: new AbortController().signal };
+  const lines: string[] = [];
+  const log = (id?: string) => recordingLog(lines, id);
+  const options = { log, signal: new AbortController().signal };
   const stopped = runRoot(options, paths, [missing], () => testContext(test));
   await expect(stopped).rejects.toThrow(/^no delivery project is running: missing: /u);
+  expect(lines).toEqual([
+    expect.stringMatching(/^info started \S+: projects missing$/u),
+    expect.stringMatching(/^error missing: not started: /u),
+    "error stopped: no delivery project is running",
+  ]);
   await expect(runRoot(options, paths, [], () => testContext(test))).rejects.toThrow(
     new RootStopped([]),
   );

@@ -77,6 +77,19 @@ describe("delivery admission", () => {
     expect(await deliver(context)).toBe(1);
     expect(context.exec).not.toHaveBeenCalled();
     expect(() => readDeliveryControl({ dir: test.project.busDir })).toThrow();
+    expect(await deliver(context)).toBe(1);
+    unlinkSync(join(test.project.busDir, "delivery-control.json"));
+    await deliver(context);
+    const held = "delivery held: delivery is paused or its control is unusable";
+    const unusable = "delivery control unusable, so nothing is delivered: ";
+    expect(context.lines.slice(0, 6)).toEqual([
+      expect.stringContaining(`error ${unusable}`),
+      expect.stringContaining(`debug ${unusable}`),
+      `info ${held}`,
+      expect.stringContaining(`debug ${unusable}`),
+      `debug ${held}`,
+      "info delivery control works again after 3 failures",
+    ]);
   });
 
   it("enables missing control on the first claim and delivers", async () => {

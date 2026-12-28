@@ -13,7 +13,8 @@ import {
   writePushIntent,
 } from "../../state/push-intent.ts";
 import type { BusContext } from "../context.ts";
-import { skipDeploy, stageDeploy } from "../post-push/deploy.ts";
+import { stageDeploy } from "../post-push/deploy.ts";
+import { recordSkipped } from "../post-push/final.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
 import { updateDeliveryWork } from "../session.ts";
 import { DOCS_PREFIX, recordPush } from "../trunk.ts";
@@ -25,15 +26,13 @@ export function nonFastForward(
   head: string,
   remote: string | undefined,
 ): number {
-  return blocked(
-    context,
-    attempt,
-    "push_blocked",
-    `non-fast-forward: the remote main${remote === undefined ? "" : ` ${remote}`} is not in ` +
-      `local main ${head}; nothing pushed`,
-    REMEDY.merge,
-    "non-fast-forward",
-  );
+  const main = `the remote main${remote === undefined ? "" : ` ${remote}`}`;
+  return blocked(context, attempt, "push_blocked", {
+    cause: `${main} is not in it`,
+    message: `non-fast-forward: ${main} is not in local main ${head}; nothing pushed`,
+    point: "non-fast-forward",
+    remedy: REMEDY.merge,
+  });
 }
 
 /** The longest a push may run; its process group is stopped after it. */
@@ -74,41 +73,46 @@ export async function pushHead(
     }),
   );
   if (push.timedOut === true) {
-    return blocked(
-      context,
-      attempt,
-      "push_blocked",
-      `push of main ${head} timed out after ${PUSH_TIMEOUT_MINUTES} minutes and was stopped; ` +
+    return blocked(context, attempt, "push_blocked", {
+      cause: `stopped after ${PUSH_TIMEOUT_MINUTES} min without an end`,
+      message:
+        `push of main ${head} timed out after ${PUSH_TIMEOUT_MINUTES} minutes and was stopped; ` +
         "the next delivery records it if it landed",
-      `otherwise ${REMEDY.retry}; an operator fix is required if the push keeps timing out`,
-    );
+      next: "the next delivery records it if it landed and otherwise tries again",
+      remedy: `otherwise ${REMEDY.retry}; an operator fix is required if the push keeps timing out`,
+    });
   }
   if (push.status !== 0) {
     const output = `${push.stdout}\n${push.stderr}`;
     if (/non-fast-forward|fetch first/.test(output)) {
       return nonFastForward(context, attempt, head, undefined);
     }
-    return blocked(
-      context,
-      attempt,
-      "push_blocked",
-      `push of main ${head} failed: ${push.stderr.trim() || "no diagnostic"}`,
-      `${REMEDY.retry}; an operator fix is required if the push keeps failing`,
-    );
+    const cause = push.stderr.trim() || "no diagnostic";
+    return blocked(context, attempt, "push_blocked", {
+      cause,
+      message: `push of main ${head} failed: ${cause}`,
+      remedy: `${REMEDY.retry}; an operator fix is required if the push keeps failing`,
+    });
   }
   recordPush(context, head);
   return undefined;
 }
 
+/** What follows the push of a commit that is not deployed. */
+const CI_ONLY = "CI pending, no deployment";
+
 const DOCS_REASON = `every changed path is under ${DOCS_PREFIX}`;
 
-/** Report a push; a recovered push is one an interrupted delivery did not record. */
+/**
+ * Report a push; a recovered push is one an interrupted delivery did not record. `next` is what the
+ * log says is still to come.
+ */
 function reportPush(
   context: BusContext,
-  attempt: Attempt,
   head: string,
   recovered: boolean,
   outcome: string,
+  next: string,
 ): void {
   const stamped = stamp(context.timezone, context.clock.now());
   context.events.emit(
@@ -118,8 +122,8 @@ function reportPush(
       ? `${stamped} recovered exact pushed SHA ${head}: main; its delivery stopped before ` +
           `recording the push; ${outcome}`
       : `${stamped} delivered exact pushed SHA ${head}: main; ${outcome}`,
+    { log: { ...(recovered ? { case: "recovered" } : {}), next } },
   );
-  context.log(`${attempt.when} bus: ${recovered ? "recovered the push of" : "pushed"} ${head}`);
 }
 
 /** Watch the CI of a push, unless an interrupted delivery already started the watch. */
@@ -130,21 +134,18 @@ function watchPush(context: BusContext, head: string, recovered: boolean): void 
 }
 
 /** Report a docs-only push, record its skipped deployment and watch its CI. */
-function finishDocsPush(
-  context: BusContext,
-  attempt: Attempt,
-  head: string,
-  recovered: boolean,
-): void {
-  context.events.emit("gate_skipped", head, `Gate skipped for ${head}: ${DOCS_REASON}.`);
+function finishDocsPush(context: BusContext, head: string, recovered: boolean): void {
+  context.events.emit("gate_skipped", head, `Gate skipped for ${head}: ${DOCS_REASON}.`, {
+    log: { cause: DOCS_REASON },
+  });
   reportPush(
     context,
-    attempt,
     head,
     recovered,
     "docs-only range, gate skipped; CI pending; no deployment.",
+    CI_ONLY,
   );
-  skipDeploy(context, head, DOCS_REASON);
+  recordSkipped(context.paths, head, DOCS_REASON);
   watchPush(context, head, recovered);
 }
 
@@ -163,10 +164,10 @@ export async function finishGatedPush(
   const hosted = needed && context.config.deploy !== undefined;
   reportPush(
     context,
-    attempt,
     head,
     recovered,
     `full gate passed; CI pending; ${hosted ? "deployment pending" : "no deployment"}.`,
+    hosted ? "CI and deployment pending" : CI_ONLY,
   );
   try {
     if (!recovered || !hosted) {
@@ -177,7 +178,6 @@ export async function finishGatedPush(
     // Never leave a pushed SHA undeployed without a report.
     updateDeliveryWork(context, attempt.activity, "failed", head);
     const cause = errorMessage(error);
-    context.log(`bus: deployment staging failed: ${cause}`, "error");
     context.events.emit(
       "deploy_failure",
       head,
@@ -185,6 +185,7 @@ export async function finishGatedPush(
         `Deployment of pushed ${head} could not be staged (${cause}).`,
         "The next delivery can recover the CI deployment once its staging path is writable.",
       ].join(" "),
+      { log: { cause: `not staged: ${cause}`, next: "a later delivery can recover it" } },
     );
   }
   watchPush(context, head, recovered);
@@ -205,11 +206,12 @@ export async function reconcilePushIntent(
     return;
   }
   if (intent === "invalid" || intent.sha !== remote) {
-    context.log(
-      `${attempt.when} bus: push intent ${intent === "invalid" ? "unreadable" : `for ${intent.sha}`} ` +
-        `discarded; the remote main is ${remote ?? "absent"}`,
-      intent === "invalid" ? "warning" : undefined,
-    );
+    const main = `the remote main is ${remote ?? "absent"}`;
+    if (intent === "invalid") {
+      context.log(`unreadable record of an interrupted push discarded; ${main}`, "warning");
+    } else {
+      context.log(`interrupted push of ${intent.sha} did not land; ${main}`, "debug");
+    }
     clearPushIntent(paths);
     return;
   }
@@ -220,7 +222,7 @@ export async function reconcilePushIntent(
     const work = gateWorktreeDir(paths, intent.sha);
     await finishGatedPush(context, attempt, { sha: intent.sha, work }, intent.deploy, true);
   } else {
-    finishDocsPush(context, attempt, intent.sha, true);
+    finishDocsPush(context, intent.sha, true);
   }
   clearPushIntent(paths);
 }
@@ -231,18 +233,17 @@ export async function pushDocs(
   attempt: Attempt,
   head: string,
 ): Promise<number> {
-  context.log(`${attempt.when} bus delivers main ${head}; ${DOCS_REASON}: no gate, no deployment`);
   context.events.emit(
     "attempt_captured",
     attempt.key,
     `${attempt.when} captured main ${head} for a docs-only pinned push.`,
-    head,
+    { log: { cause: "docs-only push" }, sha: head },
   );
   const failed = await pushHead(context, attempt, { deploy: false, gated: false, sha: head });
   if (failed !== undefined) {
     return failed;
   }
-  finishDocsPush(context, attempt, head, false);
+  finishDocsPush(context, head, false);
   clearPushIntent(context.paths);
   return 0;
 }

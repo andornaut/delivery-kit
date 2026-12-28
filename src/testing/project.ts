@@ -6,9 +6,11 @@ import { join } from "node:path";
 
 import type { Clock } from "../lib/clock.ts";
 import { type Exec, type ExecResult, type ExecSpec, spawnExec } from "../lib/exec.ts";
+import { type Log, logText } from "../lib/log.ts";
 import { CONFIG_FILE, type DeliveryProject, loadProject } from "../lib/project.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
 import { type BusContext, busContext, type Events } from "../runner/context.ts";
+import type { EventAbout } from "../runner/messages.ts";
 import {
   DELIVERY_JOB,
   DELIVERY_WORKFLOW_PATH,
@@ -16,7 +18,6 @@ import {
 } from "../runner/post-push/remote-deploy.ts";
 import { bindDeliveryRunner } from "../runner/session.ts";
 import { setDesiredDelivery } from "../state/control.ts";
-import type { RunnerStarted } from "../state/events.ts";
 import { TEST_KIT_VERSION } from "./coordination.ts";
 import { FIXTURE_GITHUB_URL, fixtureProject, makeFixture, projectConfig } from "./fixtures.ts";
 
@@ -60,15 +61,13 @@ export function commitFile(
 
 interface RecordedEvents extends Events {
   readonly list: [string, string, string, string?][];
-  readonly starts: [string, RunnerStarted][];
   opens: number;
 }
 
 export function recordingEvents(): RecordedEvents {
   const list: RecordedEvents["list"] = [];
-  const starts: [string, RunnerStarted][] = [];
   const events = {
-    emit(type: string, key: string, message: string, sha?: string) {
+    emit(type: string, key: string, message: string, { sha }: EventAbout = {}) {
       list.push(sha === undefined ? [type, key, message] : [type, key, message, sha]);
       return true;
     },
@@ -77,10 +76,6 @@ export function recordingEvents(): RecordedEvents {
       events.opens += 1;
     },
     opens: 0,
-    started(key: string, started: RunnerStarted) {
-      starts.push([key, started]);
-    },
-    starts,
   };
   return events;
 }
@@ -231,6 +226,14 @@ export function makeProject(
   return { base, config: loaded.config, origin, project, repo: project.repo, root };
 }
 
+/** A log that adds each line to `lines` as `LEVEL [PROJECT: ]MESSAGE`, with the text the log shows. */
+export function recordingLog(lines: string[], project?: string): Log {
+  const subject = project === undefined ? "" : `${project}: `;
+  return (message, level = "info") => {
+    lines.push(`${level} ${subject}${logText(message)}`);
+  };
+}
+
 export interface ContextParts {
   readonly exec?: Exec;
   readonly clock?: Clock;
@@ -249,7 +252,7 @@ export function testContext(
       clock: parts.clock ?? manualClock(1_800_000_000),
       ...(parts.events === "log" ? {} : { events: parts.events ?? recordingEvents() }),
       exec: parts.exec ?? fakeExec(() => ok()),
-      log: (line) => lines.push(line),
+      log: recordingLog(lines),
       ...(parts.startCi === undefined ? {} : { startCi: parts.startCi }),
       // Unit expectations use America/Toronto stamps; the runner uses the system time zone.
       timezone: "America/Toronto",

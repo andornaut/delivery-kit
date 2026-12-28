@@ -1,31 +1,21 @@
-// The delivery event schema 1: the table that maps every event type the runner emits to its family,
-// status and audience, the event ID, the JSON line the runner logs and the text each Coordination
-// Kit message carries. Every schema detail lives here so a contract change touches one module.
+// The delivery events: the table that maps every event type to its audience, the event ID, the log
+// line and the text each Coordination Kit message carries. Every text that depends on the type lives
+// here so a contract change touches one module.
 import { createHash } from "node:crypto";
 
 import type { LogLevel } from "../lib/log.ts";
 import { MESSAGE_ADDRESS } from "../lib/values.ts";
 
-const EVENT_SCHEMA = 1;
-/** Each log line and message body, its newline included, is fewer than this many bytes. */
+/** Each message body, its newline included, and the text of each log line is fewer than this many bytes. */
 export const LINE_LIMIT = 4096;
 export const TRUNCATED = " [truncated]";
 
-type EventKind = "attempt" | "ci" | "deploy" | "gate" | "push" | "runner";
-type EventStatus = "blocked" | "failed" | "ok" | "skipped" | "timeout";
-
 /**
- * Who gets an event as a message, besides its runner log line: nobody (`log`); the project, without a
+ * Who gets an event as a message, besides its log line: nobody (`log`); the project, without a
  * wake, for a result that needs no repair (`project`); or the project and every `--notify` address, with a
  * wake, for a failure that does (`all`).
  */
 export type Audience = "all" | "project" | "log";
-
-interface EventFamily {
-  readonly kind: EventKind;
-  readonly status: EventStatus | null;
-  readonly to: Audience;
-}
 
 /** The events that end a delivery before its push succeeds. */
 export type BlockedEvent =
@@ -37,41 +27,38 @@ export type BlockedEvent =
   | "push_blocked";
 
 /**
- * Every event type the runner logs, with its family, status and default audience.
- * `gate_failed` is a failed gate (no scheduled delivery gates the SHA while its gate-failed record exists);
- * `gate_blocked` is a gate that could not run or finish, or that refused the commit;
- * `delivery_error` is an unexpected error that ended one delivery. A null status is progress or
- * a notice, not an outcome.
+ * The default audience of every event type. `gate_failed` is a failed gate (no scheduled delivery
+ * gates the SHA while its gate-failed record exists); `gate_blocked` is a gate that could not run or
+ * finish, or that refused the commit; `delivery_error` is an unexpected error that ended one delivery.
  */
 export const EVENT_TYPES = {
-  attempt_captured: { kind: "attempt", status: null, to: "log" },
-  ci_failure: { kind: "ci", status: "failed", to: "all" },
-  ci_success: { kind: "ci", status: "ok", to: "log" },
-  ci_superseded: { kind: "ci", status: "skipped", to: "project" },
-  ci_timeout: { kind: "ci", status: "timeout", to: "all" },
-  ci_unauthenticated: { kind: "ci", status: "blocked", to: "all" },
-  delivery_error: { kind: "attempt", status: "blocked", to: "all" },
-  deploy_failure: { kind: "deploy", status: "failed", to: "all" },
-  deploy_skipped: { kind: "deploy", status: "skipped", to: "project" },
-  deploy_success: { kind: "deploy", status: "ok", to: "project" },
-  deploy_superseded: { kind: "deploy", status: "skipped", to: "project" },
-  fetch_blocked: { kind: "attempt", status: "blocked", to: "all" },
-  gate_blocked: { kind: "gate", status: "blocked", to: "all" },
-  gate_failed: { kind: "gate", status: "failed", to: "all" },
-  gate_passed: { kind: "gate", status: "ok", to: "log" },
-  gate_skipped: { kind: "gate", status: "skipped", to: "log" },
-  main_blocked: { kind: "attempt", status: "blocked", to: "all" },
-  push: { kind: "push", status: "ok", to: "log" },
-  push_blocked: { kind: "push", status: "blocked", to: "all" },
-  request_rejected: { kind: "attempt", status: "skipped", to: "project" },
-  runner_started: { kind: "runner", status: null, to: "log" },
-} as const satisfies Record<BlockedEvent | (string & {}), EventFamily>;
+  attempt_captured: "log",
+  ci_failure: "all",
+  ci_success: "log",
+  ci_superseded: "project",
+  ci_timeout: "all",
+  ci_unauthenticated: "all",
+  delivery_error: "all",
+  deploy_failure: "all",
+  deploy_skipped: "project",
+  deploy_success: "project",
+  deploy_superseded: "project",
+  fetch_blocked: "all",
+  gate_blocked: "all",
+  gate_failed: "all",
+  gate_passed: "log",
+  gate_skipped: "log",
+  main_blocked: "all",
+  push: "log",
+  push_blocked: "all",
+  request_rejected: "project",
+} as const satisfies Record<BlockedEvent | (string & {}), Audience>;
 
 export type EventType = keyof typeof EVENT_TYPES;
 
 /** The event types sent as messages. */
 type SentType = {
-  [Type in EventType]: (typeof EVENT_TYPES)[Type]["to"] extends "log" ? never : Type;
+  [Type in EventType]: (typeof EVENT_TYPES)[Type] extends "log" ? never : Type;
 }[EventType];
 
 /**
@@ -102,13 +89,104 @@ function isSent(type: EventType): type is SentType {
   return Object.hasOwn(HEADLINES, type);
 }
 
-/** The level of an event's log line: what failed is an error, what could not run is a warning. */
-export function eventLevel(type: EventType): LogLevel | undefined {
-  const { status } = EVENT_TYPES[type];
-  if (status === "failed" || status === "timeout") {
-    return "error";
-  }
-  return status === "blocked" ? "warning" : undefined;
+/**
+ * What an event reports when its type alone does not tell: `non-fast-forward` a push that a diverged
+ * remote refuses, `prepare` a deployment intent that was not recorded, `recovered` a push that an
+ * interrupted delivery did not record, `refused` a commit that the gate does not admit, and `requests`
+ * an error in the request receipts.
+ */
+export type EventCase = "non-fast-forward" | "prepare" | "recovered" | "refused" | "requests";
+
+interface LogEntry {
+  readonly level: LogLevel;
+  /** What happened; COMMIT stands for the commit. */
+  readonly text: string;
+  /** What tries it again or what a person has to do. */
+  readonly next?: string;
+}
+
+const NEXT_DELIVERY = "the next delivery tries again";
+
+/** The log line of each event, before its cause and its type. */
+const LOG_ENTRIES: Readonly<Record<EventCase | EventType, LogEntry>> = {
+  attempt_captured: { level: "debug", text: "captured COMMIT" },
+  ci_failure: { level: "error", text: "CI failed for COMMIT" },
+  ci_success: { level: "info", text: "CI passed for COMMIT" },
+  ci_superseded: { level: "info", text: "CI superseded for COMMIT" },
+  ci_timeout: {
+    level: "warning",
+    next: "the next delivery resumes the watch",
+    text: "CI result unknown for COMMIT",
+  },
+  ci_unauthenticated: {
+    level: "error",
+    next: "restore the gh login, then the next delivery resumes the watch",
+    text: "CI result unknown for COMMIT",
+  },
+  delivery_error: {
+    level: "warning",
+    next: NEXT_DELIVERY,
+    text: "delivery stopped on an unexpected error",
+  },
+  deploy_failure: { level: "error", text: "deployment failed for COMMIT" },
+  deploy_skipped: { level: "info", text: "delivered COMMIT without a deployment" },
+  deploy_success: { level: "info", text: "deployed COMMIT" },
+  deploy_superseded: { level: "info", text: "deployment superseded for COMMIT" },
+  fetch_blocked: { level: "warning", next: NEXT_DELIVERY, text: "remote branch unreadable" },
+  gate_blocked: {
+    level: "warning",
+    next: "the next delivery gates it again",
+    text: "gate gave no result for COMMIT",
+  },
+  gate_failed: { level: "error", text: "gate failed for COMMIT" },
+  gate_passed: { level: "info", text: "gate passed for COMMIT" },
+  gate_skipped: { level: "info", text: "gate skipped for COMMIT" },
+  main_blocked: { level: "error", text: "local branch unreadable" },
+  "non-fast-forward": {
+    level: "error",
+    next: "merge the remote branch into the local one",
+    text: "COMMIT not pushed",
+  },
+  prepare: { level: "error", text: "COMMIT not pushed: its deployment could not be prepared" },
+  push: { level: "info", text: "pushed COMMIT" },
+  push_blocked: { level: "warning", next: NEXT_DELIVERY, text: "push failed for COMMIT" },
+  recovered: { level: "info", text: "recovered the push of COMMIT" },
+  refused: {
+    level: "error",
+    next: "a fix merged on main is required",
+    text: "gate refused COMMIT",
+  },
+  request_rejected: { level: "info", text: "request for COMMIT dropped" },
+  requests: { level: "warning", next: NEXT_DELIVERY, text: "delivery requests not handled" },
+};
+
+/** What the log line of an event adds to its table entry. */
+export interface EventLog {
+  /** The table entry, by default that of the type. */
+  readonly case?: EventCase;
+  readonly cause?: string;
+  /** The commit, by default that of the event. */
+  readonly commit?: string | undefined;
+  /** The level instead of that of the entry, for a repeated failure. */
+  readonly level?: LogLevel;
+  /** What comes next, instead of that of the entry. */
+  readonly next?: string;
+}
+
+export function eventLevel(entry: EventCase | EventType): LogLevel {
+  return LOG_ENTRIES[entry].level;
+}
+
+/** The one log line of an event: what happened, its cause, what comes next and the type. */
+export function eventLine(type: EventType, log: EventLog): string {
+  const entry = LOG_ENTRIES[log.case ?? type];
+  const text = entry.text.replace("COMMIT", log.commit ?? "a commit");
+  const next = log.next ?? entry.next;
+  return fitted(
+    log.cause ?? "",
+    (cause) =>
+      `${text}${cause === "" ? "" : `: ${cause}`}${next === undefined ? "" : `; ${next}`} (${type})`,
+  );
 }
 
 /** Whether an event completes its commit; the runner emits both only after CI passes. */
@@ -122,15 +200,9 @@ export function eventId(projectId: string, type: string, key: string): string {
 }
 
 export interface RunnerEvent {
-  readonly schema: typeof EVENT_SCHEMA;
-  readonly id: string;
   readonly projectId: string;
-  readonly kind: EventKind;
-  readonly type: string;
-  readonly key: string;
-  readonly at: string;
+  readonly type: EventType;
   readonly sha: string | null;
-  readonly status: EventStatus | null;
   readonly detail: string;
   readonly work: readonly string[] | null;
 }
@@ -152,36 +224,6 @@ export function messageAddress(key: string): string | undefined {
   return address !== undefined && MESSAGE_ADDRESS.test(address) ? address : undefined;
 }
 
-export function makeEvent(
-  fields: {
-    readonly projectId: string;
-    readonly at: string;
-    readonly detail: string;
-    readonly sha: string | null;
-    readonly work: readonly string[] | null;
-  },
-  type: EventType,
-  key: string,
-): RunnerEvent {
-  const family = EVENT_TYPES[type];
-  // The line's field order follows the contract's listing.
-  /* eslint-disable sort-keys */
-  return {
-    schema: EVENT_SCHEMA,
-    id: eventId(fields.projectId, type, key),
-    projectId: fields.projectId,
-    kind: family.kind,
-    type,
-    key,
-    at: fields.at,
-    sha: fields.sha,
-    status: family.status,
-    detail: fields.detail,
-    work: fields.work,
-  };
-  /* eslint-enable sort-keys */
-}
-
 /** Control characters, including newlines, become spaces. */
 export function cleanDetail(text: string): string {
   // eslint-disable-next-line no-control-regex
@@ -189,76 +231,53 @@ export function cleanDetail(text: string): string {
 }
 
 /**
- * What `render` makes of the event's detail, under LINE_LIMIT bytes. A detail that does not fit is
- * cut at a character boundary and marked with TRUNCATED; the rest is never cut.
+ * What `render` makes of `detail`, under LINE_LIMIT bytes. A detail that does not fit is cut at a
+ * character boundary and marked with TRUNCATED; the rest is never cut.
  */
-function fitted(event: RunnerEvent, render: (detail: string) => string): string {
-  const whole = render(event.detail);
-  if (Buffer.byteLength(whole, "utf8") < LINE_LIMIT) {
+function fitted(detail: string, render: (detail: string) => string): string {
+  const fits = (text: string): boolean => Buffer.byteLength(text, "utf8") < LINE_LIMIT;
+  const whole = render(detail);
+  if (fits(whole)) {
     return whole;
   }
-  const characters = Array.from(event.detail);
-  const fits = (count: number): string | undefined => {
-    const candidate = render(`${characters.slice(0, count).join("")}${TRUNCATED}`);
-    return Buffer.byteLength(candidate, "utf8") < LINE_LIMIT ? candidate : undefined;
-  };
-  if (fits(0) === undefined) {
-    throw new Error(`event ${event.type} ${event.key} exceeds ${LINE_LIMIT} bytes without detail`);
-  }
+  const characters = Array.from(detail);
+  const cut = (count: number): string =>
+    render(`${characters.slice(0, count).join("")}${TRUNCATED}`);
   let low = 0;
   let high = characters.length;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    if (fits(middle) === undefined) {
-      high = middle - 1;
-    } else {
+    if (fits(cut(middle))) {
       low = middle;
+    } else {
+      high = middle - 1;
     }
   }
-  return fits(low) as string;
-}
-
-/** The event as one newline-terminated JSON line: its runner log record. */
-export function formatLine(event: RunnerEvent): string {
-  return fitted(event, (detail) => `${JSON.stringify({ ...event, detail })}\n`);
+  return cut(low);
 }
 
 /**
  * The event as the text of a message: what happened, the detail with any remedy, the work it
  * completes, and whether it needs no action. Undefined for an event that is only logged.
  */
-export function messageText(type: EventType, event: RunnerEvent): string | undefined {
+export function messageText(event: RunnerEvent): string | undefined {
+  const { type } = event;
   if (!isSent(type)) {
     return undefined;
   }
   const headline = HEADLINES[type]
     .replace("COMMIT", event.sha?.slice(0, 12) ?? "the commit")
     .replace("PROJECT", event.projectId);
-  const quiet = EVENT_TYPES[type].to === "project" && type !== "request_rejected";
+  const quiet = EVENT_TYPES[type] === "project" && type !== "request_rejected";
   const after = [
     ...(event.work === null || event.work.length === 0
       ? []
       : [`Work done: ${event.work.join(", ")}.`]),
     ...(quiet ? ["No action needed."] : []),
   ];
-  return fitted(event, (detail) =>
+  return fitted(event.detail, (detail) =>
     [`${event.projectId}: ${headline}`, detail, ...after, ""].join("\n"),
   );
-}
-
-/** The `runner_started` detail, a JSON string. */
-export interface RunnerStarted {
-  readonly token: string | null;
-  readonly deliveryKitVersion: string;
-  readonly cliSha256: string | null;
-}
-
-export function startedDetail(started: RunnerStarted): string {
-  return JSON.stringify({
-    cliSha256: started.cliSha256,
-    deliveryKitVersion: started.deliveryKitVersion,
-    token: started.token,
-  });
 }
 
 /** A work file under docs/work/: `docs/work/<id>.md`. */

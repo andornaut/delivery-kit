@@ -26,12 +26,14 @@ export function reportUndeployed(context: BusContext, sha: string): void {
       "deploy_skipped",
       sha,
       `Deployment skipped for pushed ${sha}: ${reason}; CI passed.`,
+      { log: { cause: reason } },
     );
   } else if (existsSync(outcomeFile(context.paths, sha, "superseded"))) {
     context.events.emit(
       "deploy_superseded",
       sha,
       `Deployment of ${sha} superseded by a later push; CI passed.`,
+      { log: { cause: "a later push replaced it" } },
     );
   }
 }

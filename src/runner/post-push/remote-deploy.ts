@@ -56,6 +56,16 @@ type RemoteObservation =
       readonly state: "superseded";
     };
 
+/** GitHub limits the requests; the observer asks again after `seconds`. */
+export class GitHubLimit extends Error {
+  readonly seconds: number;
+
+  constructor(seconds: number) {
+    super("GitHub limits the requests");
+    this.seconds = seconds;
+  }
+}
+
 interface ObserverState {
   retryAt: number;
   secondaryDelay: number;
@@ -66,6 +76,12 @@ interface ObserverState {
 }
 
 const observerStates = new WeakMap<BusContext, ObserverState>();
+
+function observerState(context: BusContext): ObserverState {
+  const state = observerStates.get(context) ?? { retryAt: 0, secondaryDelay: 60 };
+  observerStates.set(context, state);
+  return state;
+}
 
 function responseParts(stdout: string) {
   const envelope = /^(HTTP\/\S+ (\d{3})[^\r\n]*\r?\n(?:[^\r\n]+\r?\n)*)\r?\n/u.exec(stdout);
@@ -130,9 +146,9 @@ async function list(
   state.retryAt = retryDeadline(state, now, response, result.stderr);
   if (result.status !== 0) {
     if (state.retryAt > now) {
-      throw new Error(`GitHub deployment observation rate-limited until epoch ${state.retryAt}`);
+      throw new GitHubLimit(state.retryAt - now);
     }
-    throw new Error(`GitHub deployment observation unavailable (exit ${String(result.status)})`);
+    throw new Error(`gh exited ${String(result.status)}`);
   }
   const data: unknown = JSON.parse(response.body);
   const rows = isRecord(data) ? data[field] : undefined;
@@ -327,20 +343,32 @@ function completedDeployment(
   return undefined;
 }
 
+/** The outcome of the deployment of `sha`, or undefined while it has none or GitHub limits the requests. */
 export async function observeRemoteDeployment(
   context: BusContext,
   sha: string,
   previous?: RemoteDeploymentReceipt,
 ): Promise<RemoteObservation | undefined> {
-  const { github, main } = context.config.git;
+  const { github } = context.config.git;
   if (!SHA_PATTERN.test(sha) || !/^[a-z0-9-]+\/(?!\.{1,2}$)[a-z0-9_.-]+$/iu.test(github)) {
     throw new Error("invalid GitHub deployment repository or source SHA");
   }
-  const state = observerStates.get(context) ?? { retryAt: 0, secondaryDelay: 60 };
-  observerStates.set(context, state);
-  if (state.retryAt > context.clock.now()) {
+  if (observerState(context).retryAt > context.clock.now()) {
     return undefined;
   }
+  const observation = await observeOnce(context, sha, previous);
+  context.repeats.end("deployment", "observing the deployment");
+  return observation;
+}
+
+/** Read the newest run of `sha`, and its jobs once it has completed. */
+async function observeOnce(
+  context: BusContext,
+  sha: string,
+  previous?: RemoteDeploymentReceipt,
+): Promise<RemoteObservation | undefined> {
+  const state = observerState(context);
+  const { github, main } = context.config.git;
   const actions = `repos/${github}/actions`;
   const query = new URLSearchParams({
     branch: main,

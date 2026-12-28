@@ -219,7 +219,7 @@ export interface Runner extends Resident {
 /**
  * Start the resident runner. It re-reads its clock file on every clock reading. The project runner
  * starts its observer, whose first pass reads the clock and begins its sleep, before the
- * delivery loop; the loop logs its schedule or one-off mode after its own first clock reading.
+ * delivery loop; the loop logs its start after its own first clock reading.
  * That line, replayed from this run's runner.log, is the armed signal.
  */
 export function startRunner(ws: Workspace): Runner {
@@ -227,7 +227,7 @@ export function startRunner(ws: Workspace): Runner {
   return {
     ...runner,
     async armed() {
-      await runner.until(() => /bus: (scheduled |one-off only)/u.test(runner.output().stdout));
+      await runner.until(() => / info [\w-]+: started: /u.test(runner.output().stdout));
     },
   };
 }

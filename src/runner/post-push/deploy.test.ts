@@ -130,12 +130,19 @@ describe("pending deployment lifecycle", () => {
     await retryDeploy(context);
     expect(readPending(context.paths)).toEqual(pending);
     expect(observations).toEqual([]);
-    expect(context.lines).toContainEqual(expect.stringContaining("remote main lookup failed"));
+    expect(context.lines).toEqual([
+      expect.stringMatching(
+        /^warning deployment of [0-9a-f]{12} not observed: remote branch unreadable: .*; the next minute tries again$/u,
+      ),
+    ]);
     expect(events.list).toEqual([]);
 
     remote.result = healthy;
     await retryDeploy(context);
     expect(observations).toHaveLength(1);
+    expect(context.lines.slice(1)).toEqual([
+      "info reading the remote branch works again after 1 failure",
+    ]);
   });
 
   it("retains a deployment unobserved once the remote main names another commit", async () => {
@@ -143,6 +150,9 @@ describe("pending deployment lifecycle", () => {
     writePending(context, pending);
     remote.result = ok(`${"e".repeat(40)}\trefs/heads/main\n`);
     await retryDeploy(context);
+    await retryDeploy(context);
+    const waits = `deployment of ${pending.sha.slice(0, 12)} not observed: the remote main is eeeeeeeeeeee`;
+    expect(context.lines).toEqual([`info ${waits}`, `debug ${waits}`]);
     expect(observations).toEqual([]);
     expect(readPending(context.paths)).toEqual(pending);
     expect(events.list).toEqual([]);
@@ -188,7 +198,11 @@ describe("prepared deployment recovery", () => {
       expect(events.list).toEqual([]);
       expect(context.lines).toEqual([
         expect.stringMatching(
-          new RegExp(`^deployment recovery for ${pending.sha} deferred: .*${detail}$`, "u"),
+          new RegExp(
+            `^warning deployment recovery of ${pending.sha.slice(0, 12)} deferred: .*${detail}; ` +
+              "the next delivery tries again$",
+            "u",
+          ),
         ),
       ]);
     },

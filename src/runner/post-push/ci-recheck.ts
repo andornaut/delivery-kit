@@ -71,12 +71,12 @@ async function recheckOutcome(
     const encoded = sortedJson(runs);
     ciLog(context, sha)(`recheck: ${encoded}`);
     recordRuns(context, sha, encoded);
-    finishCi(
-      context,
-      sha,
-      "success",
-      `CI success for ${sha} on recheck: every push run now passes; deployment completion is tracked separately.`,
-    );
+    finishCi(context, sha, "success", {
+      cause: "a recheck found that every push run now passes",
+      detail:
+        `CI success for ${sha} on recheck: every push run now passes; ` +
+        "deployment completion is tracked separately.",
+    });
     return { state: "success" };
   } finally {
     lock.release();
@@ -104,7 +104,7 @@ export async function recheckCi(context: BusContext, options: WatchOptions = {})
       writeRecheck(context.paths, { schema: 1, sha, ...outcome });
     }
   });
-  context.log(
-    `bus: CI recheck of ${sha}: ${outcome.state}${outcome.reason === undefined ? "" : ` (${outcome.reason})`}`,
-  );
+  if (outcome.reason !== undefined) {
+    context.log(`CI recheck of ${sha} changed nothing: ${outcome.reason}`);
+  }
 }

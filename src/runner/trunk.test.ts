@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { spawnExec } from "../lib/exec.ts";
-import { commitFile, gitSync, makeProject } from "../testing/project.ts";
+import { commitFile, gitSync, makeProject, recordingLog } from "../testing/project.ts";
 import { changedPaths, docsOnly, removeWorktree } from "./trunk.ts";
 
 describe("docsOnly", () => {
@@ -38,7 +38,7 @@ describe("removeWorktree", () => {
   it("logs a directory that stays and says nothing for an absent path", async () => {
     const { project } = makeProject();
     const lines: string[] = [];
-    const context = { project, exec: spawnExec, log: (line: string) => lines.push(line) };
+    const context = { project, exec: spawnExec, log: recordingLog(lines) };
     const work = join(project.repo, "..", "gate-left");
     await removeWorktree(context, work);
     expect(lines).toEqual([]);
@@ -46,7 +46,7 @@ describe("removeWorktree", () => {
     mkdirSync(work);
     await removeWorktree(context, work);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(`bus: gate worktree ${work} not removed (`);
+    expect(lines[0]).toContain(`warning gate worktree ${work} not removed: `);
     expect(lines[0]).toContain("is not a working tree");
   });
 });

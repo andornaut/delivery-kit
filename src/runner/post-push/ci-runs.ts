@@ -1,5 +1,6 @@
 // The push workflow runs of one commit as pure data: which rows count, whether they passed, failed
 // or were cancelled, the decision that follows and the text that reports it.
+import { duration } from "../../lib/time.ts";
 import { compareText, isRecord, positiveInteger, SHA_PATTERN } from "../../lib/values.ts";
 import { DELIVERY_WORKFLOW_PATH } from "./remote-deploy.ts";
 
@@ -278,5 +279,28 @@ export function ciOutcomeDetail(
         "completion not confirmed. The next delivery resumes the watch, and a pending",
         "deployment runs once CI passes.",
       ].join(" ");
+  }
+}
+
+/** What the log says about how the watch ended, besides the outcome itself. */
+export function ciOutcomeCause(
+  timeoutSeconds: number,
+  result: CiOutcome,
+  state: RunsState,
+): string {
+  switch (result) {
+    case "failure": {
+      const kept =
+        state.notSuperseded === undefined ? "" : `; not superseded: ${state.notSuperseded}`;
+      return `${listed(state.failed)}${kept}`;
+    }
+    case "superseded":
+      return `the push of ${state.supersededBy ?? "a later commit"} cancelled its push runs`;
+    case "timeout":
+      return `the watch timed out after ${duration(timeoutSeconds)}: ${timeoutDetail(state)}`;
+    case "unauthenticated":
+      return "GitHub refused authentication";
+    default:
+      return "";
   }
 }

@@ -111,17 +111,11 @@ describe("runRunner", () => {
       );
       expect(readFileSync(context.paths.activeDelivery, "utf8")).toBe("");
       expect(events.opens).toBe(1);
-      const token = JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token as string;
-      expect(events.starts).toEqual([
-        [
-          token,
-          {
-            cliSha256: createHash("sha256").update("loaded build").digest("hex"),
-            deliveryKitVersion: expect.any(String),
-            token,
-          },
-        ],
+      const mode = scheduled ? "next delivery 2026-11-03 23:00 EST" : "one-off deliveries only";
+      expect(context.lines.filter((line) => line.startsWith("info started"))).toEqual([
+        `info started: ${mode}, deployment none, failures go to ${test.project.id}`,
       ]);
+      expect(context.lines.at(-1)).toBe("info stopped");
       // A project without deploy keeps the reason until CI passes for the pushed SHA.
       expect(readTrimmed(join(context.paths.deployDir, `${started[0] ?? ""}.skipped`))).toBe(
         "delivery-kit.json has no deploy",
@@ -148,7 +142,7 @@ describe("one-off delivery", () => {
     const request = join(context.paths.requestsDir, `${head}.json`);
     const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
     try {
-      await until(() => context.lines.some((line) => line.includes("one-off only")));
+      await until(() => context.lines.some((line) => line.includes("one-off deliveries only")));
       expect(readTrimmed(request)).toContain('"pending"');
       expect(gitSync(test.origin, "rev-parse", "main")).not.toBe(head);
       expect((await runAt(test.root, "delivery", "resume", test.project.id)).code).toBe(0);
@@ -186,9 +180,7 @@ describe("one-off delivery", () => {
       }
     };
     await deliveryLoop(context, controller.signal);
-    expect(context.lines.filter((line) => line.includes("unexpected delivery error"))).toHaveLength(
-      3,
-    );
+    expect(events.list.filter(([type]) => type === "delivery_error")).toHaveLength(3);
     expect(events.list.filter(([type]) => type === "attempt_captured")).toEqual([]);
     expect(gitSync(test.origin, "rev-parse", "main")).not.toBe(
       gitSync(test.repo, "rev-parse", "main"),
@@ -235,9 +227,14 @@ describe("one-off delivery", () => {
     expect(seen).toEqual([1, 1, 2]);
     // Repeats are logged and queue no message.
     expect(pendingMessages(context.paths).filter(({ fyi }) => fyi)).toEqual([]);
-    expect(
-      context.lines.filter((line) => line.includes('"type":"delivery_error"')).length,
-    ).toBeGreaterThan(3);
+    const next = scheduled ? "the next delivery tries again" : "next try in 60 s";
+    const errors = context.lines.filter((line) => line.endsWith(`; ${next} (delivery_error)`));
+    expect(errors.length).toBeGreaterThan(3);
+    // One warning for each of the two runs, and the end of the first.
+    expect(errors.filter((line) => line.startsWith("warning "))).toHaveLength(2);
+    expect(context.lines).toContainEqual(
+      expect.stringMatching(/^info handling delivery requests works again after \d+ failures?$/u),
+    );
     expect(gitSync(test.origin, "rev-parse", "main") === head).toBe(scheduled);
   });
 
@@ -342,7 +339,7 @@ describe("requests stopped by shutdown", () => {
       state: "finished",
     });
     expect(context.lines.join("\n")).toContain(
-      "bus: delivery stopped by a signal from outside the runner (",
+      "warning delivery stopped by a signal from outside the runner: ",
     );
   });
 });

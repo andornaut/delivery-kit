@@ -55,10 +55,15 @@ function zonedParts(timezone: string, epoch: number): ZonedParts {
   };
 }
 
-/** `%Y-%m-%d %H:%M %Z`: the stamp that opens delivery report and log lines. */
+/** `%Y-%m-%d %H:%M %Z`: a time in a delivery report or a log message. */
 export function stamp(timezone: string, epoch: number): string {
   const p = zonedParts(timezone, epoch);
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${String(p.minute).padStart(2, "0")} ${p.zone}`;
+}
+
+/** A wait or a time limit: in seconds or, from two minutes on, in minutes. */
+export function duration(seconds: number): string {
+  return seconds < 120 ? `${Math.ceil(seconds)} s` : `${Math.round(seconds / 60)} min`;
 }
 
 /** How far a schedule search looks: past the eight-year gap between leap days around 2100. */

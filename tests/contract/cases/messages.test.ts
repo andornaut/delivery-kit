@@ -1,4 +1,4 @@
-// Delivery events as Coordination Kit messages: the logged runner_started identity, failures sent
+// Delivery events as Coordination Kit messages: the runner's start line and recorded identity, failures sent
 // to the project and `--notify` recipients with per-recipient keys, retries without duplicates, resumption of pending messages, a stop that never waits for a
 // send, options that `start` passes to the detached runner and no session environment in the
 // child. The fake Coordination Kit CLI sits at the coordination root's node_modules path.
@@ -8,10 +8,10 @@ import { join } from "node:path";
 
 import { expect } from "vitest";
 
-import { cli, offer, type Resident, startRunner, startRunnerAt } from "../lib/adapter.ts";
+import { cli, offer, type Runner, startRunner, startRunnerAt } from "../lib/adapter.ts";
 import { contract, suite, workspaces } from "../lib/cases.ts";
 import { at } from "../lib/time.ts";
-import { type Workspace, writeJson } from "../lib/workspace.ts";
+import { KIT_ROOT, SHA, type Workspace, writeJson } from "../lib/workspace.ts";
 
 /** A project whose only delivery (minute 05) is never reached. */
 function idle(ws: Workspace): void {
@@ -19,10 +19,10 @@ function idle(ws: Workspace): void {
 }
 
 function types(ws: Workspace): string[] {
-  return ws.events().map((event) => String(event.type));
+  return ws.events().map((event) => event.type);
 }
 
-function start(ws: Workspace, speed = 30): Resident {
+function start(ws: Workspace, speed = 30): Runner {
   ws.setClock(at(59, 58), speed);
   return startRunner(ws);
 }
@@ -60,29 +60,33 @@ function rootNotify(ws: Workspace): unknown {
 suite("messages", () => {
   const workspace = workspaces();
 
-  contract("runner_started carries the runner token and the Delivery Kit identity", async () => {
+  contract("one line tells a start, and runner.json identifies the runner", async () => {
     const ws = workspace();
     idle(ws);
+    ws.notify(["games-workspace"]);
     const runner = start(ws);
     try {
-      await runner.until(() => types(ws).includes("runner_started"));
+      await runner.armed();
     } finally {
       await runner.stop();
     }
-    const event = ws.events().find((row) => row.type === "runner_started")!;
-    const identity = ws.readJson("runner.json");
-    expect([event.projectId, event.kind, event.key, event.status, event.sha]).toEqual([
-      ws.project,
-      "runner",
-      identity.token,
-      null,
-      null,
+    expect(ws.logLines()).toEqual([
+      {
+        level: "info",
+        text: expect.stringMatching(
+          /^started: next delivery \d{4}-\d\d-\d\d \d\d:05 E[DS]T, deployment cloudflare, failures go to \S+, games-workspace$/u,
+        ),
+      },
+      { level: "info", text: "stopped" },
     ]);
-    expect(JSON.parse(String(event.detail))).toEqual({
-      cliSha256: identity.cli_sha256,
-      deliveryKitVersion: identity.version,
-      token: identity.token,
+    const identity = ws.readJson("runner.json");
+    expect(identity).toMatchObject({
+      cli_sha256: createHash("sha256")
+        .update(readFileSync(join(KIT_ROOT, "dist", "cli.js")))
+        .digest("hex"),
+      version: readFileSync(join(KIT_ROOT, "VERSION"), "utf8").trim(),
     });
+    expect(ws.read("runner.lock").trim()).toBe(identity.token);
   });
 
   contract("each failure reaches the project and every --notify address once per key", async () => {
@@ -101,21 +105,24 @@ suite("messages", () => {
     ws.env = { ...ws.env, CLAUDE_CODE_SESSION_ID: "session", CODEX_THREAD_ID: "thread" };
     const recipients = [ws.project, "games-workspace", "games-workspace/game-coordinator"];
     const runner = await startRunnerAt(ws, at(59, 58), 30);
-    let expected: string[] = [];
+    let expected: string[];
     try {
       await runner.until(() => types(ws).includes("gate_failed"));
-      const { id } = ws.events().find((event) => event.type === "gate_failed")!;
-      expected = recipients.map((address) => key(String(id), address));
       await runner.until(
-        () =>
-          expected.every((name) => name in ws.coordinationKitStore()) &&
-          ws.list("outbox").length === 0,
+        () => recipients.length === sends(ws).length && ws.list("outbox").length === 0,
       );
+      // The event's key is the second its delivery started, within the minutes that this case runs.
+      const ids = Array.from({ length: 180 }, (_, second) =>
+        eventId(ws, "gate_failed", String(at(59, 58) + second)),
+      );
+      const id = Object.keys(ws.coordinationKitStore())[0]!.split(":")[0]!;
+      expect(ids).toContain(id);
+      expected = recipients.map((address) => key(id, address));
     } finally {
       await runner.stop();
     }
-    // The start, the attempt and its capture are logged only.
-    expect(types(ws)).toEqual(expect.arrayContaining(["runner_started", "attempt_captured"]));
+    // The capture is logged only.
+    expect(types(ws)).toEqual(["attempt_captured", "gate_failed"]);
     const store = ws.coordinationKitStore();
     expect(Object.keys(store).sort()).toEqual([...expected].sort());
     for (const name of expected) {
@@ -142,20 +149,16 @@ suite("messages", () => {
     ]);
     expect(calls.filter((call) => call.args.includes("--version"))).toHaveLength(1);
     for (const call of calls) expect(call.session).toEqual([]);
-    const failure = ws.events().find((event) => event.type === "gate_failed")!;
-    const failureSends = sends(ws).filter((call) =>
-      option(call.args, "--key")?.startsWith(String(failure.id)),
-    );
+    const failureSends = sends(ws);
     expect(failureSends.map((call) => call.args.slice(2, 6))).toEqual(
       recipients.map(() => ["msg", "send", "--from", "delivery-kit"]),
     );
-    // Sends follow outbox order; the startup line below shows the recipient order.
+    // Sends follow outbox order; the start line below shows the recipient order.
     expect(failureSends.map((call) => option(call.args, "--to")).sort()).toEqual(
       [...recipients].sort(),
     );
-    const failureId = eventId(ws, "gate_failed", String(failure.key));
     expect(failureSends.map((call) => option(call.args, "--key")).sort()).toEqual(
-      recipients.map((address) => key(failureId, address)).sort(),
+      [...expected].sort(),
     );
     for (const call of failureSends) {
       const to = option(call.args, "--to")!;
@@ -169,12 +172,18 @@ suite("messages", () => {
         "--format",
         "json",
       ]);
-      expect(call.body).toBe(
-        `${ws.project}: the gate failed; nothing was pushed.\n${String(failure.detail)}\n`,
+      const [headline, detail, ...rest] = call.body!.split("\n");
+      expect(headline).toBe(`${ws.project}: the gate failed; nothing was pushed.`);
+      expect(detail).toMatch(
+        new RegExp(
+          String.raw`^\S+ \S+ E[DS]T the gate failed for main ${SHA}: step 1 \(exit 4\) exited 4; .* gates it again\.$`,
+          "u",
+        ),
       );
+      expect(rest).toEqual([""]);
     }
-    expect(runner.output().stdout).toContain(
-      `bus: Coordination Kit 0.37.0 messaging on; failures go to ${recipients.join(", ")}`,
+    expect(ws.logLines()[0]?.text).toMatch(
+      new RegExp(`, failures go to ${recipients.join(", ")}$`, "u"),
     );
     expect(ws.list("outbox")).toEqual([]);
     expect(await status(ws)).toMatchObject({ idle: true, outboxPending: 0 });
@@ -203,12 +212,22 @@ suite("messages", () => {
       await runner.stop();
     }
     expect(Object.keys(ws.coordinationKitStore()).sort()).toEqual([stored, unsent].sort());
-    const output = runner.output().stdout;
-    expect(output).toMatch(
-      /not sent \(exit 1: fake coordination-kit: store busy\); retrying in 5 s/u,
-    );
-    expect(output).toContain(`bus: message ${stored} to ${ws.project} already stored`);
-    expect(output).toContain(`bus: message ${unsent} to ${ws.project} sent`);
+    const lines = ws.logLines();
+    expect(lines).toContainEqual({
+      level: "warning",
+      text: expect.stringMatching(
+        /^message \S+ to \S+ not sent: exit 1: fake coordination-kit: store busy; next try in 5 s$/u,
+      ),
+    });
+    expect(lines).toContainEqual({
+      level: "info",
+      text: expect.stringMatching(
+        /^sending message \S+ to \S+ works again after [123] failures?$/u,
+      ),
+    });
+    const debug = (text: string) => ({ level: "debug", text });
+    expect(lines).toContainEqual(debug(`message ${stored} to ${ws.project} already stored`));
+    expect(lines).toContainEqual(debug(`message ${unsent} to ${ws.project} sent`));
     expect(
       sends(ws)
         .filter((call) => option(call.args, "--key") === unsent)
@@ -287,7 +306,7 @@ suite("messages", () => {
           }
         }
       }
-      const started = ws.events().filter((event) => event.type === "runner_started");
+      const started = ws.logLines().filter(({ text }) => text.startsWith("started: "));
       expect(started).toHaveLength(2);
       // The detached runners received --root and --notify from start.
       expect(rootNotify(ws)).toEqual(["games-workspace"]);

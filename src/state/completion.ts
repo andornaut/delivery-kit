@@ -4,6 +4,7 @@
 import { gitSync } from "../lib/checkout.ts";
 import { readTrimmed, writeLines } from "../lib/files.ts";
 import type { Log } from "../lib/log.ts";
+import { errorMessage } from "../lib/values.ts";
 import {
   completesCommit,
   type EventType,
@@ -81,7 +82,7 @@ export class Completion {
   }
 
   /** Record the commit an event completes. */
-  record(event: RunnerEvent): void {
+  record(event: Pick<RunnerEvent, "sha" | "type">): void {
     const { sha, type } = event;
     if (!completesCommit(type) || sha === null || sha === this.#last()) {
       return;
@@ -90,7 +91,7 @@ export class Completion {
     try {
       writeLines(this.#options.paths.lastCompleteSha, sha);
     } catch (error) {
-      this.#options.log(`bus: last-complete.sha not written (${String(error)})`, "warning");
+      this.#options.log(`last complete commit not recorded: ${errorMessage(error)}`, "warning");
     }
   }
 }

@@ -57,12 +57,12 @@ function expectDelivery(ws: Workspace, head: string, deployed: boolean): void {
   const deployEvent = deployed ? "deploy_success" : "deploy_skipped";
   const outcomes = ws
     .events()
-    .filter((event) =>
-      ["gate_passed", "push", "ci_success", deployEvent].includes(String(event.type)),
-    )
-    .map((event) => [event.projectId, event.sha, event.type]);
+    .filter((event) => ["gate_passed", "push", "ci_success", deployEvent].includes(event.type))
+    .map((event) => [event.commit, event.type]);
   const types = ["gate_passed", "push", "ci_success", deployEvent];
-  expect(outcomes).toEqual(types.map((type) => [ws.project, head, type]));
+  // The log shortens the commit; the runner's record has all of it.
+  expect(ws.read("last-push.sha").trim()).toBe(head);
+  expect(outcomes).toEqual(types.map((type) => [head.slice(0, 12), type]));
 }
 
 suite("projects", () => {
@@ -188,7 +188,7 @@ suite("projects", () => {
         // The project runner logs its start once its state is in place.
         const deadline = Date.now() + 60_000;
         while (
-          !ws.events().some((event) => event.type === "runner_started") &&
+          !ws.logLines().some(({ text }) => text.startsWith("started: ")) &&
           Date.now() < deadline
         ) {
           await sleep(100);
@@ -250,7 +250,7 @@ suite("projects", () => {
         await runner.armed();
         // The first project can be armed before the root runner loads the second.
         const failed = new RegExp(
-          `delivery projects: ${ws.project}, second\n.*bus: second: not started: `,
+          ` info started \\S+: projects ${ws.project}, second\n.* error second: not started: `,
           "su",
         );
         await runner.until(() => failed.test(readFileSync(rootLog, "utf8")));
@@ -277,7 +277,10 @@ suite("projects", () => {
       } finally {
         await runner.stop();
       }
-      expect(readFileSync(rootLog, "utf8")).toContain(`bus: ${ws.project}: stopped`);
+      expect(ws.logLines().at(-1)).toEqual({ level: "info", text: "stopped" });
+      expect(readFileSync(rootLog, "utf8")).toMatch(
+        / info stopping: SIGTERM\n\S+ info stopped\n$/u,
+      );
     },
     CASE_TIMEOUT_MS,
   );

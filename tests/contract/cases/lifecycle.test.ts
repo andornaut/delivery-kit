@@ -110,7 +110,7 @@ suite("runner lifecycle", () => {
         // The project runner ran in the root runner's process with its own identity in its bus.
         expect(ws.readJson("runner.json").pid).toBe(pid);
         // A start is logged and sends nothing.
-        expect(ws.events().map((event) => event.type)).toContain("runner_started");
+        expect(ws.logLines()[0]?.text).toMatch(/^started: next delivery /u);
         expect(ws.coordinationKitStore()).toEqual({});
         const report = JSON.parse((await cli(ws, ["status"])).stdout) as {
           projects: Record<string, unknown>[];
@@ -154,14 +154,18 @@ suite("runner lifecycle", () => {
       try {
         await expect
           .poll(() => readFileSync(path, "utf8"), { timeout: 30_000 })
-          .toContain(`\n<6>${ws.project}: bus: scheduled `);
+          .toContain(`\n<6>${ws.project}: started: next delivery `);
       } finally {
         runner.kill("SIGTERM");
         await exited;
       }
       const lines = readFileSync(path, "utf8").trimEnd().split("\n");
-      expect(lines[0]).toMatch(/^<6>bus: root runner .* started/u);
-      expect(lines.at(-1)).toBe(`<6>bus: ${ws.project}: stopped`);
+      expect(lines[0]).toMatch(new RegExp(`^<6>started \\S+: projects ${ws.project}$`, "u"));
+      expect(lines.slice(-3)).toEqual([
+        "<6>stopping: SIGTERM",
+        `<6>${ws.project}: stopped`,
+        "<6>stopped",
+      ]);
       expect(existsSync(join(ws.rootState, "runner.log"))).toBe(false);
       expect(ws.exists("runner.log")).toBe(false);
     },

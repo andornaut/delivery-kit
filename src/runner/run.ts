@@ -70,17 +70,12 @@ export async function runRunner(
       runnerToken = typeof identity.token === "string" ? identity.token : undefined;
     } catch (error) {
       context.log(
-        `bus: runner record unavailable: ${errorMessage(error)}; status reports it unattested`,
+        `runner record not written: ${errorMessage(error)}; status reports the runner as unattested`,
         "warning",
       );
     }
     bindDeliveryRunner(context, runnerToken);
     tasks.resume(context);
-    context.events.started(runnerToken ?? `${process.pid}:${context.clock.now()}`, {
-      cliSha256: loaded.cliSha256,
-      deliveryKitVersion: VERSION,
-      token: runnerToken ?? null,
-    });
     const prune = dailyRetention(context);
     const background = [
       observer(context, signal, () => {
@@ -110,4 +105,5 @@ export async function runRunner(
     unbindDeliveryRunner(context);
     lock.release();
   }
+  context.log("stopped");
 }

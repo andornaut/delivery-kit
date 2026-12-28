@@ -24,12 +24,11 @@ import {
   pendingMessages,
 } from "../state/outbox.ts";
 import { busPaths } from "../state/paths.ts";
-import { makeProject, manualClock, PROJECT, TEST_KIT } from "../testing/project.ts";
+import { makeProject, manualClock, PROJECT, recordingLog, TEST_KIT } from "../testing/project.ts";
 import { until } from "../testing/wait.ts";
 import {
   cliSend,
   DeliveryMessages,
-  RETRY_MAX_SECONDS,
   RETRY_MIN_SECONDS,
   type Send,
   type SendOutcome,
@@ -276,7 +275,7 @@ function harness(notify: readonly string[] = ["games-workspace"]): Harness {
         projectId: PROJECT,
         clock,
         env: {},
-        log: (line) => lines.push(line),
+        log: recordingLog(lines),
         notify,
         paths,
         repo: test.repo,
@@ -307,12 +306,10 @@ describe("DeliveryMessages", () => {
       [messageKey(id, "games-workspace"), "games-workspace"],
       [messageKey(id, "games-workspace/game-coordinator"), "games-workspace/game-coordinator"],
     ]);
-    const recipients = `${PROJECT}, games-workspace, games-workspace/game-coordinator`;
-    expect(h.lines[0]).toBe(
-      `bus: Coordination Kit ${TEST_KIT.version} messaging on; failures go to ${recipients}`,
-    );
-    expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(1);
-    expect(h.lines).toContain(`bus: message ${messageKey(id, PROJECT)} to ${PROJECT} sent`);
+    expect(h.lines).toEqual([
+      `error CI failed for ${SHA.slice(0, 12)} (ci_failure)`,
+      ...h.sent.map(({ key, to }) => `debug message ${key} to ${to} sent`),
+    ]);
   });
 
   it("sends a final result to the project alone and only logs progress", () => {
@@ -322,7 +319,11 @@ describe("DeliveryMessages", () => {
       expect(messages.emit(type, SHA, "progress")).toBe(true);
     }
     expect(pendingMessages(h.paths)).toEqual([]);
-    expect(h.lines.filter((line) => line.startsWith("bus: event {"))).toHaveLength(3);
+    expect(h.lines).toEqual([
+      `info pushed ${SHA.slice(0, 12)} (push)`,
+      `info gate passed for ${SHA.slice(0, 12)} (gate_passed)`,
+      `info CI passed for ${SHA.slice(0, 12)} (ci_success)`,
+    ]);
     messages.emit("deploy_skipped", SHA, "skipped");
     expect(pendingMessages(h.paths).map(({ fyi, to }) => [fyi, to])).toEqual([[true, PROJECT]]);
     messages.emit("ci_failure", SHA, "failed");
@@ -336,7 +337,7 @@ describe("DeliveryMessages", () => {
 
   it("sends a failure given the project audience to the project alone, without a wake", () => {
     const h = harness(["games-workspace"]);
-    h.messages().emit("fetch_blocked", "1", "unreadable", undefined, "project");
+    h.messages().emit("fetch_blocked", "1", "unreadable", { audience: "project" });
     expect(pendingMessages(h.paths).map(({ fyi, to }) => [fyi, to])).toEqual([[true, PROJECT]]);
   });
 
@@ -351,13 +352,12 @@ describe("DeliveryMessages", () => {
     await messages.delivering;
     const key = messageKey(eventId(PROJECT, "deploy_success", SHA), PROJECT);
     expect(h.sent.map((message) => message.key)).toEqual([key, key, key]);
-    expect(h.lines).toEqual(
-      expect.arrayContaining([
-        `bus: message ${key} to ${PROJECT} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS)} s`,
-        `bus: message ${key} to ${PROJECT} not sent (exit 1: busy); retrying in ${String(RETRY_MIN_SECONDS * 2)} s`,
-        `bus: message ${key} to ${PROJECT} already stored`,
-      ]),
-    );
+    expect(h.lines.slice(1)).toEqual([
+      `warning message ${key} to ${PROJECT} not sent: exit 1: busy; next try in 5 s`,
+      `debug message ${key} to ${PROJECT} not sent: exit 1: busy; next try in 10 s`,
+      `info sending message ${key} to ${PROJECT} works again after 2 failures`,
+      `debug message ${key} to ${PROJECT} already stored`,
+    ]);
     expect(h.clock.time).toBeGreaterThanOrEqual(1_800_000_000 + RETRY_MIN_SECONDS * 3);
   });
 
@@ -403,12 +403,12 @@ describe("DeliveryMessages", () => {
     });
     expect(h.lines).toEqual(
       expect.arrayContaining([
-        `bus: message ${delivered} to ${PROJECT} sent`,
-        `bus: message ${refused} to games-workspace/missing parked: recipient-unknown`,
-        `bus: message ${usage} to games-workspace parked: exit 2`,
+        `debug message ${delivered} to ${PROJECT} sent`,
+        `error message ${refused} to games-workspace/missing parked: recipient-unknown`,
+        `error message ${usage} to games-workspace parked: exit 2`,
       ]),
     );
-    expect(h.lines.some((line) => line.includes("retrying"))).toBe(false);
+    expect(h.lines.some((line) => line.includes("next try"))).toBe(false);
     // A parked key is never queued again; a delivered one can be.
     messages.emit("ci_failure", SHA, "pushed");
     expect(pendingMessages(h.paths).map((message) => message.key)).toEqual([delivered]);
@@ -425,10 +425,8 @@ describe("DeliveryMessages", () => {
     await until(() => h.sent.length === 9);
     stop.abort();
     await messages.delivering;
-    expect(
-      h.lines.filter((line) => line.endsWith(`retrying in ${String(RETRY_MAX_SECONDS)} s`)),
-    ).not.toHaveLength(0);
-    expect(h.lines.some((line) => / retrying in (?:[4-9]\d\d|\d{4,}) s$/u.test(line))).toBe(false);
+    const waits = h.lines.flatMap((line) => / next try in (.*)$/u.exec(line)?.[1] ?? []);
+    expect(waits).toEqual(["5 s", "10 s", "20 s", "40 s", "80 s", "3 min", "5 min", "5 min"]);
   });
 
   it("records an event again after its enqueue failed", () => {
@@ -480,6 +478,6 @@ describe("DeliveryMessages", () => {
     stop.abort();
     await messages.delivering;
     expect(pendingMessages(h.paths)).toHaveLength(1);
-    expect(h.lines.some((line) => line.startsWith("bus: message "))).toBe(false);
+    expect(h.lines.some((line) => line.includes(" message "))).toBe(false);
   });
 });

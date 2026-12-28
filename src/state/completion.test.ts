@@ -3,9 +3,9 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { commitFile, gitSync, makeProject, PROJECT, type TestProject } from "../testing/project.ts";
+import { commitFile, gitSync, makeProject, type TestProject } from "../testing/project.ts";
 import { Completion, workDone } from "./completion.ts";
-import { type EventType, makeEvent } from "./events.ts";
+import type { EventType } from "./events.ts";
 import { busPaths } from "./paths.ts";
 
 function workFile(test: TestProject, id: string, status: string): string {
@@ -24,9 +24,7 @@ describe("commit completion", () => {
     const completion = new Completion({ log: () => undefined, paths, repo: test.repo });
     const record = (type: EventType, sha: string): string[] | null => {
       const work = completion.work(type, sha);
-      completion.record(
-        makeEvent({ projectId: PROJECT, at: "x", detail: "", sha, work }, type, sha),
-      );
+      completion.record({ sha, type });
       return work;
     };
     workFile(test, "dk-0001", "approved");

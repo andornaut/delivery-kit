@@ -33,3 +33,14 @@ export function errnoCode(error: unknown): string | undefined {
 export function isoSeconds(epochMs: number): string {
   return new Date(epochMs).toISOString().replace(/\.\d{3}Z$/u, "Z");
 }
+
+/** ISO 8601 local time to the second, with its offset from UTC. */
+export function isoLocal(date: Date): string {
+  const offset = -date.getTimezoneOffset();
+  const local = new Date(date.getTime() + offset * 60_000).toISOString().slice(0, 19);
+  const size = Math.abs(offset);
+  const [hours, minutes] = [Math.floor(size / 60), size % 60].map((part) =>
+    String(part).padStart(2, "0"),
+  );
+  return `${local}${offset < 0 ? "-" : "+"}${hours}:${minutes}`;
+}

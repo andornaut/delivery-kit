@@ -4,6 +4,7 @@
 import { assertNotInterrupted, Interrupted, rethrowInterrupted } from "../../lib/exec.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
 import { stamp } from "../../lib/time.ts";
+import { errorMessage } from "../../lib/values.ts";
 import { deployPendingExists } from "../../state/deployment-receipts.ts";
 import { readPushIntent } from "../../state/push-intent.ts";
 import { type Skip, skipReason } from "../../state/skip.ts";
@@ -39,9 +40,13 @@ export async function deliver(context: BusContext, options: DeliverOptions = {})
   try {
     activity ??= beginDeliveryWork(context, "checking", null);
     if (activity === undefined) {
-      context.log("bus: delivery held: delivery is paused or control is unavailable");
+      context.log(
+        "delivery held: delivery is paused or its control is unusable",
+        context.repeats.level("held", "", "info"),
+      );
       return 1;
     }
+    context.repeats.end("held");
     const now = context.clock.now();
     const { timezone } = context;
     const attempt: Attempt = {
@@ -66,11 +71,15 @@ export async function deliver(context: BusContext, options: DeliverOptions = {})
         // does a request's receipt stay started, for the next runner start to mark interrupted;
         // a child stopped from outside while the runner keeps running finishes the request.
         const shutdown = (signal ?? context.signal)?.aborted === true;
-        const cause = shutdown ? "by shutdown" : "by a signal from outside the runner";
-        context.log(
-          `${attempt.when} bus: delivery stopped ${cause} (${error.message})`,
-          shutdown ? undefined : "warning",
-        );
+        if (shutdown) {
+          context.log(`delivery stopped by the shutdown: ${error.message}`);
+        } else {
+          context.log(
+            `delivery stopped by a signal from outside the runner: ${error.message}; ` +
+              "the next delivery tries again",
+            "warning",
+          );
+        }
         if (requested !== undefined && shutdown) {
           throw error;
         }
@@ -88,12 +97,13 @@ export async function deliver(context: BusContext, options: DeliverOptions = {})
 }
 
 /** Log why `head` does not deliver; not a failure. */
-function skipped(context: BusContext, attempt: Attempt, head: string, skip: Skip): number {
-  const detail =
+function skipped(context: BusContext, head: string, skip: Skip): number {
+  context.log(
     skip === "gate-failed"
-      ? `the gate already failed for main ${head}; waiting for a fix merged on main or a one-off request.`
-      : "nothing new on main; no delivery.";
-  context.log(`${attempt.when} bus: ${detail}`);
+      ? `${head} not delivered: its gate failed; a fix merged on main or a one-off request is required`
+      : "nothing new on main",
+    "debug",
+  );
   return 0;
 }
 
@@ -108,13 +118,11 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
     head = await mainHead(context.exec, context.project.repo, config.git.main);
   } catch (error) {
     rethrowInterrupted(error);
-    return blocked(
-      context,
-      attempt,
-      "main_blocked",
-      `local ${config.git.main} is unreadable (${String(error)})`,
-      REMEDY.operator,
-    );
+    return blocked(context, attempt, "main_blocked", {
+      cause: errorMessage(error),
+      message: `local ${config.git.main} is unreadable (${String(error)})`,
+      remedy: REMEDY.operator,
+    });
   }
   endAlerts(context, "main_blocked");
   if (requested !== undefined) {
@@ -125,7 +133,7 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
         "request_rejected",
         attempt.key,
         `${attempt.when} main moved from ${requested} to ${head} since the request.`,
-        requested,
+        { log: { cause: `main moved to ${head}` }, sha: requested },
       );
       await rejectRequest(requestStore(context), requested);
       return 1;
@@ -141,24 +149,22 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
   // a commit. An interrupted push is settled against the remote first.
   const known = readPushIntent(paths) === undefined ? skipReason(paths, head) : undefined;
   if (known !== undefined) {
-    return skipped(context, attempt, head, known);
+    return skipped(context, head, known);
   }
   try {
     remote = await remoteMain(context, attempt.signal ?? context.signal);
   } catch (error) {
     rethrowInterrupted(error);
-    return blocked(
-      context,
-      attempt,
-      "fetch_blocked",
-      `the remote main is unreadable (${String(error)})`,
-      `${REMEDY.retry}; an operator fix is required if the remote stays unreadable`,
-    );
+    return blocked(context, attempt, "fetch_blocked", {
+      cause: errorMessage(error),
+      message: `the remote main is unreadable (${String(error)})`,
+      remedy: `${REMEDY.retry}; an operator fix is required if the remote stays unreadable`,
+    });
   }
   await reconcilePushIntent(context, attempt, remote);
   const skip = remote === head ? "pushed" : skipReason(paths, head);
   if (skip !== undefined) {
-    return skipped(context, attempt, head, skip);
+    return skipped(context, head, skip);
   }
   if (remote !== undefined) {
     const ancestor = assertNotInterrupted(

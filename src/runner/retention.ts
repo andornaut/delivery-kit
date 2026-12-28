@@ -92,15 +92,20 @@ export function pruneRecords(context: BusContext): void {
       prune(paths.gateFailedDir, /^([0-9a-f]{40})$/u),
       prune(paths.gateLogsDir, /^gate-([0-9a-f]{12})$/u),
     ];
+    context.repeats.end("retention", "removing old records");
     if (counts.some((count) => count > 0)) {
       const [ci, deploy, failed, logs] = counts.map(String);
       context.log(
-        `bus: removed records older than ${String(RETENTION_DAYS)} days: ` +
+        `removed records older than ${String(RETENTION_DAYS)} days: ` +
           `CI ${ci}, deployment ${deploy}, gate failure ${failed}, gate log ${logs}`,
       );
     }
   } catch (error) {
-    context.log(`bus: old records not removed (${errorMessage(error)})`, "warning");
+    const cause = errorMessage(error);
+    context.log(
+      `old records not removed: ${cause}; the next day tries again`,
+      context.repeats.level("retention", cause),
+    );
   }
 }
 

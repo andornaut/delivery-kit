@@ -41,12 +41,12 @@ export const run: Handler = async (io, root, args) => {
   }
   const controller = new AbortController();
   let exit = EXIT_OK;
-  const stop = (code: number) => (): void => {
+  const stop = (code: number, signal: NodeJS.Signals) => (): void => {
     exit = code;
-    controller.abort();
+    controller.abort(signal);
   };
-  const onInt = stop(130);
-  const onTerm = stop(143);
+  const onInt = stop(130, "SIGINT");
+  const onTerm = stop(143, "SIGTERM");
   process.once("SIGINT", onInt);
   process.once("SIGTERM", onTerm);
   try {
@@ -54,7 +54,7 @@ export const run: Handler = async (io, root, args) => {
       {
         notify: routing.notify,
         signal: controller.signal,
-        ...(journal ? { log: journalLog() } : {}),
+        ...(journal ? { log: journalLog } : {}),
       },
       busPaths(kitStateDir(listing)),
       deliveryProjects(listing),

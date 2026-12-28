@@ -3,6 +3,7 @@
 // recipients and the queue of pending-deployment operations.
 import { randomUUID } from "node:crypto";
 
+import { errorMessage } from "../lib/values.ts";
 import {
   beginDeliveryActivity,
   claimDeliveryRunner,
@@ -22,6 +23,19 @@ import type { BusContext } from "./context.ts";
  * `push_blocked`, and `requests` the request receipts within `delivery_error`.
  */
 export type FailurePoint = BlockedEvent | "non-fast-forward" | "prepare" | "requests";
+
+/** What works again when the failures at a point end. */
+const WORKS: Readonly<Record<FailurePoint, string>> = {
+  delivery_error: "delivery",
+  fetch_blocked: "reading the remote branch",
+  gate_blocked: "the gate",
+  gate_failed: "the gate",
+  main_blocked: "reading the local branch",
+  "non-fast-forward": "a fast-forward",
+  prepare: "preparing a deployment",
+  push_blocked: "the push",
+  requests: "handling delivery requests",
+};
 
 interface DeliverySession {
   readonly pending: PendingLifecycle;
@@ -53,6 +67,29 @@ function controlStore(context: BusContext) {
   return { dir: context.paths.dir, now: () => new Date(context.clock.now() * 1000).toISOString() };
 }
 
+/** Nothing is delivered until a person repairs delivery control. */
+function controlFailed(context: BusContext, error: unknown): void {
+  const cause = errorMessage(error);
+  context.log(
+    `delivery control unusable, so nothing is delivered: ${cause}`,
+    context.repeats.level("control", cause, "error"),
+  );
+}
+
+/** Record what `status` shows; a failure does not stop the delivery. */
+function observe(context: BusContext, record: () => void): void {
+  try {
+    record();
+    context.repeats.end("observation", "recording the delivery state");
+  } catch (error) {
+    const cause = errorMessage(error);
+    context.log(
+      `delivery state not recorded for status: ${cause}; the next change tries again`,
+      context.repeats.level("observation", cause),
+    );
+  }
+}
+
 /**
  * The first claim initializes missing control from the configured default. Invalid or unreadable
  * control blocks admission while the existing runner continues observing.
@@ -66,11 +103,9 @@ export function deliveryRunnerReady(context: BusContext): boolean {
     try {
       claimDeliveryRunner(controlStore(context), session.token, context.config.enabled);
       session.claimed = true;
+      context.repeats.end("control", "delivery control");
     } catch (error) {
-      context.log(
-        `bus: delivery control unavailable; admission blocked (${String(error)})`,
-        "error",
-      );
+      controlFailed(context, error);
     }
   }
   return session.claimed;
@@ -89,9 +124,11 @@ export function beginDeliveryWork(
   const id = randomUUID();
   try {
     const begin = resume ? resumeDeliveryActivity : beginDeliveryActivity;
-    return begin(controlStore(context), session.token, { id, sha, state }) ? id : undefined;
+    const begun = begin(controlStore(context), session.token, { id, sha, state });
+    context.repeats.end("control", "delivery control");
+    return begun ? id : undefined;
   } catch (error) {
-    context.log(`bus: delivery control unavailable; admission blocked (${String(error)})`, "error");
+    controlFailed(context, error);
     return undefined;
   }
 }
@@ -104,37 +141,29 @@ export function updateDeliveryWork(
 ): void {
   const session = sessions.get(context.paths.dir);
   if (session !== undefined) {
-    try {
-      updateDeliveryActivity(controlStore(context), session.token, { id, sha, state });
-    } catch (error) {
-      context.log(`bus: delivery observation unavailable (${String(error)})`, "warning");
-    }
+    observe(context, () =>
+      updateDeliveryActivity(controlStore(context), session.token, { id, sha, state }),
+    );
   }
 }
 
 export function endDeliveryWork(context: BusContext, id: string): void {
   const session = sessions.get(context.paths.dir);
   if (session !== undefined) {
-    try {
-      endDeliveryActivity(controlStore(context), session.token, id);
-    } catch (error) {
-      context.log(`bus: delivery observation unavailable (${String(error)})`, "warning");
-    }
+    observe(context, () => endDeliveryActivity(controlStore(context), session.token, id));
   }
 }
 
 export function settleDeliveryRunner(context: BusContext, state: "stopped" | "failed"): void {
   const session = sessions.get(context.paths.dir);
   if (session?.claimed === true) {
-    try {
+    observe(context, () => {
       const sha =
         state === "failed"
           ? (readDeliveryControl(controlStore(context)).observed?.sha ?? null)
           : null;
       setObservedDelivery(controlStore(context), session.token, { sha, state });
-    } catch (error) {
-      context.log(`bus: delivery observation unavailable (${String(error)})`, "warning");
-    }
+    });
   }
 }
 
@@ -147,10 +176,14 @@ export function recordAlert(context: BusContext, point: FailurePoint, commit = "
   sessions.get(context.paths.dir)?.alerts.set(point, commit);
 }
 
-/** Note that each point succeeded, so that its next failure wakes its recipients again. */
+/**
+ * Note that each point succeeded, so that its next failure stands out in the log and wakes its
+ * recipients again.
+ */
 export function endAlerts(context: BusContext, ...points: readonly FailurePoint[]): void {
   for (const point of points) {
     sessions.get(context.paths.dir)?.alerts.delete(point);
+    context.repeats.end(point, WORKS[point]);
   }
 }
 

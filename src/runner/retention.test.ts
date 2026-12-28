@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
@@ -51,7 +51,7 @@ it("removes a commit's records once the newest is older than the retention", () 
   expect(readdirSync(paths.gateFailedDir)).toEqual([sha("b")]);
   expect(readdirSync(paths.gateLogsDir)).toEqual([]);
   expect(context.lines).toEqual([
-    "bus: removed records older than 30 days: CI 1, deployment 1, gate failure 1, gate log 1",
+    "info removed records older than 30 days: CI 1, deployment 1, gate failure 1, gate log 1",
   ]);
 });
 
@@ -82,7 +82,15 @@ it("removes nothing while a deployment record is unreadable", () => {
   record(join(paths.gateFailedDir, sha("a")), RETENTION_DAYS + 1);
   pruneRecords(context);
   expect(readdirSync(paths.gateFailedDir)).toHaveLength(1);
-  expect(context.lines).toEqual([expect.stringContaining("bus: old records not removed (")]);
+  pruneRecords(context);
+  rmSync(paths.deployPending);
+  pruneRecords(context);
+  expect(context.lines).toEqual([
+    expect.stringMatching(/^warning old records not removed: .*; the next day tries again$/u),
+    expect.stringMatching(/^debug old records not removed: /u),
+    "info removing old records works again after 2 failures",
+    expect.stringMatching(/^info removed records older than 30 days: /u),
+  ]);
 });
 
 it("runs at the start and then once a day", () => {

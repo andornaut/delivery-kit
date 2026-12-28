@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -147,6 +147,27 @@ describe("hosted deployment observer", () => {
     clock.time += 1;
     await pass();
     expect(requests).toHaveLength(2);
+    expect(context.lines).toEqual([
+      `warning deployment of ${SHA.slice(0, 12)} not observed: GitHub limits the requests; ` +
+        `next try in ${delay === 90 ? "90 s" : "2 min"}`,
+      "info observing the deployment works again after 1 failure",
+    ]);
+  });
+
+  it("logs a pending deployment that cannot be read once, until it can", async () => {
+    const { context, github, pass } = setup();
+    github.status = "in_progress";
+    const pending = readFileSync(context.paths.deployPending, "utf8");
+    writeLines(context.paths.deployPending, "{");
+    await pass();
+    await pass();
+    writeLines(context.paths.deployPending, pending.trim());
+    await pass();
+    expect(context.lines).toEqual([
+      expect.stringMatching(/^error pending deployment unreadable: /u),
+      expect.stringMatching(/^debug pending deployment unreadable: /u),
+      "info reading the pending deployment works again after 2 failures",
+    ]);
   });
 
   it.each([
