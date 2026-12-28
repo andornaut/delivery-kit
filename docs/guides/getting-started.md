@@ -22,17 +22,17 @@ nothing. The examples run the installed CLI in the workspace's folder. To take i
 
 The workspace runner uses the Delivery Kit installed in the workspace; projects do not pin
 it. Pin the release as a devDependency in the workspace and commit the manifest and lockfile. For
-[Delivery Kit 0.36.0](https://github.com/andornaut/delivery-kit/releases/tag/v0.36.0), install
+[Delivery Kit 0.37.0](https://github.com/andornaut/delivery-kit/releases/tag/v0.37.0), install
 the release asset:
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v0.36.0/delivery-kit-0.36.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v0.37.0/delivery-kit-0.37.0.tgz
 ```
 
 ### Install without npm
 
 In the workspace's folder, keep `node_modules/` ignored. This example installs the
-[Delivery Kit 0.36.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v0.36.0) and
+[Delivery Kit 0.37.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v0.37.0) and
 replaces any existing package directory; stop the workspace runner first when one is running
 ([Replace the runner](operations.md#replace-the-runner)). Retain the version and the SHA-256 and
 source commit it prints as the install pin.
@@ -40,7 +40,7 @@ source commit it prints as the install pin.
 ```bash
 (
   set -eu
-  dk_version=0.36.0
+  dk_version=0.37.0
   dk_tmp=$(mktemp -d)
   trap 'rm -r -- "$dk_tmp"' EXIT
   dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
@@ -67,7 +67,7 @@ source commit it prints as the install pin.
 To call the kit by name in any folder, also install the release globally, with the same archive URL:
 
 ```bash
-npm install --global --ignore-scripts https://github.com/andornaut/delivery-kit/releases/download/v0.36.0/delivery-kit-0.36.0.tgz
+npm install --global --ignore-scripts https://github.com/andornaut/delivery-kit/releases/download/v0.37.0/delivery-kit-0.37.0.tgz
 cd /path/to/project && delivery-kit status
 delivery-kit status --workspace /path/to/workspace
 ```
