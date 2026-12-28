@@ -40,8 +40,9 @@ A command is about one workspace, the folder in which Coordination Kit is instal
    of its projects is the working directory.
 3. Else, with a `PROJECT`, the workspace that has it.
 
-Coordination Kit finds the last two: Delivery Kit runs `session list [PROJECT]` in the working directory, with
-the Coordination Kit in its `node_modules`, else with the `coordination-kit` on `PATH`. Without one that has a
+Coordination Kit finds the last two: Delivery Kit runs `session list [PROJECT]` in the working directory. It uses
+the Coordination Kit in the `node_modules` of the named folder or the working directory, else the
+`coordination-kit` on `PATH`; the runner takes only that of its workspace. Without one that has a
 [supported interface](../guides/getting-started.md#prerequisites), only the option, the variable and the
 working directory itself name a workspace, and the refusal says so. A directory in a linked Git worktree means
 the same directory of the repository's primary checkout.
@@ -197,7 +198,8 @@ problem. No error prints the usage.
   `PROJECT` that `session list` does not report, or reports with a null `path`, is refused with
   `project-unknown` or `project-path-missing`; with several, the first such `PROJECT` in the order
   given. A Coordination Kit refusal of `session list` (exit 3, such as `config-missing` or
-  `config-invalid`) is refused with its code and any `reason` unchanged.
+  `config-invalid`) is refused with its code and any `reason` unchanged, but `address-unknown` as
+  `project-unknown`.
 - **Configuration:** a `PROJECT` whose checkout has no `delivery-kit.json` exits 1. An invalid one, or
   one whose path another listed project shares, exits 1 for `delivery ship` and `delivery show`; `check`
   and `status` report it as a problem of that project, and `delivery pause`, `delivery resume` and
@@ -212,7 +214,7 @@ problem. No error prints the usage.
 
 | Refusal code                                     | Cause                                                              |
 | ------------------------------------------------ | ------------------------------------------------------------------ |
-| `kit-missing`                                    | The workspace, or the search for it, has no Coordination Kit CLI.  |
+| `kit-missing`                                    | No Coordination Kit CLI is in the workspace or on `PATH`.          |
 | `kit-unsupported`                                | Coordination Kit has another interface.                            |
 | `workspace-required`                             | The working directory is in no workspace; `workspaces` lists them. |
 | `kit-refused`                                    | `session list` refused without a code.                             |

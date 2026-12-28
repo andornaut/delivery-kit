@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -81,7 +81,7 @@ describe("WorkspaceSearch", () => {
     expect(from(outside)).toEqual([one, other]);
     const search = new WorkspaceSearch(env, outside, undefined);
     const before = kitCalls(bin).length;
-    expect(refusal(() => search.find("nobody"))).toBe("address-unknown");
+    expect(refusal(() => search.find("nobody"))).toBe("project-unknown");
     expect(() => search.find("nobody")).toThrow("no workspace has nobody");
     expect(kitCalls(bin).slice(before)).toEqual([
       "--version --format json",
@@ -141,6 +141,21 @@ describe("WorkspaceSearch", () => {
     const unsupportedKit = new WorkspaceSearch({ ...env, ...old }, a, undefined);
     expect(refusal(() => unsupportedKit.find())).toBe("kit-unsupported");
     expect(() => unsupportedKit.find()).toThrow(/has interface 5, not 6; .*; without it, only/u);
+  });
+});
+
+describe("a named workspace without a Coordination Kit of its own", () => {
+  it("takes the one on PATH, except for the runner", () => {
+    const base = scratch();
+    const one = join(base, "one");
+    installFakeCoordinationKit(one, { a: null });
+    const env = installKitOnPath(join(base, "bin"), [one]);
+    rmSync(join(one, COORDINATION_KIT_CLI));
+    const search = new WorkspaceSearch(env, base, "one");
+    expect(foldersOf(search)).toBe(one);
+    expect(refusal(() => search.own())).toBe("kit-missing");
+    const missing = new WorkspaceSearch({ PATH: "/nonexistent" }, base, "one");
+    expect(() => missing.find()).toThrow(/ is missing, and so is coordination-kit on PATH$/u);
   });
 });
 

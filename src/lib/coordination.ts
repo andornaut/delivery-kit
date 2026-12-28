@@ -299,50 +299,63 @@ export class WorkspaceSearch {
     return this.#found ?? this.named;
   }
 
-  /** The kit that searches: the one in the working directory, else the one on PATH. */
+  /** The kit of the named folder or of the working directory, else the one on PATH. */
   #searcher(): Caller {
     const cli = join(this.folder, COORDINATION_KIT_CLI);
     if (isFile(cli)) {
-      const caller: Caller = { command: [process.execPath, cli], cwd: this.#cwd };
+      const caller: Caller = { command: [process.execPath, cli], cwd: this.named ?? this.#cwd };
       supportedVersion(cli, runCli(this.#env, caller, VERSION_ARGS));
       return caller;
     }
     const caller: Caller = { command: ["coordination-kit"], cwd: this.#cwd };
+    const without = this.named === undefined ? `; ${UNSEARCHED}` : "";
     const result = runCli(this.#env, caller, VERSION_ARGS);
     if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
       throw new Refusal(
         "kit-missing",
-        `${cli} is missing, and so is coordination-kit on PATH; ${UNSEARCHED}`,
+        `Coordination Kit is not installed: ${cli} is missing, and so is coordination-kit on PATH${without}`,
       );
     }
     try {
       supportedVersion("coordination-kit on PATH", result);
     } catch (error) {
       throw error instanceof Refusal
-        ? new Refusal(error.code, `${error.message}; ${UNSEARCHED}`)
+        ? new Refusal(error.code, `${error.message}${without}`)
         : error;
     }
     return caller;
   }
 
-  #search(project: string | undefined): Found {
-    if (this.named !== undefined) {
-      return this.own().listing;
+  /** Coordination Kit has a code of its own for an unknown project in a workspace. */
+  #searchFor(searcher: Caller, project: string | undefined): unknown {
+    try {
+      return sessionList(this.#env, searcher, project);
+    } catch (error) {
+      throw error instanceof Refusal && error.code === "address-unknown"
+        ? new Refusal("project-unknown", error.reason)
+        : error;
     }
+  }
+
+  #search(project: string | undefined): Found {
     const searcher = this.#searcher();
-    const report = sessionList(this.#env, searcher, project);
+    const every = (workspace: string): ProjectListing => {
+      const command = [...searcher.command, "--workspace", workspace] as const;
+      const listing = listingOf(sessionList(this.#env, { ...searcher, command }));
+      this.#found = listing.workspace;
+      return listing;
+    };
+    if (this.named !== undefined) {
+      return every(this.named);
+    }
+    const report = this.#searchFor(searcher, project);
     if (project === undefined && isRecord(report) && Array.isArray(report.workspaces)) {
       return report.workspaces.map(oneOf);
     }
     const listing = listingOf(report);
-    const { workspace } = listing;
-    this.#found = workspace;
-    if (project === undefined) {
-      return listing;
-    }
+    this.#found = listing.workspace;
     // The report about a project has that project alone.
-    const command = [...searcher.command, "--workspace", workspace] as const;
-    return listingOf(sessionList(this.#env, { ...searcher, command }));
+    return project === undefined ? listing : every(listing.workspace);
   }
 
   /**

@@ -147,12 +147,12 @@ describe("the subject of an output", () => {
       const io = { cwd: test.repo, env: test.env };
       expect(await invokeWith(io, ...args, ...pause)).toEqual({
         code: EXIT_REFUSED,
-        err: "delivery-kit: no workspace has nobody (address-unknown)\n",
+        err: "delivery-kit: no workspace has nobody (project-unknown)\n",
         out: "",
       });
       const { err } = await invokeWith(io, ...args, ...pause, "--format=json");
       expect(JSON.parse(err)).toEqual({
-        error: "address-unknown",
+        error: "project-unknown",
         project: "nobody",
         reason: "no workspace has nobody",
       });

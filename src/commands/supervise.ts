@@ -4,7 +4,7 @@ import { realpathSync } from "node:fs";
 
 import { pinnedCliPath } from "../compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
-import type { ProjectListing } from "../lib/coordination.ts";
+import { openCoordinationKit, type ProjectListing } from "../lib/coordination.ts";
 import { sortedJson } from "../lib/json.ts";
 import { nameOf, ProblemsError } from "../lib/problems.ts";
 import { deliveryProjects, kitStateDir } from "../lib/project.ts";
@@ -180,6 +180,8 @@ export const start: Handler = async (io, search, args) => {
   if (io.entry === undefined) {
     throw new Error("the running CLI entry is unknown");
   }
+  // The runner takes only the Coordination Kit of the workspace itself.
+  openCoordinationKit(io.env, listing.workspace);
   const cliPath = realpathSync.native(io.entry);
   const notify = notifyAddresses(values);
   const result = await startRunner(systemLifecycle(runnerStatus(io, listing)), {
