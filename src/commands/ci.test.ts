@@ -1,4 +1,5 @@
 import { mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -65,15 +66,21 @@ describe("delivery recheck", () => {
     }
   });
 
-  it("records a pending request and exits 1 when no project runner runs", async () => {
-    const { paths, root } = fixture("failure");
-    expect(await run(root, "delivery", "recheck", PROJECT)).toEqual({
-      code: EXIT_INVALID,
-      err: `delivery-kit: no project runner is running; the next runner start rechecks ${SHA}\n`,
-      out: `{"schema":1,"sha":"${SHA}","state":"pending"}\n`,
-    });
-    expect(readRecheck(paths)).toEqual({ schema: 1, sha: SHA, state: "pending" });
-  });
+  it.each(["absent", "invalid"])(
+    "records a pending request and exits 1 with an %s request and no runner",
+    async (previous) => {
+      const { paths, root } = fixture("failure");
+      if (previous === "invalid") {
+        writeLines(join(paths.ciDir, "recheck.json"), "{}");
+      }
+      expect(await run(root, "delivery", "recheck", PROJECT)).toEqual({
+        code: EXIT_INVALID,
+        err: `delivery-kit: no project runner is running; the next runner start rechecks ${SHA}\n`,
+        out: `{"schema":1,"sha":"${SHA}","state":"pending"}\n`,
+      });
+      expect(readRecheck(paths)).toEqual({ schema: 1, sha: SHA, state: "pending" });
+    },
+  );
 
   it("prints the outcome the runner records and its reason once, in the format's stream", async () => {
     const unchanged = { reason: "push runs failed: Test (failure)", state: "unchanged" } as const;

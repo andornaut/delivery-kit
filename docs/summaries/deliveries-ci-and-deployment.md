@@ -32,6 +32,8 @@ one. A failed gate is recorded, and no schedule gates the commit while that reco
 
 ### Push
 
+- Every push disables Git's `push.followTags` so it can publish only the delivered branch and, when
+  required, its admission tag (dk-0173).
 - The runner writes `push-intent.json` before it pushes and removes it once the outcome is recorded.
   The next delivery settles one that is left, so a push that landed but was not recorded keeps its events and CI watch (dk-0121,
   [deliveries](../reference/runner.md#deliveries)).
@@ -43,6 +45,8 @@ one. A failed gate is recorded, and no schedule gates the commit while that reco
 
 ### CI
 
+- The watch rejects inconsistent page totals and incomplete or oversized pages. Its polling
+  sleep ends at the deadline even if the configured interval is longer (dk-0173).
 - CI passes when every push run of the commit has passed or was skipped, except the hosted delivery
   workflow. No check names are configured, so a job of the wrong workflow cannot satisfy a name, and
   a docs-only commit cannot ship earlier code whose checks failed (dk-0125).
@@ -57,9 +61,11 @@ one. A failed gate is recorded, and no schedule gates the commit while that reco
   `ci/recheck.json` and waits up to 90 seconds for the result, which its caller needs. One request
   file is enough, since only the last push can be rechecked: a request for the same commit joins the
   pending one, and one for another commit replaces it. A pause does not hold a recheck back (dk-0141).
+- A recheck stays pending when the runner cannot read the last push or CI status, so the next
+  observation can retry it. If another push lands during the query, the runner leaves the earlier
+  commit's CI result unchanged (dk-0173).
 - A recheck that a shutdown cuts short stays pending for the next runner (dk-0141,
   [recheck](../../src/runner/post-push/ci-recheck.ts)).
-
 - A GitHub query that fails during a watch is in the runner log at once, with its repeats at `debug` and its end,
   so an outage shows before the watch times out (dk-0171).
 
@@ -75,6 +81,8 @@ one. A failed gate is recorded, and no schedule gates the commit while that reco
 
 ### Pending deployments
 
+- A read error on a prepared or pending receipt stops the operation that needs it. Only a missing
+  file or an empty pending receipt counts as absent for delivery (dk-0173).
 - Operations on the pending deployment run one at a time in their own queue, separate from
   `delivery.lock`, so a finished CI watch, the observer and a scheduled retry never handle the same
   deployment at once (dk-0038).
@@ -97,6 +105,10 @@ one. A failed gate is recorded, and no schedule gates the commit while that reco
 
 ## Limits
 
+- After a CI timeout or authentication failure, restarting the runner leaves the watch stopped.
+  Without a schedule, the watch resumes on the next delivery request for a new HEAD, since
+  `delivery ship` refuses the last pushed commit and `delivery recheck` requires a recorded CI
+  failure (dk-0173, [CI watches](../../src/runner/post-push/ci.ts)).
 - `status` does not show a pending recheck, and the wait of `delivery recheck` has no option (dk-0141).
 - A request whose child process is stopped by a signal from outside, while the runner keeps running,
   ends as `finished` with a nonzero `delivery_exit`. Only a shutdown or crash leaves it `started`

@@ -4,7 +4,7 @@ const STATUS_SUFFIX = ".status";
 
 /**
  * The SHAs whose ci/<sha>.status reads running, in name order. `names` is a ci/
- * listing; `read` returns a status file's trimmed text, or undefined when it cannot be read.
+ * listing. The caller decides whether a read error stops the scan or skips a file.
  */
 export function unfinishedCiWatches(
   read: (name: string) => string | undefined,

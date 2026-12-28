@@ -19,6 +19,17 @@ describe("docsOnly", () => {
 });
 
 describe("changedPaths", () => {
+  it("keeps accented names and embedded newlines intact in a docs-only range", async () => {
+    const { project } = makeProject();
+    const from = gitSync(project.repo, "rev-parse", "HEAD");
+    mkdirSync(join(project.repo, "docs"));
+    commitFile(project.repo, "docs/résumé.md", "summary\n");
+    const to = commitFile(project.repo, "docs/two\nlines.md", "guide\n");
+    const paths = await changedPaths(spawnExec, project.repo, from, to);
+    expect(paths).toEqual(["docs/résumé.md", "docs/two\nlines.md"]);
+    expect(docsOnly(paths)).toBe(true);
+  });
+
   it("lists both sides of a rename and leaves an unknown range undefined", async () => {
     const { project } = makeProject();
     const from = gitSync(project.repo, "rev-parse", "HEAD");

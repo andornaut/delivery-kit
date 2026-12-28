@@ -1,9 +1,9 @@
 // A `delivery recheck` request: re-read a failed last push's runs once, on the observer cadence.
 import { rethrowInterrupted } from "../../lib/exec.ts";
-import { readTrimmed } from "../../lib/files.ts";
+import { readRecord } from "../../lib/files.ts";
 import { sortedJson } from "../../lib/json.ts";
 import {
-  readRecheck,
+  readRunnerRecheck,
   type RecheckRecord,
   withRecheckLock,
   writeRecheck,
@@ -41,7 +41,7 @@ async function recheckOutcome(
   options: WatchOptions,
 ): Promise<RecheckOutcome | undefined> {
   const { paths } = context;
-  if (readTrimmed(paths.lastPushSha) !== sha) {
+  if (readRecord(paths.lastPushSha) !== sha) {
     return unchanged(`${sha} is no longer the last push`);
   }
   const lock = holdCiLock(context, sha);
@@ -49,7 +49,7 @@ async function recheckOutcome(
     return unchanged(`a CI watch of ${sha} is running`);
   }
   try {
-    const recorded = readTrimmed(ciStatusFile(paths, sha));
+    const recorded = readRecord(ciStatusFile(paths, sha));
     if (recorded !== "failure") {
       return unchanged(`CI for ${sha} is ${recorded ?? "unrecorded"}, not failure`);
     }
@@ -67,6 +67,10 @@ async function recheckOutcome(
     const state = runsState(runs);
     if (ciDecision(false, state) !== "success") {
       return unchanged(state.failed.length > 0 ? failedDetail(state) : incompleteDetail(state));
+    }
+    // The CI lock covers this commit, but a delivery can push another while the query runs.
+    if (readRecord(paths.lastPushSha) !== sha) {
+      return unchanged(`${sha} is no longer the last push`);
     }
     const encoded = sortedJson(runs);
     ciLog(context, sha)(`recheck: ${encoded}`);
@@ -88,7 +92,7 @@ async function recheckOutcome(
  * changes only when every push run of the last push, whose recorded result is failure, now passes.
  */
 export async function recheckCi(context: BusContext, options: WatchOptions = {}): Promise<void> {
-  const request = readRecheck(context.paths);
+  const request = readRunnerRecheck(context.paths);
   if (request?.state !== "pending") {
     return;
   }
@@ -99,7 +103,7 @@ export async function recheckCi(context: BusContext, options: WatchOptions = {})
   }
   await withRecheckLock(context.paths, () => {
     // A newer request for another commit replaced this one; it runs at the next pass.
-    const current = readRecheck(context.paths);
+    const current = readRunnerRecheck(context.paths);
     if (current?.state === "pending" && current.sha === sha) {
       writeRecheck(context.paths, { schema: 1, sha, ...outcome });
     }

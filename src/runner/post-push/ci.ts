@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { writeDurable } from "../../lib/durable.ts";
 import { rethrowInterrupted } from "../../lib/exec.ts";
-import { ensureDir, readTrimmed, writeLines } from "../../lib/files.ts";
+import { ensureDir, readRecord, readTrimmed, writeLines } from "../../lib/files.ts";
 import { sortedJson } from "../../lib/json.ts";
 import { holdLock, LockBusy, type LockHandle } from "../../lib/lock.ts";
 import { nextTry } from "../../lib/repeats.ts";
@@ -104,7 +104,7 @@ export interface WatchOptions {
 function deadlineFor(context: BusContext, sha: string): number {
   const status = ciStatusFile(context.paths, sha);
   const timeout = context.config.ci.timeoutSeconds;
-  if (readTrimmed(status) === "running") {
+  if (readRecord(status) === "running") {
     // A resumed watch keeps the deadline of the watch that wrote "running".
     return Math.floor(statSync(status).mtimeMs / 1000) + timeout;
   }
@@ -208,8 +208,12 @@ async function poll(
         context.repeats.level(run, queryError),
       );
     }
+    const remaining = deadline - context.clock.now();
+    if (remaining <= 0) {
+      break;
+    }
     // eslint-disable-next-line no-await-in-loop
-    await context.clock.sleep(ci.pollSeconds, options.signal);
+    await context.clock.sleep(Math.min(ci.pollSeconds, remaining), options.signal);
   }
   if (stopping(options.signal)) {
     return { result: "busy", state };
@@ -306,11 +310,11 @@ export function unfinishedCi(paths: BusPaths): string[] {
       throw error;
     }
   }
-  const pushed = readTrimmed(paths.lastPushSha);
+  const pushed = readRecord(paths.lastPushSha);
   if (
     pushed !== undefined &&
     SHA_PATTERN.test(pushed) &&
-    readTrimmed(ciStatusFile(paths, pushed)) === undefined
+    readRecord(ciStatusFile(paths, pushed)) === undefined
   ) {
     shas.add(pushed);
   }

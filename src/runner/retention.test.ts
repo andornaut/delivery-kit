@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import { writeLines } from "../lib/files.ts";
+import { writeRecheck } from "../state/ci-recheck.ts";
+import { writePushIntent } from "../state/push-intent.ts";
 import { makeProject, manualClock, testContext } from "../testing/project.ts";
 import { dailyRetention, pruneRecords, RETENTION_DAYS } from "./retention.ts";
 
@@ -65,7 +67,9 @@ it("keeps the latest and every unfinished record whatever its age", () => {
   writeLines(paths.lastCompleteSha, sha("4"));
   writeLines(paths.deployPending, pending("5"));
   record(join(paths.deployDir, "prepared.json"), old, pending("6"));
-  for (const digit of ["1", "2", "3", "4", "5", "6"]) {
+  writePushIntent(paths, { deploy: false, gated: false, key: "1", sha: sha("8") });
+  writeRecheck(paths, { schema: 1, sha: sha("9"), state: "pending" });
+  for (const digit of ["1", "2", "3", "4", "5", "6", "8", "9"]) {
     record(join(paths.ciDir, `${sha(digit)}.status`), old, "success\n");
   }
   record(join(paths.ciDir, `${sha("7")}.status`), old, "running\n");
@@ -74,6 +78,31 @@ it("keeps the latest and every unfinished record whatever its age", () => {
   expect(readdirSync(paths.ciDir)).toEqual(before);
   expect(existsSync(join(paths.deployDir, "prepared.json"))).toBe(true);
   expect(context.lines).toEqual([]);
+});
+
+it("keeps old records when it cannot identify every protected commit", () => {
+  const { context, paths, record } = setup();
+  const old = join(paths.gateFailedDir, sha("a"));
+  record(old, RETENTION_DAYS + 1);
+  for (const file of [
+    paths.lastPushSha,
+    paths.deployPending,
+    join(paths.deployDir, "prepared.json"),
+    join(paths.ciDir, `${sha("b")}.status`),
+  ]) {
+    mkdirSync(file);
+    pruneRecords(context);
+    expect(existsSync(old), file).toBe(true);
+    rmSync(file, { recursive: true });
+  }
+  for (const file of [paths.lastCompleteSha, paths.pushIntent, join(paths.ciDir, "recheck.json")]) {
+    writeLines(file, "{}");
+    pruneRecords(context);
+    expect(existsSync(old), file).toBe(true);
+    rmSync(file);
+  }
+  pruneRecords(context);
+  expect(existsSync(old)).toBe(false);
 });
 
 it("removes nothing while a deployment record is unreadable", () => {
@@ -96,7 +125,9 @@ it("removes nothing while a deployment record is unreadable", () => {
 it("runs at the start and then once a day", () => {
   const { clock, context, paths, record } = setup();
   const prune = dailyRetention(context);
+  record(join(paths.gateFailedDir, sha("b")), RETENTION_DAYS + 1);
   prune();
+  expect(readdirSync(paths.gateFailedDir)).toEqual([]);
   record(join(paths.gateFailedDir, sha("a")), RETENTION_DAYS + 1);
   clock.time = NOW + DAY - 1;
   prune();

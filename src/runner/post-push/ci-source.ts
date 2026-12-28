@@ -72,8 +72,9 @@ export async function listAll(
   field: "jobs" | "workflow_runs",
 ): Promise<Record<string, unknown>[]> {
   const rows: Record<string, unknown>[] = [];
+  const separator = path.includes("?") ? "&" : "?";
+  let expectedTotal: number | undefined;
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const separator = path.includes("?") ? "&" : "?";
     // Pages are read in order; each depends on the previous total.
     // eslint-disable-next-line no-await-in-loop
     const data = await get(`${path}${separator}per_page=${PAGE_SIZE}&page=${page}`);
@@ -88,14 +89,15 @@ export async function listAll(
     ) {
       throw new Error(`malformed GitHub ${field} listing`);
     }
-    rows.push(...items);
     if (total > MAX_PAGES * PAGE_SIZE) {
       throw new Error(`GitHub lists ${total} ${field}, more than ${MAX_PAGES * PAGE_SIZE}`);
     }
-    if (rows.length >= total || items.length < PAGE_SIZE) {
-      if (rows.length !== total) {
-        throw new Error(`incomplete GitHub ${field} listing`);
-      }
+    expectedTotal ??= total;
+    if (total !== expectedTotal || items.length !== Math.min(PAGE_SIZE, total - rows.length)) {
+      throw new Error(`incomplete GitHub ${field} listing`);
+    }
+    rows.push(...items);
+    if (rows.length === total) {
       return rows;
     }
   }

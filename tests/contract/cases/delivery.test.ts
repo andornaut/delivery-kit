@@ -72,6 +72,7 @@ suite("delivery", () => {
     const runner = await deliverOnce(ws, () => kinds(ws).includes("deploy_skipped"));
     await runner.stop();
     expect(kinds(ws)).toEqual(expect.arrayContaining(["gate_passed", "push", "deploy_skipped"]));
+    expect(pushCalls(ws)[0]?.args).toContain("--no-follow-tags");
     expect(pushCalls(ws)[0]?.args).not.toContain(`${SHA}:${admissionRef(SHA)}`);
     expect(ws.read("last-deploy-skipped.sha").trim()).toBe(SHA);
     expect(ws.list(GATE_ATTEMPTS)).toEqual([]);
@@ -215,7 +216,8 @@ suite("delivery", () => {
       attachRemote(ws);
       const sha = commitWorkflow(ws);
       const { receipt } = serveDeployment(ws, sha);
-      mkdirSync(ws.path("deploy-pending"));
+      // Introduce the fault after the runner has checked for earlier pending deployments.
+      ws.config.gate = [`mkdir '${ws.path("deploy-pending")}'`];
       const runner = await deliverOnce(
         ws,
         () => kinds(ws).includes("deploy_failure") && ws.read("active-delivery") === "",

@@ -3,11 +3,11 @@
 import { readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { readTrimmed } from "../lib/files.ts";
+import { readRecord } from "../lib/files.ts";
 import { errnoCode, errorMessage, SHA_PATTERN } from "../lib/values.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
-import { readRecheck } from "../state/ci-recheck.ts";
-import { readPending, readPrepared } from "../state/deployment-receipts.ts";
+import { readRunnerRecheck } from "../state/ci-recheck.ts";
+import { inspectDeploymentReceipt, preparedFile } from "../state/deployment-receipts.ts";
 import type { BusPaths } from "../state/paths.ts";
 import { readPushIntent } from "../state/push-intent.ts";
 import type { BusContext } from "./context.ts";
@@ -26,21 +26,41 @@ function namesIn(directory: string): string[] {
   }
 }
 
-/**
- * The commits whose records stay whatever their age: the latest of each kind and unfinished work.
- */
+function deploymentSha(file: string): string | undefined {
+  const receipt = inspectDeploymentReceipt(file);
+  if (receipt.state === "absent") {
+    return undefined;
+  }
+  if (receipt.state !== "valid") {
+    throw new Error(`${file}: ${receipt.reason}`);
+  }
+  return receipt.receipt.sha;
+}
+
+function latestSha(file: string): string | undefined {
+  const sha = readRecord(file);
+  if (sha !== undefined && !SHA_PATTERN.test(sha)) {
+    throw new Error(`${file}: invalid SHA`);
+  }
+  return sha;
+}
+
+/** Identify every protected commit before removing any records. */
 function retained(paths: BusPaths): string[] {
   const intent = readPushIntent(paths);
+  if (intent === "invalid") {
+    throw new Error(`${paths.pushIntent}: invalid or unreadable push intent`);
+  }
   return [
-    readTrimmed(paths.lastPushSha),
-    readTrimmed(paths.lastDeploySha),
-    readTrimmed(paths.lastDeploySkippedSha),
-    readTrimmed(paths.lastCompleteSha),
-    readPending(paths)?.sha,
-    readPrepared(paths)?.sha,
-    intent === "invalid" ? undefined : intent?.sha,
-    readRecheck(paths)?.sha,
-    ...unfinishedCiWatches((name) => readTrimmed(join(paths.ciDir, name)), namesIn(paths.ciDir)),
+    latestSha(paths.lastPushSha),
+    latestSha(paths.lastDeploySha),
+    latestSha(paths.lastDeploySkippedSha),
+    latestSha(paths.lastCompleteSha),
+    deploymentSha(preparedFile(paths)),
+    deploymentSha(paths.deployPending),
+    intent?.sha,
+    readRunnerRecheck(paths)?.sha,
+    ...unfinishedCiWatches((name) => readRecord(join(paths.ciDir, name)), namesIn(paths.ciDir)),
   ].filter((sha): sha is string => sha !== undefined && SHA_PATTERN.test(sha));
 }
 

@@ -38,6 +38,21 @@ describe("listAll", () => {
     ]);
   });
 
+  it("rejects a changed total even when the rows add up to the last page's total", async () => {
+    const { get } = pages(150, [100, 20]);
+    const changed = async (path: string) => ({
+      ...(await get(path)),
+      total_count: path.endsWith("page=1") ? 150 : 120,
+    });
+    await expect(listAll(changed, "x", "jobs")).rejects.toThrow("incomplete GitHub jobs listing");
+  });
+
+  it("rejects an oversized page even when its row count matches the total", async () => {
+    await expect(listAll(pages(101, [101]).get, "x", "jobs")).rejects.toThrow(
+      "incomplete GitHub jobs listing",
+    );
+  });
+
   it("fails closed on a listing that disagrees with its total or exceeds ten pages", async () => {
     await expect(listAll(pages(150, [100, 20]).get, "x", "jobs")).rejects.toThrow(
       "incomplete GitHub jobs listing",

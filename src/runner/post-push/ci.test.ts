@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -217,6 +217,20 @@ describe("watchCi", () => {
     expect(events.list.at(-1)?.[2]).toContain("(push runs still incomplete: Test (in_progress));");
   });
 
+  it.each([0, 1])("limits sleep to the time left after a %i-second query", async (elapsed) => {
+    const { clock, context } = setup();
+    const started = clock.time;
+    const config = { ...context.config, ci: { pollSeconds: 60, timeoutSeconds: 1 } };
+    const ci = source([[runRow(1, "Test", "queued", null)]]);
+    const runs: CiSource["runs"] = (...args) => {
+      clock.time += elapsed;
+      return ci.runs(...args);
+    };
+    expect(await watchCi({ ...context, config }, SHA, { source: { ...ci, runs } })).toBe("timeout");
+    expect(clock.time - started).toBe(1);
+    expect(ci.runReads()).toBe(1);
+  });
+
   it("polls once even when the deadline passes before the first poll", async () => {
     const { clock, context, status } = setup();
     // The clock crosses the whole deadline between starting the watch and its first poll.
@@ -373,6 +387,29 @@ describe("watchCi", () => {
     expect(() => unfinishedCi(context.paths)).toThrow(/ENOTDIR/);
   });
 
+  it("distinguishes unreadable last push and status records from missing ones", () => {
+    const { context } = setup();
+    const { paths } = context;
+    mkdirSync(paths.lastPushSha);
+    expect(() => unfinishedCi(paths)).toThrow(/EISDIR/u);
+    rmSync(paths.lastPushSha, { recursive: true });
+    writeLines(paths.lastPushSha, SHA);
+    expect(unfinishedCi(paths)).toEqual([SHA]);
+    mkdirSync(ciStatusFile(paths, SHA), { recursive: true });
+    expect(() => unfinishedCi(paths)).toThrow(/EISDIR/u);
+  });
+
+  it("leaves an unreadable status intact instead of starting a new watch", async () => {
+    const { context } = setup();
+    const status = ciStatusFile(context.paths, SHA);
+    mkdirSync(context.paths.ciDir, { recursive: true });
+    symlinkSync(status, status);
+    const ci = source([[]]);
+    await expect(watchCi(context, SHA, { source: ci })).rejects.toThrow(/ELOOP/u);
+    expect(() => readFileSync(status)).toThrow(/ELOOP/u);
+    expect(ci.runReads()).toBe(0);
+  });
+
   it("resumes a running watch with its original deadline and settle time", async () => {
     const { clock, context } = setup();
     mkdirSync(context.paths.ciDir, { recursive: true });
@@ -421,6 +458,26 @@ describe("recheckCi", () => {
     };
   }
 
+  it.each(["push", "status"])(
+    "keeps the request pending when the %s record cannot be read",
+    async (record) => {
+      const test = recheckSetup();
+      const { paths } = test.context;
+      const file = record === "push" ? paths.lastPushSha : ciStatusFile(paths, SHA);
+      rmSync(file);
+      mkdirSync(file);
+      await expect(recheckCi(test.context, { source: source([]) })).rejects.toThrow(/EISDIR/u);
+      expect(test.request()?.state).toBe("pending");
+    },
+  );
+
+  it("reports an invalid request to the runner and hides it from the command reader", async () => {
+    const test = recheckSetup();
+    writeLines(join(test.context.paths.ciDir, "recheck.json"), "{}");
+    await expect(recheckCi(test.context, { source: source([]) })).rejects.toThrow("recheck.json");
+    expect(test.request()).toBeUndefined();
+  });
+
   it("records success, the runs and ci_success once every rerun passes", async () => {
     const test = recheckSetup();
     const rerun = { run_attempt: 2 };
@@ -450,6 +507,23 @@ describe("recheckCi", () => {
     // The outcome is recorded once; a later pass finds no pending request.
     await recheckCi(test.context, { source: ci });
     expect(ci.runReads()).toBe(1);
+  });
+
+  it("preserves failed CI when another push lands during the recheck", async () => {
+    const test = recheckSetup();
+    const ci = source([[runRow(1, "Test", "completed", "success")]]);
+    const jobs: CiSource["jobs"] = () => {
+      writeLines(test.context.paths.lastPushSha, LATER);
+      return Promise.resolve([]);
+    };
+    await recheckCi(test.context, { source: { ...ci, jobs } });
+    expect(test.status()).toBe("failure\n");
+    expect(test.runs()).toBe(OLD_RUNS);
+    expect(test.events.list).toEqual([]);
+    expect(test.request()).toMatchObject({
+      reason: `${SHA} is no longer the last push`,
+      state: "unchanged",
+    });
   });
 
   it("reports a skipped deployment once a rerun passes", async () => {

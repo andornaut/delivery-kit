@@ -75,14 +75,14 @@ export async function changedPaths(
   const diff = assertNotInterrupted(
     "git diff",
     await exec({
-      args: ["-C", repo, "diff", "--name-only", "--no-renames", from, to],
+      args: ["-C", repo, "diff", "-z", "--name-only", "--no-renames", from, to],
       command: "git",
     }),
   );
   if (diff.status !== 0) {
     return undefined;
   }
-  return diff.stdout.split("\n").filter((name) => name !== "");
+  return diff.stdout.split("\0").filter(Boolean);
 }
 
 /** A known, non-empty range whose every changed path is under DOCS_PREFIX. */

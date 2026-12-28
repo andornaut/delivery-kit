@@ -93,9 +93,12 @@ function git() {
     case "merge-base":
       out(`${BASE}\n`);
       return 0;
-    case "diff":
-      out(`${behaviour.files ?? "src/example.ts"}\n`);
+    case "diff": {
+      const separator = rest.includes("-z") ? "\0" : "\n";
+      const files = behaviour.files ?? "src/example.ts";
+      out(files.replaceAll("\n", separator) + separator);
       return 0;
+    }
     case "log":
       out(`${sha} fixture\n`);
       return 0;

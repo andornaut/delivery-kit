@@ -7,7 +7,12 @@ import { type ExecResult, type ExecSpec, Interrupted, spawnExec } from "../../li
 import { writeLines } from "../../lib/files.ts";
 import { holdLock } from "../../lib/lock.ts";
 import { readDeliveryControl } from "../../state/control.ts";
-import { preparedFile, readPending, readPrepared } from "../../state/deployment-receipts.ts";
+import {
+  deployPendingExists,
+  preparedFile,
+  readPending,
+  readPrepared,
+} from "../../state/deployment-receipts.ts";
 import { ciStatusFile } from "../../state/paths.ts";
 import { gitSync, makeProject, ok, recordingEvents, testContext } from "../../testing/project.ts";
 import {
@@ -61,6 +66,18 @@ function writePending(
 }
 
 describe("pending deployment lifecycle", () => {
+  it("distinguishes missing deployment receipts from failed reads", () => {
+    const { paths } = setup().context;
+    expect(readPrepared(paths)).toBeUndefined();
+    expect(readPending(paths)).toBeUndefined();
+    expect(deployPendingExists(paths)).toBe(false);
+    mkdirSync(preparedFile(paths), { recursive: true });
+    mkdirSync(paths.deployPending);
+    expect(() => readPrepared(paths)).toThrow(/EISDIR/u);
+    expect(() => readPending(paths)).toThrow(/EISDIR/u);
+    expect(() => deployPendingExists(paths)).toThrow(/EISDIR/u);
+  });
+
   it.each([false, true])(
     "shares an observation with an overlapping trigger (retry first: %s)",
     async (retryFirst) => {

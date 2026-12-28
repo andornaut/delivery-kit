@@ -3,8 +3,8 @@
 // ci/recheck.lock.
 import { join } from "node:path";
 
-import { writeDurable } from "../lib/durable.ts";
-import { ensureDir, readText } from "../lib/files.ts";
+import { readJsonIfExists, writeDurable } from "../lib/durable.ts";
+import { ensureDir } from "../lib/files.ts";
 import { sortedJson } from "../lib/json.ts";
 import { holdLockAsync } from "../lib/lock.ts";
 import { isRecord, SHA_PATTERN } from "../lib/values.ts";
@@ -24,12 +24,20 @@ function recheckFile(paths: BusPaths): string {
   return join(paths.ciDir, "recheck.json");
 }
 
-/** The request, or undefined when it is absent or invalid. */
+/** The command can replace an unreadable or invalid request. */
 export function readRecheck(paths: BusPaths): RecheckRecord | undefined {
-  let value: unknown;
   try {
-    value = JSON.parse(readText(recheckFile(paths)) ?? "");
+    return readRunnerRecheck(paths);
   } catch {
+    return undefined;
+  }
+}
+
+/** The runner defers rechecks and retention when the request cannot be read. */
+export function readRunnerRecheck(paths: BusPaths): RecheckRecord | undefined {
+  const file = recheckFile(paths);
+  const value = readJsonIfExists(file);
+  if (value === undefined) {
     return undefined;
   }
   if (
@@ -40,7 +48,7 @@ export function readRecheck(paths: BusPaths): RecheckRecord | undefined {
     !RECHECK_STATES.has(value.state) ||
     (value.reason !== undefined && typeof value.reason !== "string")
   ) {
-    return undefined;
+    throw new Error(`${file}: invalid CI recheck request`);
   }
   return {
     schema: 1,

@@ -1,7 +1,7 @@
-import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { readText } from "../lib/files.ts";
+import { readRecord } from "../lib/files.ts";
 import type { Problem } from "../lib/problems.ts";
 import { errnoCode, isRecord, positiveInteger, SHA_PATTERN } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
@@ -80,17 +80,13 @@ function parseDeploy(text: string): CiDeploy {
 
 /** The prepared deployment record; undefined when absent, and throws when unreadable. */
 export function readPrepared(paths: BusPaths): CiDeploy | undefined {
-  const file = preparedFile(paths);
-  const text = readText(file);
-  if (text === undefined && existsSync(file)) {
-    throw new Error("unreadable prepared deployment record");
-  }
+  const text = readRecord(preparedFile(paths));
   return text === undefined ? undefined : parseDeploy(text);
 }
 
 /** The pending deployment record; undefined when absent or empty. */
 export function readPending(paths: BusPaths): CiDeploy | undefined {
-  const text = readText(paths.deployPending)?.trimEnd();
+  const text = readRecord(paths.deployPending);
   if (text === undefined || text === "") {
     return undefined;
   }
@@ -98,7 +94,7 @@ export function readPending(paths: BusPaths): CiDeploy | undefined {
 }
 
 export function deployPendingExists(paths: BusPaths): boolean {
-  return (readText(paths.deployPending)?.trim() ?? "") !== "";
+  return (readRecord(paths.deployPending) ?? "") !== "";
 }
 
 type ReceiptInspection =
@@ -106,7 +102,7 @@ type ReceiptInspection =
   | { readonly state: "valid"; readonly receipt: CiDeploy }
   | { readonly state: "invalid" | "unreadable"; readonly reason: string };
 
-/** Read-only inspection for supervision. Active runner readers retain their recovery semantics. */
+/** Read-only inspection for supervision and retention. Active runner readers retain their recovery semantics. */
 export function inspectDeploymentReceipt(file: string): ReceiptInspection {
   let text: Buffer;
   try {
