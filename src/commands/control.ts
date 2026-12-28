@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { sortedJson } from "../lib/json.ts";
 import { setDesiredDelivery } from "../state/control.ts";
-import { locateProject, option } from "./project.ts";
+import { assertRunner, locateProject, option } from "./project.ts";
 
 /** The reason `delivery resume` records when none is given. */
 export const DEFAULT_RESUME_REASON = "resumed";
@@ -14,7 +14,8 @@ export const DEFAULT_RESUME_REASON = "resumed";
 function setState(state: "enabled" | "paused"): Handler {
   const command = state === "paused" ? "delivery pause" : "delivery resume";
   return (io, root, args) => {
-    const { location, values } = locateProject(io, root, command, args);
+    const { listing, location, values } = locateProject(io, root, command, args);
+    assertRunner(listing);
     // The parser requires a pause reason and checks any given reason.
     const reason = option(values, "reason") ?? DEFAULT_RESUME_REASON;
     mkdirSync(location.state, { recursive: true });

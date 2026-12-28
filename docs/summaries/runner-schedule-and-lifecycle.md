@@ -1,16 +1,17 @@
 ---
 title: Runner schedule and lifecycle
 read-when: You change the runner's clock, observer, locks, identity, start or stop, or how it calls Coordination Kit
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 ## Current state
 
-`runner start` spawns one detached root runner per Coordination Kit root. It holds the root lock,
-records its identity and runs one project runner per delivery project in its process. Each project runner has
-its own lock, a delivery loop and an observer that wakes every minute. `runner stop` waits until
-every project is idle, signals the runner and waits for the lock. See the [runner
-design](../design/runner.md) and the [runner reference](../reference/runner.md).
+`runner start` starts one root runner per Coordination Kit root, through its systemd user unit when
+that is installed and detached otherwise. It holds the root lock, records its identity and runs one
+project runner per delivery project in its process. Each project runner has its own lock, a delivery
+loop and an observer that wakes every minute. `runner stop` waits until every project is idle, stops
+the runner and waits for the lock. See the [runner design](../design/runner.md) and the [runner
+reference](../reference/runner.md).
 
 ## Decisions
 
@@ -40,8 +41,17 @@ design](../design/runner.md) and the [runner reference](../reference/runner.md).
 - `runner start` runs the checks of `delivery-kit check` first and starts nothing when they report a
   problem (dk-0123).
 - One root runner hosts every project of the root, and a project that fails to load or stops leaves the
-  others running (dk-0120). No service manager is supported: `runner start` spawns a detached process
-  (dk-0084).
+  others running (dk-0120).
+- systemd is optional. `runner unit` prints one template for every root and installs nothing;
+  `runner start` and `runner stop` use it when it is installed, with the same JSON, so Coordination Kit
+  needs no change (dk-0165, which replaces dk-0084).
+- A unit's runner is stopped through systemd, never by a direct signal, since `Restart=always` would start it
+  again. It is started with `systemctl restart`, since `start` waits for the restart delay of a unit that
+  failed (dk-0165).
+- `runner start` records its complete `--notify` set for the starts that systemd makes (dk-0165).
+- What the commands and a running runner exchange has its own protocol number, so an install needs no restart
+  unless that number changes, and a mismatch is refused and reported. Raise `RUNNER_PROTOCOL` with an
+  incompatible change to those files (dk-0165, [runner protocol](../reference/runner.md#runner-protocol)).
 
 ### Coordination Kit calls
 
@@ -51,7 +61,7 @@ design](../design/runner.md) and the [runner reference](../reference/runner.md).
 - Each recipient of an event has its own key, derived from the event and the address, so a retry after a
   crash stores no second message (dk-0120).
 - A message that Coordination Kit refuses is parked with its cause and never retried by itself, because
-  the refusal is permanent. Transient failures are retried with a growing delay (dk-0120,
+  the refusal is permanent, unless the installed interface is one the runner does not support (dk-0165). Transient failures are retried with a growing delay (dk-0120,
   [delivery messages](../reference/runner.md#delivery-messages)).
 - Delivery Kit assumes no role names: messages go to the project, and failures that need action
   also to the `--notify` addresses, except a repeated failure of a delivery other than a failed gate (dk-0054, dk-0151,
@@ -59,6 +69,6 @@ design](../design/runner.md) and the [runner reference](../reference/runner.md).
 
 ## Limits
 
-- The Coordination Kit interface is checked when a command starts, not on each send. If an incompatible
-  version is installed under a running runner, a send that it refuses is parked
-  ([messages](../../src/runner/messages.ts)).
+- The Coordination Kit interface is checked when a command starts and when a send is refused. While an
+  incompatible version is installed under a running runner, refused messages wait in the outbox, which only
+  `outboxPending` and the runner log show ([messages](../../src/runner/messages.ts)).

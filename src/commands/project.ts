@@ -14,13 +14,16 @@ import { Refusal } from "../lib/problems.ts";
 import {
   type DeliveryProject,
   deliveryProjects,
+  kitStateDir,
   loadProject,
   namedProject,
   type ProjectLocation,
 } from "../lib/project.ts";
 import { PROJECT_ID, type ProjectConfig } from "../lib/project-config.ts";
 import { compareText, MESSAGE_ADDRESS } from "../lib/values.ts";
+import { busPaths } from "../state/paths.ts";
 import { toolRootOf } from "../state/pin.ts";
+import { assertRunnerProtocol } from "../status/status.ts";
 import { type Command, type OptionCheck, SPECS } from "./spec.ts";
 
 export type Values = Readonly<Record<string, string | readonly string[] | boolean | undefined>>;
@@ -163,6 +166,11 @@ export function locateProject(
   const opened = parseAndOpen(io, root, command, args);
   const project = opened.project as string;
   return { ...opened, location: namedProject(opened.listing, project), project };
+}
+
+/** Refuse when the root's running runner does not understand what this command writes. */
+export function assertRunner(listing: ProjectListing): void {
+  assertRunnerProtocol(busPaths(kitStateDir(listing)));
 }
 
 /** Parse a command with a required PROJECT and load that project. */

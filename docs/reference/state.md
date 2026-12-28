@@ -10,8 +10,9 @@ Delivery Kit keeps all of its state in `<root>/.delivery-kit/`, where `<root>` i
 that Coordination Kit `session list` reports (a real path). Ignore it in the root repository with
 `.delivery-kit/`, or `/.*-kit/` for every kit's state.
 
-- The root runner keeps `runner.lock`, `runner.json`, `runner.log` and `runner.out` (the output of a
-  root runner that `runner start` spawned) directly in `<root>/.delivery-kit/`. `status` prints the
+- The root runner keeps `runner.lock`, `runner.json`, `runner.log`, `runner.out` (the output of a
+  root runner that `runner start` or systemd started) and `runner-notify` (the `--notify` addresses
+  of the last `runner start`, one per line) directly in `<root>/.delivery-kit/`. `status` prints the
   path as `runner.state`.
 - Each delivery project's bus is `<root>/.delivery-kit/projects/<id>/bus/`. `status` prints the absolute
   path as the project's `state`. The bus ignores files it does not use.

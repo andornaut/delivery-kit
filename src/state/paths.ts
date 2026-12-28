@@ -36,7 +36,9 @@ export interface BusPaths {
   /** The runner record: identity, token and loaded package. */
   readonly runnerJson: string;
   readonly runnerLog: string;
-  /** The stdout and stderr of a runner that `runner start` spawned. */
+  /** The `--notify` addresses of the last `runner start`, one per line, for a start by systemd. */
+  readonly runnerNotify: string;
+  /** The stdout and stderr of a runner that `runner start` or systemd started. */
   readonly runnerOut: string;
 }
 
@@ -67,6 +69,7 @@ export function busPaths(dir: string): BusPaths {
     runnerJson: at("runner.json"),
     runnerLock: at("runner.lock"),
     runnerLog: at("runner.log"),
+    runnerNotify: at("runner-notify"),
     runnerOut: at("runner.out"),
   };
 }

@@ -15,6 +15,7 @@ import {
   type CoordinationKit,
   EXIT_REFUSED,
   firstLine,
+  openCoordinationKit,
   refusalOf,
 } from "../lib/coordination.ts";
 import { errorMessage, isoSeconds, SHA_PATTERN } from "../lib/values.ts";
@@ -106,8 +107,8 @@ function refusalLabel(refusal: Refusal): string {
 
 /**
  * Send one message with the running Node binary and the installed CLI, classified by
- * `sendOutcome`. A spawn failure is transient. A shutdown stops waiting and leaves the child to
- * finish on its own.
+ * `sendOutcome`. A spawn failure is transient, and so is a refusal by an unsupported Coordination
+ * Kit. A shutdown stops waiting and leaves the child to finish on its own.
  */
 export function cliSend(context: {
   readonly cli: string;
@@ -115,6 +116,20 @@ export function cliSend(context: {
   readonly root: string;
 }): Send {
   const { cli, env, root } = context;
+  /**
+   * A refusal by a Coordination Kit that this runner does not support, installed since it started
+   * or half installed, says nothing about the message, so it is transient.
+   */
+  const classified = (outcome: SendOutcome): SendOutcome => {
+    if (typeof outcome === "object" && "refused" in outcome) {
+      try {
+        openCoordinationKit(env, root);
+      } catch (error) {
+        return { failed: errorMessage(error) };
+      }
+    }
+    return outcome;
+  };
   return (message, signal) =>
     new Promise((resolve) => {
       if (signal.aborted) {
@@ -154,13 +169,18 @@ export function cliSend(context: {
       signal.addEventListener("abort", abort, { once: true });
       child.once("error", (error) => settle({ failed: error.message }));
       child.once("close", (status, killed) => {
+        if (settled) {
+          return;
+        }
         settle(
-          sendOutcome({
-            signal: killed,
-            status,
-            stderr: Buffer.concat(stderr).toString("utf8"),
-            stdout: Buffer.concat(stdout).toString("utf8"),
-          }),
+          classified(
+            sendOutcome({
+              signal: killed,
+              status,
+              stderr: Buffer.concat(stderr).toString("utf8"),
+              stdout: Buffer.concat(stdout).toString("utf8"),
+            }),
+          ),
         );
       });
     });

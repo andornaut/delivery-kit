@@ -15,7 +15,7 @@ import {
 } from "../state/ci-recheck.ts";
 import { type BusPaths, busPaths, ciStatusFile } from "../state/paths.ts";
 import { lockHeld } from "../status/locks.ts";
-import { locateProject } from "./project.ts";
+import { assertRunner, locateProject } from "./project.ts";
 import { RECHECK_WAIT_SECONDS } from "./spec.ts";
 
 const POLL_MS = 1000;
@@ -62,7 +62,8 @@ function report(io: Io, record: RecheckRecord, problem: string | undefined): num
 }
 
 export const recheck: Handler = async (io, root, args) => {
-  const { location, project } = locateProject(io, root, "delivery recheck", args);
+  const { listing, location, project } = locateProject(io, root, "delivery recheck", args);
+  assertRunner(listing);
   const paths = busPaths(location.state);
   const sha = readRecord(paths.lastPushSha);
   if (sha === undefined || !SHA_PATTERN.test(sha)) {

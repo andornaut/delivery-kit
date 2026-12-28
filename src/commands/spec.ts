@@ -109,9 +109,9 @@ export const SPECS = {
     summary: "print whether a commit is merged, pushed, passed CI and deployed",
   },
   "runner run": {
-    arguments: "[--notify ADDRESS]...",
-    details: NOTIFY_DETAILS,
-    options: NOTIFY,
+    arguments: "[--notify ADDRESS]... [--notify-file FILE]",
+    details: `${NOTIFY_DETAILS}\n--notify-file adds the addresses in FILE, one per line; none while it does not exist.`,
+    options: { ...NOTIFY, "notify-file": { type: "string" } },
     project: "none",
     summary: "run the root runner for every delivery project in the foreground",
   },
@@ -119,11 +119,11 @@ export const SPECS = {
     arguments: "[--notify ADDRESS]...",
     details:
       `${NOTIFY_DETAILS}\nWithout --notify, the runner has no other recipients.\n` +
-      "The detached runner gets the absolute --root and those --notify values.\n" +
+      "With the unit of runner unit installed, systemd runs the runner. Otherwise it is detached.\n" +
       "Nothing starts while check reports a problem. A project with enabled false starts paused on first claim.",
     options: NOTIFY,
     project: "none",
-    summary: "start the detached root runner",
+    summary: "start the root runner, in the background",
   },
   "runner stop": {
     arguments: "[--timeout DURATION]",
@@ -137,6 +137,15 @@ export const SPECS = {
     options: { timeout: { type: "string" } },
     project: "none",
     summary: "wait until every project is idle, then stop the root runner",
+  },
+  "runner unit": {
+    arguments: "",
+    details:
+      "Save it as ~/.config/systemd/user/delivery-kit@.service, from a login shell: it records this PATH\n" +
+      "and this Node. Each root has its own instance and runs the Delivery Kit it pins. Installs nothing.",
+    options: {},
+    project: "none",
+    summary: "print a systemd user unit for the root runner",
   },
   status: {
     arguments: "[PROJECT...]",
@@ -165,7 +174,7 @@ export const SPECS = {
 >;
 export type Command = keyof typeof SPECS;
 export function synopsis(command: Command): string {
-  return `${command} ${SPECS[command].arguments}`;
+  return `${command} ${SPECS[command].arguments}`.trimEnd();
 }
 
 export function commandUsage(command: Command): string {

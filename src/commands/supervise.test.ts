@@ -6,9 +6,11 @@ import { describe, expect, it } from "vitest";
 import { EXIT_INVALID, EXIT_REFUSED } from "../lib/cli.ts";
 import { holdLock } from "../lib/lock.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
+import { unitText } from "../supervision/systemd.ts";
 import { invokeWith, runAt } from "../testing/cli.ts";
 import { makeProject } from "../testing/project.ts";
 import { parseCommandArgs } from "./project.ts";
+import { fileAddresses } from "./run.ts";
 import { durationSeconds } from "./spec.ts";
 import { runArguments, stopFailureText } from "./supervise.ts";
 
@@ -156,6 +158,88 @@ describe("runner stop failure", () => {
         err,
         out: "",
       });
+    } finally {
+      holder.release();
+    }
+  });
+});
+
+describe("runner unit", () => {
+  it("prints the unit in both formats without a root, and needs PATH", async () => {
+    for (const format of ["text", "json"]) {
+      const io = { env: { PATH: "/opt/bin" } };
+      // eslint-disable-next-line no-await-in-loop
+      const { code, err, out } = await invokeWith(io, "--format", format, "runner", "unit");
+      expect({ code, err }).toEqual({ code: 0, err: "" });
+      expect(out).toBe(unitText({ node: process.execPath, path: "/opt/bin" }));
+    }
+    expect(await invokeWith({}, "runner", "unit")).toMatchObject({
+      code: EXIT_INVALID,
+      err: "delivery-kit: PATH is not set, and the unit needs it\n",
+      out: "",
+    });
+  });
+});
+
+describe("runner run --notify-file", () => {
+  it("reads one address per line, none without the file, and refuses another line", async () => {
+    const test = makeProject();
+    const file = join(test.root, "notify");
+    let err = "";
+    const io = { err: (text: string) => (err += text) };
+    expect(fileAddresses(io, file)).toEqual([]);
+    expect(err).toContain(`${file} does not exist yet`);
+    writeFileSync(file, "");
+    expect(fileAddresses(io, file)).toEqual([]);
+    writeFileSync(file, "ops\nb/lead\n");
+    expect(fileAddresses(io, file)).toEqual(["ops", "b/lead"]);
+    writeFileSync(file, "Not an address\n");
+    expect(await runAt(test.root, "runner", "run", `--notify-file=${file}`)).toEqual({
+      code: EXIT_INVALID,
+      err: `delivery-kit: ${file}: each line must be PROJECT or PROJECT/ROLE\n`,
+      out: "",
+    });
+  });
+});
+
+describe("runner protocol", () => {
+  it("refuses the commands that a runner of another protocol would misread", async () => {
+    const test = makeProject();
+    const paths = busPaths(join(test.root, ".delivery-kit"));
+    const holder = holdLock(paths.runnerLock);
+    const record = (fields: object) => {
+      writeFileSync(
+        paths.runnerJson,
+        JSON.stringify({ pid: 42, token: "t", version: "9.9.9", ...fields }),
+      );
+      writeFileSync(paths.runnerLock, "t\n");
+    };
+    try {
+      record({ protocol: 2 });
+      for (const verb of ["ship", "resume", "recheck", "pause"]) {
+        const reason = verb === "pause" ? ["--reason", "x"] : [];
+        // eslint-disable-next-line no-await-in-loop
+        const refused = await runAt(test.root, "delivery", verb, test.project.id, ...reason);
+        expect(refused.code, verb).toBe(EXIT_REFUSED);
+        expect(JSON.parse(refused.err), verb).toEqual({
+          error: "runner-incompatible",
+          reason: expect.stringMatching(
+            /runner 9\.9\.9 uses runner protocol 2, .* uses 1; run runner stop/u,
+          ),
+        });
+      }
+      const report = async () => JSON.parse((await runAt(test.root, "status")).out).runner;
+      expect(await report()).toMatchObject({
+        problems: [{ code: "runner-incompatible" }],
+        protocol: { installed: 1, resident: 2 },
+      });
+      // A release that recorded no protocol speaks protocol 1.
+      record({});
+      expect(await report()).toMatchObject({
+        problems: [],
+        protocol: { installed: 1, resident: 1 },
+      });
+      expect((await runAt(test.root, "delivery", "resume", test.project.id)).code).toBe(0);
     } finally {
       holder.release();
     }

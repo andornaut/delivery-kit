@@ -1,7 +1,7 @@
 // delivery-kit command dispatcher. `status` and `check` are top-level verbs that take PROJECT
 // positionals, Coordination Kit project IDs; the per-project delivery actions are
 // `delivery ship|show|pause|resume|recheck PROJECT`, and the runner commands are
-// `runner start|stop|run` and act on the root's one runner. The global options go anywhere before
+// `runner start|stop|run|unit` and act on the root's one runner. The global options go anywhere before
 // --. Handlers write JSON results, printed here as text unless --format is json, and throw what
 // they cannot do: this module is the one owner of how a refusal or failure is printed.
 import { realpathSync } from "node:fs";
@@ -15,7 +15,7 @@ import { run } from "./commands/run.ts";
 import { show } from "./commands/show.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
-import { start, stop } from "./commands/supervise.ts";
+import { start, stop, unit } from "./commands/supervise.ts";
 import { renderText } from "./commands/text.ts";
 import { distSha256, PACKAGE, VERSION } from "./compatibility.ts";
 import {
@@ -40,11 +40,11 @@ const DELIVERY_COMMANDS = [
   "delivery resume",
   "delivery recheck",
 ] as const;
-const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run"] as const;
+const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run", "runner unit"] as const;
 /** The nouns whose commands are the noun and a verb: the commands and their verbs as text. */
 const NOUNS: Readonly<Record<string, { commands: readonly Command[]; verbs: string }>> = {
   delivery: { commands: DELIVERY_COMMANDS, verbs: "ship, show, pause, resume or recheck" },
-  runner: { commands: RUNNER_COMMANDS, verbs: "start, stop or run" },
+  runner: { commands: RUNNER_COMMANDS, verbs: "start, stop, run or unit" },
 };
 
 function isNoun(word: string | undefined): word is string {
@@ -94,6 +94,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "runner run": run,
   "runner start": start,
   "runner stop": stop,
+  "runner unit": unit,
   status,
 };
 /** The global options a command line gives before the option terminator. */

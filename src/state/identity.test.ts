@@ -33,6 +33,7 @@ it("writes one runner record and binds its token into runner.lock", () => {
     config_sha256: null,
     notify: null,
     pid: 42,
+    protocol: 1,
     schema: 2,
     source_commit: null,
     started_at: "2027-01-15T08:00:00Z",

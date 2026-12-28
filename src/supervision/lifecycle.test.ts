@@ -17,6 +17,7 @@ import {
   stopRunner,
   type Target,
 } from "./lifecycle.ts";
+import type { RunnerUnit } from "./systemd.ts";
 
 const PID = 4242;
 
@@ -75,7 +76,11 @@ function fake(
     },
     spawnRunner(spec) {
       lifecycle.calls.push(`spawn ${spec.node} ${spec.cliPath} ${spec.args.join(" ")} ${spec.cwd}`);
-      return { exited: () => options.exited ?? false, pid: options.spawnedPid ?? PID };
+      return {
+        abandon: () => undefined,
+        exited: () => options.exited ?? false,
+        pid: () => options.spawnedPid ?? PID,
+      };
     },
     status: () => (options.status === undefined ? lifecycle.current : options.status(lifecycle)),
   };
@@ -88,7 +93,27 @@ function target(pid: number | null = PID): Target {
   if (pid !== null) {
     writeFileSync(paths.runnerJson, JSON.stringify({ pid, schema: 1 }));
   }
-  return { paths };
+  return { paths, unit: null };
+}
+
+/** A fake systemd unit that records its calls in `calls`. */
+function fakeUnit(
+  calls: string[],
+  state: { active: string; mainPid: number | null },
+  on: { start?: () => void; stop?: () => void } = {},
+): RunnerUnit {
+  return {
+    name: "delivery-kit@ck.service",
+    start: () => {
+      calls.push("unit start");
+      on.start?.();
+    },
+    state: () => ({ ...state }),
+    stop: () => {
+      calls.push("unit stop");
+      on.stop?.();
+    },
+  };
 }
 
 describe("runner stop", () => {
@@ -182,6 +207,45 @@ describe("runner stop", () => {
     expect(missing.calls).toEqual([]);
   });
 
+  it("stops the unit that runs the runner, and signals a detached one beside a unit", async () => {
+    for (const [mainPid, call] of [
+      [PID, "unit stop"],
+      [null, `kill ${PID} SIGTERM`],
+    ] as const) {
+      const lifecycle = fake({ onKill: (self) => (self.current = STOPPED) });
+      lifecycle.current = runningStatus();
+      const unit = fakeUnit(
+        lifecycle.calls,
+        { active: mainPid === null ? "activating" : "active", mainPid },
+        { stop: () => (lifecycle.current = STOPPED) },
+      );
+      // eslint-disable-next-line no-await-in-loop
+      expect(await stopRunner(lifecycle, { ...target(), unit })).toMatchObject({
+        failure: null,
+        method: "signal",
+        pid: PID,
+        stopped: true,
+      });
+      expect(lifecycle.calls).toEqual([call]);
+    }
+  });
+
+  it("stops a unit that waits to restart, and leaves a stopped one alone", async () => {
+    const lifecycle = fake();
+    const state = { active: "activating", mainPid: null };
+    const unit = fakeUnit(lifecycle.calls, state, { stop: () => (state.active = "inactive") });
+    const stopped = { failure: null, method: "none", pid: null, stopped: true };
+    expect(await stopRunner(lifecycle, { ...target(), unit })).toMatchObject(stopped);
+    expect(lifecycle.calls).toEqual(["unit stop"]);
+    expect(await stopRunner(lifecycle, { ...target(), unit })).toMatchObject(stopped);
+    expect(lifecycle.calls).toEqual(["unit stop"]);
+    const stuck = fakeUnit([], { active: "deactivating", mainPid: null });
+    expect(await stopRunner(lifecycle, { ...target(), unit: stuck })).toMatchObject({
+      failure: "unit",
+      stopped: false,
+    });
+  });
+
   it("reports a runner that does not exit after the signal", async () => {
     const lifecycle = fake();
     lifecycle.current = runningStatus();
@@ -198,6 +262,7 @@ function startTarget(t = target(), problems: readonly Problem[] = []) {
   return {
     ...t,
     check: () => problems,
+    notify: ["ops", "b/lead"],
     spawn: {
       args: ["runner", "run", "--root", "/workspace"],
       cliPath: "/game/node_modules/@andornaut/delivery-kit/dist/cli.js",
@@ -346,6 +411,34 @@ describe("runner start", () => {
     expect(lifecycle.calls).toEqual([
       `spawn /usr/bin/node ${t.spawn.cliPath} runner run --root /workspace /workspace`,
     ]);
+  });
+
+  it("starts the installed unit instead, with the same result, and records the recipients", async () => {
+    const t = startTarget(target());
+    const lifecycle = fake({ files: [t.spawn.cliPath] });
+    const unit = fakeUnit(
+      lifecycle.calls,
+      { active: "active", mainPid: PID },
+      { start: () => (lifecycle.current = runningStatus()) },
+    );
+    expect(await startRunner(lifecycle, { ...t, unit })).toMatchObject({
+      method: "spawn",
+      pid: PID,
+      started: true,
+    });
+    expect(lifecycle.calls).toEqual(["unit start"]);
+    expect(readFileSync(t.paths.runnerNotify, "utf8")).toBe("ops\nb/lead\n");
+    lifecycle.current = STOPPED;
+    await startRunner(lifecycle, { ...t, notify: [], unit });
+    expect(readFileSync(t.paths.runnerNotify, "utf8")).toBe("");
+  });
+
+  it("stops the unit when its runner exits during startup", async () => {
+    const t = startTarget();
+    const lifecycle = fake({ files: [t.spawn.cliPath] });
+    const unit = fakeUnit(lifecycle.calls, { active: "activating", mainPid: null });
+    await expect(startRunner(lifecycle, { ...t, unit })).rejects.toThrow(t.paths.runnerOut);
+    expect(lifecycle.calls).toEqual(["unit start", "unit stop"]);
   });
 
   it("does not accept a stale runner.json from an earlier runner", async () => {

@@ -5,10 +5,12 @@ import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { spawnExec } from "../lib/exec.ts";
 import { captureRequest } from "../runner/delivery/requests.ts";
 import { busPaths } from "../state/paths.ts";
-import { resolveProject } from "./project.ts";
+import { assertRunner, resolveProject } from "./project.ts";
 
 export const ship: Handler = async (io, root, args) => {
-  const { config, deliveryProject, project } = resolveProject(io, root, "delivery ship", args);
+  const resolved = resolveProject(io, root, "delivery ship", args);
+  const { config, deliveryProject, project } = resolved;
+  assertRunner(resolved.listing);
   const store = {
     exec: spawnExec,
     main: config.git.main,

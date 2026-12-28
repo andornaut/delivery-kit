@@ -3,12 +3,19 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
+import { VERSION } from "../compatibility.ts";
 import { fileSha256, readRecord, readText, readTrimmed } from "../lib/files.ts";
+import { type Problem, Refusal } from "../lib/problems.ts";
 import { errnoCode } from "../lib/values.ts";
 import { unfinishedCiWatches } from "../state/ci.ts";
 import { ControlInvalid, ControlMissing, readDeliveryControl } from "../state/control.ts";
 import { deploymentReceipts } from "../state/deployment-receipts.ts";
-import { readIdentity, recordedNotify } from "../state/identity.ts";
+import {
+  readIdentity,
+  recordedNotify,
+  recordedProtocol,
+  RUNNER_PROTOCOL,
+} from "../state/identity.ts";
 import { parkedCount, pendingCount } from "../state/outbox.ts";
 import { type BusPaths, ciStatusFile } from "../state/paths.ts";
 import { parseRequestReceipt } from "../state/request-receipts.ts";
@@ -210,9 +217,35 @@ export function controlReport(
   };
 }
 
+/** The problem of a running runner that speaks another protocol than this Delivery Kit. */
+function protocolProblems(resident: Record<string, unknown>): Problem[] {
+  const protocol = recordedProtocol(resident);
+  if (protocol === RUNNER_PROTOCOL) {
+    return [];
+  }
+  const version = typeof resident.version === "string" ? resident.version : "of unknown version";
+  return [
+    {
+      code: "runner-incompatible",
+      message:
+        `the running runner ${version} uses runner protocol ${String(protocol ?? "unknown")}, and this ` +
+        `Delivery Kit ${VERSION} uses ${String(RUNNER_PROTOCOL)}; run runner stop, then runner start`,
+    },
+  ];
+}
+
+/** Refuse a command that exchanges files with a running runner of another protocol. */
+export function assertRunnerProtocol(paths: BusPaths): void {
+  const { identity, identityStatus: status } = readAttestation(paths);
+  const [problem] = status === "current" && identity !== null ? protocolProblems(identity) : [];
+  if (problem !== undefined) {
+    throw new Refusal(problem.code, problem.message);
+  }
+}
+
 /**
  * The root runner's singleton and identity report, with its provenance against `toolRoot` and
- * the `--notify` addresses of a current runner.
+ * the `--notify` addresses and protocol of a current runner.
  */
 export function runnerReport(
   paths: BusPaths,
@@ -221,16 +254,21 @@ export function runnerReport(
   readonly identity: { readonly pid: number | null } | null;
   readonly identityStatus: IdentityStatus;
   readonly notify: readonly string[] | null;
+  readonly problems: readonly Problem[];
+  readonly protocol: { readonly installed: number; readonly resident: number | null };
   readonly provenance: ProvenanceReport;
   readonly runnerLockHeld: boolean;
   readonly status: "not running" | "running";
 } {
   const attestation = readAttestation(paths);
   const { identity, identityStatus: status, running } = attestation;
+  const resident = status === "current" ? identity : null;
   return {
     identity: reportedIdentity(identity),
     identityStatus: status,
-    notify: status === "current" && identity !== null ? recordedNotify(identity) : null,
+    notify: resident && recordedNotify(resident),
+    problems: resident === null ? [] : protocolProblems(resident),
+    protocol: { installed: RUNNER_PROTOCOL, resident: resident && recordedProtocol(resident) },
     provenance: provenanceReport(toolRoot, attestation),
     runnerLockHeld: running,
     status: running ? "running" : "not running",

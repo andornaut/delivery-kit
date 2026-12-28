@@ -6,8 +6,16 @@ import { closeSync, constants, existsSync, fsyncSync, openSync, writeSync } from
 
 import { writeDurable } from "../lib/durable.ts";
 import { fileSha256, readText } from "../lib/files.ts";
-import { isoSeconds, isRecord } from "../lib/values.ts";
+import { isoSeconds, isRecord, positiveInteger } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
+
+/**
+ * The version of what a running runner and the commands exchange through files: runner.json,
+ * runner.lock, delivery-control.json, the delivery requests and the CI recheck request. An
+ * incompatible change to any of them is a new number. In every protocol, `runner stop` can read
+ * `pid`, `protocol`, `token` and `version` of runner.json and the token in runner.lock.
+ */
+export const RUNNER_PROTOCOL = 1;
 
 interface IdentityInput {
   /** The loaded bundle. */
@@ -36,6 +44,7 @@ export function recordIdentity(paths: BusPaths, input: IdentityInput): Record<st
     config_sha256: input.config === null ? null : fileSha256(input.config),
     notify: input.notify ?? null,
     pid: input.pid,
+    protocol: RUNNER_PROTOCOL,
     schema: 2,
     source_commit: input.sourceCommit,
     started_at: isoSeconds(input.startedMs ?? Date.now()),
@@ -74,6 +83,11 @@ export function readIdentity(paths: BusPaths): Record<string, unknown> | "unread
   } catch {
     return "unreadable";
   }
+}
+
+/** The protocol of a runner record, 1 for a release that recorded none; null when it is invalid. */
+export function recordedProtocol({ protocol = 1 }: Record<string, unknown>): number | null {
+  return positiveInteger(protocol) ? protocol : null;
 }
 
 /** The `--notify` addresses a runner record lists, or null when it lists none. */

@@ -149,8 +149,38 @@ to override the default at runtime. Restart the root runner to change a cron sch
 
 `status` then reports the runner and each project as `running`
 ([Read the state](operations.md#read-the-state)). The logs are `runner.log` and `runner.out` in
-`<root>/.delivery-kit/` and each project's `runner.log` ([State](../reference/state.md)). The runner
-does not start again after a reboot: run `runner start` again.
+`<root>/.delivery-kit/` and each project's `runner.log` ([State](../reference/state.md)). Without
+systemd, the runner does not start again after a reboot: run `runner start` again.
+
+### Run under systemd
+
+With a systemd user unit, the runner starts again after a crash or a reboot. One unit file serves
+every root ([Systemd unit](../reference/runner.md#systemd-unit)). From the Coordination Kit root, in a
+login shell, because the unit records its `PATH`, which must find Git, `gh`, `flock` and what the gates
+run:
+
+```sh
+dk=node_modules/@andornaut/delivery-kit/dist/cli.js
+node $dk runner stop
+mkdir -p ~/.config/systemd/user
+node $dk runner unit > ~/.config/systemd/user/delivery-kit@.service
+systemctl --user daemon-reload
+node $dk runner start
+systemctl --user enable "$(systemd-escape --path --template=delivery-kit@.service "$PWD")"
+loginctl enable-linger
+node $dk status
+```
+
+- `runner stop` first ends a detached runner, which would keep the unit from starting.
+- `runner start` takes the same `--notify` addresses as before. The unit reuses them at each later start.
+- `enable` starts the runner at boot, and `enable-linger` keeps the user's services without a login.
+- `status` names the unit on its first line.
+
+For another root, stop its runner, then run the last `runner start` and `enable` lines there. Each root
+needs a Delivery Kit that has `runner unit`.
+
+The unit also records the path of Node. After Node or `PATH` changes, write the unit again, run
+`daemon-reload`, and replace the runner.
 
 ## Tell the agents
 

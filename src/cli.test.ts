@@ -418,8 +418,8 @@ describe("dispatcher", () => {
       });
     }
     for (const [argv, problem] of [
-      [["runner"], "runner requires a verb: start, stop or run"],
-      [["runner", "--notify", "a"], "runner requires a verb: start, stop or run"],
+      [["runner"], "runner requires a verb: start, stop, run or unit"],
+      [["runner", "--notify", "a"], "runner requires a verb: start, stop, run or unit"],
       [["runner", "status"], 'unknown command "runner status"'],
       [["delivery"], "delivery requires a verb: ship, show, pause, resume or recheck"],
       [["delivery", PROJECT], 'unknown command "delivery archies-dog-walks"'],
@@ -498,7 +498,8 @@ describe("dispatcher", () => {
     expect(runner.out.split("\n").filter((line) => line.startsWith("  runner "))).toEqual([
       "  runner start [--notify ADDRESS]...",
       "  runner stop [--timeout DURATION]",
-      "  runner run [--notify ADDRESS]...",
+      "  runner run [--notify ADDRESS]... [--notify-file FILE]",
+      "  runner unit",
     ]);
     expect(await invoke("runner", "-h")).toEqual(runner);
     const delivery = await invoke("help", "delivery");
@@ -597,7 +598,8 @@ describe("dispatcher", () => {
       "delivery recheck PROJECT",
       "runner start [--notify ADDRESS]...",
       "runner stop [--timeout DURATION]",
-      "runner run [--notify ADDRESS]...",
+      "runner run [--notify ADDRESS]... [--notify-file FILE]",
+      "runner unit",
     ]) {
       expect(help.out).toContain(`  ${form}\n`);
     }

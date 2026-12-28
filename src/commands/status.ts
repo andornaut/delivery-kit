@@ -6,17 +6,20 @@ import { sortedJson } from "../lib/json.ts";
 import { kitStateDir, projectProblems } from "../lib/project.ts";
 import { busPaths } from "../state/paths.ts";
 import { projectReport, rootRunnerReport, sourceUnreadable } from "../status/root.ts";
+import { unitOfProcess } from "../supervision/systemd.ts";
 import { parseAndOpen, runningToolRoot, selectedProjects } from "./project.ts";
 
 export const status: Handler = (io, root, args) => {
   const { listing, projects: named } = parseAndOpen(io, root, "status", args);
   const selected = selectedProjects(listing, named);
-  const report = (location: (typeof selected)[number]) =>
+  const reportOf = (location: (typeof selected)[number]) =>
     projectReport({ ...projectProblems(location), location });
-  const projects = selected.map(report);
+  const projects = selected.map(reportOf);
   // The runner is idle only when every delivery project is, whichever projects are selected.
-  const all = named.length === 0 ? projects : selectedProjects(listing, []).map(report);
-  const runner = rootRunnerReport(busPaths(kitStateDir(listing)), runningToolRoot(io), all);
+  const all = named.length === 0 ? projects : selectedProjects(listing, []).map(reportOf);
+  const report = rootRunnerReport(busPaths(kitStateDir(listing)), runningToolRoot(io), all);
+  const pid = report.identityStatus === "current" ? report.identity?.pid : undefined;
+  const runner = { ...report, unit: pid ? unitOfProcess(pid) : null };
   io.out(`${sortedJson({ projects, runner, schema: 1 })}\n`);
   return sourceUnreadable(runner, projects) ? EXIT_INVALID : EXIT_OK;
 };

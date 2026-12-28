@@ -26,7 +26,7 @@ export function errorMessage(error: unknown): string {
 
 /** The error's `errno` code, such as ENOENT, when it has one. */
 export function errnoCode(error: unknown): string | undefined {
-  return (error as NodeJS.ErrnoException).code;
+  return (error as NodeJS.ErrnoException | undefined)?.code;
 }
 
 /** ISO 8601 UTC to the second. */

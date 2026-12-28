@@ -8,6 +8,9 @@ watches in-process, so no timer outlives the process and a missed scheduled minu
 replayed. Events go through a durable outbox with a background send loop, so deliveries and drain
 never wait for Coordination Kit.
 
+`src/supervision/lifecycle.ts` starts and stops the root runner. `src/supervision/systemd.ts` prints its
+systemd unit and drives the installed instance.
+
 `src/lib/coordination.ts` reads the root and the project checkouts through Coordination Kit
 `session list`, and `src/lib/project.ts` selects the delivery projects and locates their configuration and
 bus. `src/lib/project-config.ts` validates each project's `delivery-kit.json`.

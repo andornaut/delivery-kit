@@ -45,6 +45,10 @@ const FAKE_CLI = [
   'const root = new URL("../../../../", import.meta.url);',
   'const control = JSON.parse(readFileSync(new URL("fake.json", root), "utf8"));',
   "const args = process.argv.slice(2);",
+  'if (args.includes("--version")) {',
+  '  console.log(JSON.stringify({ interface: control.interface, version: "0.1.0" }));',
+  "  process.exit(control.versionExit);",
+  "}",
   'const at = args.indexOf("--body-file");',
   'const body = at === -1 ? null : readFileSync(args[at + 1], "utf8");',
   "const call = JSON.stringify({ args, body, env: process.env });",
@@ -63,12 +67,14 @@ const FAKE_CLI = [
  * A workspace root with a fake Coordination Kit CLI module that records each call's argv,
  * environment and body file to calls.jsonl.
  */
-function fakeRoot(options: { exit?: number; stderr?: string } = {}): string {
+function fakeRoot(
+  options: { exit?: number; interface?: number; stderr?: string; versionExit?: number } = {},
+): string {
   const root = mkdtempSync(join(tmpdir(), "delivery-kit-ck-"));
   writeFileSync(join(root, "coordination-kit.json"), "{}\n");
   const cli = join(root, COORDINATION_KIT_CLI);
   mkdirSync(dirname(cli), { recursive: true });
-  const control = { exit: options.exit ?? 0, stderr: options.stderr };
+  const control = { exit: 0, interface: 5, versionExit: 0, ...options };
   writeFileSync(join(root, "fake.json"), JSON.stringify(control));
   writeFileSync(cli, FAKE_CLI);
   return root;
@@ -164,6 +170,17 @@ describe("cliSend", () => {
     const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
     expect(await send(message(root, "k1"), new AbortController().signal)).toEqual({
       failed: "exit 1: refused",
+    });
+  });
+
+  it.each([
+    [{ interface: 6 }, /has interface 6, not 5/u],
+    [{ versionExit: 1 }, /version check exited 1/u],
+  ])("retries a refusal by a Coordination Kit it does not support (%j)", async (kit, cause) => {
+    const root = fakeRoot({ exit: 2, ...kit });
+    const send = cliSend({ cli: join(root, COORDINATION_KIT_CLI), env: {}, root });
+    expect(await send(message(root, "k1"), new AbortController().signal)).toEqual({
+      failed: expect.stringMatching(cause),
     });
   });
 

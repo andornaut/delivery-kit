@@ -1,13 +1,13 @@
 # Resident runner
 
 Run one root runner per Coordination Kit root with `delivery-kit runner run` in the foreground or
-`delivery-kit runner start` for detached supervision. The root runner hosts one project runner per
-delivery project ([Commands](commands.md)) in its process. Each project runner loads its project's
-`delivery-kit.json` and uses its optional delivery schedule (`cron`, in the system time zone), with
-its own bus, locks, receipts, control, outbox and messages. Use `delivery ship PROJECT` for an
-authorized one-off against the exact local HEAD of the delivered branch. Omit `cron` for
-one-off-only delivery. Initially paused projects still host the runner and observer; runtime control
-governs delivery admission.
+`delivery-kit runner start` in the background, [under systemd](#systemd-unit) or detached. The root
+runner hosts one project runner per delivery project ([Commands](commands.md)) in its process. Each
+project runner loads its project's `delivery-kit.json` and uses its optional delivery schedule
+(`cron`, in the system time zone), with its own bus, locks, receipts, control, outbox and messages.
+Use `delivery ship PROJECT` for an authorized one-off against the exact local HEAD of the delivered
+branch. Omit `cron` for one-off-only delivery. Initially paused projects still host the runner and
+observer; runtime control governs delivery admission.
 
 - **Project set:** the root runner reads `session list` once, at startup. Projects added to or removed from
   it, and new or removed `delivery-kit.json` files, take effect at the next root runner start;
@@ -73,7 +73,9 @@ attributes each message to the `delivery-kit` sender alone.
   `"duplicate": true`. Exit 2 (usage error) and exit 3 (refused, with one stderr line
   `{"error": CODE}` such as `recipient-unknown`, `id-conflict`, `body-too-large` or
   `body-secret`) are permanent, whatever the code. Exit 1, any other exit, a signal, a
-  timeout or a spawn failure is transient and retried.
+  timeout or a spawn failure is transient and retried. So is exit 2 or 3 of a Coordination Kit whose
+  interface this runner does not support, or that cannot report it, as while an install replaces it:
+  the runner checks the interface again before it parks a message.
 - **Parking:** the runner never retries a permanent failure. It durably writes
   `bus/outbox/parked/<key>.cause`, a JSON record with `schema`, `key`, `to`, `exit`, `error` (the
   refusal code or null), `stderr` (the first stderr line, at most 200 printable characters, when
@@ -191,9 +193,45 @@ outcome. A scheduled minute sends no event of its own; read the delivery state w
 ## Supervision
 
 [`runner start` and `runner stop`](commands.md#command-semantics) supervise the root runner in
-`<root>/.delivery-kit/`. The root runner inherits the environment of the `runner start` caller, so
+`<root>/.delivery-kit/`. A detached root runner inherits the environment of the `runner start`
+caller, and one under systemd has that of the user's service manager with the `PATH` in the unit.
 Git push and `gh` authentication must work there. The root `runner.lock` admits only one root runner
 when starts race. See [Replace the runner](../guides/operations.md#replace-the-runner).
+
+### Systemd unit
+
+`runner unit` prints a systemd user unit, the template `delivery-kit@.service`. Its instance is the
+absolute root escaped with `systemd-escape --path`, so one file serves every root of the user and each
+instance runs the Delivery Kit in its own root's `node_modules`. See [Run under
+systemd](../guides/getting-started.md#run-under-systemd).
+
+`runner start` and `runner stop` use the instance when the user's service manager runs, which they tell
+from `systemd/` in `$XDG_RUNTIME_DIR` or `/run/user/UID`, and knows the unit. An instance need not be
+enabled for that; `systemctl --user mask` keeps one root on detached runners. When the service manager runs
+but does not answer or cannot load the unit, both fail with the cause. Their output is the same with and
+without a unit.
+
+- systemd starts the runner again 30 seconds after it ends for any reason except a stop. A start by
+  systemd runs no `check`: a project whose configuration is invalid is logged and the others run.
+- The runner takes the `--notify` addresses of the last `runner start` from `runner-notify`.
+- A stop signals only the runner, which ends its gate. What is left after it ends is killed, as is
+  everything after 180 seconds.
+- A process of a gate that the kernel kills for lack of memory does not stop the runner.
+
+### Runner protocol
+
+The commands and a running runner exchange files: `runner.json`, `runner.lock`, delivery control,
+delivery requests and the CI recheck request ([State](state.md)). Their formats together have a number, the
+runner protocol, apart from the package version. A runner keeps working when its root installs another
+release, and needs no restart, while both use the same protocol. `status` then says which build runs.
+
+With another protocol, the commands that write these files are refused with `runner-incompatible` and
+`status` reports that problem, until `runner stop` and `runner start` replace the runner. `runner stop`
+works across protocols.
+
+| Protocol | Used by                                    |
+| -------- | ------------------------------------------ |
+| 1        | Every release that records none, and later |
 
 ## Runner record
 
@@ -205,6 +243,7 @@ one record, `runner.json`, then writes its `token` into `runner.lock`:
 | `schema`                              | `2`.                                                                                      |
 | `pid`, `token`                        | The runner process and its instance token, `PID:UUID`.                                    |
 | `started_at`                          | The start time in ISO seconds.                                                            |
+| `protocol`                            | The [runner protocol](#runner-protocol).                                                  |
 | `version`, `source_commit`            | The loaded Delivery Kit version and its `SOURCE_COMMIT`, or null.                         |
 | `cli_path`, `cli_sha256`, `tool_root` | The loaded `dist/cli.js`, its SHA-256 at startup, and its package directory.              |
 | `config`, `config_sha256`             | The project's `delivery-kit.json` and its SHA-256 as loaded, or null for the root runner. |

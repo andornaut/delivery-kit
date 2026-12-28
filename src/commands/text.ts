@@ -66,12 +66,13 @@ function build(evidence: Fields): string {
   return `${word(evidence.version)} (${word(evidence.cliSha256).slice(0, 12)})`;
 }
 
-function runnerText(runner: Fields): string[] {
+function runnerText(runner: Fields, root: string): string[] {
   const notify = list(runner.notify).map((address) => word(address));
   const recipients = notify.length === 0 ? "" : `, notify ${notify.join(", ")}`;
   const idle = runner.idle === true ? "idle" : "not idle";
-  const lines = [`runner: ${word(runner.status)}, ${idle}${recipients}`];
-  lines.push(...identityText(runner));
+  const unit = typeof runner.unit === "string" ? `, unit ${runner.unit}` : "";
+  const lines = [`runner: ${word(runner.status)}, ${idle}${recipients}${unit}`];
+  lines.push(...identityText(runner), ...problemLines(root, runner).map((line) => `  ${line}`));
   const provenance = fields(runner.provenance);
   const installed = fields(provenance.installed);
   const resident = fields(provenance.resident);
@@ -95,7 +96,7 @@ const SKIPPED: Readonly<Record<string, string>> = {
 };
 
 function statusText(report: Fields, root: string): string[] {
-  const lines = runnerText(fields(report.runner));
+  const lines = runnerText(fields(report.runner), root);
   const projects = list(report.projects).map(fields);
   if (projects.length === 0) {
     lines.push("no delivery projects");
