@@ -86,6 +86,11 @@ export function deliveryProjects(listing: ProjectListing): ProjectLocation[] {
     .sort((a, b) => compareText(a.id, b.id));
 }
 
+/** The listed projects whose folder does not exist: whether they are delivery projects is unknown. */
+export function projectsWithoutFolder(listing: ProjectListing): ListedProject[] {
+  return listing.projects.filter(({ path }) => path !== null && !exists(path));
+}
+
 /**
  * The named project. An unlisted project (`project-unknown`) and one without a path (`project-path-missing`)
  * throw a Refusal; a checkout without delivery-kit.json throws an Error.

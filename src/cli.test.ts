@@ -213,6 +213,27 @@ describe("check", () => {
     ]);
   });
 
+  it("warns of a listed project whose folder is gone, and passes", async () => {
+    const { repos, root } = makeFixture();
+    rmSync(repos[PROJECT], { force: true, recursive: true });
+    const result = await run(root, "check");
+    expect(result).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(JSON.parse(result.out)).toMatchObject({
+      ok: true,
+      problems: [],
+      projects: [{ projectId: CHIBI }],
+      warnings: [
+        {
+          code: "project-folder-missing",
+          message: expect.any(String),
+          path: repos[PROJECT],
+          subject: PROJECT,
+        },
+      ],
+    });
+    expect(JSON.parse((await run(root, "check", CHIBI)).out).warnings).toEqual([]);
+  });
+
   it("ignores listed projects without delivery-kit.json unless named", async () => {
     const { repos, root } = makeFixture();
     rmSync(join(repos[PROJECT], "delivery-kit.json"));

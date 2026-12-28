@@ -6,7 +6,7 @@ import type { ProjectListing } from "../lib/coordination.ts";
 import { cronOf, sharedWeekMinutes } from "../lib/cron.ts";
 import { sortedJson } from "../lib/json.ts";
 import type { Problem } from "../lib/problems.ts";
-import { type ProjectLocation, projectProblems } from "../lib/project.ts";
+import { type ProjectLocation, projectProblems, projectsWithoutFolder } from "../lib/project.ts";
 import type { ProjectSettings } from "../lib/project-config.ts";
 import { hostedCommits } from "../state/pin.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
@@ -35,6 +35,8 @@ export interface RootCheck {
     readonly warnings: readonly Problem[];
   }[];
   readonly problems: readonly Problem[];
+  /** A listed project without its folder, unless projects are named. It keeps no other project from running. */
+  readonly warnings: readonly Problem[];
   /** Every root and project problem, root problems first, each project problem with its project as subject. */
   readonly every: readonly Problem[];
 }
@@ -83,7 +85,15 @@ export function checkRoot(io: Io, listing: ProjectListing, named: readonly strin
       found.map((problem) => ({ ...problem, subject: projectId })),
     ),
   ];
-  return { every, problems, projects };
+  const warnings = (named.length === 0 ? projectsWithoutFolder(listing) : []).map(
+    ({ path, project }) => ({
+      code: "project-folder-missing",
+      message: `the folder of the listed project ${project} does not exist, so it is not checked or delivered`,
+      path: path as string,
+      subject: project,
+    }),
+  );
+  return { every, problems, projects, warnings };
 }
 
 /**
@@ -93,8 +103,8 @@ export function checkRoot(io: Io, listing: ProjectListing, named: readonly strin
  */
 export const check: Handler = (io, root, args) => {
   const { listing, projects: named } = parseAndOpen(io, root, "check", args);
-  const { every, problems, projects } = checkRoot(io, listing, named);
+  const { every, problems, projects, warnings } = checkRoot(io, listing, named);
   const ok = every.length === 0;
-  io.out(`${sortedJson({ ok, problems, projects, schema: 1, warnings: [] })}\n`);
+  io.out(`${sortedJson({ ok, problems, projects, schema: 1, warnings })}\n`);
   return ok ? EXIT_OK : EXIT_INVALID;
 };

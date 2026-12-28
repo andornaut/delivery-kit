@@ -293,6 +293,10 @@ export async function startRunner(
     if (child.exited()) {
       // eslint-disable-next-line no-await-in-loop
       await child.abandon();
+      if (report.runnerLockHeld) {
+        // Another start got the lock first.
+        throw new Refusal("runner-active", "another root runner is already running");
+      }
       throw new Error(`the runner exited during startup; see ${output}`);
     }
     if (lifecycle.now() >= deadline) {

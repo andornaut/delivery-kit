@@ -468,6 +468,17 @@ describe("runner start", () => {
     expect(lifecycle.elapsed()).toBe(START_WAIT_SECONDS);
   });
 
+  it("is refused as active when another start got the lock first", async () => {
+    const t = startTarget();
+    const lifecycle = fake({
+      exited: true,
+      files: [t.spawn.cliPath],
+      spawnedPid: 1111,
+      status: (self) => (self.calls.length === 0 ? STOPPED : runningStatus()),
+    });
+    await expect(startRunner(lifecycle, t)).rejects.toMatchObject({ code: "runner-active" });
+  });
+
   it("fails promptly when the spawned runner exits, and without an installed CLI", async () => {
     const t = startTarget();
     const exited = fake({ exited: true, files: [t.spawn.cliPath] });
