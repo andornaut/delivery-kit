@@ -1,6 +1,6 @@
 // Locks are those of flock(2), on an open file description this process owns.
 //
-// On macOS open(2) takes the lock; see openLocked. Elsewhere the process opens the lock file and
+// On macOS open(2) takes the lock; see tryOnMac. Elsewhere the process opens the lock file and
 // passes that descriptor to `flock FD` from util-linux as its fd 3. flock(2) locks belong to the
 // open file description, so the lock stays held after the flock child exits and is released when
 // this process closes its descriptor or exits. That is the same lock a shell takes with
@@ -84,7 +84,7 @@ function openLockFile(path: string, options: LockOptions, extra = 0): number {
     if (code === "ENOENT") {
       throw new LockMissing(path);
     }
-    // Another holder, for openLocked.
+    // Another holder, for tryOnMac.
     if (code === "EAGAIN") {
       throw error;
     }
@@ -122,49 +122,41 @@ const O_EXLOCK = 0x20;
 /** How often a wait on macOS tries again: a waiting open(2) could not be ended. */
 const RETRY_MS = 50;
 
-/** The lock on macOS, or null while another holder has it. */
-function openLocked(path: string, options: LockOptions): LockHandle | null {
+/** One try on macOS: the lock, or null while a wait that began at `started` has time left. */
+function tryOnMac(path: string, options: LockOptions, started: number): LockHandle | null {
+  const { nonBlocking, timeoutSeconds = Infinity } = options;
   try {
     return handle(path, openLockFile(path, options, O_EXLOCK | constants.O_NONBLOCK));
   } catch (error) {
-    if (errnoCode(error) === "EAGAIN") {
-      return null;
+    if (errnoCode(error) !== "EAGAIN") {
+      throw error;
     }
-    throw error;
-  }
-}
-
-/** Refuse once a wait that began at `started` has had its time. */
-function assertWaits(path: string, options: LockOptions, started: number): void {
-  const { nonBlocking, timeoutSeconds = Infinity } = options;
-  if (nonBlocking === true || performance.now() - started >= timeoutSeconds * 1000) {
-    throw new LockBusy(path);
+    if (nonBlocking === true || performance.now() - started >= timeoutSeconds * 1000) {
+      throw new LockBusy(path);
+    }
+    return null;
   }
 }
 
 function holdOnMac(path: string, options: LockOptions): LockHandle {
   const started = performance.now();
-  for (;;) {
-    const lock = openLocked(path, options);
-    if (lock !== null) {
-      return lock;
-    }
-    assertWaits(path, options, started);
+  let lock = tryOnMac(path, options, started);
+  while (lock === null) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RETRY_MS);
+    lock = tryOnMac(path, options, started);
   }
+  return lock;
 }
 
 async function holdOnMacAsync(path: string, options: LockOptions): Promise<LockHandle> {
   const started = performance.now();
-  for (;;) {
-    const lock = openLocked(path, options);
-    if (lock !== null) {
-      return lock;
-    }
-    assertWaits(path, options, started);
+  let lock = tryOnMac(path, options, started);
+  while (lock === null) {
     // eslint-disable-next-line no-await-in-loop
     await setTimeout(RETRY_MS);
+    lock = tryOnMac(path, options, started);
   }
+  return lock;
 }
 
 /** Acquire an exclusive lock, blocking the event loop while waiting. */
