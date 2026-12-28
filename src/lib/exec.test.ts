@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -42,12 +43,14 @@ async function withGitTransport(
 
 function transportStopped(pidFile: string): boolean {
   const pid = readFileSync(pidFile, "utf8").trim();
-  const status = `/proc/${pid}/status`;
   try {
+    if (process.platform === "darwin") {
+      return !process.kill(Number(pid), 0);
+    }
     // A fixture descendant can remain a zombie until the container reaps it.
-    return /^State:\s+Z\b/m.test(readFileSync(status, "utf8"));
+    return /^State:\s+Z\b/m.test(readFileSync(`/proc/${pid}/status`, "utf8"));
   } catch (error) {
-    if (errnoCode(error) === "ENOENT") {
+    if (errnoCode(error) === "ENOENT" || errnoCode(error) === "ESRCH") {
       return true;
     }
     throw error;
@@ -155,6 +158,48 @@ describe("spawnExec grace periods", () => {
       rmSync(cwd, { force: true, recursive: true });
     }
   }, 10_000);
+
+  it("stops the group when the process that runs it is killed", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "exec-orphan-"));
+    try {
+      const pids = ["leader.pid", "stubborn.pid"].map((name) => join(cwd, name));
+      const gate =
+        '(trap "" TERM; exec sleep 30) & echo $! > stubborn.pid; echo $$ > leader.pid; wait; sleep 30';
+      const spec = { args: ["-c", gate], command: "sh", cwd, killGraceMs: 300, processGroup: true };
+      const module = JSON.stringify(new URL("./exec.ts", import.meta.url).href);
+      const runner = spawn(
+        process.execPath,
+        [
+          "--input-type=module",
+          "--eval",
+          `import { spawnExec } from ${module}; await spawnExec(${JSON.stringify(spec)});`,
+        ],
+        { stdio: "ignore" },
+      );
+      const written = (file: string) => existsSync(file) && readFileSync(file, "utf8") !== "";
+      await vi.waitFor(() => expect(pids.every(written)).toBe(true), { timeout: 5_000 });
+      expect(pids.map(transportStopped)).toEqual([false, false]);
+      runner.kill("SIGKILL");
+      await vi.waitFor(() => expect(pids.map(transportStopped)).toEqual([true, true]), {
+        timeout: 3_000,
+      });
+    } finally {
+      rmSync(cwd, { force: true, recursive: true });
+    }
+  }, 10_000);
+
+  it("leaves what a finished command started, and gives the command no extra descriptor", async () => {
+    const result = await spawnExec({
+      args: [
+        "-c",
+        'sleep 1 >/dev/null 2>&1 & (: <&3) 2>/dev/null && echo open; kill -0 $! && echo "$# $0"',
+      ],
+      command: "sh",
+      killGraceMs: 300,
+      processGroup: true,
+    });
+    expect(result).toMatchObject({ status: 0, stdout: "0 sh\n" });
+  });
 
   // The group reports processes for `lingerMs` after SIGKILL, as one in uninterruptible sleep
   // would.

@@ -22,6 +22,9 @@ has the rules, and [state](../reference/state.md) the logs and records.
 - A command that times out, or that a shutdown stops, gets `SIGTERM` for its process group and
   `SIGKILL` 30 seconds later. That grace period must stay shorter than the wait of `runner stop`
   (dk-0123, [gate](../../src/gate/gate.ts), [lifecycle](../../src/supervision/lifecycle.ts)).
+- A guard in the group of a command stops the group when the runner ends without doing so, since a detached
+  runner has no service manager to clean up. It waits on a pipe that only the runner holds, so no recorded
+  PID can name another process (dk-0171).
 - After `SIGKILL` the runner waits up to 5 seconds for the group to empty, because a process in
   uninterruptible sleep exits only once its system call returns (dk-0125,
   [exec](../../src/lib/exec.ts)).

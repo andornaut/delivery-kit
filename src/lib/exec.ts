@@ -2,6 +2,7 @@
 // spawn flock in lock.ts.
 import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
+import type { Writable } from "node:stream";
 
 import { errnoCode } from "./values.ts";
 
@@ -18,7 +19,8 @@ export interface ExecSpec {
   readonly timeoutMs?: number;
   /**
    * Stop a process group with SIGTERM, then SIGKILL once this many milliseconds pass with any
-   * process left in it. Without it, a stopped group gets SIGKILL at once.
+   * process left in it. Without it, a stopped group gets SIGKILL at once. The group is stopped in the
+   * same way when this process ends without stopping it, as by SIGKILL.
    */
   readonly killGraceMs?: number;
 }
@@ -116,6 +118,19 @@ function openLog(logFile: string): number {
   return openSync(logFile, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND, 0o600);
 }
 
+/**
+ * Runs a command, `$2` and on, beside a guard in its process group. The guard waits for a line on
+ * descriptor 3, which this process holds. Its end without a line means that this process is gone, and
+ * then the guard stops the group, its own, with `$1` seconds between SIGTERM and SIGKILL. The kernel closes
+ * the descriptor however this process ends, so no PID has to be recorded and proven later. The guard is
+ * no child of the command.
+ */
+const GUARDED = `({
+  read -r _ <&3 || { trap "" TERM; kill -s TERM 0; sleep "$1"; kill -s KILL 0; }
+} >/dev/null 2>&1 &)
+shift
+exec "$@" 3<&-`;
+
 export const spawnExec: Exec = (spec) => {
   if (!ALLOWED.has(spec.command)) {
     return Promise.reject(new ExecRefused(spec.command));
@@ -127,15 +142,24 @@ export const spawnExec: Exec = (spec) => {
   const output = logFd ?? "pipe";
   return new Promise((resolve) => {
     const group = spec.processGroup === true;
-    const child = spawn(spec.command, [...spec.args], {
+    const guarded = group && spec.killGraceMs !== undefined;
+    const command = guarded ? "sh" : spec.command;
+    const args = guarded
+      ? ["-c", GUARDED, "sh", String(spec.killGraceMs / 1000), spec.command, ...spec.args]
+      : [...spec.args];
+    const child = spawn(command, args, {
       cwd: spec.cwd,
       detached: group,
-      stdio: ["ignore", output, output],
+      stdio: ["ignore", output, output, ...(guarded ? (["pipe"] as const) : [])],
       // A timeout reports SIGKILL, so SIGTERM and SIGINT always mean an outside stop.
       ...(spec.timeoutMs === undefined || group
         ? {}
         : { killSignal: "SIGKILL", timeout: spec.timeoutMs }),
     });
+    const guard = child.stdio[3] as Writable | null | undefined;
+    // The guard may be gone already, with its group.
+    guard?.on("error", () => undefined);
+    child.once("exit", () => guard?.end("\n", () => guard.destroy()));
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
