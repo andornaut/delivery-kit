@@ -50,5 +50,9 @@ and their paths, and the checkout supplies the Git settings. All state is in `<r
   convert it once with a command outside the product, and then remove the old reader (dk-0135).
 - `delivery-control.json` rejects unknown keys, and an invalid record blocks deliveries until someone
   repairs it. Request receipts and `push-intent.json` ignore unknown keys (dk-0135).
+- A runner claims a control record again when it lacks the runner's token, as one does that was deleted and
+  written again, but only an explicit command replaces a deleted one (dk-0171).
+- A request receipt that cannot be read is kept and reported with its path, and holds back no other request
+  (dk-0171).
 - A project without a control record gets one from `enabled` when the runner first claims it.
   `delivery pause` and `delivery resume` override the setting, also before that claim (dk-0121, dk-0147).

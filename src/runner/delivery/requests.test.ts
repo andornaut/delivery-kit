@@ -13,6 +13,7 @@ import {
   captureRequest,
   claimRequest,
   finishRequest,
+  pendingRequests,
   recoverRequests,
   rejectRequest,
   type RequestStore,
@@ -92,11 +93,30 @@ describe("one-off requests", () => {
     await captureRequest(requests);
     const wrong = JSON.stringify({ head: "b".repeat(40), state: "pending" });
     writeFileSync(requests.file(head), wrong);
-    const invalid = `invalid request receipt ${head}`;
+    const invalid = `${requests.file(head)}: invalid request receipt ${head}; repair or delete it`;
     await expect(captureRequest(requests)).rejects.toThrow(invalid);
-    await expect(claimRequest(requests)).rejects.toThrow(invalid);
+    expect(await claimRequest(requests)).toBeUndefined();
     await expect(finishRequest(requests, head, 0)).rejects.toThrow(invalid);
     expect(readFileSync(requests.file(head), "utf8")).toBe(wrong);
+  });
+
+  it("names a receipt that cannot be read, which holds back no other request", async () => {
+    const requests = store();
+    const head = mergeFastForward(requests.test, "feature");
+    expect(pendingRequests(requests.paths)).toEqual({ error: undefined, pending: false });
+    await captureRequest(requests);
+    const broken = requests.file("a".repeat(40));
+    writeFileSync(broken, "{\n");
+    const { error, pending } = pendingRequests(requests.paths);
+    expect(pending).toBe(true);
+    expect(error).toMatchObject({ message: expect.stringContaining(`${broken}: invalid`) });
+    expect(await claimRequest(requests)).toBe(head);
+    await recoverRequests(requests);
+    expect(JSON.parse(readFileSync(requests.file(head), "utf8"))).toEqual({
+      head,
+      state: "interrupted",
+    });
+    expect(readFileSync(broken, "utf8")).toBe("{\n");
   });
 
   it("removes the failed gate of a HEAD it requests, but not while a request is in progress", async () => {

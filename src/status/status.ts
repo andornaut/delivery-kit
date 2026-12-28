@@ -341,6 +341,9 @@ export function statusReport(paths: BusPaths): StatusReport {
   if (requests === null) {
     blockers.push("requests_dir_unreadable");
   }
+  const control = readControl(paths);
+  // A paused project starts no request, and a pending one is kept, so it cannot hold up a stop.
+  const paused = typeof control === "object" && control.desired.state === "paused";
   for (const name of requests ?? []) {
     const stem = name.slice(0, -".json".length);
     let value: string;
@@ -349,7 +352,7 @@ export function statusReport(paths: BusPaths): StatusReport {
     } catch {
       value = "unreadable";
     }
-    if (value === "pending" || value === "started" || value === "unreadable") {
+    if ((value === "pending" && !paused) || value === "started" || value === "unreadable") {
       blockers.push(`request_${value}:${stem}`);
     }
   }
@@ -359,7 +362,7 @@ export function statusReport(paths: BusPaths): StatusReport {
   const config = status === "current" && identity !== null ? configStatus(identity) : null;
   return {
     configStatus: config,
-    control: controlReport(attestation, readControl(paths)),
+    control: controlReport(attestation, control),
     idle: blockers.length === 0,
     idleBlockers: blockers,
     outboxParked: parkedCount(paths),

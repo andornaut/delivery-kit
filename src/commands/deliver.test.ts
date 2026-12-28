@@ -3,8 +3,9 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { setDesiredDelivery } from "../state/control.ts";
 import { busPaths } from "../state/paths.ts";
-import { runAt as run } from "../testing/cli.ts";
+import { invokeWith, runAt as run } from "../testing/cli.ts";
 import { makeProject, mergeFastForward, PROJECT } from "../testing/project.ts";
 
 describe("delivery ship", () => {
@@ -20,6 +21,20 @@ describe("delivery ship", () => {
     expect(await ship()).toEqual(result);
     expect(readFileSync(join(requests, `${head}.json`), "utf8")).toBe(result.out);
     expect(readdirSync(requests).filter((name) => name.endsWith(".json"))).toHaveLength(1);
+  });
+
+  it("says in text that a request of a paused project waits", async () => {
+    const test = makeProject();
+    const head = mergeFastForward(test, "feature");
+    setDesiredDelivery({ dir: test.project.busDir }, { reason: "hold", state: "paused" });
+    const json = await run(test.root, "delivery", "ship", PROJECT);
+    expect(json).toMatchObject({ code: 0, err: "" });
+    const text = await invokeWith({}, "--root", test.root, "delivery", "ship", PROJECT);
+    expect(text).toEqual({
+      code: 0,
+      err: `delivery-kit: ${PROJECT} is paused (hold); the request waits for \`delivery resume ${PROJECT}\`\n`,
+      out: `head: ${head}\nstate: pending\n`,
+    });
   });
 
   it("refuses a HEAD that is already pushed and records nothing", async () => {

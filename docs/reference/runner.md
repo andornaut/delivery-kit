@@ -478,7 +478,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   pending requests start in no set order. Each attempt's capture, failure and rejection events use the key
   `request-SHA-TIME`, with its start in epoch seconds, so a retry reports its own outcome. The
   `delivery ship` command, runner and status validate the captured SHA of a receipt against its file
-  name. An invalid receipt is preserved and blocks an idle status. See
+  name. An invalid receipt is preserved, holds back no other request and blocks an idle status. See
   [state](state.md#delivery-request-receipts) for the receipt format.
 
 ## Gate
@@ -511,7 +511,8 @@ and run the project's own container.
 - The first command that exits nonzero, ends by a signal or runs past four hours fails the gate.
   A command that times out or is stopped by the runner's shutdown gets `SIGTERM` to its process
   group, then `SIGKILL` 30 s later if any process in it remains, within the 150 s that `runner stop`
-  waits. The report names the 1-based step and the command, cut to 120 characters, such as
+  waits. The same happens when the runner is gone without a shutdown, as after `SIGKILL`: a guard in the
+  command's process group sees it end. The report names the 1-based step and the command, cut to 120 characters, such as
   `step 2 (make test) exited 2`. No later command runs.
 - Delivery Kit does not check how busy the machine is. A command that refuses to start for that
   reason fails the gate like any other: make it wait, or retry with `delivery ship`.

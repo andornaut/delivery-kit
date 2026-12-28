@@ -25,6 +25,7 @@ import { captureRequest, claimRequest, requestStore } from "./delivery/requests.
 import { watchCi } from "./post-push/ci.ts";
 import { deployAfterCi } from "./post-push/deploy.ts";
 import { runRunner } from "./run.ts";
+import { deliveryRunnerReady } from "./session.ts";
 
 vi.mock("./post-push/ci.ts", async (original) => ({
   ...(await original<typeof import("./post-push/ci.ts")>()),
@@ -90,6 +91,23 @@ describe("delivery admission", () => {
       `debug ${held}`,
       "info delivery control works again after 3 failures",
     ]);
+  });
+
+  it("claims a record again that was deleted and written while the runner runs", async () => {
+    const test = makeProject((config) => {
+      delete config.deploy;
+    });
+    const context = testContext(test, { exec: fakeExec(hostGate()) });
+    const store = { dir: test.project.busDir };
+    unlinkSync(context.paths.deliveryControl);
+    expect(deliveryRunnerReady(context)).toBe(false);
+    // The configured default counts only for the first claim, so a deleted pause delivers nothing.
+    expect(() => readDeliveryControl(store)).toThrow("is missing");
+    desired(test.project.busDir, "enabled");
+    const head = mergeFastForward(test, "feature");
+    expect(await deliver(context)).toBe(0);
+    expect(gitSync(test.origin, "rev-parse", "main")).toBe(head);
+    expect(readDeliveryControl(store).observed?.state).toBe("idle");
   });
 
   it("enables missing control on the first claim and delivers", async () => {

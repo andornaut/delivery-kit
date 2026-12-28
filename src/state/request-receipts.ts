@@ -15,7 +15,12 @@ export interface RequestRecord {
 
 /** Decode a durable request and bind its SHA to the receipt's file stem. */
 export function parseRequestReceipt(text: string, stem: string): RequestRecord {
-  const value: unknown = JSON.parse(text);
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    // Reported below.
+  }
   if (!isRecord(value)) {
     throw new Error(`invalid request receipt ${stem}`);
   }

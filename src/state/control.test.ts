@@ -129,7 +129,8 @@ describe("persistent delivery control", () => {
     writeFileSync(path, contents);
     expect(() => readDeliveryControl(context)).toThrow(ControlInvalid);
     expect(() => readDeliveryControl(context)).toThrow(
-      `${path}: delivery control is invalid or unreadable (invalid JSON)`,
+      `${path}: delivery control is invalid or unreadable (invalid JSON); repair it, or delete it and ` +
+        "run delivery pause or delivery resume",
     );
     expect(() => setDesiredDelivery(context, { state: "enabled", reason: "adopt" })).toThrow(
       ControlInvalid,

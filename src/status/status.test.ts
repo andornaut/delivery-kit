@@ -258,6 +258,11 @@ describe("status report", () => {
     expect(statusReport(bus).idleBlockers[1]).toBe(
       "deploy_pending: failed in GitHub run 420 attempt 2; retry it in GitHub or fix forward",
     );
+    // A paused project keeps a pending request without starting it.
+    setDesiredDelivery({ dir: bus.dir }, { reason: "hold", state: "paused" });
+    expect(statusReport(bus).idleBlockers.filter((name) => name.startsWith("request_"))).toEqual([
+      "request_unreadable:r2",
+    ]);
     // The report has exactly these fields: no events, reporter or Coordination Kit fields.
     expect(Object.keys(statusReport(bus)).sort()).toEqual([
       "configStatus",

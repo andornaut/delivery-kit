@@ -103,7 +103,9 @@ previous configuration.
 of `{code, message, path?, subject?}`. `code` is stable kebab-case, `message` is text for
 people, `path` is the absolute file or directory concerned and `subject` the project ID when the
 list spans projects. A problem fails the command or blocks the runner; a warning does not.
-Delivery Kit currently reports no warnings.
+The one warning is `project-folder-missing`, from `check` without a `PROJECT`: the folder of a listed project,
+its `subject`, does not exist, so Delivery Kit cannot tell whether it is a delivery project. A warning changes
+no exit code.
 
 As text, a problem is one line, `error: SUBJECT: MESSAGE (CODE)`, and a warning
 `warning: SUBJECT: MESSAGE (CODE)`. `SUBJECT` is the `path`, followed by the JSON pointer for a
@@ -239,7 +241,8 @@ in the caller's own records.
   receipts](state.md#delivery-request-receipts)). It joins a request for that commit that is
   `pending`, or `started` by the running runner, and makes one that ended without shipping the
   commit `pending` again. A new request for a HEAD whose gate failed removes that record, so the gate
-  runs again. A HEAD that is already pushed is refused with `head-pushed`, `project` and `sha`.
+  runs again. A HEAD that is already pushed is refused with `head-pushed`, `project` and `sha`. The request
+  of a paused project waits for `delivery resume`, which stderr says in text format.
 - `delivery show PROJECT [REV]` reports one commit of the project's checkout from its branches and the
   runner's records. `REV` is a SHA, also abbreviated, a branch or a tag, by default the local HEAD
   of the delivered branch; one that names no commit exits 1. `state` is the furthest the commit has
@@ -309,7 +312,8 @@ in the caller's own records.
   `{schema, method, pid, started, status}` with `method` `spawn`, `started` true and `status`
   `{running, idle}`. After the launch, the command waits up to 30 s to
   attest startup. It exits 1 if attestation fails, with the runner left running, or if the root runner
-  exits during startup, and names `runner.out` or the `journalctl` command that shows the cause. In text
+  exits during startup, and names `runner.out` or the `journalctl` command that shows the cause. When two
+  starts run at once, the later one is refused with `runner-active`. In text
   format, stderr shows what `systemctl` says although the start succeeded, such as that a changed unit
   file needs a `daemon-reload`.
 
@@ -351,7 +355,7 @@ and missing deployment receipts are allowed.
 | Blocker                                                                      | Cause                                                                                                                                 |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `active_delivery`                                                            | A delivery is running.                                                                                                                |
-| `request_pending:SHA`, `request_started:SHA`                                 | A delivery request is pending or started.                                                                                             |
+| `request_pending:SHA`, `request_started:SHA`                                 | A delivery request is started, or pending while the project is not paused.                                                            |
 | `request_unreadable:STEM`                                                    | A request receipt, named by its file name stem, cannot be read.                                                                       |
 | `ci_watch:SHA`                                                               | A CI watch is pending or running.                                                                                                     |
 | `ci_watch_unrecorded:SHA`                                                    | The last push has no CI record.                                                                                                       |

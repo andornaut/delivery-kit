@@ -9,7 +9,7 @@ import { deliver } from "./deliver.ts";
 import {
   claimRequest,
   finishRequest,
-  hasPendingRequest,
+  pendingRequests,
   recoverRequests,
   type RequestStore,
   requestStore,
@@ -24,6 +24,11 @@ export function scheduledStep(now: number, next: number): "due" | "early" | "mis
     return "early";
   }
   return now - next >= 60 ? "missed" : "due";
+}
+
+/** When request receipts that failed are tried again: at the next slot, or a minute later without one. */
+function retryFrom(context: BusContext, next: number): number {
+  return next === Infinity ? context.clock.now() + REQUEST_RETRY_SECONDS : next;
 }
 
 /** Claim and deliver the next pending request; false when none was claimed. */
@@ -112,6 +117,7 @@ export async function deliveryLoop(context: BusContext, signal: AbortSignal): Pr
     );
     // Back off after unexpected request errors.
     let requestsFrom = 0;
+    let brokenFrom = 0;
     let recovered = false;
     while (!signal.aborted) {
       let now = context.clock.now();
@@ -120,20 +126,30 @@ export async function deliveryLoop(context: BusContext, signal: AbortSignal): Pr
         let served = false;
         if (now >= requestsFrom) {
           try {
-            if (!recovered) {
+            const retry = now >= brokenFrom;
+            if (!recovered && retry) {
               // eslint-disable-next-line no-await-in-loop
               await recoverRequests(store);
-              recovered = true;
+            }
+            const { error, pending } = pendingRequests(paths);
+            // A receipt that cannot be read yet may have been left started.
+            recovered ||= retry && error === undefined;
+            if (error !== undefined && retry) {
+              // The other requests go on.
+              reportDeliveryError(context, String(now), error, "requests");
+              brokenFrom = retryFrom(context, next);
             }
             served =
-              hasPendingRequest(paths) &&
+              pending &&
               !signal.aborted &&
               // eslint-disable-next-line no-await-in-loop
               (await serveRequest(context, store, now, signal));
-            endAlerts(context, "requests");
+            if (error === undefined) {
+              endAlerts(context, "requests");
+            }
           } catch (error) {
             reportDeliveryError(context, String(now), error, "requests");
-            requestsFrom = cron === undefined ? context.clock.now() + REQUEST_RETRY_SECONDS : next;
+            requestsFrom = retryFrom(context, next);
           }
         }
         if (served) {

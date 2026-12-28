@@ -51,7 +51,7 @@ export class ControlMissing extends Error {
   readonly path: string;
 
   constructor(path: string) {
-    super(`${path}: delivery control is missing`);
+    super(`${path}: delivery control is missing; run delivery pause or delivery resume`);
     this.name = "ControlMissing";
     this.path = path;
   }
@@ -64,7 +64,11 @@ export class ControlInvalid extends Error {
   constructor(path: string, options?: { readonly cause: unknown }) {
     const reason =
       options === undefined ? "" : ` (${errorMessage(options.cause).replace(`${path}: `, "")})`;
-    super(`${path}: delivery control is invalid or unreadable${reason}`, options);
+    super(
+      `${path}: delivery control is invalid or unreadable${reason}; repair it, or delete it and run ` +
+        "delivery pause or delivery resume",
+      options,
+    );
     this.name = "ControlInvalid";
     this.path = path;
   }

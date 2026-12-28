@@ -10,7 +10,7 @@ import { ensureDir } from "../../lib/files.ts";
 import { sortedJson } from "../../lib/json.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
 import { Refusal } from "../../lib/problems.ts";
-import { errnoCode } from "../../lib/values.ts";
+import { errnoCode, errorMessage } from "../../lib/values.ts";
 import { type BusPaths, gateFailedFile } from "../../state/paths.ts";
 import { parseRequestReceipt, type RequestRecord } from "../../state/request-receipts.ts";
 import { skipReason } from "../../state/skip.ts";
@@ -48,8 +48,14 @@ function writeRecord(path: string, record: RequestRecord): string {
   return text;
 }
 
+/** The receipt at `path`. The error of an invalid one names the file, which nothing replaces. */
 function readReceipt(path: string): RequestRecord {
-  return parseRequestReceipt(readFileSync(path, "utf8"), basename(path, ".json"));
+  const text = readFileSync(path, "utf8");
+  try {
+    return parseRequestReceipt(text, basename(path, ".json"));
+  } catch (error) {
+    throw new Error(`${path}: ${errorMessage(error)}; repair or delete it`, { cause: error });
+  }
 }
 
 function recordFiles(paths: BusPaths): string[] {
@@ -108,22 +114,42 @@ export function captureRequest(store: RequestStore): Promise<string> {
   });
 }
 
+interface Receipts {
+  readonly records: readonly { readonly path: string; readonly record: RequestRecord }[];
+  /** Why the first receipt that cannot be read cannot; it holds back no other request. */
+  readonly error: unknown;
+}
+
+function receipts(paths: BusPaths): Receipts {
+  const records: { path: string; record: RequestRecord }[] = [];
+  let first: unknown;
+  for (const path of recordFiles(paths)) {
+    try {
+      records.push({ path, record: readReceipt(path) });
+    } catch (error) {
+      first ??= error;
+    }
+  }
+  return { error: first, records };
+}
+
 /**
- * Whether a request receipt is pending; read without the lock, since claiming re-reads under it.
+ * Whether a request receipt is pending, and the error of one that cannot be read; read without the lock,
+ * since claiming re-reads under it.
  */
-export function hasPendingRequest(paths: BusPaths): boolean {
+export function pendingRequests(paths: BusPaths): {
+  readonly error: unknown;
+  readonly pending: boolean;
+} {
   try {
-    return recordFiles(paths).some((path) => readReceipt(path).state === "pending");
+    const { error, records } = receipts(paths);
+    return { error, pending: records.some(({ record }) => record.state === "pending") };
   } catch (error) {
     if (errnoCode(error) === "ENOENT") {
-      return false;
+      return { error: undefined, pending: false };
     }
     throw error;
   }
-}
-
-function receipts(paths: BusPaths): { path: string; record: RequestRecord }[] {
-  return recordFiles(paths).map((path) => ({ path, record: readReceipt(path) }));
 }
 
 /**
@@ -132,7 +158,7 @@ function receipts(paths: BusPaths): { path: string; record: RequestRecord }[] {
  */
 export function claimRequest(store: RequestStore): Promise<string | undefined> {
   return withRequests(store, () => {
-    for (const { path, record } of receipts(store.paths)) {
+    for (const { path, record } of receipts(store.paths).records) {
       if (record.state === "pending") {
         writeRecord(path, { ...record, state: "started" });
         return record.head;
@@ -145,7 +171,7 @@ export function claimRequest(store: RequestStore): Promise<string | undefined> {
 /** A request left started by a stopped runner becomes interrupted and is never resumed. */
 export function recoverRequests(store: RequestStore): Promise<void> {
   return withRequests(store, () => {
-    for (const { path, record } of receipts(store.paths)) {
+    for (const { path, record } of receipts(store.paths).records) {
       if (record.state === "started") {
         writeRecord(path, { ...record, state: "interrupted" });
       }

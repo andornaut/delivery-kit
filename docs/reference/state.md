@@ -102,7 +102,8 @@ pause does not admit a new delivery to retry a deployment. When the runner first
 whose record is missing, it initializes desired control from `enabled` (default true),
 with reason `enabled on first claim` or `paused on first claim by configuration`. Explicit control
 changes survive runner replacements. An invalid or unreadable record fails closed until repaired; the runner
-never replaces it. Readiness probes, candidates and blockers remain separate from desired
+never replaces it. To repair one, delete it and run `delivery pause` or `delivery resume`: a running runner
+claims the new record. While that runner has no record it delivers nothing, whatever `enabled` says. Readiness probes, candidates and blockers remain separate from desired
 control; none creates a competing control file or implies permission to deliver.
 
 Each `projects[]` entry of `status` includes a `control` object:
@@ -136,7 +137,8 @@ delivery ends. A shutdown or crash leaves it `started`, and the next runner star
 receipt of a request that ended, or that a stopped runner left `started`, with a `pending` one, and
 leaves one in progress unchanged.
 
-A receipt whose name is not its `head` is invalid.
+A receipt whose name is not its `head` is invalid. The runner keeps it, reports its path and handles the
+other requests; repair or delete it.
 
 ## Repository writes
 

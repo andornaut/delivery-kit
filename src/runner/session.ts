@@ -87,24 +87,28 @@ function observe(context: BusContext, record: () => void): void {
 }
 
 /**
- * The first claim initializes missing control from the configured default. Invalid or unreadable
- * control blocks admission while the existing runner continues observing.
+ * The first claim initializes missing control from the configured default; later, a missing record
+ * waits for an explicit one. A record written again after its deletion lacks this runner's token, so it is
+ * claimed again: while runner.lock is held, no other runner can own it. Invalid or unreadable control
+ * blocks admission while the existing runner continues observing.
  */
 export function deliveryRunnerReady(context: BusContext): boolean {
   const session = sessions.get(context.paths.dir);
   if (session === undefined) {
     return false;
   }
-  if (!session.claimed) {
-    try {
-      claimDeliveryRunner(controlStore(context), session.token, context.config.enabled);
+  const store = controlStore(context);
+  try {
+    if (!session.claimed || readDeliveryControl(store).observed?.runnerToken !== session.token) {
+      claimDeliveryRunner(store, session.token, context.config.enabled);
       session.claimed = true;
-      context.repeats.end("control", "delivery control");
-    } catch (error) {
-      controlFailed(context, error);
     }
+    context.repeats.end("control", "delivery control");
+    return true;
+  } catch (error) {
+    controlFailed(context, error);
+    return false;
   }
-  return session.claimed;
 }
 
 export function beginDeliveryWork(
