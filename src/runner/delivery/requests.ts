@@ -5,13 +5,14 @@ import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { fsyncDirectory, writeDurable } from "../../lib/durable.ts";
-import type { Exec } from "../../lib/exec.ts";
+import { assertNotInterrupted, type Exec } from "../../lib/exec.ts";
 import { ensureDir } from "../../lib/files.ts";
 import { sortedJson } from "../../lib/json.ts";
 import { holdLockAsync, lockHeld } from "../../lib/lock.ts";
 import { Refusal } from "../../lib/problems.ts";
 import { errnoCode, errorMessage } from "../../lib/values.ts";
 import { type BusPaths, gateFailedFile } from "../../state/paths.ts";
+import { readPushIntent } from "../../state/push-intent.ts";
 import { parseRequestReceipt, type RequestRecord } from "../../state/request-receipts.ts";
 import { skipReason } from "../../state/skip.ts";
 import type { BusContext } from "../context.ts";
@@ -24,6 +25,7 @@ export interface RequestStore {
   /** The canonical project checkout whose main HEAD is captured. */
   readonly repo: string;
   readonly main: string;
+  readonly remote: string;
 }
 
 export function requestStore(context: BusContext): RequestStore {
@@ -32,6 +34,7 @@ export function requestStore(context: BusContext): RequestStore {
     main: context.config.git.main,
     paths: context.paths,
     projectId: context.project.id,
+    remote: context.config.git.remote,
     repo: context.project.repo,
   };
 }
@@ -84,6 +87,20 @@ function inProgress(store: RequestStore, { state }: RequestRecord): boolean {
 }
 
 /**
+ * Whether `head` is on the remote-tracking branch, which covers a push made without Delivery Kit.
+ * After an interrupted push it is not asked, since the delivery must still record that push.
+ */
+async function onRemoteBranch(store: RequestStore, head: string): Promise<boolean> {
+  if (readPushIntent(store.paths) !== undefined) {
+    return false;
+  }
+  const branch = `refs/remotes/${store.remote}/${store.main}`;
+  const args = ["-C", store.repo, "merge-base", "--is-ancestor", head, branch];
+  const found = await store.exec({ args, command: "git" });
+  return assertNotInterrupted("git merge-base", found).status === 0;
+}
+
+/**
  * Request the delivery of the delivered branch's local HEAD and return its receipt. A request in
  * progress for that commit is joined; one that ended without shipping it becomes pending again. A
  * new request removes the commit's gate-failed record, so its gate runs again. A HEAD that is already
@@ -93,7 +110,7 @@ export function captureRequest(store: RequestStore): Promise<string> {
   ensureDir(store.paths.dir);
   return withRequests(store, async () => {
     const head = await mainHead(store.exec, store.repo, store.main);
-    if (skipReason(store.paths, head) === "pushed") {
+    if (skipReason(store.paths, head) === "pushed" || (await onRemoteBranch(store, head))) {
       const reason = `main ${head} is already pushed; nothing new to deliver`;
       throw new Refusal("head-pushed", reason, { project: store.projectId, sha: head });
     }

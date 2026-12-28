@@ -91,6 +91,8 @@ function git() {
       return matching.length === 0 && rest.includes("--exit-code") ? 2 : 0;
     }
     case "merge-base":
+      // Whether a commit is on the remote-tracking branch.
+      if (last.startsWith("refs/remotes/")) return rest.at(-2) === remoteHead() ? 0 : 1;
       out(`${BASE}\n`);
       return 0;
     case "diff": {

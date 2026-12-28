@@ -118,6 +118,29 @@ describe("dist/cli.js", () => {
     }
   });
 });
+describe("the output of dist/cli.js", () => {
+  const shell = (script: string) => {
+    const args = [
+      "-c",
+      `set -o pipefail; ${script}`,
+      "bash",
+      process.execPath,
+      join(root, "dist/cli.js"),
+    ];
+    const { status, stderr } = spawnSync("bash", args, { encoding: "utf8" });
+    return { status, stderr };
+  };
+
+  it("may be closed by its reader", () => {
+    expect(shell('(sleep 0.5; "$1" "$2" help) | true')).toEqual({ status: 0, stderr: "" });
+  });
+
+  // macOS has no /dev/full.
+  it.skipIf(!existsSync("/dev/full"))("reports in one line that it could not be written", () => {
+    const stderr = "delivery-kit: the output could not be written (ENOSPC)\n";
+    expect(shell('"$1" "$2" help >/dev/full')).toEqual({ status: 1, stderr });
+  });
+});
 describe("packed package", () => {
   it("contains exactly the bundle and metadata", () => {
     const [pack] = JSON.parse(

@@ -90,15 +90,17 @@ exit codes below. Nothing is printed on both:
 - A command that is asked to act and fails prints every cause on stderr: a problem as an
   [`error:` line](#problems), anything else as `delivery-kit: CAUSE`. The text on stdout then holds
   only what was done.
+- Stdout that cannot be written, as on a full disk, is reported on stderr with exit code 1. A reader that closes it early,
+  such as `head`, is no error.
 - With `--format json`, stderr does not repeat what the result object on stdout holds.
 
 | Command                                             | Stdout                                                                                              |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `status [PROJECT...]`                               | JSON: `{schema, projects, runner, workspace}`, or `{schema, workspaces}` outside a workspace.       |
 | `check [PROJECT...]`                                | JSON: `{schema, projects, ok, problems, warnings, workspace}`, also when it exits 1.                |
-| `delivery ship PROJECT`                             | JSON: the delivery request receipt with `projectId` and `workspace`.                                |
+| `delivery ship PROJECT`                             | JSON: the delivery request receipt with `schema`, `projectId` and `workspace`.                      |
 | `delivery show PROJECT`                             | JSON: `{schema, projectId, ci, deployment, push, sha, state, workspace}`.                           |
-| `delivery pause PROJECT`, `delivery resume PROJECT` | JSON: the desired control record with `projectId` and `workspace`.                                  |
+| `delivery pause PROJECT`, `delivery resume PROJECT` | JSON: the desired control record with `schema`, `projectId` and `workspace`.                        |
 | `delivery recheck PROJECT`                          | JSON: the CI recheck request `{schema, projectId, reason?, sha, state, workspace}`, also on exit 1. |
 | `runner start`                                      | JSON: `{schema, method, pid, started, status, workspace}`.                                          |
 | `runner stop`                                       | JSON: `{schema, method, pid, problems, stopped, warnings, workspace}`, also on exit 1.              |
@@ -268,11 +270,11 @@ in the caller's own records.
   `unreadable` for the record itself. Use it to assess whether the PID is current. Instance tokens
   stay in the [runner records](runner.md#runner-record) for attestation.
 - `delivery ship PROJECT` requests the delivery of the delivered branch's local HEAD, whose SHA
-  identifies the request, and prints its receipt `{head, projectId, state, workspace}` ([Delivery request
+  identifies the request, and prints its receipt `{schema, head, projectId, state, workspace}` ([Delivery request
   receipts](state.md#delivery-request-receipts)). It joins a request for that commit that is
   `pending`, or `started` by the running runner, and makes one that ended without shipping the
   commit `pending` again. A new request for a HEAD whose gate failed removes that record, so the gate
-  runs again. A HEAD that is already pushed is refused with `head-pushed` and `sha`. When the
+  runs again. A HEAD that is already pushed, also without Delivery Kit as far as the remote-tracking branch shows, is refused with `head-pushed` and `sha`. When the
   project is paused, text output on stderr says that a pending request waits for `delivery resume`.
   A started request continues.
 - `delivery show PROJECT [REV]` reports one commit of the project's checkout from its branches and the

@@ -34,6 +34,7 @@ describe("delivery pause and resume", () => {
     expect(JSON.parse(result.out)).toEqual({
       ...record.desired,
       projectId: PROJECT,
+      schema: 1,
       workspace: test.workspace,
     });
     expect(record.desired).toMatchObject({

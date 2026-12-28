@@ -20,7 +20,7 @@ function setState(state: "enabled" | "paused"): Handler {
     const reason = option(values, "reason") ?? DEFAULT_RESUME_REASON;
     mkdirSync(location.state, { recursive: true });
     const record = setDesiredDelivery({ dir: location.state }, { reason, state });
-    const about = { projectId: project, workspace: listing.workspace };
+    const about = { projectId: project, schema: 1, workspace: listing.workspace };
     io.out(`${sortedJson({ ...record.desired, ...about })}\n`);
     return EXIT_OK;
   };

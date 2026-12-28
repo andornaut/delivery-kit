@@ -144,6 +144,7 @@ suite("projects", () => {
           state: "pending",
           head: expect.any(String),
           projectId: ws.project,
+          schema: 1,
           workspace: ws.coordinationRoot,
         });
         ws.advanceClock(61);

@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -24,6 +25,7 @@ function store(): RequestStore & { file: (sha: string) => string; test: TestProj
   const paths = busPaths(test.project.busDir);
   return {
     projectId: test.project.id,
+    remote: "origin",
     exec: spawnExec,
     file: (sha) => join(paths.requestsDir, `${sha}.json`),
     main: "main",
@@ -45,6 +47,18 @@ describe("one-off requests", () => {
     await expect(captureRequest(requests)).rejects.toThrow(
       new Refusal("head-pushed", reason, { project: requests.projectId, sha: head }),
     );
+  });
+
+  it("refuses a HEAD that Git pushed, unless a push of the runner was interrupted", async () => {
+    const requests = store();
+    const head = mergeFastForward(requests.test, "feature");
+    await captureRequest(requests);
+    execFileSync("git", ["-C", requests.repo, "push", "-q", "origin", "main"]);
+    const intent = { key: "attempt", schema: 1, sha: head };
+    writeFileSync(requests.paths.pushIntent, JSON.stringify(intent));
+    expect(JSON.parse(await captureRequest(requests))).toEqual({ head, state: "pending" });
+    rmSync(requests.paths.pushIntent);
+    await expect(captureRequest(requests)).rejects.toThrow("nothing new to deliver");
   });
 
   it("joins a pending request, and a started one while its runner runs", async () => {

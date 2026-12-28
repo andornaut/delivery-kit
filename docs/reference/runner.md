@@ -472,7 +472,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
   `deploy/<sha>.superseded` and reports `deploy_superseded`. Missing or ambiguous observations
   stay pending. The runner never uploads locally.
 - **`delivery ship`:** a user-authorized one-off delivery of the delivered branch's current local
-  HEAD with the same rules and receipts as a scheduled one. A HEAD that is the last pushed SHA is refused with `head-pushed`. A request
+  HEAD with the same rules and receipts as a scheduled one. A HEAD that is the last pushed SHA or on the remote-tracking branch is refused with `head-pushed`. A request
   removes the HEAD's `gate-failed` record, so its gate runs again. At delivery, the runner compares the captured SHA with the
   local ref and uses that exact SHA for gate and push. A changed ref rejects the request with `request_rejected`. An
   unavailable ref reports `main_blocked`. Only a request for the current HEAD is delivered, so

@@ -12,7 +12,7 @@ import { holdLock } from "../lib/lock.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
 import { invokeWith } from "../testing/cli.ts";
 import { installFakeCoordinationKit, installKitOnPath, kitCalls } from "../testing/coordination.ts";
-import { gitSync, makeProject, PROJECT } from "../testing/project.ts";
+import { makeProject, mergeFastForward, PROJECT } from "../testing/project.ts";
 import { type Command, COMMANDS, SPECS } from "./spec.ts";
 
 const FOLDER = "games";
@@ -71,7 +71,7 @@ describe("the subject of an output", () => {
     async (command) => {
       const test = games();
       const paths = busPaths(join(test.workspace, ".delivery-kit", "projects", PROJECT, "bus"));
-      const sha = gitSync(test.repo, "rev-parse", "HEAD");
+      const sha = mergeFastForward(test, "feature");
       if (command === "delivery recheck") {
         mkdirSync(paths.ciDir, { recursive: true });
         writeLines(paths.lastPushSha, sha);
@@ -81,7 +81,7 @@ describe("the subject of an output", () => {
       expect(code).toBe(command === "delivery recheck" ? EXIT_INVALID : EXIT_OK);
       expectNamed(command, text.out);
       const report = JSON.parse(json.out);
-      expect(report.workspace).toBe(test.workspace);
+      expect(report).toMatchObject({ schema: 1, workspace: test.workspace });
       if (SPECS[command].project === "required") {
         expect(report.projectId).toBe(PROJECT);
       }

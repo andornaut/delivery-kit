@@ -18,7 +18,7 @@ describe("delivery ship", () => {
     const [result, concurrent] = await Promise.all([ship(), ship()]);
     expect(result).toMatchObject({ code: 0, err: "" });
     const receipt = { head, state: "pending" };
-    const about = { projectId: PROJECT, workspace: test.workspace };
+    const about = { projectId: PROJECT, schema: 1, workspace: test.workspace };
     expect(JSON.parse(result.out)).toEqual({ ...receipt, ...about });
     expect(concurrent).toEqual(result);
     expect(await ship()).toEqual(result);

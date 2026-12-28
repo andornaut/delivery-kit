@@ -30,10 +30,12 @@ export const ship: Handler = async (io, search, args) => {
     main: config.git.main,
     paths: busPaths(deliveryProject.busDir),
     projectId: project,
+    remote: config.git.remote,
     repo: deliveryProject.repo,
   };
   const receipt = JSON.parse(await captureRequest(store)) as RequestRecord;
-  io.out(`${sortedJson({ ...receipt, projectId: project, workspace: listing.workspace })}\n`);
+  const about = { projectId: project, schema: 1, workspace: listing.workspace };
+  io.out(`${sortedJson({ ...receipt, ...about })}\n`);
   const paused = io.format === "text" ? pauseReason(deliveryProject.busDir) : undefined;
   if (paused !== undefined && receipt.state === "pending") {
     io.err(
