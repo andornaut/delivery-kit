@@ -748,7 +748,8 @@ describe("status", () => {
       expect(JSON.parse(json.out).projects, named).toHaveLength(2);
       rmSync(join(root, ".delivery-kit"), { recursive: true });
     }
-  });
+    // Three commands for each source are slow on a hosted macOS runner.
+  }, 20_000);
 });
 
 describe("several projects", () => {

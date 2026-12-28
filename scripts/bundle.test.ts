@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -57,7 +58,7 @@ describe("bundles", () => {
 });
 describe("dist/cli.js", () => {
   it("hands over to the copy that the root pins, from --root, the variable or the folder", () => {
-    const base = mkdtempSync(join(tmpdir(), "dk-pinned-"));
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "dk-pinned-")));
     try {
       const project = join(base, "project");
       const pinned = join(project, "node_modules/@andornaut/delivery-kit");

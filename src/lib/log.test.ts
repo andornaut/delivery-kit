@@ -19,9 +19,8 @@ function withFile(use: (fd: number, path: string) => void): void {
 it("prints a log line to stderr when the log cannot be written", () => {
   const stderr = vi.spyOn(console, "error").mockImplementation(() => undefined);
   try {
-    // Every write to /dev/full fails as on a full disk.
-    fileLog("/dev/full")("bus: a line");
-    expect(stderr.mock.calls).toEqual([[expect.stringMatching(/ENOSPC.*: bus: a line$/u)]]);
+    fileLog("/missing/runner.log")("bus: a line");
+    expect(stderr.mock.calls).toEqual([[expect.stringMatching(/ENOENT.*: bus: a line$/u)]]);
   } finally {
     stderr.mockRestore();
   }

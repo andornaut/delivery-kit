@@ -126,7 +126,8 @@ describe("cliSend", () => {
     const [call] = calls(root);
     expect(call?.args).toEqual(sendArgs(root, "games-workspace/game-coordinator", "k1"));
     expect(call?.body).toBe('{"type":"push"}\n');
-    expect(call?.env).toEqual({});
+    // macOS adds a variable of its own.
+    expect(Object.keys(call?.env ?? SESSION).filter((name) => name in SESSION)).toEqual([]);
   });
 
   it("sends a bare PROJECT address to the project's default role", async () => {
