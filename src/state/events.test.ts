@@ -126,21 +126,21 @@ describe("log lines", () => {
 
   it("states what happened, its cause, what comes next and the type", () => {
     const cause = "step 1 (make typecheck) exited 1; log /bus/1.log";
-    expect(eventLine("gate_failed", { cause, commit: SHA })).toBe(
+    expect(eventLine("gate_failed", SHA, { cause })).toBe(
       `gate failed for ${SHA}: ${cause} (gate_failed)`,
     );
-    expect(eventLine("push_blocked", { cause: "denied", commit: SHA })).toBe(
+    expect(eventLine("push_blocked", SHA, { cause: "denied" })).toBe(
       `push failed for ${SHA}: denied; the next delivery tries again (push_blocked)`,
     );
-    expect(eventLine("push", { case: "recovered", commit: SHA, next: "CI pending" })).toBe(
+    expect(eventLine("push", SHA, { case: "recovered", next: "CI pending" })).toBe(
       `recovered the push of ${SHA}; CI pending (push)`,
     );
-    expect(eventLine("ci_success", { commit: SHA })).toBe(`CI passed for ${SHA} (ci_success)`);
+    expect(eventLine("ci_success", SHA, {})).toBe(`CI passed for ${SHA} (ci_success)`);
   });
 
   it("cuts a long cause and keeps the rest of the line", () => {
     const cause = `${"é".repeat(3000)}${"\u{1F600}".repeat(500)}`;
-    const line = eventLine("push_blocked", { cause, commit: SHA });
+    const line = eventLine("push_blocked", SHA, { cause });
     expect(Buffer.byteLength(line, "utf8")).toBeLessThan(LINE_LIMIT);
     expect(Buffer.byteLength(line, "utf8")).toBeGreaterThan(LINE_LIMIT - 16);
     expect(line.endsWith(`${TRUNCATED}; the next delivery tries again (push_blocked)`)).toBe(true);

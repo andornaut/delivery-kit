@@ -246,6 +246,7 @@ describe("trunk-based deliveries", () => {
       "gate_blocked",
       expect.any(String),
       expect.stringContaining("Git status or reported-file fingerprints changed during checks"),
+      head,
     ]);
     expect(events.list.at(-1)?.[2]).toMatch(/the next delivery gates it again\.$/);
     strayFile.value = false;
@@ -282,13 +283,14 @@ describe("trunk-based deliveries", () => {
     commitFile(other, "elsewhere.txt", "elsewhere\n");
     gitSync(other, "push", "-q", "origin", "main");
     const remote = originMain(test);
-    mergeFastForward(test, "feature");
+    const head = mergeFastForward(test, "feature");
     expect(await deliver(context)).toBe(1);
     expect(originMain(test)).toBe(remote);
     expect(events.list.at(-1)).toEqual([
       "push_blocked",
       expect.any(String),
       expect.stringContaining("non-fast-forward"),
+      head,
     ]);
     expect(events.list.at(-1)?.[2]).toMatch(
       /merging the remote main into local main is required\.$/,
@@ -916,7 +918,7 @@ describe("the wake of a repeated failure", () => {
   });
 
   it("wakes for a diverged remote during failing pushes, and for the next divergence", async () => {
-    const { child, next, test } = hourly();
+    const { child, context, next, test } = hourly();
     const other = join(test.base, "other");
     execFileSync("git", ["clone", "-q", test.origin, other]);
     /** Push a commit from elsewhere that the project checkout knows and does not contain. */
@@ -930,6 +932,9 @@ describe("the wake of a repeated failure", () => {
     expect(await next()).toBe("wake");
     diverge("one.txt");
     expect(await next()).toBe("wake");
+    expect(context.lines.at(-1)).toMatch(
+      /^error [0-9a-f]{12} not pushed: .*; merge the remote branch into the local one \(push_blocked\)$/u,
+    );
     expect(await next()).toBe("quiet");
     gitSync(test.repo, "merge", "-q", "--no-edit", "origin/main");
     expect(await next()).toBe("quiet");
@@ -1036,6 +1041,7 @@ describe("unexpected delivery errors", () => {
       "delivery_error",
       String(context.clock.now()),
       expect.stringContaining("no space left on device"),
+      head,
     ]);
     expect(events.list.at(-1)?.[2]).toMatch(/the next delivery retries it/);
     expect(existsSync(join(test.project.busDir, "gate-failed"))).toBe(false);
@@ -1147,6 +1153,7 @@ describe("push intent", () => {
           `push of main ${head} timed out after 10 minutes and was stopped; the next delivery ` +
             "records it if it landed; otherwise the next delivery retries it",
         ),
+        head,
       ],
     ]);
     expect(existsSync(context.paths.lastPushSha)).toBe(false);

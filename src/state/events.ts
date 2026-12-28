@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 
 import type { LogLevel } from "../lib/log.ts";
-import { MESSAGE_ADDRESS } from "../lib/values.ts";
+import { MESSAGE_ADDRESS, printable } from "../lib/values.ts";
 
 /** Each message body, its newline included, and the text of each log line is fewer than this many bytes. */
 export const LINE_LIMIT = 4096;
@@ -163,10 +163,8 @@ const LOG_ENTRIES: Readonly<Record<EventCase | EventType, LogEntry>> = {
 /** What the log line of an event adds to its table entry. */
 export interface EventLog {
   /** The table entry, by default that of the type. */
-  readonly case?: EventCase;
+  readonly case?: EventCase | EventType;
   readonly cause?: string;
-  /** The commit, by default that of the event. */
-  readonly commit?: string | undefined;
   /** The level instead of that of the entry, for a repeated failure. */
   readonly level?: LogLevel;
   /** What comes next, instead of that of the entry. */
@@ -178,9 +176,9 @@ export function eventLevel(entry: EventCase | EventType): LogLevel {
 }
 
 /** The one log line of an event: what happened, its cause, what comes next and the type. */
-export function eventLine(type: EventType, log: EventLog): string {
+export function eventLine(type: EventType, commit: string | null, log: EventLog): string {
   const entry = LOG_ENTRIES[log.case ?? type];
-  const text = entry.text.replace("COMMIT", log.commit ?? "a commit");
+  const text = entry.text.replace("COMMIT", commit ?? "a commit");
   const next = log.next ?? entry.next;
   return fitted(
     log.cause ?? "",
@@ -222,12 +220,6 @@ export function messageAddress(key: string): string | undefined {
   const match = /^[0-9a-f]{64}:([a-z0-9._-]+)$/u.exec(key);
   const address = match?.[1]?.replace(".", "/");
   return address !== undefined && MESSAGE_ADDRESS.test(address) ? address : undefined;
-}
-
-/** Control characters, including newlines, become spaces. */
-export function cleanDetail(text: string): string {
-  // eslint-disable-next-line no-control-regex
-  return text.replace(/[\u0000-\u001f\u007f]/gu, " ");
 }
 
 /**
@@ -275,7 +267,7 @@ export function messageText(event: RunnerEvent): string | undefined {
       : [`Work done: ${event.work.join(", ")}.`]),
     ...(quiet ? ["No action needed."] : []),
   ];
-  return fitted(event.detail, (detail) =>
+  return fitted(printable(event.detail), (detail) =>
     [`${event.projectId}: ${headline}`, detail, ...after, ""].join("\n"),
   );
 }

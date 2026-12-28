@@ -3,7 +3,7 @@ import { Interrupted } from "../../lib/exec.ts";
 import { nextTry } from "../../lib/repeats.ts";
 import { stamp } from "../../lib/time.ts";
 import { errorMessage } from "../../lib/values.ts";
-import { type BlockedEvent, type EventCase, eventLevel } from "../../state/events.ts";
+import { type BlockedEvent, eventLevel } from "../../state/events.ts";
 import type { BusContext } from "../context.ts";
 import { alerted, type FailurePoint, recordAlert } from "../session.ts";
 
@@ -43,16 +43,6 @@ interface Block {
   readonly next?: string;
 }
 
-/** The log entry of a block at `point`, unless it is that of its event type. */
-function blockCase(point: FailurePoint, refused: boolean): EventCase | undefined {
-  if (refused) {
-    return "refused";
-  }
-  return point === "non-fast-forward" || point === "prepare" || point === "requests"
-    ? point
-    : undefined;
-}
-
 /**
  * Report a block; returns the exit code 1. The first failure at `point` goes to the audience of its
  * event type, and each repeat to the project alone, until the point succeeds; a request error, which can
@@ -69,8 +59,8 @@ export function blocked(
   const repeat = point === "requests" ? "log" : "project";
   const commit = type === "gate_blocked" ? attempt.sha : undefined;
   const repeatable = type !== "gate_failed";
-  const entry = blockCase(point, refused);
-  const level = eventLevel(entry ?? type);
+  const entry = refused ? "refused" : point;
+  const level = eventLevel(entry);
   const recorded = context.events.emit(
     type,
     attempt.key,
@@ -78,9 +68,8 @@ export function blocked(
     {
       audience: repeatable && alerted(context, point, commit) ? repeat : undefined,
       log: {
-        ...(entry === undefined ? {} : { case: entry }),
+        case: entry,
         cause,
-        commit: attempt.sha,
         level:
           repeatable && !refused
             ? context.repeats.level(
@@ -91,6 +80,7 @@ export function blocked(
             : level,
         ...(next === undefined ? {} : { next }),
       },
+      sha: attempt.sha,
     },
   );
   // A message that was not queued woke nobody.

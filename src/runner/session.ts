@@ -14,15 +14,11 @@ import {
   updateDeliveryActivity,
 } from "../state/control.ts";
 import type { CiDeploy } from "../state/deployment-receipts.ts";
-import type { BlockedEvent } from "../state/events.ts";
+import type { BlockedEvent, EventCase } from "../state/events.ts";
 import type { BusContext } from "./context.ts";
 
-/**
- * What fails and recovers on its own: what the event names, or a narrower part of it. `prepare` is
- * the deployment intent within `gate_blocked`, `non-fast-forward` a diverged remote within
- * `push_blocked`, and `requests` the request receipts within `delivery_error`.
- */
-export type FailurePoint = BlockedEvent | "non-fast-forward" | "prepare" | "requests";
+/** What fails and recovers on its own: what the event names, or a narrower case of it. */
+export type FailurePoint = BlockedEvent | Exclude<EventCase, "recovered" | "refused">;
 
 /** What works again when the failures at a point end. */
 const WORKS: Readonly<Record<FailurePoint, string>> = {

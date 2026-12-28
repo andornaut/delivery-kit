@@ -2,7 +2,7 @@
 // to it. Every line has the form `SUBJECT: MESSAGE`, with the project it is about as the subject.
 import { appendFileSync, fstatSync } from "node:fs";
 
-import { errorMessage, isoLocal } from "./values.ts";
+import { errorMessage, isoLocal, printable } from "./values.ts";
 
 /**
  * How serious a line is. `error`: it will not mend itself, or a person has to act. `warning`: it
@@ -26,13 +26,7 @@ const COMMIT = /(?<![\w./-])([0-9a-f]{12})[0-9a-f]{28}(?![\w-]|\.\w)/gu;
 
 /** A message as the log shows it: `\n` replaces a newline, and a commit has 12 characters. */
 export function logText(message: string): string {
-  return (
-    message
-      .replace(/\r?\n/gu, "\\n")
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\u0000-\u001f\u007f]/gu, " ")
-      .replace(COMMIT, "$1")
-  );
+  return printable(message.replace(/\r?\n/gu, "\\n")).replace(COMMIT, "$1");
 }
 
 /** The message after the project it is about, if any. */

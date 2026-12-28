@@ -24,7 +24,6 @@ import { errorMessage, isoSeconds, SHA_PATTERN } from "../lib/values.ts";
 import { Completion } from "../state/completion.ts";
 import {
   type Audience,
-  cleanDetail,
   EVENT_TYPES,
   eventId,
   eventLevel,
@@ -224,7 +223,9 @@ interface MessagesOptions {
 /** The runner's delivery events: logged, and sent as Coordination Kit messages by audience. */
 export class DeliveryMessages {
   readonly #options: MessagesOptions;
-  readonly #ids = new Set<string>();
+  /** The events logged, and those whose messages are queued too. */
+  readonly #logged = new Set<string>();
+  readonly #queued = new Set<string>();
   readonly #completion: Completion;
   readonly #repeats: Repeats;
   #opened = false;
@@ -240,7 +241,7 @@ export class DeliveryMessages {
   }
 
   /** The addresses an audience names, once each. */
-  recipients(audience: Audience): string[] {
+  #recipients(audience: Audience): string[] {
     const { notify, projectId } = this.#options;
     if (audience === "log") {
       return [];
@@ -275,37 +276,41 @@ export class DeliveryMessages {
   emit(type: EventType, key: string, detail: string, about: EventAbout = {}): boolean {
     const { audience = EVENT_TYPES[type], log: line = {} } = about;
     const { log, paths, projectId } = this.#options;
+    const id = eventId(projectId, type, key);
+    const run = `queue ${id}`;
+    const what = `message about ${type}`;
     try {
       this.open();
-      const id = eventId(projectId, type, key);
-      if (this.#ids.has(id)) {
+      if (this.#queued.has(id)) {
         return false;
       }
       const sha = about.sha ?? (SHA_PATTERN.test(key) ? key : null);
-      log(
-        eventLine(type, { ...line, commit: line.commit ?? sha ?? undefined }),
-        line.level ?? eventLevel(line.case ?? type),
-      );
+      if (!this.#logged.has(id)) {
+        log(eventLine(type, sha, line), line.level ?? eventLevel(line.case ?? type));
+        this.#logged.add(id);
+      }
       const body = messageText({
-        detail: cleanDetail(detail),
+        detail,
         projectId,
         sha,
         type,
         work: this.#completion.work(type, sha),
       });
       if (body !== undefined) {
-        for (const to of this.recipients(audience)) {
+        for (const to of this.#recipients(audience)) {
           enqueueMessage(paths, messageKey(id, to), body, audience === "project");
         }
       }
       // Only a fully queued event counts as sent; a failed enqueue leaves the next emit to retry.
-      this.#ids.add(id);
+      this.#queued.add(id);
+      this.#repeats.end(run, `queuing the ${what}`);
       this.#completion.record({ sha, type });
       this.#dirty = true;
       this.#wake?.();
       return true;
     } catch (error) {
-      log(`message about ${type} not queued: ${errorMessage(error)}`, "error");
+      const cause = errorMessage(error);
+      log(`${what} not queued: ${cause}`, this.#repeats.level(run, cause, "error"));
       return false;
     }
   }

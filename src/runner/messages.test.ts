@@ -436,8 +436,15 @@ describe("DeliveryMessages", () => {
     // A file where the outbox directory belongs fails every enqueue.
     writeFileSync(h.paths.outboxDir, "");
     expect(messages.emit("ci_failure", SHA, "pushed")).toBe(false);
+    expect(messages.emit("ci_failure", SHA, "pushed")).toBe(false);
     rmSync(h.paths.outboxDir);
     expect(messages.emit("ci_failure", SHA, "pushed")).toBe(true);
+    expect(h.lines).toEqual([
+      `error CI failed for ${SHA.slice(0, 12)} (ci_failure)`,
+      expect.stringMatching(/^error message about ci_failure not queued: /u),
+      expect.stringMatching(/^debug message about ci_failure not queued: /u),
+      "info queuing the message about ci_failure works again after 2 failures",
+    ]);
     const id = eventId(PROJECT, "ci_failure", SHA);
     expect(
       pendingMessages(h.paths)

@@ -12,6 +12,10 @@ import type { EventType } from "../state/events.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";
 import { DeliveryMessages, type EventAbout, failureRecipients } from "./messages.ts";
 
+/**
+ * Events logged and, by audience, sent as Coordination Kit messages. A failure is logged and never
+ * stops a delivery.
+ */
 export interface Events {
   /** Start sending pending messages at runner start. */
   open(): void;
@@ -49,21 +53,6 @@ export interface BusContext {
   readonly startCi: (sha: string) => void;
 }
 
-/**
- * Events logged and, by audience, sent as Coordination Kit messages. A failure is logged and never
- * stops a delivery.
- */
-function busEvents(messages: DeliveryMessages): Events {
-  return {
-    emit(type, key, detail, about) {
-      return messages.emit(type, key, detail, about);
-    },
-    open() {
-      messages.open();
-    },
-  };
-}
-
 interface ContextOptions {
   readonly exec?: Exec;
   readonly clock?: Clock;
@@ -91,19 +80,17 @@ export function busContext(
     config,
     events:
       options.events ??
-      busEvents(
-        new DeliveryMessages({
-          clock,
-          env: options.env ?? process.env,
-          kit: routing.kit,
-          log,
-          notify: routing.notify,
-          paths,
-          projectId: project.id,
-          repo: project.repo,
-          ...(options.signal === undefined ? {} : { signal: options.signal }),
-        }),
-      ),
+      new DeliveryMessages({
+        clock,
+        env: options.env ?? process.env,
+        kit: routing.kit,
+        log,
+        notify: routing.notify,
+        paths,
+        projectId: project.id,
+        repo: project.repo,
+        ...(options.signal === undefined ? {} : { signal: options.signal }),
+      }),
     exec: options.exec ?? spawnExec,
     failuresTo: failureRecipients(project.id, routing.notify),
     log,
