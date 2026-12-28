@@ -444,7 +444,6 @@ describe("dispatcher", () => {
       [["runner", "status"], 'unknown command "runner status"'],
       [["delivery"], "delivery requires a verb: ship, show, pause, resume or recheck"],
       [["delivery", PROJECT], 'unknown command "delivery archies-dog-walks"'],
-      // The renamed verbs are ordinary unknown verbs, with no hint toward their new names.
       [["delivery", "request", PROJECT], 'unknown command "delivery request"'],
       [["delivery", "check", PROJECT], 'unknown command "delivery check"'],
     ] as const) {
@@ -455,7 +454,6 @@ describe("dispatcher", () => {
         out: "",
       });
     }
-    // The removed forms are ordinary unknown commands, with no hint toward the delivery noun.
     for (const command of ["deliver", "pause", "resume", "recheck", "ci", "request"]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(root, command, PROJECT), command).toEqual({

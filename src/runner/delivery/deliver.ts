@@ -51,7 +51,7 @@ export async function deliver(context: BusContext, options: DeliverOptions = {})
     const { timezone } = context;
     const attempt: Attempt = {
       activity,
-      // Unique to the attempt, so that each reports its own outcome.
+      // The request prefix distinguishes one-off and scheduled attempts in the same second.
       key: requested === undefined ? String(now) : `request-${requested}-${now}`,
       when: stamp(timezone, now),
       ...(requested === undefined ? {} : { requested }),

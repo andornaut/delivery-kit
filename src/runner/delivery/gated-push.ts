@@ -1,6 +1,6 @@
 // The gated push: the gate runs in a detached worktree of the exact commit, which is pushed only
-// after a pass. Every path removes the worktree. A failed gate is recorded, and its SHA is not
-// gated again while the record exists; a one-off request removes it.
+// after a pass. The next gated delivery retries incomplete worktree cleanup. Scheduled deliveries
+// skip a SHA while its gate failure record exists. A new one-off request removes the record.
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -40,7 +40,6 @@ export async function gateAndPush(
     await git(context.exec, project.repo, ["worktree", "add", "-q", "--detach", work, head]);
     return await gateWorktree(context, attempt, { needed, sha: head, work });
   } catch (error) {
-    // A shutdown or unexpected error leaves no worktree behind; every return path removes it.
     await removeWorktree(context, work);
     throw error;
   }

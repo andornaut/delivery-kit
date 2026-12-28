@@ -236,10 +236,7 @@ export const spawnExec: Exec = (spec) => {
   });
 };
 
-/**
- * A child ended by SIGTERM or SIGINT was stopped from outside, by the runner's own shutdown
- * (the signal reaches the whole process group). It is not a failure of what it was doing.
- */
+/** Treat SIGTERM and SIGINT as interruptions regardless of who sent the signal. */
 function interrupted(result: ExecResult): boolean {
   return result.signal === "SIGTERM" || result.signal === "SIGINT";
 }
@@ -251,7 +248,7 @@ export class Interrupted extends Error {
   }
 }
 
-/** Rethrow `error` when it is an Interrupted shutdown, so only other errors are handled. */
+/** Propagate interruptions so callers handle other errors separately. */
 export function rethrowInterrupted(error: unknown): void {
   if (error instanceof Interrupted) {
     throw error;

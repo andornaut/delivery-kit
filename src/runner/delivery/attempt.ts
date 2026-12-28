@@ -10,7 +10,7 @@ import { alerted, type FailurePoint, recordAlert } from "../session.ts";
 export interface Attempt {
   readonly activity: string;
   sha?: string;
-  /** Unique to the attempt: the key of the events that report it. */
+  /** The key for events that report this attempt. */
   readonly key: string;
   readonly when: string;
   /** The SHA of the one-off request this attempt serves. */
@@ -39,7 +39,7 @@ interface Block {
   readonly cause: string;
   /** What fails, by default what the event type names. */
   readonly point?: FailurePoint;
-  /** The commit is refused for good, so nothing tries it again. */
+  /** The gate refused the source, so the report calls for a fix. */
   readonly refused?: boolean;
   /** What tries it again, when the log entry of the event does not tell. */
   readonly next?: string;
@@ -49,7 +49,7 @@ interface Block {
  * Report a block; returns the exit code 1. The first failure at `point` goes to the audience of its
  * event type, and each repeat to the project alone, until the point succeeds; a request error, which can
  * recur every 60 seconds, is then only logged. A gate that cannot run is about its commit, so one for
- * another commit is not a repeat. A failed gate never is: only `delivery ship` gates its commit again.
+ * another commit is not a repeat. A failed gate always uses its default audience.
  */
 export function blocked(
   context: BusContext,

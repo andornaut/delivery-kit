@@ -2,9 +2,9 @@
 // positionals, Coordination Kit project IDs; the per-project delivery actions are
 // `delivery ship|show|pause|resume|recheck PROJECT`, and the runner commands are
 // `runner start|stop|run|service` and act on the root's one runner. The global options go anywhere before
-// --. Handlers write JSON results, printed here as text unless --format is json, and throw what
-// they cannot do: this module is the one owner of how a refusal or failure is printed. Only runner
-// run under systemd logs its own instead.
+// --. The dispatcher renders JSON results as text unless --format is json and prints errors
+// thrown by handlers. When stderr is attached to the journal, `runner run` logs its own errors
+// except for usage errors.
 import { realpathSync } from "node:fs";
 
 import { check } from "./commands/check.ts";
@@ -127,7 +127,8 @@ function extractGlobals(args: string[]): Globals {
       args.splice(at--, 1);
       continue;
     }
-    const name = VALUE_OPTIONS.find((option) => optionName(token) === `--${option}`);
+    const flag = optionName(token);
+    const name = VALUE_OPTIONS.find((option) => flag === `--${option}`);
     if (name === undefined) {
       continue;
     }
@@ -206,10 +207,7 @@ function usageError(io: Output, command: string | undefined, problem: string): n
   return EXIT_USAGE;
 }
 
-/**
- * Print help: `topic` names the command, or is empty for the general help. From the `help` verb
- * the topic is every word after it; from `-h` or `--help` it is the first word only.
- */
+/** The `help` verb rejects trailing arguments. Help flags ignore them after a recognised command. */
 function printHelp(io: Output, topic: readonly string[], verb: boolean): number {
   if (topic.length === 0) {
     io.out(USAGE);
