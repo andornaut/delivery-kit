@@ -11,6 +11,7 @@ import {
   isSeveral,
   listProjects,
   openCoordinationKit,
+  refusalOf,
   unsupported,
   WorkspaceSearch,
 } from "./coordination.ts";
@@ -140,6 +141,24 @@ describe("WorkspaceSearch", () => {
     const unsupportedKit = new WorkspaceSearch({ ...env, ...old }, a, undefined);
     expect(refusal(() => unsupportedKit.find())).toBe("kit-unsupported");
     expect(() => unsupportedKit.find()).toThrow(/has interface 5, not 6; .*; without it, only/u);
+  });
+});
+
+describe("refusalOf", () => {
+  it("reads the last refusal line and the workspaces to choose from", () => {
+    const line = (value: unknown) => `${JSON.stringify(value)}\n`;
+    const refused = { error: "workspace-required", reason: "in none", workspaces: ["/a", 1] };
+    expect(refusalOf(`warning\n${line(refused)}null\n`)).toEqual({
+      code: "workspace-required",
+      reason: "in none",
+      workspaces: ["/a"],
+    });
+    expect(refusalOf(line({ error: "config-missing" }))).toEqual({
+      code: "config-missing",
+      reason: undefined,
+      workspaces: [],
+    });
+    expect(refusalOf(line({ error: "Not a code" }))).toBeUndefined();
   });
 });
 

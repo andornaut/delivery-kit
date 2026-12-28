@@ -127,19 +127,27 @@ export function openCoordinationKit(env: NodeJS.ProcessEnv, workspace: string): 
   return { cli, version, workspace };
 }
 
-/**
- * A Coordination Kit refusal from its stderr: the last line that is `{"error": CODE}` with a
- * well-formed code, and its `reason` if any; or undefined.
- */
-export function refusalOf(
-  stderr: string,
-): { readonly code: string; readonly reason: string | undefined } | undefined {
+/** A Coordination Kit refusal; `workspaces` are those to choose from, when it lists them. */
+interface KitRefusal {
+  readonly code: string;
+  readonly reason: string | undefined;
+  readonly workspaces: readonly string[];
+}
+
+/** The last line of `stderr` that is `{"error": CODE}` with a well-formed code, or undefined. */
+export function refusalOf(stderr: string): KitRefusal | undefined {
   for (const line of stderr.trim().split("\n").reverse()) {
     try {
-      const { error, reason } =
-        (JSON.parse(line) as { error?: unknown; reason?: unknown } | null) ?? {};
+      const { error, reason, workspaces } =
+        (JSON.parse(line) as Partial<Record<string, unknown>> | null) ?? {};
       if (typeof error === "string" && ERROR_CODE.test(error)) {
-        return { code: error, reason: typeof reason === "string" ? reason : undefined };
+        return {
+          code: error,
+          reason: typeof reason === "string" ? reason : undefined,
+          workspaces: (Array.isArray(workspaces) ? workspaces : []).filter(
+            (one) => typeof one === "string",
+          ),
+        };
       }
     } catch {
       // Not the JSON refusal line.
@@ -195,14 +203,17 @@ function sessionList(env: NodeJS.ProcessEnv, caller: Caller, project?: string): 
   const result = runCli(env, caller, ["session", "list", ...named, "--format", "json"]);
   if (result.status === EXIT_REFUSED) {
     const refused = refusalOf(result.stderr);
-    throw new Refusal(
-      refused?.code ?? "kit-refused",
-      refused === undefined
-        ? "Coordination Kit session list refused without a code"
-        : refused.reason,
-    );
+    if (refused === undefined) {
+      throw new Refusal("kit-refused", "Coordination Kit session list refused without a code");
+    }
+    const { code, reason, workspaces } = refused;
+    if (workspaces.length === 0) {
+      throw new Refusal(code, reason);
+    }
+    throw new Refusal(code, `${reason ?? code}: ${workspaces.join(", ")}`, { workspaces });
   }
-  if (result.status !== 0) {
+  // It exits 1 after a report on several workspaces of which it cannot read each.
+  if (result.status !== 0 && (result.status !== 1 || result.stdout.trim() === "")) {
     throw failure("session list", result);
   }
   try {

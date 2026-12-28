@@ -57,7 +57,9 @@ if (args.join(" ") === "--version --format json") {
     if (error !== undefined) refuse(error, reason);
     print(rest);
   } else if (project === undefined) {
-    print({ schema: 3, workspaces: known.map((folder) => report(folder)) });
+    const workspaces = known.map((folder) => report(folder));
+    print({ schema: 3, workspaces });
+    process.exitCode = workspaces.some(({ error }) => error !== undefined) ? 1 : 0;
   } else {
     refuse("address-unknown", "no workspace has " + project);
   }
