@@ -32,6 +32,8 @@ interface ParsedArgs {
   readonly project: string | undefined;
   /** The PROJECT positionals, once each in the order given; empty selects every delivery project. */
   readonly projects: readonly string[];
+  /** The PATH positional, for a command that takes one. */
+  readonly path: string | undefined;
   /** The REV positional after PROJECT, for a command that takes one. */
   readonly revision: string | undefined;
   readonly values: Values;
@@ -64,7 +66,13 @@ function parsedArgs(command: Command, args: string[]) {
     if (!Object.hasOwn(options, name)) {
       throw new UsageError(`unknown option ${rawName}`);
     }
-    // Every option takes a value; one that looks like an option needs the --NAME=VALUE form.
+    if (options[name]?.type === "boolean") {
+      if (value !== undefined) {
+        throw new UsageError(`${rawName} takes no value`);
+      }
+      continue;
+    }
+    // A value that looks like an option needs the --NAME=VALUE form.
     if (value === undefined || (!inlineValue && /^-./u.test(value))) {
       throw new UsageError(`${rawName} needs a value`);
     }
@@ -76,8 +84,9 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
   const spec = SPECS[command];
   const { positionals, values } = parsedArgs(command, args);
   const limit = { many: Infinity, none: 0, required: 1 }[spec.project];
+  const takesPath = "path" in spec;
   // The argument can be the rest of an unquoted option value, so it is not printed.
-  if (positionals.length > limit + ("revision" in spec ? 1 : 0)) {
+  if (positionals.length > limit + ("revision" in spec || takesPath ? 1 : 0)) {
     throw new UsageError("unexpected argument");
   }
   if (positionals.length === 0 && spec.project === "required") {
@@ -87,7 +96,11 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
   if (!projects.every((project) => PROJECT_ID.test(project))) {
     throw new UsageError("PROJECT must be a project ID");
   }
-  const revision = positionals[limit];
+  const path = takesPath ? positionals[limit] : undefined;
+  if (takesPath && !path) {
+    throw new UsageError("PATH is required");
+  }
+  const revision = takesPath ? undefined : positionals[limit];
   if (revision !== undefined && !REVISION.test(revision)) {
     throw new UsageError("REV must be a commit SHA, branch or tag");
   }
@@ -106,7 +119,8 @@ export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
   if (!notifyAddresses(values).every((address) => MESSAGE_ADDRESS.test(address))) {
     throw new UsageError("--notify must be PROJECT or PROJECT/ROLE");
   }
-  return { project: projects.length === 1 ? projects[0] : undefined, projects, revision, values };
+  const project = projects.length === 1 ? projects[0] : undefined;
+  return { path, project, projects, revision, values };
 }
 
 /** Parse a command and find its workspace, by the first project when it names any. */

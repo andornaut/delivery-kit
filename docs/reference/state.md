@@ -13,7 +13,8 @@ that Coordination Kit `session list` reports (a real path). Ignore it in the roo
 - The workspace runner keeps `runner.lock`, `runner.json`, `runner.log`, `runner.out` (the output of a
   workspace runner that is detached or under launchd) and `runner-notify` (the `--notify` addresses
   of the last `runner start`, one per line) directly in `<workspace>/.delivery-kit/`. `status` prints the
-  path as `runner.state`.
+  path as `runner.state`. `moved-from` is there only while [`workspace
+move`](commands.md#move-the-state-of-a-workspace) deletes the state in the folder it names.
 - Each delivery project's bus is `<workspace>/.delivery-kit/projects/<id>/bus/`. `status` prints the absolute
   path as the project's `state`. The bus ignores files it does not use.
 

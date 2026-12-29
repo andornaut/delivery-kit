@@ -3,7 +3,8 @@
 The `delivery-kit` CLI manages the workspace runner, configuration checks, status and delivery
 requests. `status` and `check` are top-level verbs, followed by any number of `PROJECT` positionals:
 each a Coordination Kit project ID. The per-project delivery actions are verbs of the `delivery` noun and
-take one `PROJECT`. The runner commands are verbs of the `runner` noun and take no `PROJECT`.
+take one `PROJECT`. The runner commands are verbs of the `runner` noun and take no `PROJECT`, nor does
+`workspace move`.
 
 Delivery Kit requires a [supported Coordination Kit release](../guides/getting-started.md#prerequisites). A
 delivery project is a project of the workspace with a valid project ID whose checkout, the `path` of its
@@ -25,6 +26,7 @@ workspace. See [Configuration](configuration.md) for `delivery-kit.json` and [St
 | `runner stop [--timeout DURATION]`                      | Wait until every project is idle, then stop the workspace runner.                                                                                 |
 | `runner run [--notify ADDRESS]... [--notify-file FILE]` | The workspace runner, in the foreground.                                                                                                          |
 | `runner service`                                        | Print the workspace runner's [systemd unit](runner.md#systemd-unit) or [launchd agent](runner.md#launchd-agent). Installs nothing.                |
+| `workspace move PATH [--dry-run]`                       | [Move the state](#move-the-state-of-a-workspace) of the workspace that moved to `PATH`. `coordination-kit workspace move` runs it.                |
 | `completion bash`                                       | Print the script that [completes](#completion) commands in bash. Writes no file.                                                                  |
 | `completion suggest [-- WORD...]`                       | Run by that script on each Tab.                                                                                                                   |
 | `help [COMMAND]`                                        | Usage.                                                                                                                                            |
@@ -57,8 +59,8 @@ Outside a workspace, with no workspace or project specified:
 
 When the workspace has Delivery Kit in its own `node_modules`, that copy runs the command, whichever copy was
 called, so a `delivery-kit` on `PATH` works at the version that each workspace pins. `--version` and help take
-that copy only from the workspace that is named or is the working directory. [Completion](#completion) never
-hands over.
+that copy only from the workspace that is named or is the working directory. [Completion](#completion) and
+[`workspace move`](#move-the-state-of-a-workspace) never hand over.
 
 ## Global options
 
@@ -218,19 +220,22 @@ problem. No error prints the usage.
   runner is left (none could start, or every one stopped with an error) it exits 1 and names each
   project's cause.
 
-| Refusal code                                     | Cause                                                              |
-| ------------------------------------------------ | ------------------------------------------------------------------ |
-| `kit-missing`                                    | No Coordination Kit CLI is in the workspace or on `PATH`.          |
-| `kit-unsupported`                                | Coordination Kit has another interface.                            |
-| `workspace-required`                             | The working directory is in no workspace; `workspaces` lists them. |
-| `kit-refused`                                    | `session list` refused without a code.                             |
-| `project-unknown`                                | `session list` does not list `PROJECT`.                            |
-| `project-path-missing`                           | `session list` lists `PROJECT` with a null `path`.                 |
-| `runner-active`                                  | A workspace runner holds the workspace's lock.                     |
-| `runner-incompatible`                            | The running runner uses another runner protocol.                   |
-| `head-pushed`                                    | The delivered branch's local HEAD is already pushed.               |
-| `ci-not-failed`                                  | The last push has no recorded CI `failure`.                        |
-| Coordination Kit codes, such as `config-missing` | `session list` refused; the code passes through unchanged.         |
+| Refusal code                                     | Cause                                                                         |
+| ------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `kit-missing`                                    | No Coordination Kit CLI is in the workspace or on `PATH`.                     |
+| `kit-unsupported`                                | Coordination Kit has another interface.                                       |
+| `workspace-required`                             | The working directory is in no workspace; `workspaces` lists them.            |
+| `kit-refused`                                    | `session list` refused without a code.                                        |
+| `project-unknown`                                | `session list` does not list `PROJECT`.                                       |
+| `project-path-missing`                           | `session list` lists `PROJECT` with a null `path`.                            |
+| `runner-active`                                  | A workspace runner holds the workspace's lock.                                |
+| `runner-incompatible`                            | The running runner uses another runner protocol.                              |
+| `head-pushed`                                    | The delivered branch's local HEAD is already pushed.                          |
+| `ci-not-failed`                                  | The last push has no recorded CI `failure`.                                   |
+| `workspace-unrelated`                            | The workspace in `PATH` did not leave the folder that `--workspace` names.    |
+| `state-conflict`                                 | `PATH` has Delivery Kit state of its own, or `.delivery-kit` is not a folder. |
+| `path-invalid`                                   | `PATH` is the folder that `--workspace` names, or in its state folder.        |
+| Coordination Kit codes, such as `config-missing` | `session list` refused; the code passes through unchanged.                    |
 
 ## Message recipients
 
@@ -366,6 +371,29 @@ signals a recycled PID. Repair a deployment receipt at the reported path before 
 A detached `runner start` spawns the running Node binary directly in its own session. Both detached
 and supervised starts create `<workspace>/.delivery-kit/` if needed and check the workspace lock,
 current identity and new PID in `runner.json`. Neither start nor stop changes existing delivery control.
+
+### Move the state of a workspace
+
+`coordination-kit workspace move PATH` moves a workspace to another folder and runs
+`delivery-kit workspace move PATH --workspace OLD` for the state in `OLD/.delivery-kit/`. Run it by hand only when
+that call failed or an older release left the state behind. Stop the runner first.
+
+- `--workspace` or `COORDINATION_KIT_WORKSPACE` must name `OLD`, which need not be a workspace any more.
+  The copy that is called runs, not the one pinned in `OLD`.
+- The workspace in `PATH` must have come from `OLD`: Coordination Kit lists the folders that a workspace left as
+  `earlierRoots` in `session list`.
+- All state moves, except the disposable `gate-<sha>` worktrees. On one filesystem it is renamed. Otherwise it is
+  copied to `PATH/.arriving-delivery-kit/`, renamed when it is complete, and then deleted in `OLD`. After an
+  interruption, run the command again.
+- `--dry-run` changes nothing. It refuses what the move refuses, but does not ask about the workspace in `PATH`,
+  which need not exist yet.
+- Stdout is one JSON line `{schema, dryRun, from, moved, warnings, workspace}`. `from` is `OLD` and `workspace` is
+  `PATH`. `moved` is whether this call moved state, or whether a dry run found any. Without state in `OLD` it is false
+  and the exit code is 0.
+- The warning `service-old-path` names a [systemd unit](runner.md#systemd-unit) or [launchd
+  agent](runner.md#launchd-agent) that still starts a runner in `OLD` at login, and says what to run.
+- It is refused with `runner-active` while a runner runs in either folder, and with `workspace-unrelated`,
+  `state-conflict` or `path-invalid`.
 
 ### Completion
 

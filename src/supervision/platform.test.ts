@@ -5,7 +5,13 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { agentFile } from "./launchd.ts";
-import { installedFile, installedService, serviceFile, serviceOfRunner } from "./platform.ts";
+import {
+  installedFile,
+  installedService,
+  leftService,
+  serviceFile,
+  serviceOfRunner,
+} from "./platform.ts";
 
 const input = { node: "/node", path: "/bin", workspace: () => tmpdir() };
 
@@ -22,6 +28,7 @@ it("has no service on another platform", () => {
   expect(installedService(host, "/srv/ws")).toBeNull();
   expect(serviceOfRunner(host, "/srv/ws", process.pid)).toBeNull();
   expect(installedFile(host, "/srv/ws")).toBeNull();
+  expect(leftService(host, "/srv/ws", "/srv/new")).toBeNull();
 });
 
 /** A home folder with a user service manager and a workspace, and writers of its files. */
@@ -37,6 +44,18 @@ function home() {
   };
   return { dir, env: { HOME: dir, XDG_RUNTIME_DIR: join(dir, "run") }, workspace, write };
 }
+
+it("names the launchd agent of a folder that the workspace left", () => {
+  const { env, workspace, write } = home();
+  const host = { env, platform: "darwin" } as const;
+  expect(leftService(host, workspace, "/srv/new")).toBeNull();
+  const path = write(agentFile(env, workspace), "");
+  expect(leftService(host, workspace, "/srv/new")).toEqual({
+    code: "service-old-path",
+    message: expect.stringContaining("delivery-kit runner service --workspace '/srv/new' prints"),
+    path,
+  });
+});
 
 describe("the installed file", () => {
   const TEMPLATE = "systemd/user/delivery-kit@.service";

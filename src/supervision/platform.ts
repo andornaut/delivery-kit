@@ -1,10 +1,18 @@
 // The service manager of the platform that a command runs on: systemd on Linux, launchd on macOS.
 import { realpathSync } from "node:fs";
 
-import { readText } from "../lib/files.ts";
+import { isFile, readText } from "../lib/files.ts";
+import type { Problem } from "../lib/problems.ts";
 import { agentFile, agentPlist, agentSettings, launchAgent } from "./launchd.ts";
 import { commandRunner, type RunnerService } from "./service.ts";
-import { systemdUnit, unitFile, unitOfProcess, unitSettings, unitText } from "./systemd.ts";
+import {
+  enabledUnit,
+  systemdUnit,
+  unitFile,
+  unitOfProcess,
+  unitSettings,
+  unitText,
+} from "./systemd.ts";
 
 export interface Host {
   readonly env: NodeJS.ProcessEnv;
@@ -27,6 +35,33 @@ export function installedService({ env, platform }: Host, workspace: string): Ru
     default:
       return null;
   }
+}
+
+/** The service that still starts a runner of `from` at login, after its workspace moved to `to`, or null. */
+export function leftService({ env, platform }: Host, from: string, to: string): Problem | null {
+  const code = "service-old-path";
+  if (platform === "linux") {
+    const name = enabledUnit(env, from);
+    const enable = `systemctl --user enable "$(systemd-escape --path --template=delivery-kit@.service '${to}')"`;
+    return name === null
+      ? null
+      : {
+          code,
+          message:
+            `${name} still starts a runner in the old folder at login: run ` +
+            `systemctl --user disable '${name}' and then ${enable}`,
+        };
+  }
+  const path = platform === "darwin" ? agentFile(env, from) : "";
+  return isFile(path)
+    ? {
+        code,
+        message:
+          "still starts a runner in the old folder at login: delete it, and install the file that " +
+          `delivery-kit runner service --workspace '${to}' prints`,
+        path,
+      }
+    : null;
 }
 
 /** The name of the service whose main process is `pid`, the runner of `workspace`; null when unknown. */

@@ -31,9 +31,9 @@ const report = (folder, project) => {
   if (!existsSync(join(folder, "coordination-kit.json"))) {
     return { schema: 3, error: "config-missing", reason: "no config", workspace: folder };
   }
-  const { projects: every, roles } = fakeOf(folder);
+  const { earlierRoots, projects: every, roles } = fakeOf(folder);
   const projects = every.filter((entry) => project === undefined || entry.project === project);
-  return { schema: 3, revision: 1, workspace: folder, stateDir: folder, projects, roles };
+  return { schema: 3, revision: 1, workspace: folder, stateDir: folder, projects, roles, earlierRoots };
 };
 const has = (folder, project) => fakeOf(folder).projects.some((entry) => entry.project === project);
 const inside = (folder) => (process.cwd() + sep).startsWith(folder + sep);
@@ -87,6 +87,8 @@ export function installFakeCoordinationKit(
     readonly bare?: boolean;
     /** The role addresses to list; without it, the list has no `roles`. */
     readonly roles?: readonly string[];
+    /** The folders that the workspace left; without it, the list has no `earlierRoots`. */
+    readonly earlierRoots?: readonly string[];
     /** The other workspaces that the kit knows. */
     readonly others?: readonly string[];
   } = {},
@@ -101,6 +103,7 @@ export function installFakeCoordinationKit(
   writeFileSync(
     join(workspace, "fake-coordination-kit.json"),
     JSON.stringify({
+      earlierRoots: options.earlierRoots,
       interface: options.interface === null ? undefined : (options.interface ?? TEST_KIT_INTERFACE),
       projects: Object.entries(projects).map(([project, path]) => ({
         name: project,

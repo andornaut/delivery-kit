@@ -1,7 +1,7 @@
 // The runner as a systemd user service: the template unit that `runner service` prints, and the
 // instance of a workspace that `runner start` and `runner stop` act on when the unit
 // is installed.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -65,6 +65,23 @@ function managerDir(env: NodeJS.ProcessEnv): string | null {
   return isDirectory(join(dir, "systemd")) ? dir : null;
 }
 
+const configDir = (env: NodeJS.ProcessEnv): string =>
+  env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config");
+
+/** The unit instance of `workspace`, as systemd-escape --path names it, without a child process. */
+function instanceName(workspace: string): string {
+  const hex = (text: string) => Buffer.from(text).toString("hex").replaceAll(/../gu, "\\x$&");
+  const escaped = workspace.slice(1).replaceAll(/[^\w:./]|^\./gu, hex);
+  return `delivery-kit@${escaped.replaceAll("/", "-")}.service`;
+}
+
+/** The instance of `workspace` when `systemctl --user enable` made it start at login, else null. */
+export function enabledUnit(env: NodeJS.ProcessEnv, workspace: string): string | null {
+  const name = instanceName(workspace);
+  const link = join(configDir(env), "systemd", "user", "default.target.wants", name);
+  return lstatSync(link, { throwIfNoEntry: false }) === undefined ? null : name;
+}
+
 /**
  * Look for a workspace instance before the template. An empty file masks the unit,
  * so the first matching path counts even when the file is empty.
@@ -75,17 +92,21 @@ export function unitFile(env: NodeJS.ProcessEnv, workspace: string): string | nu
     return null;
   }
   const home = env.HOME || homedir();
-  const config = env.XDG_CONFIG_HOME || join(home, ".config");
   const configs = (env.XDG_CONFIG_DIRS || "/etc/xdg").split(":");
   const data = env.XDG_DATA_HOME || join(home, ".local", "share");
   const shared = (env.XDG_DATA_DIRS || "/usr/local/share:/usr/share").split(":");
   const libs = ["/usr/local/lib", "/usr/lib"];
-  const folders = [config, ...configs, "/etc", runtimeDir, "/run", data, ...shared, ...libs];
-  // As systemd-escape --path, without a child process.
-  const hex = (text: string) => Buffer.from(text).toString("hex").replaceAll(/../gu, "\\x$&");
-  const escaped = workspace.slice(1).replaceAll(/[^\w:./]|^\./gu, hex);
-  const instance = `delivery-kit@${escaped.replaceAll("/", "-")}.service`;
-  const paths = [instance, TEMPLATE].flatMap((name) =>
+  const folders = [
+    configDir(env),
+    ...configs,
+    "/etc",
+    runtimeDir,
+    "/run",
+    data,
+    ...shared,
+    ...libs,
+  ];
+  const paths = [instanceName(workspace), TEMPLATE].flatMap((name) =>
     folders.map((folder) => join(folder, "systemd", "user", name)),
   );
   return paths.find((path) => existsSync(path)) ?? null;

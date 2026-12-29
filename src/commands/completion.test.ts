@@ -50,7 +50,7 @@ describe("completion suggest", () => {
       expect([...options.keys()].sort(), command).toEqual(
         Object.keys(SPECS[command].options).sort(),
       );
-      for (const placeholder of [...options.values(), ...positionals]) {
+      for (const placeholder of [...options.values(), ...positionals].filter((one) => one !== "")) {
         expect(sourceOf(placeholder), `${command}: ${placeholder}`).toBeDefined();
       }
     }
@@ -63,8 +63,8 @@ describe("completion suggest", () => {
   });
 
   it.each([
-    [[""], ["check", "completion", "delivery", "runner", "status", "help"]],
-    [[], ["check", "completion", "delivery", "runner", "status", "help"]],
+    [[""], ["check", "completion", "delivery", "runner", "status", "workspace", "help"]],
+    [[], ["check", "completion", "delivery", "runner", "status", "workspace", "help"]],
     [
       ["runner", "st"],
       ["start", "stop"],
@@ -74,6 +74,10 @@ describe("completion suggest", () => {
       ["help", "delivery", "re"],
       ["recheck", "resume"],
     ],
+    [["workspace", "move", ""], ["<FILE>"]],
+    [["workspace", "move", "/a", ""], ["--dry-run"]],
+    [["workspace", "move", "--dry-run", ""], ["<FILE>"]],
+    [["workspace", "move", "--dry-run", "/a", ""], []],
     [["nope", ""], []],
     [
       ["--format", ""],

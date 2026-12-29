@@ -29,12 +29,16 @@ function games() {
 }
 type Games = ReturnType<typeof games>;
 
-/** What a person reads at the prompt, the file that a service manager reads, and the foreground runner. */
+/**
+ * What a person reads at the prompt, the file that a service manager reads, the foreground runner, and the
+ * command about two folders, which its own test covers.
+ */
 const UNNAMED: ReadonlySet<Command> = new Set([
   "completion bash",
   "completion suggest",
   "runner run",
   "runner service",
+  "workspace move",
 ]);
 const WALKED = COMMANDS.filter((command) => !UNNAMED.has(command));
 

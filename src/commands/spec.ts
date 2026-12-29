@@ -168,6 +168,17 @@ export const SPECS = {
     project: "many",
     summary: "print the read-only runner and delivery status",
   },
+  "workspace move": {
+    arguments: "PATH [--dry-run]",
+    details:
+      "Run by coordination-kit workspace move, after which .delivery-kit/ is in PATH. By hand, name the folder\n" +
+      "that the workspace left with --workspace. Run it again after an interruption.\n" +
+      "--dry-run changes nothing, and does not ask whether the workspace in PATH left that folder.",
+    options: { "dry-run": { type: "boolean" } },
+    path: true,
+    project: "none",
+    summary: "move Delivery Kit's state to the folder that the workspace moved to",
+  },
 } as const satisfies Readonly<
   Record<
     string,
@@ -180,6 +191,8 @@ export const SPECS = {
       readonly options: NonNullable<ParseArgsConfig["options"]>;
       /** Options the parser requires. */
       readonly required?: readonly string[];
+      /** Whether the command takes one PATH positional. */
+      readonly path?: true;
       /** Whether a REV positional may follow PROJECT. */
       readonly revision?: true;
       readonly summary: string;

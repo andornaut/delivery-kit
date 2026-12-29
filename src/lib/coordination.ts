@@ -225,6 +225,16 @@ function sessionList(env: NodeJS.ProcessEnv, caller: Caller, project?: string): 
 export const listProjects = (env: NodeJS.ProcessEnv, kit: CoordinationKit): ProjectListing =>
   listingOf(sessionList(env, callerOf(kit)));
 
+/** The real folders that the kit's own workspace left in moves; undefined from a release that does not say. */
+export function earlierRoots(
+  env: NodeJS.ProcessEnv,
+  kit: CoordinationKit,
+): readonly string[] | undefined {
+  const report = sessionList(env, callerOf(kit));
+  const roots = isRecord(report) ? report.earlierRoots : undefined;
+  return Array.isArray(roots) ? roots.filter((root) => typeof root === "string") : undefined;
+}
+
 /** A workspace that Coordination Kit cannot read: its folder, and the code and reason of the refusal. */
 interface UnreadWorkspace {
   readonly workspace: string;

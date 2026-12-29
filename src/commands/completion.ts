@@ -30,6 +30,7 @@ const SOURCES: Readonly<Record<string, Source>> = {
   DIR: files,
   DURATION: nothing,
   FILE: files,
+  PATH: files,
   PROJECT: ({ projects }) => projects(),
   // The branches would need Git in the checkout.
   REV: nothing,
@@ -77,18 +78,21 @@ export function sourceOf(placeholder: string): Source | undefined {
   return placeholder.includes("|") ? () => placeholder.split("|") : SOURCES[placeholder];
 }
 
-/** The placeholders of a command's option values, by option, and of its positional arguments. */
+/**
+ * The placeholders of a command's option values, by option, empty for one without a value, and of its
+ * positional arguments.
+ */
 export function placeholdersOf(command: Command): {
   readonly options: ReadonlyMap<string, string>;
   readonly positionals: readonly string[];
 } {
   const options = new Map<string, string>();
   const positionals: string[] = [];
-  for (const [, option, value = ""] of SPECS[command].arguments.matchAll(
-    /(?:--([a-z-]+) )?([A-Z]+)/gu,
+  for (const [, option, value = "", positional = ""] of SPECS[command].arguments.matchAll(
+    /--([a-z-]+)(?: ([A-Z]+))?|([A-Z]+)/gu,
   )) {
     if (option === undefined) {
-      positionals.push(value);
+      positionals.push(positional);
     } else {
       options.set(option, value);
     }
@@ -165,7 +169,7 @@ function suggestions(io: Io, asTyped: readonly string[]): string[] {
       ? { options: new Map<string, string>(), positionals: [] }
       : placeholdersOf(found.command);
   const { ended, given, pending, rest } = takeOptions(found?.rest ?? globals.rest, (name) =>
-    options.has(name) ? true : undefined,
+    options.has(name) ? options.get(name) !== "" : undefined,
   );
   const typed = rest.filter((arg) => arg !== "--");
   const workspace = takeGlobals(finished).given.get(WORKSPACE_OPTION)?.at(-1);

@@ -4,6 +4,7 @@ import { recheck } from "./commands/ci.ts";
 import { completionBash, completionSuggest } from "./commands/completion.ts";
 import { pause, resume } from "./commands/control.ts";
 import { ship } from "./commands/deliver.ts";
+import { move } from "./commands/move.ts";
 import { parseAndOpen, parseCommandArgs } from "./commands/project.ts";
 import { run } from "./commands/run.ts";
 import { show } from "./commands/show.ts";
@@ -42,11 +43,13 @@ const DELIVERY_COMMANDS = [
   "delivery recheck",
 ] as const;
 const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run", "runner service"] as const;
+const WORKSPACE_COMMANDS = ["workspace move"] as const;
 const COMPLETION_COMMANDS = ["completion bash", "completion suggest"] as const;
 const NOUNS: Readonly<Record<string, { commands: readonly Command[]; verbs: string }>> = {
   completion: { commands: COMPLETION_COMMANDS, verbs: "bash or suggest" },
   delivery: { commands: DELIVERY_COMMANDS, verbs: "ship, show, pause, resume or recheck" },
   runner: { commands: RUNNER_COMMANDS, verbs: "start, stop, run or service" },
+  workspace: { commands: WORKSPACE_COMMANDS, verbs: "move" },
 };
 
 function isNoun(word: string | undefined): word is string {
@@ -72,6 +75,9 @@ export const USAGE = [
   "",
   "Runner:",
   ...commandLines(RUNNER_COMMANDS),
+  "",
+  "Workspace:",
+  ...commandLines(WORKSPACE_COMMANDS),
   "",
   "Shell completion:",
   ...commandLines(COMPLETION_COMMANDS),
@@ -104,6 +110,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "runner start": start,
   "runner stop": stop,
   status,
+  "workspace move": move,
 };
 /** The global options a command line gives before the option terminator. */
 interface Globals {
@@ -301,8 +308,11 @@ export const searchOf = (
   argv: readonly string[],
 ): WorkspaceSearch => new WorkspaceSearch(env, cwd, extractGlobals([...argv]).workspace);
 
-/** A Tab must not run a copy installed in the current directory. */
-const NEVER_PINNED: ReadonlySet<Command> = new Set(COMPLETION_COMMANDS);
+/**
+ * A Tab must not run a copy installed in the current directory. The folder that `workspace move` names is
+ * the one that the workspace left, with the copy that it pinned there.
+ */
+const NEVER_PINNED: ReadonlySet<Command> = new Set([...COMPLETION_COMMANDS, ...WORKSPACE_COMMANDS]);
 
 /** The CLI to hand over to, and the folder of its workspace when the search found it. */
 interface PinnedCli {

@@ -70,6 +70,9 @@ and their paths, and the checkout supplies the Git settings. All state is in `<w
   written again, but only an explicit command replaces a deleted one (dk-0171).
 - A request receipt that cannot be read is kept and reported with its path, and holds back no other request
   (dk-0171).
+- `workspace move`, which Coordination Kit's command of that name runs, takes the state along, so that no pause or
+  unfinished delivery is lost. It refuses unless Coordination Kit says that the workspace left the old
+  folder, so that a call by hand cannot split a workspace (dk-0179).
 - [Retention](../reference/state.md#retention) skips deletion when it cannot read the records that
   identify the latest and unfinished commits (dk-0151, dk-0173).
 - A project without a control record gets one from `enabled` when the runner first claims it.

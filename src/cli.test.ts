@@ -675,6 +675,7 @@ describe("dispatcher", () => {
       "runner stop [--timeout DURATION]",
       "runner run [--notify ADDRESS]... [--notify-file FILE]",
       "runner service",
+      "workspace move PATH [--dry-run]",
     ]) {
       expect(help.out).toContain(`  ${form}\n`);
     }

@@ -250,6 +250,17 @@ function stopText(result: Fields): string[] {
   return result.method === "signal" ? [`sent SIGTERM to ${runner}, PID ${pid}`] : [];
 }
 
+function moveText(result: Fields): string[] {
+  const { dryRun, from, moved, workspace } = result;
+  const verb = dryRun === true ? "would move" : "moved";
+  return [
+    moved === true
+      ? `${verb} the Delivery Kit state of ${word(from)} to ${word(workspace)}`
+      : `no Delivery Kit state in ${word(from)} to move to ${word(workspace)}`,
+    ...problemLines(result, word(workspace)),
+  ];
+}
+
 /** The recheck request; a reason, which only a failure has, is on stderr. */
 function recheckText(record: Fields): string[] {
   return keyValueText(
@@ -306,6 +317,7 @@ const RENDERERS: Partial<Record<Command, (object: Fields) => string[]>> = {
   "runner start": startText,
   "runner stop": stopText,
   status: statusText,
+  "workspace move": moveText,
 };
 
 function parsedObject(line: string): Fields | undefined {

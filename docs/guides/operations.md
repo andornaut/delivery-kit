@@ -136,6 +136,14 @@ The next `runner start` replaces the list, even if you omit `--notify`.
 4. Verify with `status` that the runner and each project are `running`, with no exception line
    ([Read the state](#read-the-state)). Observe the next scheduled delivery where configured.
 
+## Move the workspace
+
+1. `delivery-kit runner stop`. Note the addresses after `notify` on the `runner:` line of `status` first.
+2. `coordination-kit workspace move PATH` moves the workspace and has Delivery Kit [move its
+   state](../reference/commands.md#move-the-state-of-a-workspace).
+3. If it warns of a service for the old folder, run the commands that it names.
+4. In `PATH`, `delivery-kit runner start` with the same `--notify` addresses, then `delivery-kit status`.
+
 ## Remove a project
 
 The runner delivers no further commit of a project once its `delivery-kit.json` is deleted or the workspace no longer
