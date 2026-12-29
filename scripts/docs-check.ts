@@ -16,13 +16,18 @@ interface DocsFinding {
   readonly message: string;
 }
 
-function manifestFiles(root: string): string[] {
+function manifest(root: string) {
   const { files } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
     files?: unknown;
   };
   if (!Array.isArray(files) || !files.every((entry) => typeof entry === "string"))
     throw new Error("package.json files must be a list of paths");
-  return files;
+  const shipped = files.filter((entry) => !entry.startsWith("!"));
+  const excluded = files
+    .filter((entry) => entry.startsWith("!"))
+    .map((entry) => entry.slice(1))
+    .filter(isDoc);
+  return { excluded: new Set(excluded), packaged: shipped.filter(isDoc), shipped };
 }
 
 function isDoc(entry: string): boolean {
@@ -31,15 +36,7 @@ function isDoc(entry: string): boolean {
 
 /** The docs package.json `files` lists, the README first: each one an exact file path. */
 export function packagedDocs(root: string): string[] {
-  return manifestFiles(root).filter((entry) => !entry.startsWith("!") && isDoc(entry));
-}
-
-/** The docs package.json `files` excludes with a `!` entry. */
-function excludedDocs(root: string): string[] {
-  return manifestFiles(root)
-    .filter((entry) => entry.startsWith("!"))
-    .map((entry) => entry.slice(1))
-    .filter(isDoc);
+  return manifest(root).packaged;
 }
 
 /** Markdown with fenced blocks and code spans blanked, so their text is never read as a link. */
@@ -71,8 +68,7 @@ function linkTargets(text: string): { line: number; target: string }[] {
 
 export function docsFindings(root: string): DocsFinding[] {
   const findings: DocsFinding[] = [];
-  const packaged = packagedDocs(root);
-  const excluded = new Set(excludedDocs(root));
+  const { excluded, packaged, shipped } = manifest(root);
   const listed = new Set(packaged);
   for (const doc of packaged) {
     const path = join(root, doc);
@@ -84,19 +80,17 @@ export function docsFindings(root: string): DocsFinding[] {
   for (const directory of DOC_DIRS) {
     for (const name of readdirSync(join(root, directory)).sort()) {
       const doc = `${directory}/${name}`;
-      if (name.endsWith(".md") && statSync(join(root, doc)).isFile())
-        if (!listed.has(doc) && !excluded.has(doc))
-          findings.push({
-            message: "is neither listed nor excluded in package.json files",
-            path: doc,
-          });
+      if (!name.endsWith(".md") || !statSync(join(root, doc)).isFile()) continue;
+      if (!listed.has(doc) && !excluded.has(doc))
+        findings.push({
+          message: "is neither listed nor excluded in package.json files",
+          path: doc,
+        });
     }
   }
   // A packaged directory is one that holds a packaged file, such as docs/reference/ for commands.md.
-  const shipped = (target: string) =>
-    manifestFiles(root).some(
-      (entry) => !entry.startsWith("!") && (entry === target || entry.startsWith(`${target}/`)),
-    );
+  const ships = (target: string) =>
+    shipped.some((entry) => entry === target || entry.startsWith(`${target}/`));
   for (const doc of packaged) {
     const path = join(root, doc);
     if (!existsSync(path) || !statSync(path).isFile()) continue;
@@ -109,7 +103,7 @@ export function docsFindings(root: string): DocsFinding[] {
         findings.push({ line, message: `links outside the package: ${target}`, path: doc });
       else if (!existsSync(join(root, resolved)))
         findings.push({ line, message: `links to a missing file: ${target}`, path: doc });
-      else if (!shipped(resolved))
+      else if (!ships(resolved))
         findings.push({
           line,
           message: `links by relative path to ${resolved}, which is not packaged; use the repository URL`,

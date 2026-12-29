@@ -68,13 +68,12 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
     throw new Error("package CLI version differs from package.json");
   if (JSON.stringify(manifest.exports) !== JSON.stringify({ "./package.json": "./package.json" }))
     throw new Error("package must export only its metadata");
-  for (const lockfile of ["package-lock.json"]) {
-    const lock = JSON.parse(readFileSync(join(root, lockfile), "utf8")) as {
-      packages: Record<string, unknown>;
-    };
-    if (Object.keys(lock.packages).some((path) => path.endsWith("/@andornaut/coordination-kit"))) {
-      throw new Error(`${lockfile}: Delivery Kit must not depend on Coordination Kit`);
-    }
+  const lockfile = "package-lock.json";
+  const lock = JSON.parse(readFileSync(join(root, lockfile), "utf8")) as {
+    packages: Record<string, unknown>;
+  };
+  if (Object.keys(lock.packages).some((path) => path.endsWith("/@andornaut/coordination-kit"))) {
+    throw new Error(`${lockfile}: Delivery Kit must not depend on Coordination Kit`);
   }
   const imports = Object.fromEntries(
     BUNDLES.map((bundle) => [bundle, nodeImports(join(pkg, bundle))]),

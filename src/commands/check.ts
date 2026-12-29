@@ -77,7 +77,7 @@ export function checkWorkspace(
   named: readonly string[],
 ): WorkspaceCheck {
   const selected = selectedProjects(listing, named);
-  const all = selectedProjects(listing, []);
+  const all = named.length === 0 ? selected : selectedProjects(listing, []);
   const toolRoot = runningToolRoot(io);
   const hosted = toolRoot === undefined ? new Set<string>() : hostedCommits(toolRoot);
   const checked = all.map((location) => checkProject(hosted, location));

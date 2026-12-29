@@ -131,6 +131,29 @@ const GUARDED = `({
 shift
 exec "$@" 3<&-`;
 
+function spawnChild(spec: ExecSpec, output: number | "pipe") {
+  const group = spec.processGroup === true;
+  const guarded = group && spec.killGraceMs !== undefined;
+  const command = guarded ? "sh" : spec.command;
+  const args = guarded
+    ? ["-c", GUARDED, "sh", String(spec.killGraceMs / 1000), spec.command, ...spec.args]
+    : [...spec.args];
+  const child = spawn(command, args, {
+    cwd: spec.cwd,
+    detached: group,
+    stdio: ["ignore", output, output, ...(guarded ? (["pipe"] as const) : [])],
+    // A timeout reports SIGKILL, so SIGTERM and SIGINT always mean an outside stop.
+    ...(spec.timeoutMs === undefined || group
+      ? {}
+      : { killSignal: "SIGKILL", timeout: spec.timeoutMs }),
+  });
+  const guard = child.stdio[3] as Writable | null | undefined;
+  // The guard may be gone already, with its group.
+  guard?.on("error", () => undefined);
+  child.once("exit", () => guard?.end("\n", () => guard.destroy()));
+  return { child, group };
+}
+
 export const spawnExec: Exec = (spec) => {
   if (!ALLOWED.has(spec.command)) {
     return Promise.reject(new ExecRefused(spec.command));
@@ -141,25 +164,7 @@ export const spawnExec: Exec = (spec) => {
   const logFd = spec.logFile === undefined ? undefined : openLog(spec.logFile);
   const output = logFd ?? "pipe";
   return new Promise((resolve) => {
-    const group = spec.processGroup === true;
-    const guarded = group && spec.killGraceMs !== undefined;
-    const command = guarded ? "sh" : spec.command;
-    const args = guarded
-      ? ["-c", GUARDED, "sh", String(spec.killGraceMs / 1000), spec.command, ...spec.args]
-      : [...spec.args];
-    const child = spawn(command, args, {
-      cwd: spec.cwd,
-      detached: group,
-      stdio: ["ignore", output, output, ...(guarded ? (["pipe"] as const) : [])],
-      // A timeout reports SIGKILL, so SIGTERM and SIGINT always mean an outside stop.
-      ...(spec.timeoutMs === undefined || group
-        ? {}
-        : { killSignal: "SIGKILL", timeout: spec.timeoutMs }),
-    });
-    const guard = child.stdio[3] as Writable | null | undefined;
-    // The guard may be gone already, with its group.
-    guard?.on("error", () => undefined);
-    child.once("exit", () => guard?.end("\n", () => guard.destroy()));
+    const { child, group } = spawnChild(spec, output);
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));

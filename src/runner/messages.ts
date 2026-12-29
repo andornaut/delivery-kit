@@ -213,6 +213,8 @@ export interface EventAbout {
   readonly log?: EventLog;
 }
 
+type Retries = Map<string, { readonly at: number; readonly delay: number }>;
+
 interface MessagesOptions {
   readonly projectId: string;
   readonly paths: BusPaths;
@@ -348,67 +350,71 @@ export class DeliveryMessages {
     }
   }
 
-  /** Send pending messages until shutdown, retrying each failed key with bounded backoff. */
-  async #deliver(send: Send, signal: AbortSignal): Promise<void> {
+  /** Remove, park or back off one message, as its send ended. */
+  #settle(
+    retries: Retries,
+    message: PendingMessage,
+    outcome: Exclude<SendOutcome, "interrupted">,
+  ): void {
     const { clock, log, paths } = this.#options;
     const repeats = this.#repeats;
-    const retries = new Map<string, { readonly at: number; readonly delay: number }>();
-    const backoff = (key: string): number => {
-      const retry = retries.get(key);
+    const backoff = (): number => {
+      const retry = retries.get(message.key);
       const delay = Math.min(
         retry === undefined ? RETRY_MIN_SECONDS : retry.delay * 2,
         RETRY_MAX_SECONDS,
       );
-      retries.set(key, { at: clock.now() + delay, delay });
+      retries.set(message.key, { at: clock.now() + delay, delay });
       return delay;
     };
-    /** Remove, park or back off one message, as its send ended. */
-    const settle = (
-      message: PendingMessage,
-      outcome: Exclude<SendOutcome, "interrupted">,
-    ): void => {
-      const head = `message ${message.key} to ${message.to}`;
-      const removal = `remove ${message.key}`;
-      if (typeof outcome === "object" && "failed" in outcome) {
-        const wait = nextTry(backoff(message.key));
-        log(
-          `${head} not sent: ${outcome.failed}; ${wait}`,
-          repeats.level(message.key, outcome.failed),
-        );
-        return;
-      }
-      if (typeof outcome === "object") {
-        const label = refusalLabel(outcome.refused);
-        try {
-          parkMessage(paths, message, {
-            ...outcome.refused,
-            at: isoSeconds(clock.now() * 1000),
-          });
-        } catch (error) {
-          const cause = `refused with ${label} but not parked: ${errorMessage(error)}`;
-          const wait = nextTry(backoff(message.key));
-          log(`${head} ${cause}; ${wait}`, repeats.level(message.key, cause));
-          return;
-        }
-        retries.delete(message.key);
-        repeats.end(message.key);
-        log(`${head} parked: ${label}`, "error");
+    const head = `message ${message.key} to ${message.to}`;
+    const removal = `remove ${message.key}`;
+    if (typeof outcome === "object" && "failed" in outcome) {
+      const wait = nextTry(backoff());
+      log(
+        `${head} not sent: ${outcome.failed}; ${wait}`,
+        repeats.level(message.key, outcome.failed),
+      );
+      return;
+    }
+    if (typeof outcome === "object") {
+      const label = refusalLabel(outcome.refused);
+      try {
+        parkMessage(paths, message, {
+          ...outcome.refused,
+          at: isoSeconds(clock.now() * 1000),
+        });
+      } catch (error) {
+        const cause = `refused with ${label} but not parked: ${errorMessage(error)}`;
+        const wait = nextTry(backoff());
+        log(`${head} ${cause}; ${wait}`, repeats.level(message.key, cause));
         return;
       }
       retries.delete(message.key);
-      repeats.end(message.key, `sending ${head}`);
-      log(`${head} ${outcome === "duplicate" ? "already stored" : "sent"}`, "debug");
-      try {
-        removeMessage(message);
-        repeats.end(removal, `removing ${head} from the outbox`);
-      } catch (error) {
-        const cause = errorMessage(error);
-        log(
-          `${head} not removed from the outbox: ${cause}; the next message tries again`,
-          repeats.level(removal, cause),
-        );
-      }
-    };
+      repeats.end(message.key);
+      log(`${head} parked: ${label}`, "error");
+      return;
+    }
+    retries.delete(message.key);
+    repeats.end(message.key, `sending ${head}`);
+    log(`${head} ${outcome === "duplicate" ? "already stored" : "sent"}`, "debug");
+    try {
+      removeMessage(message);
+      repeats.end(removal, `removing ${head} from the outbox`);
+    } catch (error) {
+      const cause = errorMessage(error);
+      log(
+        `${head} not removed from the outbox: ${cause}; the next message tries again`,
+        repeats.level(removal, cause),
+      );
+    }
+  }
+
+  /** Send pending messages until shutdown, retrying each failed key with bounded backoff. */
+  async #deliver(send: Send, signal: AbortSignal): Promise<void> {
+    const { clock, log, paths } = this.#options;
+    const repeats = this.#repeats;
+    const retries: Retries = new Map();
     while (!signal.aborted) {
       this.#dirty = false;
       let pending: PendingMessage[];
@@ -435,7 +441,7 @@ export class DeliveryMessages {
         if (outcome === "interrupted" || signal.aborted) {
           return;
         }
-        settle(message, outcome);
+        this.#settle(retries, message, outcome);
       }
       const keys = new Set(pending.map((message) => message.key));
       let next: number | undefined;

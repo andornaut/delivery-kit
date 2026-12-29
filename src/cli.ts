@@ -292,14 +292,12 @@ function failure(
   }
   const project = namedProject(command, rest);
   const owner = project ?? workspace;
-  if (error instanceof Refusal) {
+  if (error instanceof Refusal && io.format === "json") {
     const { code, reason, subject } = error;
-    if (io.format === "json") {
-      const about = { ...(project && { project }), ...(workspace && { workspace }), ...subject };
-      const why = reason === undefined ? {} : { reason };
-      io.err(`${sortedJson({ ...about, error: code, ...why })}\n`);
-      return EXIT_REFUSED;
-    }
+    const about = { ...(project && { project }), ...(workspace && { workspace }), ...subject };
+    const why = reason === undefined ? {} : { reason };
+    io.err(`${sortedJson({ ...about, error: code, ...why })}\n`);
+    return EXIT_REFUSED;
   }
   const text = error instanceof Refusal ? refusalText(error) : errorMessage(error);
   io.err(
@@ -317,7 +315,7 @@ export const searchOf = (
 ): WorkspaceSearch => new WorkspaceSearch(env, cwd, extractGlobals([...argv]).workspace);
 
 /** Commands of the copy that was called: a Tab runs no code of the folder it is pressed in. */
-const NEVER_PINNED: ReadonlySet<Command> = new Set(["completion bash", "completion suggest"]);
+const NEVER_PINNED: ReadonlySet<Command> = new Set(COMPLETION_COMMANDS);
 
 /** The CLI to hand over to, and the folder of its workspace when the search found it. */
 interface PinnedCli {

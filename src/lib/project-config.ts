@@ -115,17 +115,11 @@ function checkDeploy(issues: Issues, value: unknown): void {
   }
 }
 
-const SECTIONS = ["schema", "gate"];
-
-function checkShape(issues: Issues, value: unknown): value is Json {
-  const shape = { optional: ["ci", "cron", "deploy", "enabled"], required: SECTIONS };
-  if (!checkObject(issues, "", shape, value)) {
-    return false;
-  }
-  if (value.schema !== 1) {
+function checkShape(issues: Issues, value: unknown): void {
+  const shape = { optional: ["ci", "cron", "deploy", "enabled"], required: ["schema", "gate"] };
+  if (checkObject(issues, "", shape, value) && value.schema !== 1) {
     issues.add("/schema", "must be 1");
   }
-  return true;
 }
 
 /** Validate every section of the delivery configuration. */

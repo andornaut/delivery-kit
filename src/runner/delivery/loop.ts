@@ -39,20 +39,17 @@ async function serveRequest(
   signal: AbortSignal,
 ): Promise<boolean> {
   const { paths } = context;
+  // Reserve before claiming: a pause cannot consume a pending receipt.
   const admission = beginDeliveryWork(context, "checking", null);
-  let request: string | undefined;
-  try {
-    // Reserve before claiming: a pause cannot consume a pending receipt.
-    request = admission === undefined ? undefined : await claimRequest(store);
-  } finally {
-    if (request === undefined && admission !== undefined) {
-      endDeliveryWork(context, admission);
-    }
-  }
-  if (request === undefined) {
+  if (admission === undefined) {
     return false;
   }
+  let request: string | undefined;
   try {
+    request = await claimRequest(store);
+    if (request === undefined) {
+      return false;
+    }
     writeLines(paths.activeDelivery, String(now));
     let result: number;
     try {
@@ -68,13 +65,13 @@ async function serveRequest(
       result = 1;
     }
     await finishRequest(store, request, result);
+    return true;
   } finally {
-    if (admission !== undefined) {
-      endDeliveryWork(context, admission);
+    endDeliveryWork(context, admission);
+    if (request !== undefined) {
+      truncate(paths.activeDelivery);
     }
-    truncate(paths.activeDelivery);
   }
-  return true;
 }
 
 /** Deliver for the scheduled slot at `now`; an error that escapes the delivery is reported. */
@@ -122,55 +119,55 @@ export async function deliveryLoop(context: BusContext, signal: AbortSignal): Pr
     while (!signal.aborted) {
       let now = context.clock.now();
       const step = scheduledStep(now, next);
-      if (step === "early") {
-        let served = false;
-        if (now >= requestsFrom) {
-          try {
-            const retry = now >= brokenFrom;
-            if (!recovered && retry) {
-              // eslint-disable-next-line no-await-in-loop
-              await recoverRequests(store);
-            }
-            const { error, pending } = pendingRequests(paths);
-            // A receipt that cannot be read yet may have been left started.
-            recovered ||= retry && error === undefined;
-            if (error !== undefined && retry) {
-              // The other requests go on.
-              reportDeliveryError(context, String(now), error, "requests");
-              brokenFrom = retryFrom(context, next);
-            }
-            served =
-              pending &&
-              !signal.aborted &&
-              // eslint-disable-next-line no-await-in-loop
-              (await serveRequest(context, store, now, signal));
-            if (error === undefined) {
-              endAlerts(context, "requests");
-            }
-          } catch (error) {
-            reportDeliveryError(context, String(now), error, "requests");
-            requestsFrom = retryFrom(context, next);
-          }
-        }
-        if (served) {
-          now = context.clock.now();
-          if (now >= next) {
-            next = nextSlot(now);
-          }
-          continue;
-        }
-        // eslint-disable-next-line no-await-in-loop
-        await context.clock.sleep(Math.min(next - now, 5), signal);
-        continue;
-      }
       // An active operation may cross deadlines. Never replay a missed scheduled slot.
       if (step === "missed") {
         next = nextSlot(now);
         continue;
       }
+      if (step === "due") {
+        // eslint-disable-next-line no-await-in-loop
+        await serveSlot(context, now, signal);
+        next = nextSlot(context.clock.now());
+        continue;
+      }
+      let served = false;
+      if (now >= requestsFrom) {
+        try {
+          const retry = now >= brokenFrom;
+          if (!recovered && retry) {
+            // eslint-disable-next-line no-await-in-loop
+            await recoverRequests(store);
+          }
+          const { error, pending } = pendingRequests(paths);
+          // A receipt that cannot be read yet may have been left started.
+          recovered ||= retry && error === undefined;
+          if (error !== undefined && retry) {
+            // The other requests go on.
+            reportDeliveryError(context, String(now), error, "requests");
+            brokenFrom = retryFrom(context, next);
+          }
+          served =
+            pending &&
+            !signal.aborted &&
+            // eslint-disable-next-line no-await-in-loop
+            (await serveRequest(context, store, now, signal));
+          if (error === undefined) {
+            endAlerts(context, "requests");
+          }
+        } catch (error) {
+          reportDeliveryError(context, String(now), error, "requests");
+          requestsFrom = retryFrom(context, next);
+        }
+      }
+      if (served) {
+        now = context.clock.now();
+        if (now >= next) {
+          next = nextSlot(now);
+        }
+        continue;
+      }
       // eslint-disable-next-line no-await-in-loop
-      await serveSlot(context, now, signal);
-      next = nextSlot(context.clock.now());
+      await context.clock.sleep(Math.min(next - now, 5), signal);
     }
   } finally {
     truncate(paths.activeDelivery);

@@ -91,9 +91,8 @@ function wall(timezone: string, epoch: number): Wall {
  * Whether the wall-clock minute at `epoch` already occurred earlier, in the hour a daylight saving
  * change repeats. One transition within three hours is assumed.
  */
-function repeatedMinute(timezone: string, epoch: number): boolean {
+function repeatedMinute(timezone: string, epoch: number, offset: number): boolean {
   const before = wall(timezone, epoch - 3 * 3600).offset;
-  const offset = wall(timezone, epoch).offset;
   return before > offset && wall(timezone, epoch - (before - offset)).offset === before;
 }
 
@@ -119,7 +118,7 @@ export function nextSlot(timezone: string, cron: Cron, after: number): number | 
       at += (1440 - intoDay > 180 ? 1440 - intoDay - 180 : 60 - now.minute) * 60;
     } else if (!cron.hours.has(now.hour)) {
       at += (60 - now.minute) * 60;
-    } else if (cron.minutes.has(now.minute) && !repeatedMinute(timezone, at)) {
+    } else if (cron.minutes.has(now.minute) && !repeatedMinute(timezone, at, now.offset)) {
       return at;
     } else {
       at += minutesToNext(cron, now.minute) * 60;

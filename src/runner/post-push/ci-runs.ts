@@ -135,8 +135,7 @@ export interface RunsState {
  * Whether cancellation alone stopped a completed run that did not pass: every job that did not
  * pass was cancelled, and the run concluded cancelled, or failed through those cancelled jobs.
  */
-function cancelledOnly(run: WatchedRun): boolean {
-  const failing = (run.jobs ?? []).filter((job) => !PASSING.has(job.conclusion));
+function cancelledOnly(run: WatchedRun, failing: readonly RunJob[]): boolean {
   return (
     failing.every((job) => job.conclusion === "cancelled") &&
     (run.conclusion === "cancelled" ||
@@ -154,21 +153,21 @@ export function runsState(runs: readonly WatchedRun[]): RunsState {
       incomplete.push(`${run.name} (${run.status})`);
       continue;
     }
-    const before = failed.length;
-    if (!PASSING.has(run.conclusion)) {
+    const failedRun = !PASSING.has(run.conclusion);
+    if (failedRun) {
       failed.push(`${run.name} (${run.conclusion ?? "no conclusion"})`);
     }
-    for (const job of run.jobs ?? []) {
-      if (!PASSING.has(job.conclusion)) {
-        failed.push(`${run.name} / ${job.name} (${job.conclusion ?? job.status})`);
-      }
+    const failing = (run.jobs ?? []).filter((job) => !PASSING.has(job.conclusion));
+    for (const job of failing) {
+      failed.push(`${run.name} / ${job.name} (${job.conclusion ?? job.status})`);
     }
-    if (failed.length > before) {
-      if (cancelledOnly(run)) {
-        cancelled.push(run);
-      } else {
-        otherFailures = true;
-      }
+    if (!failedRun && failing.length === 0) {
+      continue;
+    }
+    if (cancelledOnly(run, failing)) {
+      cancelled.push(run);
+    } else {
+      otherFailures = true;
     }
   }
   return { cancelled: otherFailures ? [] : cancelled, failed, incomplete, runs };

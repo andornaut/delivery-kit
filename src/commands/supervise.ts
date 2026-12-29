@@ -7,7 +7,7 @@ import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import { openCoordinationKit, type ProjectListing } from "../lib/coordination.ts";
 import { sortedJson } from "../lib/json.ts";
 import { nameOf, ProblemsError } from "../lib/problems.ts";
-import { deliveryProjects, kitStateDir } from "../lib/project.ts";
+import { deliveryProjects, kitStateDir, type ProjectLocation } from "../lib/project.ts";
 import { TRUNCATED } from "../state/events.ts";
 import { busPaths } from "../state/paths.ts";
 import {
@@ -37,23 +37,19 @@ import {
 } from "./project.ts";
 import { durationSeconds } from "./spec.ts";
 
-/** The status reports of the delivery projects listed when the command started. */
-function projectReports(listing: ProjectListing): () => ProjectReport[] {
-  const projects = deliveryProjects(listing);
-  return () =>
-    projects.map((location) =>
-      projectReport({ config: undefined, location, problems: [], settings: undefined }),
-    );
+function projectReports(projects: readonly ProjectLocation[]): ProjectReport[] {
+  return projects.map((location) =>
+    projectReport({ config: undefined, location, problems: [], settings: undefined }),
+  );
 }
 
 /** The workspace runner status poll over the delivery projects listed when the command started. */
 function runnerStatus(io: Io, listing: ProjectListing): () => RunnerStatus {
   const paths = busPaths(kitStateDir(listing));
-  const reports = projectReports(listing);
-  const toolRoot = runningToolRoot(io);
   const projects = deliveryProjects(listing);
+  const toolRoot = runningToolRoot(io);
   return () => ({
-    ...workspaceRunnerReport(paths, toolRoot, reports()),
+    ...workspaceRunnerReport(paths, toolRoot, projectReports(projects)),
     receiptProblems: receiptProblems(projects),
   });
 }
@@ -109,7 +105,7 @@ export const stop: Handler = async (io, search, args) => {
   const paths = busPaths(kitStateDir(listing));
   const target = { paths, service: installedService(host(io), listing.workspace) };
   const idleBlockers = () =>
-    projectReports(listing)().flatMap((project) =>
+    projectReports(deliveryProjects(listing)).flatMap((project) =>
       project.idleBlockers.map((blocker) => `${project.projectId}: ${blocker}`),
     );
   const command = `runner stop of ${nameOf(listing.workspace)}`;

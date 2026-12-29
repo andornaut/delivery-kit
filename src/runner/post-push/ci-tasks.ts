@@ -7,10 +7,14 @@ import { unfinishedCi, watchCi } from "./ci.ts";
 import { recheckCi } from "./ci-recheck.ts";
 import { deployAfterCi, NEXT_MINUTE, observeHostedDeployment, supersedeAfterCi } from "./deploy.ts";
 
+interface Watch {
+  activity: string | undefined;
+  readonly task: Promise<void>;
+}
+
 /** In-runner CI watches, at most one per SHA. Aborted watches resume in the next runner. */
 export class CiTasks {
-  readonly #running = new Map<string, Promise<unknown>>();
-  readonly #activities = new Map<string, string | undefined>();
+  readonly #running = new Map<string, Watch>();
   readonly #signal: AbortSignal;
   #observation: Promise<void> | undefined;
   #recheck: Promise<void> | undefined;
@@ -44,11 +48,11 @@ export class CiTasks {
       return;
     }
     // startCi is called only for a recorded push or a persisted unfinished CI watch.
-    this.#activities.set(sha, beginDeliveryWork(context, "checking", sha, true));
+    const initial = beginDeliveryWork(context, "checking", sha, true);
     // The deployment of a pushed SHA runs once its CI passes.
     const task = watchCi(context, sha, { signal: this.#signal })
       .then(async (result) => {
-        const activity = this.#activities.get(sha);
+        const { activity } = watch;
         if (result === "success") {
           await deployAfterCi(context, sha);
         } else if (result === "superseded") {
@@ -58,7 +62,7 @@ export class CiTasks {
         }
       })
       .catch((error: unknown) => {
-        const activity = this.#activities.get(sha);
+        const { activity } = watch;
         if (activity !== undefined && !this.#signal.aborted) {
           updateDeliveryWork(context, activity, "failed", sha);
         }
@@ -68,22 +72,19 @@ export class CiTasks {
         context.log(`CI and deployment of ${sha} not followed: ${errorMessage(error)}`, "error");
       })
       .finally(() => {
-        const activity = this.#activities.get(sha);
-        if (activity !== undefined) {
-          endDeliveryWork(context, activity);
+        if (watch.activity !== undefined) {
+          endDeliveryWork(context, watch.activity);
         }
         this.#running.delete(sha);
-        this.#activities.delete(sha);
       });
-    this.#running.set(sha, task);
+    const watch: Watch = { activity: initial, task };
+    this.#running.set(sha, watch);
   }
 
   /** Attach observations once an operator repairs control that blocked the claim. */
   refresh(context: BusContext): void {
-    for (const [sha, activity] of this.#activities) {
-      if (activity === undefined) {
-        this.#activities.set(sha, beginDeliveryWork(context, "checking", sha, true));
-      }
+    for (const [sha, watch] of this.#running) {
+      watch.activity ??= beginDeliveryWork(context, "checking", sha, true);
     }
   }
 
@@ -129,6 +130,7 @@ export class CiTasks {
   }
 
   async drain(): Promise<void> {
-    await Promise.all([...this.#running.values(), this.#observation, this.#recheck]);
+    const watches = Array.from(this.#running.values(), ({ task }) => task);
+    await Promise.all([...watches, this.#observation, this.#recheck]);
   }
 }
