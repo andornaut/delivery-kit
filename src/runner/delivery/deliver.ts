@@ -10,7 +10,7 @@ import type { BusContext } from "../context.ts";
 import { retryPendingDelivery } from "../post-push/deploy.ts";
 import { beginDeliveryWork, endAlerts, endDeliveryWork, updateDeliveryWork } from "../session.ts";
 import { changedPaths, docsOnly, mainHead, remoteMain } from "../trunk.ts";
-import { type Attempt, blocked, REMEDY, retried, unexpected } from "./attempt.ts";
+import { type Attempt, blocked, OPERATOR_FIX, retried, unexpected } from "./attempt.ts";
 import { gateAndPush } from "./gated-push.ts";
 import { nonFastForward, pushDocs, reconcilePushIntent } from "./push.ts";
 import { rejectRequest, requestStore } from "./requests.ts";
@@ -94,10 +94,11 @@ export async function deliver(context: BusContext, options: DeliverOptions = {})
 
 /** Log why `head` does not deliver; not a failure. */
 function skipped(context: BusContext, head: string, skip: Skip): number {
+  const { main } = context.config.git;
   context.log(
     skip === "gate-failed"
-      ? `${head} not delivered: its gate failed; a fix merged on main or a one-off request is required`
-      : "nothing new on main",
+      ? `${head} not delivered: its gate failed; a fix merged on ${main} or a one-off request is required`
+      : `nothing new on ${main}`,
     "debug",
   );
   return 0;
@@ -117,7 +118,7 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
     return blocked(context, attempt, "main_blocked", {
       cause: errorMessage(error),
       message: `local ${config.git.main} is unreadable (${String(error)})`,
-      remedy: REMEDY.operator,
+      remedy: OPERATOR_FIX,
     });
   }
   endAlerts(context, "main_blocked");
@@ -128,8 +129,8 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
       context.events.emit(
         "request_rejected",
         attempt.key,
-        `${attempt.when} main moved from ${requested} to ${head} since the request.`,
-        { log: { cause: `main moved to ${head}` }, sha: requested },
+        `${attempt.when} ${config.git.main} moved from ${requested} to ${head} since the request.`,
+        { log: { cause: `${config.git.main} moved to ${head}` }, sha: requested },
       );
       await rejectRequest(requestStore(context), requested);
       return 1;
@@ -152,7 +153,7 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
     rethrowInterrupted(error);
     return blocked(context, attempt, "fetch_blocked", {
       cause: errorMessage(error),
-      message: `the remote main is unreadable (${String(error)})`,
+      message: `the remote ${config.git.main} is unreadable (${String(error)})`,
       remedy: `${retried(context)}; an operator fix is required if the remote stays unreadable`,
     });
   }

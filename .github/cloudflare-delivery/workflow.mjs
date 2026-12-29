@@ -200,7 +200,7 @@ async function pushRuns(get, identity) {
   const newest = new Map();
   let caller;
   for (const run of rows(await get("actions/runs?" + query), "workflow_runs")) {
-    const workflow = /^\.github\/workflows\/([a-zA-Z0-9_-]+\.ya?ml)(?:@|$)/u.exec(run.path)?.[1];
+    const workflow = /^\.github\/workflows\/([^/]+?\.ya?ml)(?:@|$)/u.exec(run.path)?.[1];
     const path = ".github/workflows/" + workflow;
     if (workflow === undefined || path === callablePath) {
       continue;

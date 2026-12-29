@@ -21,12 +21,10 @@ export interface Attempt {
 /** The wait after an error in the request receipts, without a schedule. */
 export const REQUEST_RETRY_SECONDS = 60;
 
-/** What clears each block: the call site names it, so the report states its own remedy. */
-export const REMEDY = {
-  fix: "a fix merged on main is required",
-  merge: "merging the remote main into local main is required",
-  operator: "an operator fix is required",
-} as const;
+/** What clears a block: the call site names it, so the report states its own remedy. */
+export const OPERATOR_FIX = "an operator fix is required";
+
+export const mergedFix = (branch: string): string => `a fix merged on ${branch} is required`;
 
 /** The remedy of what the next delivery does again. */
 export const retried = (context: BusContext): string => `${context.nextDelivery} retries it`;

@@ -95,6 +95,18 @@ describe("trunk-based deliveries", () => {
     });
     expect(gates()).toBe(1);
     expect(events.list.map(([kind]) => kind)).not.toContain("gate_blocked");
+    expect(events.list.find(([kind]) => kind === "push")?.[2]).toContain(`SHA ${head}: release;`);
+  });
+
+  it("names the delivered branch when its gate fails", async () => {
+    const { context, events, test } = setup();
+    const head = mergeFastForward(test, "broken", ".env");
+    gitSync(test.project.repo, "branch", "release", head);
+    const git = { ...context.config.git, main: "release" };
+    await deliver({ ...context, config: { ...context.config, git } });
+    const detail = events.list.at(-1)?.[2];
+    expect(detail).toContain(`the gate refused release ${head}`);
+    expect(detail).toMatch(/release stays unpushed.*; a fix merged on release is required\.$/u);
   });
 
   it.each([

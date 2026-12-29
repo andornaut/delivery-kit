@@ -28,11 +28,7 @@ commit on the delivered branch, excluding the delivery caller and the reusable w
 and its jobs must pass or be skipped. If there are no other push runs, the wait ends two minutes
 after the caller's run was created.
 
-Check workflow filenames before adopting the protected job. It considers only `.yml` and `.yaml`
-files whose base name contains only ASCII letters, digits, `_` or `-`. It ignores other names such
-as `ci.release.yml`, even though the local [CI watch](runner.md#deliveries) counts those runs. A
-failure in an ignored workflow does not block the upload. The protected job rejects an incomplete
-run listing or one with more than 100 runs.
+The protected job rejects an incomplete run listing or one with more than 100 runs.
 
 A later push can supersede the delivery. A run that did not pass only through cancellation (every
 job that did not pass was cancelled, and the run concluded `cancelled` or failed through those

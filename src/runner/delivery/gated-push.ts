@@ -11,7 +11,7 @@ import type { BusContext } from "../context.ts";
 import { deployNeeded, prepareDeploy } from "../post-push/deploy.ts";
 import { endAlerts } from "../session.ts";
 import { removeWorktree } from "../trunk.ts";
-import { type Attempt, blocked, REMEDY, unlisted } from "./attempt.ts";
+import { type Attempt, blocked, mergedFix, OPERATOR_FIX, unlisted } from "./attempt.ts";
 import { finishGatedPush, pushHead } from "./push.ts";
 
 type GateFailure = Extract<Awaited<ReturnType<typeof runGate>>, { readonly ok: false }>;
@@ -58,13 +58,14 @@ async function gateFailed(
   outcome: GateFailure,
 ): Promise<number> {
   const { paths } = context;
+  const { main } = context.config.git;
   const { sha: head, work } = gated;
   if (outcome.failure === "infrastructure") {
     await removeWorktree(context, work);
     return blocked(context, attempt, "gate_blocked", {
       cause: outcome.reason,
       message:
-        `${outcome.reason}; main ${head} was not gated and stays unpushed; no gate-failed record ` +
+        `${outcome.reason}; ${main} ${head} was not gated and stays unpushed; no gate-failed record ` +
         "is written",
       remedy: `${context.nextDelivery} gates it again`,
     });
@@ -79,15 +80,16 @@ async function gateFailed(
   );
   await removeWorktree(context, work);
   const [type, cause] = refused
-    ? (["gate_blocked", `the gate refused main ${head} (${outcome.reason})`] as const)
-    : (["gate_failed", `the gate failed for main ${head}: ${outcome.reason}`] as const);
+    ? (["gate_blocked", `the gate refused ${main} ${head} (${outcome.reason})`] as const)
+    : (["gate_failed", `the gate failed for ${main} ${head}: ${outcome.reason}`] as const);
   return blocked(context, attempt, type, {
     cause: outcome.failure === "step" ? `${outcome.reason}; log ${outcome.log}` : outcome.reason,
-    message: `${cause}; main stays unpushed and no scheduled delivery gates this SHA again`,
+    message: `${cause}; ${main} stays unpushed and no scheduled delivery gates this SHA again`,
     refused,
+    ...(refused ? { next: mergedFix(main) } : {}),
     remedy: refused
-      ? REMEDY.fix
-      : `${REMEDY.fix}, or, when the commit is not the cause, ` +
+      ? mergedFix(main)
+      : `${mergedFix(main)}, or, when the commit is not the cause, ` +
         `\`delivery-kit delivery ship ${context.project.id}\` gates it again`,
   });
 }
@@ -111,7 +113,7 @@ async function gateWorktree(
       context.events.emit(
         "attempt_captured",
         attempt.key,
-        `${attempt.when} captured verified gate snapshot for main ${sha}.`,
+        `${attempt.when} captured verified gate snapshot for ${context.config.git.main} ${sha}.`,
         { sha },
       ),
     sha: head,
@@ -141,7 +143,7 @@ async function gateWorktree(
       cause: errorMessage(error),
       message: `CI deployment for ${head} could not be prepared (${errorMessage(error)}); nothing pushed`,
       point: "prepare",
-      remedy: REMEDY.operator,
+      remedy: OPERATOR_FIX,
     });
   }
   endAlerts(context, "prepare");

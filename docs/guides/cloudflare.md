@@ -16,8 +16,7 @@ checks and limits. Run `gh` in the project's checkout and `delivery-kit` in the 
    its path and the job name `Protected delivery`. In `uses`, replace the zeros after `@` with the
    full commit from `node_modules/@andornaut/delivery-kit/SOURCE_COMMIT` in the workspace's folder.
    Set `build_command` to the project's locked install and release build. Add `worker_name` only
-   when the Worker's name differs from the repository's. Check the [filename limits](../reference/cloudflare-delivery.md#caller-interface)
-   for every push workflow whose failure must block deployment.
+   when the Worker's name differs from the repository's.
 3. **`deploy`:** set `"deploy": { "mode": "cloudflare" }` in the project's `delivery-kit.json`, with an
    optional [`skipPattern`](../reference/configuration.md#project-delivery-kitjson).
 4. **Validate:** run `delivery-kit check PROJECT` to check the configuration and workflow pin.

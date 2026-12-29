@@ -140,11 +140,7 @@ const LOG_ENTRIES: Readonly<Record<EventCase | EventType, LogEntry>> = {
   push: { level: "info", text: "pushed COMMIT" },
   push_blocked: { level: "warning", next: NEXT_DELIVERY, text: "push failed for COMMIT" },
   recovered: { level: "info", text: "recovered the push of COMMIT" },
-  refused: {
-    level: "error",
-    next: "a fix merged on main is required",
-    text: "gate refused COMMIT",
-  },
+  refused: { level: "error", text: "gate refused COMMIT" },
   request_rejected: { level: "info", text: "request for COMMIT dropped" },
   requests: { level: "warning", next: NEXT_DELIVERY, text: "delivery requests not handled" },
 };

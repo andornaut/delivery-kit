@@ -15,7 +15,7 @@ import { stageDeploy } from "../post-push/deploy.ts";
 import { recordSkipped, reportUndeployed } from "../post-push/final.ts";
 import { updateDeliveryWork } from "../session.ts";
 import { DOCS_PREFIX, recordPush } from "../trunk.ts";
-import { type Attempt, blocked, REMEDY, retried, unlisted } from "./attempt.ts";
+import { type Attempt, blocked, retried, unlisted } from "./attempt.ts";
 
 export function nonFastForward(
   context: BusContext,
@@ -23,12 +23,13 @@ export function nonFastForward(
   head: string,
   remote: string | undefined,
 ): number {
-  const main = `the remote main${remote === undefined ? "" : ` ${remote}`}`;
+  const { main } = context.config.git;
+  const ahead = `the remote ${main}${remote === undefined ? "" : ` ${remote}`}`;
   return blocked(context, attempt, "push_blocked", {
-    cause: `${main} is not in it`,
-    message: `non-fast-forward: ${main} is not in local main ${head}; nothing pushed`,
+    cause: `${ahead} is not in it`,
+    message: `non-fast-forward: ${ahead} is not in local ${main} ${head}; nothing pushed`,
     point: "non-fast-forward",
-    remedy: REMEDY.merge,
+    remedy: `merging the remote ${main} into local ${main} is required`,
   });
 }
 
@@ -72,7 +73,7 @@ export async function pushHead(
     return blocked(context, attempt, "push_blocked", {
       cause: `stopped after ${PUSH_TIMEOUT_MINUTES} min without an end`,
       message:
-        `push of main ${head} timed out after ${PUSH_TIMEOUT_MINUTES} minutes and was stopped; ` +
+        `push of ${config.git.main} ${head} timed out after ${PUSH_TIMEOUT_MINUTES} minutes and was stopped; ` +
         `${context.nextDelivery} records it if it landed`,
       next: `${context.nextDelivery} records it if it landed and otherwise tries again`,
       remedy: `otherwise ${retried(context)}; an operator fix is required if the push keeps timing out`,
@@ -86,7 +87,7 @@ export async function pushHead(
     const cause = push.stderr.trim() || "no diagnostic";
     return blocked(context, attempt, "push_blocked", {
       cause,
-      message: `push of main ${head} failed: ${cause}`,
+      message: `push of ${config.git.main} ${head} failed: ${cause}`,
       remedy: `${retried(context)}; an operator fix is required if the push keeps failing`,
     });
   }
@@ -105,14 +106,15 @@ function reportPush(
   outcome: string,
   next: string,
 ): void {
+  const { main } = context.config.git;
   const stamped = stamp(context.timezone, context.clock.now());
   context.events.emit(
     "push",
     head,
     recovered
-      ? `${stamped} recovered exact pushed SHA ${head}: main; its delivery stopped before ` +
+      ? `${stamped} recovered exact pushed SHA ${head}: ${main}; its delivery stopped before ` +
           `recording the push; ${outcome}`
-      : `${stamped} delivered exact pushed SHA ${head}: main; ${outcome}`,
+      : `${stamped} delivered exact pushed SHA ${head}: ${main}; ${outcome}`,
     { log: { ...(recovered ? { case: "recovered" } : {}), next } },
   );
 }
@@ -202,8 +204,8 @@ export async function reconcilePushIntent(
     throw new Error(`${paths.pushIntent}: invalid or unreadable push intent`);
   }
   if (intent.sha !== remote) {
-    const main = `the remote main is ${remote ?? "absent"}`;
-    context.log(`interrupted push of ${intent.sha} did not land; ${main}`, "debug");
+    const current = `the remote ${context.config.git.main} is ${remote ?? "absent"}`;
+    context.log(`interrupted push of ${intent.sha} did not land; ${current}`, "debug");
     clearPushIntent(paths);
     return;
   }
@@ -231,7 +233,7 @@ export async function pushDocs(
   context.events.emit(
     "attempt_captured",
     attempt.key,
-    `${attempt.when} captured main ${head} for a docs-only pinned push.`,
+    `${attempt.when} captured ${context.config.git.main} ${head} for a docs-only pinned push.`,
     { log: { cause: "docs-only push" }, sha: head },
   );
   const failed = await pushHead(context, attempt, { deploy: false, gated: false, sha: head });

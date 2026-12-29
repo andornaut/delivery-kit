@@ -398,6 +398,18 @@ test("every other newest push run must pass with each job passed or skipped", as
   );
 });
 
+test("a failed workflow blocks the upload whatever its filename", async () => {
+  for (const name of ["ci.release.yml", "ci release.yaml", "ci@release.yml"]) {
+    const path = ".github/workflows/" + name + "@refs/heads/main";
+    const facts = pushFacts([run(), { ...attributions, conclusion: "startup_failure", path }], {
+      72: [job("Test")],
+    });
+    await assert.rejects(pushRunsState(api(facts), identity, later), {
+      message: "Push workflow " + name + " concluded startup_failure",
+    });
+  }
+});
+
 test("queued and running push runs are waited for, newest run first", async () => {
   const running = { ...attributions, conclusion: null, status: "in_progress" };
   const facts = pushFacts([run(), running, caller], { 72: [job("Test")] });

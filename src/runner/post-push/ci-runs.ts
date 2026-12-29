@@ -237,13 +237,13 @@ export function timeoutDetail(state: RunsState): string {
 
 /** The event detail for a finished watch of the pushed `sha`. */
 export function ciOutcomeDetail(
-  about: { readonly nextDelivery: string; readonly projectId: string },
+  about: { readonly main: string; readonly nextDelivery: string; readonly projectId: string },
   timeoutSeconds: number,
   sha: string,
   result: CiOutcome,
   state: RunsState,
 ): string {
-  const { nextDelivery, projectId } = about;
+  const { main, nextDelivery, projectId } = about;
   switch (result) {
     case "success":
       return `CI success for ${sha}; deployment completion is tracked separately.`;
@@ -252,7 +252,7 @@ export function ciOutcomeDetail(
         `CI FAILED for pushed ${sha}: ${failedDetail(state)};`,
         ...(state.notSuperseded === undefined ? [] : [`not superseded: ${state.notSuperseded};`]),
         "watch stopped on red; deployment state tracked separately; Delivery Kit does not rerun",
-        "CI. Inspect the runs and merge a fix on main, or, once GitHub reruns pass, run",
+        `CI. Inspect the runs and merge a fix on ${main}, or, once GitHub reruns pass, run`,
         `\`delivery-kit delivery recheck ${projectId}\``,
       ].join(" ");
     case "superseded":

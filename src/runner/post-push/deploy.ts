@@ -96,7 +96,9 @@ async function finishPending(context: BusContext, pending: CiDeploy): Promise<vo
     return;
   }
   if (current !== sha) {
-    const waits = `deployment of ${sha} not observed: the remote main is ${current ?? "absent"}`;
+    const waits =
+      `deployment of ${sha} not observed: ` +
+      `the remote ${context.config.git.main} is ${current ?? "absent"}`;
     context.log(waits, context.repeats.level("deployment waits", waits, "info"));
     return;
   }
@@ -262,7 +264,8 @@ export async function retryDeploy(context: BusContext): Promise<void> {
     if (ci !== "success") {
       if (ci === "failure") {
         context.log(
-          `deployment of ${pending.sha} waits: its CI failed; a fix merged on main is required`,
+          `deployment of ${pending.sha} waits: its CI failed; ` +
+            `a fix merged on ${context.config.git.main} is required`,
           "debug",
         );
       }

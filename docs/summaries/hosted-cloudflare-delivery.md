@@ -57,8 +57,8 @@ interface and checks, and the [setup guide](../guides/cloudflare.md) the steps.
 
 ## Limits
 
-- The protected job ignores runs outside its [workflow filename pattern](../reference/cloudflare-delivery.md#caller-interface),
-  even if the local watch counts them. It requires a complete listing of at most 100 push runs
+- The protected job counts workflows of any filename, as the local watch does (dk-0178). It requires
+  a complete listing of at most 100 push runs
   ([workflow](../../.github/cloudflare-delivery/workflow.mjs)).
 - GitHub and Cloudflare cannot make the last branch check and the upload one transaction
   ([admission](../reference/cloudflare-delivery.md#admission-and-retry)).

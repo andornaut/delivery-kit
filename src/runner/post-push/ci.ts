@@ -271,7 +271,11 @@ export async function watchCi(
     finishCi(context, sha, result, {
       cause: ciOutcomeCause(timeoutSeconds, result, state),
       detail: ciOutcomeDetail(
-        { nextDelivery: context.nextDelivery, projectId: context.project.id },
+        {
+          main: context.config.git.main,
+          nextDelivery: context.nextDelivery,
+          projectId: context.project.id,
+        },
         timeoutSeconds,
         sha,
         result,

@@ -107,7 +107,7 @@ export function captureRequest(store: RequestStore): Promise<RequestRecord> {
   return withRequests(store, async () => {
     const head = await mainHead(store.exec, store.repo, store.main);
     if (await alreadyPushed(store, head)) {
-      const reason = `main ${head} is already pushed; nothing new to deliver`;
+      const reason = `${store.main} ${head} is already pushed; nothing new to deliver`;
       throw new Refusal("head-pushed", reason, { project: store.projectId, sha: head });
     }
     const path = recordPath(store, head);
@@ -196,7 +196,11 @@ export function rejectRequest(store: RequestStore, sha: string): Promise<void> {
   return withRequests(store, () => {
     const path = recordPath(store, sha);
     const record = readReceipt(path);
-    writeRecord(path, { ...record, reason: "main moved since the request", state: "rejected" });
+    writeRecord(path, {
+      ...record,
+      reason: `${store.main} moved since the request`,
+      state: "rejected",
+    });
   });
 }
 
