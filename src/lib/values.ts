@@ -1,7 +1,5 @@
-// Value checks and formatting shared across modules.
-
 export const SHA_PATTERN = /^[0-9a-f]{40}$/;
-/** A project ID: lowercase letters, digits, hyphens and underscores, 1 to 64 characters. */
+/** Project IDs start with a lowercase letter or digit. Only later characters may be `-` or `_`. */
 export const PROJECT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
 /** A Coordination Kit message address: a project ID, or a project ID and role as `PROJECT/ROLE`. */
 export const MESSAGE_ADDRESS = /^[a-z0-9][a-z0-9_-]{0,63}(?:\/[a-z0-9][a-z0-9_-]{0,63})?$/u;
@@ -11,12 +9,10 @@ export function isControlReason(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "" && value.length <= 4096;
 }
 
-/** A plain object: not null and not an array. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** A positive safe integer. */
 export function positiveInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
@@ -26,13 +22,12 @@ export function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** `text` with each control character, newlines included, replaced by a space. */
+/** Replace ASCII control characters, including line breaks, with spaces. */
 export function printable(text: string): string {
   // eslint-disable-next-line no-control-regex
   return text.replace(/[\u0000-\u001f\u007f]/gu, " ");
 }
 
-/** An error's message, or the value as text when it is not an Error. */
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

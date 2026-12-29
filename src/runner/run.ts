@@ -1,8 +1,5 @@
-// The delivery runner for one project, hosted in the workspace runner (runner/workspace.ts): the project's runner
-// lock, identity, the serialized scheduled and requested delivery loop, the 60 s observer and the
-// in-runner CI watches. Events are logged, and final results and failures become Coordination Kit
-// messages (runner/messages.ts), whose send loop shutdown never waits for. No timer outlives the
-// process.
+// Each project holds its own runner lock. Shutdown drains the observer and CI tasks but
+// leaves pending messages in the outbox for the next start.
 import { VERSION } from "../compatibility.ts";
 import { ensureDir } from "../lib/files.ts";
 import { holdLock, LockBusy, type LockHandle } from "../lib/lock.ts";

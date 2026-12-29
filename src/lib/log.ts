@@ -1,5 +1,3 @@
-// The runner log: files in the state directories, or the systemd journal when stderr is connected
-// to it. Every line has the form `SUBJECT: MESSAGE`, with the project it is about as the subject.
 import { appendFileSync, fstatSync } from "node:fs";
 
 import { errorMessage, isoLocal, printable } from "./values.ts";
@@ -11,10 +9,7 @@ import { errorMessage, isoLocal, printable } from "./values.ts";
  */
 export type LogLevel = "debug" | "error" | "info" | "warning";
 
-/**
- * Write one runner log line. The logger adds the subject, the time and the level, shortens commits
- * and keeps the message on one line.
- */
+/** Only project-specific entries include a project ID before the message. */
 export type Log = (message: string, level?: LogLevel) => void;
 
 const STDERR = 2;
@@ -29,7 +24,6 @@ export function logText(message: string): string {
   return printable(message.replace(/\r?\n/gu, "\\n")).replace(COMMIT, "$1");
 }
 
-/** The message after the project it is about, if any. */
 function entry(project: string | undefined, message: string): string {
   return `${project === undefined ? "" : `${project}: `}${logText(message)}`;
 }

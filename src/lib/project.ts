@@ -1,7 +1,3 @@
-// The delivery projects of a workspace: each listed project whose checkout holds
-// delivery-kit.json. The file names no project: its project is the listed project whose path holds it.
-// Delivery Kit keeps all its state in `<workspace>/.delivery-kit/`: the workspace runner's identity and
-// locks there, and each project's bus in `projects/<id>/bus/`.
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
@@ -130,9 +126,8 @@ function configProblems(path: string, error: unknown): Problem[] {
 }
 
 /**
- * A project's delivery-kit.json settings, undefined when the file does not load, and its
- * configuration as loaded, undefined with any problem, with every problem: the file, other listed
- * projects sharing its path and the checkout's Git settings.
+ * Keep valid file settings for schedule checks even if the checkout has problems.
+ * Only a unique checkout with valid Git settings yields a runnable configuration.
  */
 export function projectProblems(location: ProjectLocation): {
   readonly config: ProjectConfig | undefined;

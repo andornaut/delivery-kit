@@ -1,12 +1,5 @@
-// Final results and failures as Coordination Kit messages: a result that needs no action goes to
-// the event's project without a wake, a failure that does also to every `--notify` address and with a
-// wake, and any other event only to the log. Each is sent through the installed Coordination Kit
-// CLI of the resolved workspace, once per address: `msg send --from delivery-kit --to ADDRESS --key KEY
-// --body-file FILE --format json [--fyi]`. A bare `PROJECT` address reaches the project's default role.
-// The runner records each message in the bus outbox first and a background loop sends it, retrying
-// with bounded backoff. A usage error (exit 2) or refusal (exit 3) is permanent: the runner parks
-// that message instead.
-// Deliveries never wait for a send, and shutdown leaves pending messages for the next start.
+// Queue messages durably before sending. Neither a delivery nor runner shutdown waits
+// for the send loop. The next runner retries pending messages with the same keys.
 import { spawn } from "node:child_process";
 
 import type { Clock } from "../lib/clock.ts";
@@ -43,7 +36,6 @@ import {
 } from "../state/outbox.ts";
 import type { BusPaths } from "../state/paths.ts";
 
-/** The sender address of every delivery message. */
 const SENDER = "delivery-kit";
 export const RETRY_MIN_SECONDS = 5;
 const RETRY_MAX_SECONDS = 300;
@@ -51,13 +43,8 @@ const SEND_TIMEOUT_MS = 60_000;
 /** The `msg send` usage-error exit; a refusal exits EXIT_REFUSED. */
 const EXIT_USAGE = 2;
 
-/** A send Coordination Kit refused for good: retrying the same key cannot succeed. */
 type Refusal = Omit<ParkCause, "at">;
 
-/**
- * How one send ended: stored, already stored under its key, stopped by shutdown, failed for now
- * (retried) or refused for good (parked).
- */
 export type SendOutcome =
   | "duplicate"
   | "interrupted"
@@ -73,8 +60,8 @@ function excerpt(stderr: string): string {
 }
 
 /**
- * Classify a finished `msg send`. Exit 0 is stored, or a duplicate when stdout says so. Exit 2
- * (usage) and 3 (refused) are permanent. Any other exit or a signal is transient.
+ * Classify usage errors and refusals as candidates for parking. cliSend rechecks
+ * compatibility before accepting that classification.
  */
 export function sendOutcome(result: {
   readonly status: number | null;
@@ -107,21 +94,15 @@ function refusalLabel(refusal: Refusal): string {
   return refusal.error ?? `exit ${String(refusal.exit)}`;
 }
 
-/**
- * Send one message with the running Node binary and the installed CLI, classified by
- * `sendOutcome`. A spawn failure is transient, and so is a refusal by an unsupported Coordination
- * Kit. A shutdown stops waiting and leaves the child to finish on its own.
- */
+/** Shutdown stops waiting for the child but leaves it free to finish the send. */
 export function cliSend(context: {
   readonly cli: string;
   readonly env: NodeJS.ProcessEnv;
   readonly workspace: string;
 }): Send {
   const { cli, env, workspace } = context;
-  /**
-   * A refusal by a Coordination Kit that this runner does not support, installed since it started
-   * or half installed, says nothing about the message, so it is transient.
-   */
+  // A broken or incompatible kit can refuse a valid message. Check the installation
+  // again before parking the message.
   const classified = (outcome: SendOutcome): SendOutcome => {
     if (typeof outcome === "object" && "refused" in outcome) {
       try {
@@ -315,7 +296,7 @@ export class DeliveryMessages {
           enqueueMessage(paths, messageKey(id, to), body, audience === "project");
         }
       }
-      // Only a fully queued event counts as sent; a failed enqueue leaves the next emit to retry.
+      // Mark the event only after every enqueue succeeds so a later emit can retry.
       this.#queued.add(id);
       this.#repeats.end(run, `queuing the ${what}`);
       this.#completion.record({ sha, type });

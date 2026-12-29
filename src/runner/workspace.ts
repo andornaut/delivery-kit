@@ -1,9 +1,5 @@
-// The workspace runner: one process per workspace. It holds the workspace's runner.lock
-// in `<workspace>/.delivery-kit/`, records its identity there, and hosts one project runner
-// (runner/run.ts) per delivery project in-process, each with its own bus, locks, receipts, control,
-// outbox and messages. A project whose configuration fails to load, or whose runner stops, is logged
-// and leaves the other projects running; once no project runner is left, the workspace runner stops too. The
-// project set is read once, at startup.
+// The workspace starts project runners only once. Each delivery rechecks membership
+// before gating and pushing. One project can stop without stopping its peers.
 import { realpathSync } from "node:fs";
 
 import { VERSION } from "../compatibility.ts";

@@ -1,10 +1,5 @@
-// The message outbox: one file per pending Coordination Kit message, holding the message body:
-// `bus/outbox/<key>.txt`, or `<key>.fyi` for one sent with `--fyi`, which wakes nobody. The runner
-// writes a file durably before it sends, and removes it once Coordination Kit has stored the
-// message, so a send interrupted at any point is retried with the same key. Coordination Kit stores
-// each key once, so a retry never duplicates a message. A message Coordination Kit refuses for good
-// moves to `bus/outbox/parked/` unchanged, beside a `<key>.cause` JSON record of the refusal, and
-// is never sent again automatically.
+// A pending file keeps its original body and key across restarts. Coordination Kit
+// deduplicates retries if a send succeeded before the runner removed the file.
 import { readdirSync, renameSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 
@@ -20,7 +15,6 @@ const SUFFIXES = [WAKE_SUFFIX, FYI_SUFFIX];
 /** The refusal record beside a parked body; no message key file name ends in it. */
 const CAUSE_SUFFIX = ".cause";
 
-/** One pending message. */
 export interface PendingMessage {
   readonly key: string;
   readonly to: string;
@@ -34,7 +28,6 @@ export function outboxFile(paths: BusPaths, key: string, fyi = false): string {
   return join(paths.outboxDir, `${key}${fyi ? FYI_SUFFIX : WAKE_SUFFIX}`);
 }
 
-/** The refusal record of a parked message. */
 export function parkedCauseFile(paths: BusPaths, key: string): string {
   return join(paths.outboxParkedDir, `${key}${CAUSE_SUFFIX}`);
 }
@@ -62,8 +55,8 @@ function keyOf(name: string): string | undefined {
 }
 
 /**
- * Durably record a pending message; false when one with this key is already pending, which keeps
- * the body of the first attempt, or parked, which is never sent again automatically.
+ * Never replace a pending body or automatically retry a parked key, even if the
+ * event's audience has changed since the first attempt.
  */
 export function enqueueMessage(paths: BusPaths, key: string, body: string, fyi = false): boolean {
   if (messageAddress(key) === undefined) {
@@ -147,9 +140,8 @@ export interface ParkCause {
 }
 
 /**
- * Park a refused message: durably write its refusal record, then rename the unchanged body from
- * `outbox/` into `outbox/parked/`. A crash before the rename leaves the message pending, so the
- * next send parks it again. Moving the body back into `outbox/` retries it.
+ * Write the cause before moving the body. A crash before the rename leaves the
+ * message eligible for retry, not parked without an explanation.
  */
 export function parkMessage(paths: BusPaths, message: PendingMessage, cause: ParkCause): void {
   const { file, key, to } = message;

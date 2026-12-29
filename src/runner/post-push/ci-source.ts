@@ -1,5 +1,5 @@
-// Where a CI watch reads GitHub: workflow runs, jobs and commit ancestry, through the existing gh
-// login. A listing is read whole or fails.
+// Read complete listings for the watched commit. Supersession considers only the first
+// page of newer workflow runs on the delivered branch.
 import { firstLine } from "../../lib/coordination.ts";
 import { assertNotInterrupted } from "../../lib/exec.ts";
 import { isRecord, SHA_PATTERN } from "../../lib/values.ts";

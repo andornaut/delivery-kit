@@ -1,6 +1,4 @@
-// The Coordination Kit that Delivery Kit requires: its CLI, the workspace that a command is about and the
-// project checkouts that its `session list` reports. Coordination Kit decides which workspace that is.
-// Delivery Kit addresses projects by ID and never by path.
+// Coordination Kit selects the workspace. Read project IDs and checkout paths from its JSON.
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { join, resolve } from "node:path";
 
@@ -30,7 +28,6 @@ const SESSION_ENV: ReadonlySet<string> = new Set([
   "VIBE_SESSION",
 ]);
 
-/** The environment of a Coordination Kit child: the caller's, without session identity. */
 export function childEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !SESSION_ENV.has(name)));
 }
@@ -43,7 +40,6 @@ export function unsupported(version: string, contract: unknown): string | undefi
         `not ${String(COORDINATION_INTERFACE)}; install a Delivery Kit release that supports it`;
 }
 
-/** A usable Coordination Kit installation. */
 export interface CoordinationKit {
   readonly workspace: string;
   readonly cli: string;
@@ -167,7 +163,6 @@ export interface ListedProject {
 export interface ProjectListing {
   readonly workspace: string;
   readonly projects: readonly ListedProject[];
-  /** The address of each role. */
   readonly roles: readonly string[];
 }
 
@@ -213,7 +208,7 @@ function sessionList(env: NodeJS.ProcessEnv, caller: Caller, project?: string): 
     }
     throw new Refusal(code, `${reason ?? code}: ${workspaces.join(", ")}`, { workspaces });
   }
-  // It exits 1 after a report on several workspaces of which it cannot read each.
+  // A multi-workspace report can include both readable workspaces and errors on exit 1.
   if (result.status !== 0 && (result.status !== 1 || result.stdout.trim() === "")) {
     throw failure("session list", result);
   }
@@ -258,8 +253,8 @@ function oneOf(report: unknown): ProjectListing | UnreadWorkspace {
 }
 
 /**
- * Every workspace that the Coordination Kit on PATH knows and can read. Asked outside a workspace, it answers
- * itself and runs no code of any folder.
+ * Completion makes one call to the kit on PATH. Clear the workspace override and run
+ * from / so Tab cannot hand control to a kit in the current directory.
  */
 export function everyWorkspace(env: NodeJS.ProcessEnv, timeout: number): readonly ProjectListing[] {
   const unnamed = { ...env, COORDINATION_KIT_WORKSPACE: undefined };

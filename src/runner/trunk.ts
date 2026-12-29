@@ -1,6 +1,5 @@
-// The runner reads local main in the canonical checkout and queries remote main with ls-remote.
-// It leaves the canonical checkout's branch refs and HEAD untouched. Removing a detached gate
-// worktree updates the repository's worktree metadata.
+// `main` is the delivered branch from the remote's HEAD, not a literal branch name.
+// Read the local ref directly: the canonical checkout may have another branch checked out.
 import { existsSync } from "node:fs";
 
 import { assertNotInterrupted, type Exec, type ExecSpec, git } from "../lib/exec.ts";
@@ -21,7 +20,6 @@ export function remoteRead(
   };
 }
 
-/** The exact commit local main points at. */
 export function mainHead(exec: Exec, repo: string, main: string): Promise<string> {
   return git(exec, repo, ["rev-parse", "--verify", `refs/heads/${main}^{commit}`]);
 }
@@ -34,8 +32,8 @@ export function recordPush(context: BusContext, sha: string): void {
 }
 
 /**
- * The project remote's main SHA, or undefined when the remote has no such branch. A successful
- * read, a deployment's included, ends a reported remote outage.
+ * A missing remote branch returns undefined. Any successful query, including one for
+ * deployment, ends a reported remote outage.
  */
 export async function remoteMain(
   context: BusContext,
@@ -53,15 +51,11 @@ export async function remoteMain(
   return sha === undefined || sha === "" ? undefined : sha;
 }
 
-/**
- * The documentation path prefix. A delivery whose every changed path starts with it pushes
- * without a gate and never deploys.
- */
 export const DOCS_PREFIX = "docs/";
 
 /**
- * The paths changed from `from` to `to`, each side of a rename listed separately, or undefined
- * when the range is unknown: no previous remote main, or a commit this checkout does not have.
+ * List both sides of a rename so neither path escapes the gate or deployment checks.
+ * Return undefined without a previous remote head or when Git cannot compare the commits.
  */
 export async function changedPaths(
   exec: Exec,

@@ -1,10 +1,4 @@
-// delivery-kit command dispatcher. `status` and `check` are top-level verbs that take PROJECT
-// positionals, Coordination Kit project IDs; the per-project delivery actions are
-// `delivery ship|show|pause|resume|recheck PROJECT`, and the runner commands are
-// `runner start|stop|run|service` and act on the workspace's one runner. `completion bash|suggest` serve
-// the shell. The global options go anywhere before --. The dispatcher renders JSON results as text
-// unless --format is json and prints errors thrown by handlers. When stderr is attached to the
-// journal, `runner run` logs its own errors except for usage errors.
+// Render JSON results as text by default. Commands such as `runner service` already emit text.
 import { check } from "./commands/check.ts";
 import { recheck } from "./commands/ci.ts";
 import { completionBash, completionSuggest } from "./commands/completion.ts";
@@ -49,7 +43,6 @@ const DELIVERY_COMMANDS = [
 ] as const;
 const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run", "runner service"] as const;
 const COMPLETION_COMMANDS = ["completion bash", "completion suggest"] as const;
-/** The nouns whose commands are the noun and a verb: the commands and their verbs as text. */
 const NOUNS: Readonly<Record<string, { commands: readonly Command[]; verbs: string }>> = {
   completion: { commands: COMPLETION_COMMANDS, verbs: "bash or suggest" },
   delivery: { commands: DELIVERY_COMMANDS, verbs: "ship, show, pause, resume or recheck" },
@@ -267,7 +260,6 @@ function printVersion(
   return EXIT_OK;
 }
 
-/** The one project that a command line names. */
 function namedProject(command: Command, args: string[]): string | undefined {
   try {
     return parseCommandArgs(command, args).project;
@@ -276,11 +268,7 @@ function namedProject(command: Command, args: string[]): string | undefined {
   }
 }
 
-/**
- * Print what a command threw and return its exit code. A refusal is text, or the last stderr line
- * as JSON with `--format json`; everything else is text in both formats. Each names the project, or
- * else the workspace.
- */
+/** Even in JSON mode, only refusals have structured stderr. */
 function failure(
   io: Io,
   { command, rest }: { readonly command: Command; readonly rest: string[] },
@@ -308,13 +296,12 @@ function failure(
   return error instanceof Refusal ? EXIT_REFUSED : EXIT_INVALID;
 }
 
-/** The workspace search of a command line. */
 export const searchOf = (
   { cwd, env }: Pick<Io, "cwd" | "env">,
   argv: readonly string[],
 ): WorkspaceSearch => new WorkspaceSearch(env, cwd, extractGlobals([...argv]).workspace);
 
-/** Commands of the copy that was called: a Tab runs no code of the folder it is pressed in. */
+/** A Tab must not run a copy installed in the current directory. */
 const NEVER_PINNED: ReadonlySet<Command> = new Set(COMPLETION_COMMANDS);
 
 /** The CLI to hand over to, and the folder of its workspace when the search found it. */
@@ -324,10 +311,8 @@ interface PinnedCli {
 }
 
 /**
- * The CLI that the workspace of `argv` pins in its `node_modules`, when it is another copy than `entry`,
- * the one that runs, so that a kit on PATH hands over to it. The copy in the working directory comes before
- * a search, which it makes itself. Undefined without one, for completion, and for what `main` reports: bad
- * options, or a workspace that is not found.
+ * Prefer a different copy pinned in the explicit workspace or current folder before
+ * searching for a workspace. Leave argument and lookup errors for main to report.
  */
 export function pinnedCli(
   entry: string,

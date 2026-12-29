@@ -1,6 +1,4 @@
-// delivery pause PROJECT --reason TEXT and delivery resume PROJECT [--reason TEXT]: persist the desired
-// delivery state. The project is found in the Coordination Kit project list only, so a delivery-kit.json
-// or Git problem does not prevent a pause.
+// Pause and resume require delivery-kit.json to exist but do not parse it or load Git settings.
 import { mkdirSync } from "node:fs";
 
 import { EXIT_OK, type Handler } from "../lib/cli.ts";
@@ -8,7 +6,6 @@ import { sortedJson } from "../lib/json.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import { assertRunner, locateProject, option } from "./project.ts";
 
-/** The reason `delivery resume` records when none is given. */
 export const DEFAULT_RESUME_REASON = "resumed";
 
 function setState(state: "enabled" | "paused"): Handler {

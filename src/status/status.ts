@@ -1,5 +1,4 @@
-// The read-only singleton, idle and drain report. The report never reads /proc: the singleton
-// test is a non-blocking flock on the same lock file.
+// Probe runner.lock for liveness. A PID alone may belong to a different process.
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -63,7 +62,7 @@ interface StatusReport {
   readonly idleBlockers: string[];
   /** The commit of a push that was interrupted before its result was recorded, else null. */
   readonly interruptedPush: string | null;
-  /** The message counts; null when the outbox cannot be read. */
+  /** Null when the parked outbox cannot be read. */
   readonly outboxParked: number | null;
   /** The commits of delivery requests that wait until the project is resumed. */
   readonly pausedRequests: readonly string[];
@@ -92,9 +91,8 @@ interface ControlReport {
 type IdentityStatus = "absent" | "current" | "stale" | "unattested" | "unreadable";
 
 /**
- * How far runner.json attests the running runner: `current` when runner.lock is held
- * and holds the identity's token, `unattested` when it is held with another token, `stale` when
- * it is free, and `absent` or `unreadable` for the file itself.
+ * A readable record is stale once the lock is free. While held, only a matching
+ * nonempty token attests the record.
  */
 export function identityStatus(
   running: boolean,

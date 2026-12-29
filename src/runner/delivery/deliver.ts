@@ -1,6 +1,4 @@
-// One trunk-based delivery under delivery.lock: its admission, the checks before anything runs
-// and the choice of a gated or docs-only push. See "Deliveries" in
-// docs/reference/runner.md.
+// One attempt under delivery.lock. See Deliveries in docs/reference/runner.md.
 import { assertNotInterrupted, Interrupted, rethrowInterrupted } from "../../lib/exec.ts";
 import { holdLockAsync } from "../../lib/lock.ts";
 import { stamp } from "../../lib/time.ts";
@@ -27,8 +25,8 @@ interface DeliverOptions {
 }
 
 /**
- * 0 when the delivery pushed or had nothing new, otherwise 1. A request stopped while the runner
- * shuts down throws Interrupted instead, so its receipt stays started.
+ * Return 0 for a push or a skipped HEAD, 1 for a blocked or failed attempt. An interrupted
+ * request throws during shutdown so its receipt stays started.
  */
 export async function deliver(context: BusContext, options: DeliverOptions = {}): Promise<number> {
   const { requested, signal } = options;
@@ -66,10 +64,8 @@ export async function deliver(context: BusContext, options: DeliverOptions = {})
       return result;
     } catch (error) {
       if (error instanceof Interrupted) {
-        // A child stopped by SIGTERM or SIGINT: nothing failed, so nothing is recorded or
-        // reported. A later delivery starts this HEAD again. Only during the runner's shutdown
-        // does a request's receipt stay started, for the next runner start to mark interrupted;
-        // a child stopped from outside while the runner keeps running finishes the request.
+        // An outside signal ends the request without recording a gate failure. Only runner
+        // shutdown leaves it for the next runner to mark interrupted.
         const shutdown = (signal ?? context.signal)?.aborted === true;
         if (shutdown) {
           context.log(`delivery stopped by the shutdown: ${error.message}`);
@@ -126,7 +122,7 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
   }
   endAlerts(context, "main_blocked");
   if (requested !== undefined) {
-    // This same SHA is gated and pushed even if main advances during the retry below.
+    // Check once, then keep the captured SHA even if the branch advances during recovery.
     if (head !== requested) {
       // Reported before it is recorded, so a crash in between does not lose the report.
       context.events.emit(
@@ -145,8 +141,7 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
   // eslint-disable-next-line require-atomic-updates
   attempt.sha = head;
   updateDeliveryWork(context, attempt.activity, "checking", head);
-  // Nothing new needs no remote read, so an unreachable remote is reported only when it holds back
-  // a commit. An interrupted push is settled against the remote first.
+  // Skip the remote read for a known result unless an interrupted push still needs reconciliation.
   const known = readPushIntent(paths) === undefined ? skipReason(paths, head) : undefined;
   if (known !== undefined) {
     return skipped(context, head, known);
@@ -174,8 +169,7 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
         command: "git",
       }),
     );
-    // Status 1 means the remote main is known here and is not in local main; other failures
-    // (an unknown remote commit) leave the decision to the push itself.
+    // Exit 1 rules out a fast-forward. If the remote commit is unknown locally, let Git push decide.
     if (ancestor.status === 1) {
       return nonFastForward(context, attempt, head, remote);
     }
@@ -184,7 +178,7 @@ async function deliverLocked(context: BusContext, attempt: Attempt): Promise<num
     }
   }
   const changed = await changedPaths(context.exec, context.project.repo, remote, head);
-  // A pending deployment of an earlier push is superseded by a gated push of this range.
+  // Even a docs-only push needs a gate when it would supersede a pending deployment.
   if (docsOnly(changed) && !deployPendingExists(context.paths)) {
     return pushDocs(context, attempt, head);
   }

@@ -1,12 +1,10 @@
-// The runner's per-minute observer: the pre-pass refresh of CI watches and pending deployments.
 import { untilMinuteAfter } from "../../lib/time.ts";
 import type { BusContext } from "../context.ts";
 import { deliveryRunnerReady } from "../session.ts";
 
 /**
- * One observer pass per minute, each running `beforePass`. Each wakeup is at the start of the
- * minute after the previous pass's reading, so a pass that runs past a minute boundary does not
- * skip the next one.
+ * Measure from the start of the pass. If it crosses a minute boundary, start the next
+ * pass immediately without replaying every missed minute.
  */
 export async function observer(
   context: BusContext,

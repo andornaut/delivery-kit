@@ -1,5 +1,3 @@
-// runner start, runner stop and runner service: start the workspace's one runner, stop it once every project
-// is idle, or print the file that makes it a service.
 import { realpathSync } from "node:fs";
 
 import { pinnedCliPath } from "../compatibility.ts";
@@ -54,10 +52,8 @@ function runnerStatus(io: Io, listing: ProjectListing): () => RunnerStatus {
   });
 }
 
-/** The most characters of idle blockers a stop failure names. */
 const BLOCKERS_LIMIT = 300;
 
-/** The idle blockers in parentheses after a space, or nothing without any. */
 function blockersText(blockers: readonly string[]): string {
   const all = blockers.join(", ");
   const named = all.length > BLOCKERS_LIMIT ? `${all.slice(0, BLOCKERS_LIMIT)}${TRUNCATED}` : all;

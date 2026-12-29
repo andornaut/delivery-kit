@@ -18,7 +18,7 @@ const KIT_FILES = ["src/**/*.ts"];
 const MODULE_FILES = [...KIT_FILES, "scripts/**/*.{ts,mts,mjs}", "tests/**/*.{ts,mts,mjs}"];
 const TEST_FILES = ["src/**/*.test.ts", "scripts/**/*.test.ts"];
 
-// Production imports only Node builtins and local Delivery Kit modules.
+// The runtime bundle imports only Node builtins. hosted-pins.ts bundles its YAML parser.
 const OUTSIDE_NODE = {
   message: "Delivery Kit source imports only Node builtins and its own relative modules.",
   regex: `^(?!node:|\\.{1,2}/)`,

@@ -1,11 +1,5 @@
-// The gate for one integrated tree: the project's `gate` commands, run in order on the host.
-//
-// The delivery checks out the local main HEAD SHA it gates in a detached scratch worktree.
-// Source admission (identity.ts) first refuses a forbidden tracked path or any entry outside the
-// commit's tree. Each command then runs with `sh -c` in that worktree, in its own process group,
-// with its output in `<n>.log` of the attempt's gate-logs directory. The first nonzero exit fails
-// the gate. Delivery Kit adds no isolation: the commands, for example Make targets that run the
-// project's own container, provide any the project needs.
+// Gate commands run on the host in a detached worktree of the captured commit.
+// Projects that require isolation must provide it in their gate commands.
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -21,7 +15,6 @@ import { ForbiddenTrackedPath } from "../lib/tracked-paths.ts";
 import { errorMessage } from "../lib/values.ts";
 import { checkGateSource } from "./identity.ts";
 
-/** What a gate needs from the runner: its child processes, gate commands and shutdown signal. */
 interface GateContext {
   readonly exec: Exec;
   readonly config: Pick<ProjectConfig, "gate">;
@@ -35,10 +28,8 @@ const STEP_TIMEOUT_SECONDS = 4 * 3600;
  * the runner's shutdown; well within the 150 seconds `runner stop` waits for the runner.
  */
 const STOP_GRACE_SECONDS = 30;
-/** The most characters of a command that a failure names. */
 const COMMAND_LABEL_LIMIT = 120;
 
-/** A command as a failure names it: at most COMMAND_LABEL_LIMIT characters. */
 function commandLabel(command: string): string {
   return command.length <= COMMAND_LABEL_LIMIT
     ? command
@@ -60,10 +51,7 @@ function contentDigest(path: string): string {
   }
 }
 
-/**
- * The path of every file that Git status reports, tracked and untracked, never ignored stores, with a
- * digest of its status and content. Compared before and after the gate.
- */
+/** Compare both status and content: a modified file can change again without a new status. */
 export async function treeFingerprint(
   exec: Exec,
   work: string,
@@ -96,7 +84,6 @@ export async function treeFingerprint(
   return files;
 }
 
-/** The most changed files that a discarded gate names. */
 const CHANGED_LIMIT = 5;
 
 /** The files that differ between two fingerprints as text, or undefined when none does. */
@@ -123,11 +110,9 @@ interface GateInput {
 }
 
 /**
- * A `step` failure is a gate command that exited non-zero, timed out or ended by a signal: the
- * delivery records gate-failed for the SHA. An `infrastructure` failure (a source admission
- * mismatch, a command that could not start, or a failed verification) records nothing, so the
- * next delivery gates the same SHA again. A `refused` failure is source admission refusing a
- * forbidden tracked path before any command: the delivery records gate-failed for the SHA.
+ * A failed step or a forbidden path blocks scheduled retries of this SHA. Infrastructure
+ * failures leave it eligible for another gate. SIGINT and SIGTERM interrupt the delivery
+ * instead of producing a gate outcome.
  */
 type GateOutcome =
   | { readonly ok: true; readonly output: string }
@@ -145,7 +130,6 @@ function blockedGate(reason: string): GateOutcome {
   return { failure: "infrastructure", ok: false, reason };
 }
 
-/** How a command that did not exit 0 ended. */
 function ending(result: ExecResult): string {
   if (result.status !== null) {
     return `exited ${result.status}`;
@@ -165,7 +149,6 @@ async function runSteps(context: GateContext, input: GateInput): Promise<GateOut
     const log = join(input.logs, `${step}.log`);
     const result = assertNotInterrupted(
       `gate ${label}`,
-      // Steps run in order by design.
       // eslint-disable-next-line no-await-in-loop
       await context.exec({
         args: ["-c", command],

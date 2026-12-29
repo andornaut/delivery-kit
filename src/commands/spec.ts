@@ -1,10 +1,8 @@
-// Command options and forms shared by the argument parser and help text.
 import type { ParseArgsConfig } from "node:util";
 
 import { isControlReason } from "../lib/values.ts";
 import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
-/** The global option that names the workspace. */
 export const WORKSPACE_OPTION = "workspace";
 /** The global options, each with the placeholder of its value, or null for a flag. */
 export const GLOBAL_OPTIONS: Readonly<Record<string, string | null>> = {
@@ -19,10 +17,7 @@ const NOTIFY_DETAILS =
   "Results and failures go to each project's default role. Each --notify ADDRESS (PROJECT or PROJECT/ROLE)\n" +
   "also gets every project's failures.";
 
-/**
- * Whether a command takes PROJECT positionals: exactly one, any number (none selects every project), or
- * none.
- */
+/** With `many`, omitting PROJECT selects every delivery project. */
 type ProjectArity = "many" | "none" | "required";
 
 /** An option value check: the problem with a given value, or undefined when it is valid. */
@@ -44,13 +39,7 @@ export const RECHECK_WAIT_SECONDS = 90;
 const REASON_CHECK: OptionCheck = (value) =>
   isControlReason(value) ? undefined : "must have 1 to 4096 characters, not blank";
 
-/**
- * `status` and `check` are top-level verbs; the per-project delivery actions and the runner commands
- * are verbs of the `delivery` and `runner` nouns. PROJECT is a Coordination Kit project ID; the runner
- * commands act on the one workspace runner and take no PROJECT. The parser rejects a missing required
- * option or a value that fails its check as a usage error, before the workspace is
- * opened.
- */
+/** Shared by the argument parser, help text and shell completion. */
 export const SPECS = {
   check: {
     arguments: "[PROJECT...]",

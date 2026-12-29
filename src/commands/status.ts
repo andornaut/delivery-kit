@@ -1,6 +1,3 @@
-// status [PROJECT...]: the read-only status of a workspace's runner and delivery projects, or of every
-// workspace with delivery projects outside one. The handler writes one JSON line; the CLI prints it as
-// text unless --format json is given. It exits 1 when a source of the report could not be read.
 import { spawnSync } from "node:child_process";
 
 import { otherPinnedCli } from "../compatibility.ts";
@@ -45,9 +42,8 @@ function workspaceStatus(io: Io, listing: ProjectListing, named: readonly string
   };
 }
 
-/** The report of the Delivery Kit that `workspace` pins, of any version, or why it gave none. */
 function pinnedStatus(io: Io, cli: string, workspace: string): Reported {
-  // Every version takes its working directory as the workspace.
+  // Use the working directory so the pinned CLI need not support --workspace.
   const result = spawnSync(process.execPath, [cli, "status", "--format", "json"], {
     cwd: workspace,
     encoding: "utf8",
@@ -61,7 +57,7 @@ function pinnedStatus(io: Io, cli: string, workspace: string): Reported {
       return { complete: result.status === EXIT_OK, report: { ...report, workspace } };
     }
   } catch {
-    // It printed no report.
+    // Fall back to the refusal or diagnostic on stderr.
   }
   const { code = "status-failed", reason = result.error?.message ?? firstLine(result.stderr) } =
     refusalOf(result.stderr) ?? {};
@@ -75,7 +71,6 @@ export const status: Handler = (io, search, args) => {
     io.out(`${sortedJson(report)}\n`);
     return complete ? EXIT_OK : EXIT_INVALID;
   }
-  // As in its own folder, the Delivery Kit that a workspace pins reports on it.
   const reported = found
     .filter((one) => "error" in one || deliveryProjects(one).length > 0)
     .map((listing): Reported => {

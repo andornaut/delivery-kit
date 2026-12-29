@@ -1,10 +1,7 @@
-// The push workflow runs of one commit as pure data: which rows count, whether they passed, failed
-// or were cancelled, the decision that follows and the text that reports it.
 import { duration } from "../../lib/time.ts";
 import { compareText, isRecord, positiveInteger, SHA_PATTERN } from "../../lib/values.ts";
 import { DELIVERY_WORKFLOW_PATH } from "../hosted-workflow.ts";
 
-/** How a finished watch ended. */
 export type CiOutcome = "failure" | "success" | "superseded" | "timeout" | "unauthenticated";
 
 /** The only run and job conclusions that pass. */
@@ -21,7 +18,6 @@ export interface PushRun {
   readonly conclusion: string | null;
 }
 
-/** One job of a run attempt. */
 export interface RunJob {
   readonly name: string;
   readonly status: string;
@@ -39,7 +35,6 @@ interface DeliveredBranch {
   readonly branch: string;
 }
 
-/** The delivered branch that a project's Git settings name. */
 export function deliveredBranch(git: {
   readonly github: string;
   readonly main: string;

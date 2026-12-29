@@ -1,6 +1,4 @@
-// Source admission for the gate worktree: the exact commit's tracked entries and nothing else,
-// with no forbidden tracked path, before any gate command runs. Tracked symbolic links and
-// gitlinks are admitted as they are.
+// Admission checks HEAD, tracked paths and entry types, not file contents or permission bits.
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -34,9 +32,8 @@ function matches(kind: TrackedKind, path: string): boolean {
 }
 
 /**
- * Names and modes only: links are never followed, and gitlinks and unapproved directories are
- * not traversed. Errors name the offending path as a JSON string, since an untracked name may
- * hold control characters.
+ * Skip the worktree's own .git entry. Never follow links or descend into gitlinks or
+ * unapproved directories. Quote paths because untracked names may contain control characters.
  */
 function sourceOnly(root: string, approved: ReadonlyMap<string, TrackedKind>): void {
   if (!lstatSync(root).isDirectory() || realpathSync(root) !== resolve(root)) {
@@ -78,11 +75,7 @@ function sourceOnly(root: string, approved: ReadonlyMap<string, TrackedKind>): v
   }
 }
 
-/**
- * Verify that the gate worktree `work` holds exactly the tracked entries of commit `sha` at HEAD,
- * with no untracked or ignored entry and no forbidden tracked path, and return the verified
- * commit. A forbidden path throws ForbiddenTrackedPath; any other mismatch throws an Error.
- */
+/** Only forbidden paths block scheduled retries. Other inventory mismatches are retryable. */
 export async function checkGateSource(
   exec: Exec,
   input: { readonly work: string; readonly sha: string },

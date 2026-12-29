@@ -1,6 +1,5 @@
-// Exact-commit CI watch over every push workflow run, run as an in-runner task. A replacement
-// runner resumes every watch whose ci/<sha>.status is still running, keeping the original
-// deadline. A watch that timed out or lost GitHub authentication is restarted by the next delivery.
+// A replacement runner resumes unfinished watches. A later delivery retries timed-out or
+// unauthenticated watches for the last push and the pending deployment.
 import { appendFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -105,7 +104,7 @@ function deadlineFor(context: BusContext, sha: string): number {
   const status = ciStatusFile(context.paths, sha);
   const timeout = context.config.ci.timeoutSeconds;
   if (readRecord(status) === "running") {
-    // A resumed watch keeps the deadline of the watch that wrote "running".
+    // Use the original start time, not the restart time, with the current timeout.
     return Math.floor(statSync(status).mtimeMs / 1000) + timeout;
   }
   writeLines(status, "running");
@@ -170,7 +169,6 @@ async function poll(
   while ((!polled || context.clock.now() < deadline) && !stopping(options.signal)) {
     polled = true;
     try {
-      // Sequential polling is the mechanism.
       // eslint-disable-next-line no-await-in-loop
       const runs = await watchedRuns(context, source, sha, jobsByAttempt);
       context.repeats.end(run, `reading the CI of ${sha}`);

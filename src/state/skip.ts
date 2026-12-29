@@ -1,4 +1,3 @@
-// Why the runner's own records rule out delivering a commit.
 import { existsSync } from "node:fs";
 
 import { readTrimmed } from "../lib/files.ts";
@@ -11,7 +10,6 @@ export function gateFailed(paths: BusPaths, sha: string): boolean {
   return existsSync(gateFailedFile(paths, sha));
 }
 
-/** Why `head` must not be delivered: it was pushed last, or its gate failed. */
 export function skipReason(paths: BusPaths, head: string): Skip | undefined {
   if (readTrimmed(paths.lastPushSha) === head) {
     return "pushed";

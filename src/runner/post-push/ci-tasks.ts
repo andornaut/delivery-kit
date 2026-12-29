@@ -49,7 +49,6 @@ export class CiTasks {
     }
     // startCi is called only for a recorded push or a persisted unfinished CI watch.
     const initial = beginDeliveryWork(context, "checking", sha, true);
-    // The deployment of a pushed SHA runs once its CI passes.
     const task = watchCi(context, sha, { signal: this.#signal })
       .then(async (result) => {
         const { activity } = watch;
@@ -88,7 +87,6 @@ export class CiTasks {
     }
   }
 
-  /** Reconcile a hosted deployment on the existing observer cadence. */
   observeDeployment(context: BusContext): void {
     if (this.#observation !== undefined || this.#signal.aborted) {
       return;

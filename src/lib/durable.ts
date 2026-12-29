@@ -1,5 +1,4 @@
-// Every state write goes through writeDurable: an exclusive temp file in the target directory,
-// fsync, rename over the target, then fsync the directory so the rename itself survives a crash.
+// Sync the temporary file before renaming it, then sync the directory to persist the rename.
 import { randomBytes } from "node:crypto";
 import {
   closeSync,
@@ -23,7 +22,6 @@ interface DurableOptions {
 
 const DEFAULT_MODE = 0o600;
 
-/** The temp-file name prefix writeDurable uses for `path`. */
 function tempPrefix(path: string): string {
   return `.${basename(path)}.`;
 }
@@ -83,7 +81,7 @@ export function writeDurable(
       try {
         unlinkSync(temp);
       } catch {
-        // The temp file is already gone; the target is untouched either way.
+        // Cleanup must not hide the original write or rename error.
       }
     }
   }

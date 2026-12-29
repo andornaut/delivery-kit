@@ -1,4 +1,5 @@
-// Hosted deployment of the exact pushed SHA, observed after it passes CI.
+// GitHub runs the deployment. The runner can observe a failure while CI is still running,
+// but records success only after its own CI watch passes.
 import { lstatSync, renameSync } from "node:fs";
 import { join } from "node:path";
 
@@ -72,10 +73,8 @@ function retire(context: BusContext, pending: CiDeploy, cause: string, why = `: 
 
 const CANCELLED = "a later push cancelled its push runs";
 
-/** What observes a pending deployment again. */
 export const NEXT_MINUTE = "the next minute tries again";
 
-/** Observe the hosted deployment of `pending` while it is the remote main. */
 async function finishPending(context: BusContext, pending: CiDeploy): Promise<void> {
   const { config, paths } = context;
   const { sha } = pending;
@@ -183,7 +182,6 @@ function completePending(
   movePending(context, pending, "completed");
 }
 
-/** Observe the deployment of `pending` once, sharing an attempt that finished meanwhile. */
 function attemptOnce(
   context: BusContext,
   lifecycle: PendingLifecycle,
@@ -247,8 +245,8 @@ export async function observeHostedDeployment(context: BusContext, sha: string):
 }
 
 /**
- * At a delivery: retry a pending deployment whose CI has passed, or retire one whose CI was
- * superseded. A red CI waits for a fix merged on main.
+ * Retry observation after CI passes, including after a successful recheck. Retire the
+ * pending deployment if a later push superseded its CI runs.
  */
 export async function retryDeploy(context: BusContext): Promise<void> {
   await withPendingLifecycle(context, async (lifecycle, prior) => {
@@ -299,7 +297,7 @@ function supersede(context: BusContext, sha: string): void {
   }
 }
 
-/** Record the CI build intent before push. A failure leaves main unpushed. */
+/** A hosted push requires a durable deployment intent before Git updates the remote. */
 export async function prepareDeploy(
   context: BusContext,
   gated: GatedWorktree,
@@ -392,10 +390,7 @@ async function recoverPrepared(context: BusContext): Promise<string | undefined>
   }
 }
 
-/**
- * After a successful push: record the pending deployment, which runs once CI passes, or skip it.
- * The worktree is gone afterwards, also when staging throws. Never deploys before CI.
- */
+/** After a successful push, promote its prepared deployment or record why it was skipped. */
 export async function stageDeploy(
   context: BusContext,
   gated: GatedWorktree,

@@ -1,6 +1,4 @@
-// runner.json: the runner record, its self-attested identity and the loaded package. Only the
-// runner writes it, while it holds runner.lock, and binds its token into runner.lock so a reader
-// can attest it.
+// The runner holds runner.lock while it writes runner.json and binds the record to the lock.
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fsyncSync, openSync, writeSync } from "node:fs";
 
@@ -33,10 +31,8 @@ interface IdentityInput {
   readonly startedMs?: number;
 }
 
-/** Write runner.json, then bind its token into runner.lock. */
 export function recordIdentity(paths: BusPaths, input: IdentityInput): Record<string, unknown> {
   const token = `${input.pid}:${randomUUID()}`;
-  // Keys in sorted order, as runner.json has always listed them.
   const identity = {
     cli_path: input.cliPath,
     cli_sha256: input.cliSha256 ?? null,
@@ -90,7 +86,7 @@ export function recordedProtocol({ protocol = 1 }: Record<string, unknown>): num
   return positiveInteger(protocol) ? protocol : null;
 }
 
-/** The `--notify` addresses a runner record lists, or null when it lists none. */
+/** An empty list is valid. Null means the list is missing or malformed. */
 export function recordedNotify(identity: Record<string, unknown>): string[] | null {
   const { notify } = identity;
   return Array.isArray(notify) && notify.every((address) => typeof address === "string")

@@ -1,6 +1,3 @@
-// The push of an exact SHA to the remote main and what follows it: the push report, the staged or
-// skipped deployment and the CI watch. A push intent, written first, lets the next delivery record
-// a push that an interrupted one did not.
 import { assertNotInterrupted, rethrowInterrupted } from "../../lib/exec.ts";
 import { readRecord } from "../../lib/files.ts";
 import { stamp } from "../../lib/time.ts";
@@ -35,13 +32,11 @@ export function nonFastForward(
   });
 }
 
-/** The longest a push may run; its process group is stopped after it. */
 const PUSH_TIMEOUT_MINUTES = 10;
 
 /**
- * Push `head` to the remote main without force; undefined once pushed and recorded. The push intent
- * written first stays until the caller has recorded the push outcome, so a push that a timeout or
- * a shutdown stopped is recorded by the next delivery if it landed.
+ * Leave the intent until the caller records the outcome. A push can land even if its
+ * client times out or shuts down before receiving confirmation.
  */
 export async function pushHead(
   context: BusContext,
@@ -99,15 +94,10 @@ export async function pushHead(
   return undefined;
 }
 
-/** What follows the push of a commit that is not deployed. */
 const CI_ONLY = "CI pending, no deployment";
 
 const DOCS_REASON = `every changed path is under ${DOCS_PREFIX}`;
 
-/**
- * Report a push; a recovered push is one an interrupted delivery did not record. `next` is what the
- * log says is still to come.
- */
 function reportPush(
   context: BusContext,
   head: string,
@@ -138,7 +128,6 @@ function watchPush(context: BusContext, head: string, recovered: boolean): void 
   }
 }
 
-/** Report a docs-only push, record its skipped deployment and watch its CI. */
 function finishDocsPush(context: BusContext, head: string, recovered: boolean): void {
   context.events.emit("gate_skipped", head, `Gate skipped for ${head}: ${DOCS_REASON}.`, {
     log: { cause: DOCS_REASON },
@@ -180,7 +169,6 @@ export async function finishGatedPush(
     }
   } catch (error) {
     rethrowInterrupted(error);
-    // Never leave a pushed SHA undeployed without a report.
     updateDeliveryWork(context, attempt.activity, "failed", head);
     const cause = errorMessage(error);
     context.events.emit(
@@ -197,8 +185,8 @@ export async function finishGatedPush(
 }
 
 /**
- * A push intent left by an interrupted delivery: when the remote main holds its SHA, record the
- * push as if it had just completed; otherwise discard it.
+ * Recover a valid intent only when the remote branch still points to that exact SHA.
+ * An invalid or unreadable intent blocks delivery rather than being discarded.
  */
 export async function reconcilePushIntent(
   context: BusContext,

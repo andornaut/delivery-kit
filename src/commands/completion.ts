@@ -1,7 +1,3 @@
-// `completion bash` and `completion suggest`: what a person can type next. Commands, options and
-// fixed values come from SPECS; a placeholder says which names its value takes. It only reads, and a
-// failed lookup gives no suggestions. A Tab runs no code of the folder it is pressed in, so the names
-// come from the Coordination Kit on PATH, asked in a way that runs none either.
 import { realpathSync } from "node:fs";
 import type { ParseArgsConfig } from "node:util";
 
@@ -20,11 +16,8 @@ import {
   WORKSPACE_OPTION,
 } from "./spec.ts";
 
-/** The names of the workspaces that use Delivery Kit. */
 interface Names {
-  /** The delivery projects. */
   readonly projects: () => readonly string[];
-  /** The projects and PROJECT/ROLE addresses. */
   readonly addresses: () => readonly string[];
 }
 type Source = (names: Names) => readonly string[];
@@ -32,7 +25,6 @@ type Source = (names: Names) => readonly string[];
 const nothing: Source = () => [];
 const files: Source = () => [FILES];
 
-/** What each placeholder of a value takes. */
 const SOURCES: Readonly<Record<string, Source>> = {
   ADDRESS: ({ addresses }) => addresses(),
   DIR: files,
@@ -56,7 +48,7 @@ function realFolder(folder: string): string {
   }
 }
 
-/** The names of every workspace, or of the one that the finished word `typed` or the variable names. */
+/** Suggest only delivery projects for PROJECT, but all addresses in their workspaces for ADDRESS. */
 function namesFrom(io: Io, typed: string | undefined): Names {
   // Bash expands a tilde only outside quotes.
   const option =
@@ -114,10 +106,7 @@ interface Arguments {
   readonly rest: readonly string[];
 }
 
-/**
- * Take the options of `args` for which `takesValue` answers, true for one with a value; the others stay in
- * `rest`, as does `--`.
- */
+/** Leave unrecognised options and `--` in `rest` for the next parsing pass. */
 function takeOptions(
   args: readonly string[],
   takesValue: (name: string) => boolean | undefined,

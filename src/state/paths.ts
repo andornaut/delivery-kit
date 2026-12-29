@@ -1,5 +1,4 @@
-// The bus state directory layout. File names and encodings are persisted project
-// state.
+// These file names are part of the persisted state format.
 import { join } from "node:path";
 
 export interface BusPaths {
@@ -7,7 +6,7 @@ export interface BusPaths {
   readonly runnerLock: string;
   /** Serializes scheduled and requested deliveries: gate, push and deploy staging. */
   readonly deliveryLock: string;
-  /** One file per main SHA whose gate failed; no scheduled delivery gates it while its file exists. */
+  /** A failed step or refused path blocks scheduled retries of that commit. */
   readonly gateFailedDir: string;
   readonly activeDelivery: string;
   /** Desired delivery state and token-bound runner activities. */

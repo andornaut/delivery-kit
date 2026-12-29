@@ -1,5 +1,3 @@
-// Everything a bus mechanism needs: the resolved project, its configuration, its state paths
-// and the injectable process, clock, event and log dependencies.
 import { type Clock, systemClock } from "../lib/clock.ts";
 import type { CoordinationKit } from "../lib/coordination.ts";
 import { type Exec, spawnExec } from "../lib/exec.ts";
@@ -12,16 +10,12 @@ import type { EventType } from "../state/events.ts";
 import { type BusPaths, busPaths } from "../state/paths.ts";
 import { DeliveryMessages, type EventAbout, failureRecipients } from "./messages.ts";
 
-/**
- * Events logged and, by audience, sent as Coordination Kit messages. A failure is logged and never
- * stops a delivery.
- */
 export interface Events {
   /** Start sending pending messages at runner start. */
   open(): void;
   /**
-   * Log one event and send it with `detail`, at most once per (type, key) for this runner; false
-   * when it was not recorded.
+   * True for a newly recorded event, not confirmation that its messages reached anyone.
+   * A queue failure leaves the event eligible for retry.
    */
   emit(type: EventType, key: string, detail: string, about?: EventAbout): boolean;
 }
@@ -39,9 +33,8 @@ export interface BusContext {
   readonly exec: Exec;
   readonly clock: Clock;
   readonly events: Events;
-  /** The project's runner log. */
   readonly log: Log;
-  /** The runs of failures that the log shows once. */
+  /** Repeated failures with the same cause drop to debug level. */
   readonly repeats: Repeats;
   /** Whether the workspace still lists the project at its checkout. Throws when it cannot tell. */
   readonly listed: () => boolean;

@@ -1,6 +1,5 @@
-// A project's committed delivery-kit.json: its delivery settings. It holds project values only: no
-// project ID, conversation IDs, absolute paths or secret material. The project ID comes from
-// Coordination Kit, by the project path that holds the file, and the Git settings from the checkout.
+// The file supplies delivery settings. Coordination Kit supplies the project ID and
+// the checkout supplies Git settings.
 import type { GitSettings } from "./checkout.ts";
 import { parseCron } from "./cron.ts";
 import { readJson } from "./durable.ts";
@@ -15,20 +14,17 @@ import {
 } from "./validate.ts";
 import { errorMessage, isRecord } from "./values.ts";
 
-/** The settings delivery-kit.json holds. */
+/** Validated settings with defaults applied. */
 export interface ProjectSettings {
   readonly schema: 1;
   /** A 5-field cron expression of scheduled deliveries, in system local time. */
   readonly cron?: string;
-  /** Whether a missing desired control record initializes enabled. */
+  /** Initial state only. An existing control record takes precedence. */
   readonly enabled: boolean;
   /** The gate commands, each run in order with `sh -c` in the exact-commit worktree. */
   readonly gate: readonly string[];
-  /** The CI watch settings; the whole section may be omitted. */
   readonly ci: {
-    /** Default 60. */
     readonly pollSeconds: number;
-    /** Default 1800. */
     readonly timeoutSeconds: number;
   };
   /** The deployment route; without it, Delivery Kit does not deploy. */
@@ -47,7 +43,6 @@ export interface ProjectConfig extends ProjectSettings {
   readonly git: GitSettings;
 }
 
-/** The CI watch settings a project may omit. */
 const CI_DEFAULTS = { pollSeconds: 60, timeoutSeconds: 1800 } as const;
 
 // An inline assignment of secret-like material in a command, such as `TOKEN=x npm ci`.
@@ -122,7 +117,6 @@ function checkShape(issues: Issues, value: unknown): void {
   }
 }
 
-/** Validate every section of the delivery configuration. */
 export function validateProjectConfig(
   value: unknown,
   subject = "delivery-kit.json",

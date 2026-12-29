@@ -1,6 +1,3 @@
-// check [PROJECT...]: validate each delivery project's delivery-kit.json, the Git settings of its
-// checkout, its hosted workflow pins and its tracked paths, and the schedule across the workspace's
-// projects. The handler writes the outcome as one JSON line; the CLI prints it as text unless --format json is given.
 import { join } from "node:path";
 
 import { gitSync } from "../lib/checkout.ts";
@@ -51,7 +48,6 @@ function checkProject(hosted: ReadonlySet<string>, location: ProjectLocation): C
   return { config: settings, location, problems, warnings };
 }
 
-/** The outcome of checking a workspace: each selected project's problems and the workspace problems. */
 interface WorkspaceCheck {
   readonly projects: readonly {
     readonly projectId: string;
@@ -67,9 +63,8 @@ interface WorkspaceCheck {
 }
 
 /**
- * Check the named projects, or every delivery project without a name, and the schedule across the projects
- * of the workspace. A workspace that lists no delivery projects is a problem. Throws for a named project that
- * does not resolve. Reads files and the local Git configuration only; nothing reaches the network.
+ * Check schedules across the whole workspace, even for a single selected project.
+ * Report only conflicts involving a selected project.
  */
 export function checkWorkspace(
   io: Io,
@@ -85,7 +80,6 @@ export function checkWorkspace(
   const schedules = checked.flatMap(({ config, location }) =>
     config?.cron === undefined ? [] : [{ cron: cronOf(config.cron), id: location.id }],
   );
-  // One workspace problem per set of projects sharing minutes of the week, naming the first shared minute.
   const problems: Problem[] = sharedWeekMinutes(schedules)
     .filter((shared) => named.length === 0 || shared.ids.some((id) => ids.has(id)))
     .map(({ count, ids: users, minute }) => {
@@ -125,11 +119,6 @@ export function checkWorkspace(
   return { every, problems, projects, warnings };
 }
 
-/**
- * Write `{schema, projects: [{projectId, config, problems, warnings}], ok, problems, warnings, workspace}` as one JSON
- * line. Top-level problems concern the workspace, such as a scheduled minute two projects share or a workspace
- * without delivery projects. Any problem exits 1.
- */
 export const check: Handler = (io, search, args) => {
   const { listing, projects: named } = parseAndOpen(search, "check", args);
   const { every, problems, projects, warnings } = checkWorkspace(io, listing, named);

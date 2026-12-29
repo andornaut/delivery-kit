@@ -1,6 +1,3 @@
-// The Git settings of a project checkout: its only remote, the branch that remote's HEAD names and the
-// GitHub repository the remote's URL names. The checkout is their one source. Also the primary
-// checkout of a linked worktree.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -58,12 +55,10 @@ export function gitSync(
   };
 }
 
-/** A problem with the checkout's Git settings. */
 function gitProblem(repo: string, code: string, message: string): { problem: Problem } {
   return { problem: { code, message, path: repo } };
 }
 
-/** The checkout's only remote, or the problem. */
 function onlyRemote(repo: string): { remote?: string; problem?: Problem } {
   const listed = gitSync(repo, ["remote"]);
   if (!listed.ok) {

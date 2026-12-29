@@ -1,12 +1,5 @@
-// The test-only clock override for the contract harness, never configuration.
-//
-// DELIVERY_KIT_TEST_CLOCK names a JSON file {epoch, realStartMs, speed, maxRealSleep?}. Virtual
-// seconds are epoch + the sum of the numbers in a `clock-offsets` file beside it (one per line)
-// + (Date.now() - realStartMs) * speed / 1000. Both files are re-read on every reading, so a
-// harness can reset or step time. A sleep lasts until virtual time has advanced by its full
-// interval. With maxRealSleep (seconds) set, it waits in real slices of at most that length and
-// re-reads the clock after each one, so a stepped clock ends it promptly; without it, it waits
-// interval / speed real seconds. Unset, the runner uses the system clock.
+// The contract harness can step virtual time by changing the clock file or appending
+// offsets. With maxRealSleep, even a long sleep notices the change at the next slice.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -57,12 +50,11 @@ export function testClock(env: NodeJS.ProcessEnv): Clock | undefined {
   }
   let current = readClockFile(file);
   const offsetsFile = join(dirname(file), "clock-offsets");
-  // A file caught mid-rewrite keeps the last valid reading.
   const refresh = (): ClockFile => {
     try {
       current = readClockFile(file);
     } catch {
-      // Keep the previous reading.
+      // Keep the last valid settings if the harness is rewriting the clock file.
     }
     return current;
   };
@@ -83,7 +75,6 @@ export function testClock(env: NodeJS.ProcessEnv): Clock | undefined {
         }
         const { maxRealSleep, speed } = current;
         const slice = (remaining * 1000) / speed;
-        // Sequential slices are the mechanism.
         // eslint-disable-next-line no-await-in-loop
         await sleepMs(
           maxRealSleep === undefined ? slice : Math.min(slice, maxRealSleep * 1000),

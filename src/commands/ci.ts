@@ -1,6 +1,5 @@
-// delivery recheck PROJECT: ask the project runner to re-read, once, the push runs of the last push whose
-// recorded CI result is failure. The runner, the only writer of CI state, records the outcome in
-// ci/recheck.json; the command waits a bounded time for it.
+// Ask the runner to recheck the last push only if its CI failed. A command timeout
+// ends the wait, not the request.
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import { sleepMs } from "../lib/clock.ts";
 import { readRecord } from "../lib/files.ts";
@@ -49,7 +48,6 @@ async function outcome(paths: BusPaths, sha: string, deadline: number): Promise<
   }
 }
 
-/** The project and the folder of its workspace. */
 interface About {
   readonly projectId: string;
   readonly workspace: string;

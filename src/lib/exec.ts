@@ -1,5 +1,3 @@
-// Child processes for the bus. Only git, gh and sh (the gate commands) may be spawned; locks
-// spawn flock in lock.ts.
 import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, constants, openSync } from "node:fs";
 import type { Writable } from "node:stream";
@@ -12,15 +10,14 @@ export interface ExecSpec {
   readonly cwd?: string;
   /** Append stdout and stderr to this file instead of capturing them. */
   readonly logFile?: string;
-  /** Put a timed child and its transport in a separate process group. */
+  /** Give the child and its descendants a group that can be stopped together. */
   readonly processGroup?: boolean;
   /** Cancel an independently grouped transport during runner shutdown. */
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
   /**
-   * Stop a process group with SIGTERM, then SIGKILL once this many milliseconds pass with any
-   * process left in it. Without it, a stopped group gets SIGKILL at once. The group is stopped in the
-   * same way when this process ends without stopping it, as by SIGKILL.
+   * With processGroup, allow this long between SIGTERM and SIGKILL and install a guard
+   * for runner death. Without a grace period, cancellation sends SIGKILL immediately.
    */
   readonly killGraceMs?: number;
 }
@@ -30,9 +27,9 @@ export interface ExecResult {
   readonly status: number | null;
   readonly stdout: string;
   readonly stderr: string;
-  /** The signal that ended the process, when one did. */
+  /** Group stops report the cause (SIGTERM for shutdown, SIGKILL for timeout), not the final signal. */
   readonly signal?: NodeJS.Signals | null;
-  /** True only when `timeoutMs` elapsed and the process was killed for it. */
+  /** Distinguishes a timeout from an unrelated SIGKILL. */
   readonly timedOut?: boolean;
 }
 
@@ -47,7 +44,6 @@ class ExecRefused extends Error {
   }
 }
 
-/** How often a stopped group is checked for remaining processes during its grace period. */
 const GROUP_POLL_MS = 100;
 
 /** Signal the process group led by `pid`; false when the group no longer exists. */
@@ -92,7 +88,7 @@ function reapGroup(pid: number, graceMs: number): Promise<void> {
         }
         setTimeout(check, Math.min(GROUP_POLL_MS, left));
       } catch {
-        // A group this runner may not signal is not its own; leave it.
+        // Stop polling if the group can no longer be probed or signalled.
         resolve();
       }
     };
@@ -101,9 +97,8 @@ function reapGroup(pid: number, graceMs: number): Promise<void> {
 }
 
 /**
- * Signal the whole group the child leads: stopping only git can leave its SSH transport holding
- * the output pipes open, and a gate step's own children must stop too. A group that cannot be
- * signalled leaves the child alone to signal.
+ * Stopping Git alone can leave SSH holding the output pipes open. Gate commands
+ * can also leave children running. Fall back to the child if signalling the group fails.
  */
 function signalChildGroup(child: ChildProcess, pid: number, signal: NodeJS.Signals): void {
   try {
@@ -113,17 +108,14 @@ function signalChildGroup(child: ChildProcess, pid: number, signal: NodeJS.Signa
   }
 }
 
-/** The descriptor that appends to `logFile`, created 0600 when missing. */
 function openLog(logFile: string): number {
   return openSync(logFile, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND, 0o600);
 }
 
 /**
- * Runs a command, `$2` and on, beside a guard in its process group. The guard waits for a line on
- * descriptor 3, which this process holds. Its end without a line means that this process is gone, and
- * then the guard stops the group, its own, with `$1` seconds between SIGTERM and SIGKILL. The kernel closes
- * the descriptor however this process ends, so no PID has to be recorded and proven later. The guard is
- * no child of the command.
+ * The guard shares the command's process group but not its lifetime. The runner writes a
+ * newline to descriptor 3 when the child exits. EOF without a line means the runner died,
+ * even by SIGKILL. The guard then stops its own group without relying on a saved PID.
  */
 const GUARDED = `({
   read -r _ <&3 || { trap "" TERM; kill -s TERM 0; sleep "$1"; kill -s KILL 0; }
@@ -142,7 +134,6 @@ function spawnChild(spec: ExecSpec, output: number | "pipe") {
     cwd: spec.cwd,
     detached: group,
     stdio: ["ignore", output, output, ...(guarded ? (["pipe"] as const) : [])],
-    // A timeout reports SIGKILL, so SIGTERM and SIGINT always mean an outside stop.
     ...(spec.timeoutMs === undefined || group
       ? {}
       : { killSignal: "SIGKILL", timeout: spec.timeoutMs }),
@@ -173,9 +164,7 @@ export const spawnExec: Exec = (spec) => {
     let stopped:
       | { readonly signal: NodeJS.Signals; readonly detail: string; readonly timedOut: boolean }
       | undefined;
-    /** Settles once a stopped group with a grace period is empty or killed. */
     let reaped: Promise<void> | undefined;
-    // `signal` is what the result reports: SIGTERM for a shutdown, SIGKILL for a timeout.
     const stopGroup = (signal: NodeJS.Signals, detail: string, timedOut = false): void => {
       if (settled || stopped !== undefined || child.pid === undefined) {
         return;
@@ -211,7 +200,6 @@ export const spawnExec: Exec = (spec) => {
       if (logFd !== undefined) {
         closeSync(logFd);
       }
-      // Without a group, only Node's own timeout kills the child, with SIGKILL.
       const timedOut = group
         ? stopped?.timedOut === true
         : spec.timeoutMs !== undefined && child.killed && signal === "SIGKILL";
@@ -260,7 +248,6 @@ export function rethrowInterrupted(error: unknown): void {
   }
 }
 
-/** Throw Interrupted when `result` was stopped by SIGTERM or SIGINT. */
 export function assertNotInterrupted(what: string, result: ExecResult): ExecResult {
   if (interrupted(result)) {
     throw new Interrupted(what);

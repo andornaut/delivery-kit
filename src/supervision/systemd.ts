@@ -46,7 +46,7 @@ export function unitText({ node, path }: { readonly node: string; readonly path:
     // The runner's log lines have a level. What has none is a crash or a usage error.
     "SyslogLevel=warning",
     "Restart=always",
-    // Too slow for systemd's start limit, so it never gives up.
+    // Space out restarts to avoid systemd's default start rate limit.
     `RestartSec=${String(RESTART_SECONDS)}`,
     "SuccessExitStatus=143",
     "KillMode=mixed",
@@ -66,8 +66,8 @@ function managerDir(env: NodeJS.ProcessEnv): string | null {
 }
 
 /**
- * The file that systemd loads for `workspace`: the first in its folders for the instance, which an empty
- * file masks, else for the template. Null without one or a user service manager.
+ * Look for a workspace instance before the template. An empty file masks the unit,
+ * so the first matching path counts even when the file is empty.
  */
 export function unitFile(env: NodeJS.ProcessEnv, workspace: string): string | null {
   const runtimeDir = managerDir(env);

@@ -1,19 +1,15 @@
-// The delivery events: the table that maps every event type to its audience, the event ID, the log
-// line and the text each Coordination Kit message carries. Every text that depends on the type lives
-// here so a contract change touches one module.
 import { createHash } from "node:crypto";
 
 import type { LogLevel } from "../lib/log.ts";
 import { MESSAGE_ADDRESS, printable } from "../lib/values.ts";
 
-/** Each message body, its newline included, and the text of each log line is fewer than this many bytes. */
+/** Exclusive UTF-8 byte budget for an event line or a message body including its newline. */
 export const LINE_LIMIT = 4096;
 export const TRUNCATED = " [truncated]";
 
 /**
- * Who gets an event as a message, besides its log line: nobody (`log`); the project, without a
- * wake, for a result that needs no repair (`project`); or the project and every `--notify` address, with a
- * wake, for a failure that does (`all`).
+ * `log` sends nothing. `project` sends only to the project without waking it.
+ * `all` wakes the project and each additional `--notify` recipient.
  */
 export type Audience = "all" | "project" | "log";
 
@@ -27,9 +23,8 @@ export type BlockedEvent =
   | "push_blocked";
 
 /**
- * The default audience of every event type. `gate_failed` is a failed gate (no scheduled delivery
- * gates the SHA while its gate-failed record exists); `gate_blocked` is a gate that could not run or
- * finish, or that refused the commit; `delivery_error` is an unexpected error that ended one delivery.
+ * Default audiences. Repeated failures can use a narrower audience until recovery.
+ * `gate_blocked` covers both retryable infrastructure failures and refused paths.
  */
 export const EVENT_TYPES = {
   attempt_captured: "log",
@@ -56,7 +51,6 @@ export const EVENT_TYPES = {
 
 export type EventType = keyof typeof EVENT_TYPES;
 
-/** The event types sent as messages. */
 type SentType = {
   [Type in EventType]: (typeof EVENT_TYPES)[Type] extends "log" ? never : Type;
 }[EventType];
@@ -89,12 +83,7 @@ function isSent(type: EventType): type is SentType {
   return Object.hasOwn(HEADLINES, type);
 }
 
-/**
- * What an event reports when its type alone does not tell: `non-fast-forward` a push that a diverged
- * remote refuses, `prepare` a deployment intent that was not recorded, `recovered` a push that an
- * interrupted delivery did not record, `refused` a commit that the gate does not admit, and `requests`
- * an error in the request receipts.
- */
+/** These cases override the usual log entry without changing the event type. */
 export type EventCase = "non-fast-forward" | "prepare" | "recovered" | "refused" | "requests";
 
 interface LogEntry {
@@ -232,8 +221,8 @@ export function messageAddress(key: string): string | undefined {
 }
 
 /**
- * What `render` makes of `detail`, under LINE_LIMIT bytes. A detail that does not fit is cut at a
- * character boundary and marked with TRUNCATED; the rest is never cut.
+ * Trim only the detail, by whole code points. The fixed text and any work IDs must
+ * leave room for the truncation marker.
  */
 function fitted(detail: string, render: (detail: string) => string): string {
   const fits = (text: string): boolean => Buffer.byteLength(text, "utf8") < LINE_LIMIT;

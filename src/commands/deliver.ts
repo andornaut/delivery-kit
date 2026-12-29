@@ -1,6 +1,4 @@
-// delivery ship PROJECT: a user-authorized one-off delivery of the delivered branch's
-// local HEAD. It records the request only; the resident runner delivers it under the same rules
-// as a scheduled delivery.
+// The command records a request. Only the runner delivers it.
 import { EXIT_OK, type Handler } from "../lib/cli.ts";
 import { spawnExec } from "../lib/exec.ts";
 import { sortedJson } from "../lib/json.ts";

@@ -1,6 +1,5 @@
-// Durable user-authorized one-off delivery request receipts. A request delivers the local main
-// HEAD it captured, under the same rules as a scheduled delivery.
-// Mutations hold requests/requests.lock.
+// Mutations hold requests/requests.lock. The runner checks that the captured SHA is still
+// the delivered branch's local HEAD before serving the request.
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
@@ -22,7 +21,6 @@ export interface RequestStore {
   readonly projectId: string;
   readonly exec: Exec;
   readonly paths: BusPaths;
-  /** The canonical project checkout whose main HEAD is captured. */
   readonly repo: string;
   readonly main: string;
   readonly remote: string;
@@ -39,7 +37,6 @@ export function requestStore(context: BusContext): RequestStore {
   };
 }
 
-/** The receipt path for a commit. */
 function recordPath(store: RequestStore, sha: string): string {
   return join(store.paths.requestsDir, `${sha}.json`);
 }
@@ -49,7 +46,6 @@ function writeRecord(path: string, record: RequestRecord): RequestRecord {
   return record;
 }
 
-/** The receipt at `path`. The error of an invalid one names the file, which nothing replaces. */
 function readReceipt(path: string): RequestRecord {
   const text = readFileSync(path, "utf8");
   try {
@@ -86,8 +82,8 @@ function inProgress(store: RequestStore, { state }: RequestRecord): boolean {
 }
 
 /**
- * Whether `head` was pushed; the remote-tracking branch covers a push made without Delivery Kit.
- * After an interrupted push the answer is no, since only a delivery finishes recording that push.
+ * Only a delivery can reconcile a push intent, so allow a request while one exists.
+ * Otherwise the remote-tracking branch also identifies pushes made outside Delivery Kit.
  */
 async function alreadyPushed(store: RequestStore, head: string): Promise<boolean> {
   if (readPushIntent(store.paths) !== undefined) {
@@ -103,10 +99,8 @@ async function alreadyPushed(store: RequestStore, head: string): Promise<boolean
 }
 
 /**
- * Request the delivery of the delivered branch's local HEAD and return its receipt. A request in
- * progress for that commit is joined; one that ended without shipping it becomes pending again. A
- * new request removes the commit's gate-failed record, so its gate runs again. A HEAD that is already
- * pushed is refused with `head-pushed`.
+ * Join an active request for this commit. A fresh request clears the gate failure record
+ * so the runner can retry the same commit.
  */
 export function captureRequest(store: RequestStore): Promise<RequestRecord> {
   ensureDir(store.paths.dir);

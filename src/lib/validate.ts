@@ -1,5 +1,3 @@
-// Small structural validation helpers shared by the configuration schemas.
-// Each check records a JSON-pointer-style issue and returns whether the value passed.
 import { isRecord } from "./values.ts";
 
 export class ValidationError extends Error {
@@ -29,7 +27,7 @@ export class Issues {
   }
 }
 
-/** Require an object whose keys are exactly drawn from `required` and `optional`. */
+/** Return true if all required keys exist. Report unknown keys without blocking further checks. */
 export function checkObject(
   issues: Issues,
   at: string,
@@ -45,7 +43,6 @@ export function checkObject(
       issues.add(`${at}/${key}`, "unknown key");
     }
   }
-  // Unknown keys are recorded but do not stop validation of the known ones.
   let complete = true;
   for (const key of shape.required) {
     if (!(key in value)) {
@@ -80,7 +77,6 @@ export function checkInteger(
   return true;
 }
 
-/** A non-empty array. */
 export function checkNonEmptyArray(issues: Issues, at: string, value: unknown): value is unknown[] {
   if (!Array.isArray(value)) {
     return issues.add(at, "must be an array");

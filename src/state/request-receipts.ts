@@ -7,7 +7,7 @@ const requestStates: ReadonlySet<unknown> = new Set(REQUEST_STATES);
 
 export interface RequestRecord {
   state: RequestState;
-  /** The exact local main SHA captured at request time; it identifies the request. */
+  /** The delivered branch's local HEAD at request time identifies the request. */
   head: string;
   reason?: string;
   delivery_exit?: number;

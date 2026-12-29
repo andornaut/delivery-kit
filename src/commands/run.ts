@@ -1,5 +1,3 @@
-// runner run: the workspace runner for every delivery project of the workspace, in the
-// foreground.
 import { resolve } from "node:path";
 
 import {

@@ -1,6 +1,3 @@
-// The gated push: the gate runs in a detached worktree of the exact commit, which is pushed only
-// after a pass. The next gated delivery retries incomplete worktree cleanup. Scheduled deliveries
-// skip a SHA while its gate failure record exists. A new one-off request removes the record.
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
@@ -32,7 +29,7 @@ export async function gateAndPush(
   }
   const needed = deployNeeded(config.deploy?.skipPattern, changed);
   const work = gateWorktreeDir(paths, head);
-  // Deliveries are serialized, so an earlier one, such as one a crash ended, left any found here.
+  // delivery.lock excludes concurrent gates, so any existing gate worktrees are stale.
   const left = readdirSync(paths.dir).filter((name) => GATE_WORKTREE_NAME.test(name));
   for (const stale of new Set([work, ...left.map((name) => join(paths.dir, name))])) {
     // Git locks the repository's worktree metadata.
@@ -48,14 +45,12 @@ export async function gateAndPush(
   }
 }
 
-/** A fresh log directory for one gate attempt at `sha`. */
 function gateLogs(context: BusContext, sha: string): string {
   const directory = join(context.paths.gateLogsDir, `gate-${sha.slice(0, 12)}`);
   mkdirSync(directory, { recursive: true });
   return mkdtempSync(join(directory, "attempt."));
 }
 
-/** Record a gate that did not pass, unless it could not run, and report it. */
 async function gateFailed(
   context: BusContext,
   attempt: Attempt,
@@ -97,7 +92,6 @@ async function gateFailed(
   });
 }
 
-/** Gate the exact-commit worktree `gated.work`, then push it. */
 async function gateWorktree(
   context: BusContext,
   attempt: Attempt,
@@ -130,11 +124,10 @@ async function gateWorktree(
   for (const line of outcome.output.split("\n").filter((row) => row !== "")) {
     context.log(line, "debug");
   }
-  // The gate outcome a completion consumer needs; gate_skipped is the docs-only counterpart.
   context.events.emit("gate_passed", head, `Gate passed for ${head}.`);
   // A passing gate's logs have served their purpose; a failed gate keeps them for diagnosis.
   rmSync(logs, { force: true, recursive: true });
-  // The gate can take long.
+  // The workspace may have dropped or moved the project while the gate ran.
   if (unlisted(context, head)) {
     await removeWorktree(context, work);
     return 1;
@@ -143,7 +136,6 @@ async function gateWorktree(
     await prepareDeploy(context, { sha: head, work }, needed, attempt.key);
   } catch (error) {
     rethrowInterrupted(error);
-    // No push was attempted for this checkout.
     await removeWorktree(context, work);
     return blocked(context, attempt, "gate_blocked", {
       cause: errorMessage(error),

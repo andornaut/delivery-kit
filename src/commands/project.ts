@@ -1,4 +1,3 @@
-// Argument parsing and the choice of the workspace and projects, shared by every command.
 import { realpathSync } from "node:fs";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 
@@ -29,9 +28,7 @@ import { type Command, type OptionCheck, SPECS } from "./spec.ts";
 type Values = Readonly<Record<string, string | readonly string[] | boolean | undefined>>;
 
 interface ParsedArgs {
-  /**
-   * The one PROJECT positional, or undefined when the command takes none or is given none or several.
-   */
+  /** Set only when the command names one distinct project. */
   readonly project: string | undefined;
   /** The PROJECT positionals, once each in the order given; empty selects every delivery project. */
   readonly projects: readonly string[];
@@ -40,7 +37,7 @@ interface ParsedArgs {
   readonly values: Values;
 }
 
-/** A REV positional: a commit SHA, branch or tag that Git cannot read as an option. */
+/** Reject whitespace and leading dashes here. Git resolves the revision later. */
 const REVISION = /^[^-\s]\S*$/u;
 
 /** The `--notify` addresses, once each. */
@@ -75,10 +72,6 @@ function parsedArgs(command: Command, args: string[]) {
   return { positionals: parsed.positionals, values: parsed.values as Values };
 }
 
-/**
- * Parse a command's options and its PROJECT and REV positionals, if it takes any, and apply the
- * command's required options and value checks. Throws a UsageError.
- */
 export function parseCommandArgs(command: Command, args: string[]): ParsedArgs {
   const spec = SPECS[command];
   const { positionals, values } = parsedArgs(command, args);
@@ -172,7 +165,6 @@ export function locateProject(
   return { ...opened, location: namedProject(opened.listing, project), project };
 }
 
-/** What the choice of a service manager depends on. */
 export function host(io: Io): Host {
   return { env: io.env, platform: io.platform ?? process.platform };
 }
@@ -205,7 +197,7 @@ export function runningToolRoot(io: Io): string | undefined {
   }
 }
 
-/** The named projects in project ID order, or every delivery project without a name. */
+/** Return projects in ID order. An empty selection means every delivery project. */
 export function selectedProjects(
   listing: ProjectListing,
   projects: readonly string[],

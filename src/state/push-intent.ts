@@ -1,6 +1,4 @@
-// The push intent: the push a delivery is about to make, written durably before it pushes and
-// removed once the push and its outcome are recorded. A leftover intent is reconciled by the next
-// delivery against the remote main.
+// A durable intent lets the next delivery reconcile an interrupted push against the remote branch.
 import { readJsonIfExists, removeDurable, writeJsonDurable } from "../lib/durable.ts";
 import { isRecord, SHA_PATTERN } from "../lib/values.ts";
 import type { BusPaths } from "./paths.ts";
@@ -10,7 +8,7 @@ export interface PushIntent {
   readonly sha: string;
   /** The delivery's event key. */
   readonly key: string;
-  /** False for a docs-only push, which skips the gate. */
+  /** False only for the docs-only shortcut, which also requires no pending deployment. */
   readonly gated: boolean;
   /** Whether the pushed range needs a deployment. */
   readonly deploy: boolean;
