@@ -102,7 +102,9 @@ before delivery starts, the runner rejects the request and notifies the project.
 
 The command refuses an already pushed HEAD (`head-pushed`) unless a [push intent](../reference/runner.md#deliveries)
 remains. For a project without a schedule, run `delivery ship PROJECT` to resolve an interrupted push.
-If the runner reports an invalid or unreadable `push-intent.json`, repair it before retrying.
+If the runner reports an invalid or unreadable `push-intent.json`, first make sure that the file is readable. If its
+content is invalid, check whether the last push reached the remote branch, then delete the file. The runner does not
+report or watch the CI of a push whose record was deleted.
 
 ## Replace the runner
 

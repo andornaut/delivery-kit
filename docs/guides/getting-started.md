@@ -179,7 +179,7 @@ See [Read the log](operations.md#read-the-log) for what the runner does.
 
 A [systemd user unit](../reference/runner.md#systemd-unit) starts the runner at login, restarts it
 after a crash and sends logs to the journal. One unit file serves every workspace. Before replacing
-it, check that each workspace's Delivery Kit supports `runner run --workspace`.
+it, check that each workspace has Delivery Kit 0.35.0 or later.
 
 Run these commands in a login shell in the workspace's folder. The unit records the shell's `PATH`,
 which must find Git, `gh`, `flock` and the tools the gates use:
