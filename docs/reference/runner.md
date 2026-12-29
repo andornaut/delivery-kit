@@ -44,7 +44,7 @@ A bare project address reaches the project's default role
 ([Message recipients](commands.md#message-recipients)).
 
 The child inherits the runner's environment without the agent session variables
-`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_VIBE_SESSION_ID`, `PI_ROAM_SESSION_ID`,
+`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_PI_SESSION_ID`, `COORDINATION_KIT_VIBE_SESSION_ID`, `PI_ROAM_SESSION_ID`,
 `PI_SESSION_ID` and `VIBE_SESSION`, so the store
 attributes each message to the `delivery-kit` sender alone.
 
@@ -501,9 +501,9 @@ and run the project's own container.
   `secret-room.ts` or `secrets.ts` are allowed. The gate admits `.gitmodules` and the
   `.claude/skills` and `.codex/skills` trees at the checkout root.
   Other `.claude` and `.codex` content stays refused, as do agent instruction files (`AGENTS.md`,
-  `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`) and secret names inside those trees. Tracked
+  `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, in this case only, so `docs/roles/claude.md` is allowed) and secret names inside those trees. Tracked
   symbolic links and gitlinks are admitted as they are; a gitlink's directory is not inspected.
-  No command runs before admission passes.
+  No command runs before admission passes. `check` warns of a forbidden path on the local delivered branch.
 - Each command then runs in list order with `sh -c` in that worktree, in its own process group,
   with the runner's environment. Delivery Kit sets no variables of its own; a command reads the
   commit from the worktree (`git rev-parse HEAD`).

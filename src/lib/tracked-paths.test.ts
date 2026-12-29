@@ -12,6 +12,8 @@ describe("forbiddenPath", () => {
     ".codex/skills",
     "src/secret-room.ts",
     ".env.example",
+    "docs/roles/claude.md",
+    "docs/roles/agents.md",
   ])("admits %s", (path) => {
     expect(forbiddenPath(["README.md", path])).toBeUndefined();
   });
@@ -23,7 +25,7 @@ describe("forbiddenPath", () => {
     ".claude/skillset/x.md",
     "tools/.claude/skills/deploy/SKILL.md",
     ".claude/skills/deploy/AGENTS.md",
-    ".claude/skills/deploy/claude.md",
+    ".claude/skills/deploy/CLAUDE.md",
     ".codex/skills/deploy/GEMINI.md",
     ".claude/skills/deploy/.env",
     ".codex/skills/deploy/secrets.json",

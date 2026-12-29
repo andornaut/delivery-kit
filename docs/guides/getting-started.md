@@ -144,7 +144,8 @@ node node_modules/@andornaut/delivery-kit/dist/cli.js check
 `check` validates every delivery project of the workspace and reports scheduled minutes of the week that
 projects share ([Commands](../reference/commands.md)). It prints the count of problems, then one `error:` line
 for each. Without problems, it prints a line such as `No problems in 3 projects of example`. If a workflow
-pins a Delivery Kit commit that the installed release rejects, `check` prints the commit to pin.
+pins a Delivery Kit commit that the installed release rejects, `check` prints the commit to pin. It warns of a committed file that the [gate](../reference/runner.md#gate) refuses, such as
+`AGENTS.md`.
 
 Once `check` reports no problems, commit `delivery-kit.json` and any workflow in the project's checkout.
 

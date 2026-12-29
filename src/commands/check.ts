@@ -1,6 +1,9 @@
 // check [PROJECT...]: validate each delivery project's delivery-kit.json, the Git settings of its
-// checkout and its hosted workflow pins, and the schedule across the workspace's projects. The handler
-// writes the outcome as one JSON line; the CLI prints it as text unless --format json is given.
+// checkout, its hosted workflow pins and its tracked paths, and the schedule across the workspace's
+// projects. The handler writes the outcome as one JSON line; the CLI prints it as text unless --format json is given.
+import { join } from "node:path";
+
+import { gitSync } from "../lib/checkout.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler, type Io } from "../lib/cli.ts";
 import type { ProjectListing } from "../lib/coordination.ts";
 import { cronOf, sharedWeekMinutes } from "../lib/cron.ts";
@@ -8,6 +11,7 @@ import { sortedJson } from "../lib/json.ts";
 import type { Problem } from "../lib/problems.ts";
 import { type ProjectLocation, projectProblems, projectsWithoutFolder } from "../lib/project.ts";
 import type { ProjectSettings } from "../lib/project-config.ts";
+import { forbiddenPath } from "../lib/tracked-paths.ts";
 import { hostedCommits } from "../state/pin.ts";
 import { hostedPinProblems } from "./hosted-pins.ts";
 import { parseAndOpen, runningToolRoot, selectedProjects } from "./project.ts";
@@ -16,14 +20,35 @@ interface Checked {
   readonly location: ProjectLocation;
   readonly config: ProjectSettings | undefined;
   readonly problems: Problem[];
+  readonly warnings: readonly Problem[];
+}
+
+/**
+ * The tracked path for which the gate would refuse the local delivered branch. It is a warning, since a
+ * problem would keep the runner from starting for the other projects.
+ */
+function forbiddenPathWarnings(repo: string, main: string): Problem[] {
+  const args = ["ls-tree", "-r", "-z", "--name-only", "--full-tree", `refs/heads/${main}`];
+  const path = forbiddenPath(gitSync(repo, args).out.split("\0"));
+  return path === undefined
+    ? []
+    : [
+        {
+          code: "tracked-path-forbidden",
+          message: `is tracked on ${main}; the gate refuses every commit that has it`,
+          path: join(repo, path),
+        },
+      ];
 }
 
 function checkProject(hosted: ReadonlySet<string>, location: ProjectLocation): Checked {
-  const { problems, settings } = projectProblems(location);
+  const { config, problems, settings } = projectProblems(location);
+  const warnings =
+    config === undefined ? [] : forbiddenPathWarnings(location.repo, config.git.main);
   if (settings !== undefined) {
     problems.push(...hostedPinProblems(hosted, location.repo));
   }
-  return { config: settings, location, problems };
+  return { config: settings, location, problems, warnings };
 }
 
 /** The outcome of checking a workspace: each selected project's problems and the workspace problems. */
@@ -77,11 +102,11 @@ export function checkWorkspace(
   }
   const projects = checked
     .filter(({ location }) => ids.has(location.id))
-    .map(({ location, problems: found }) => ({
+    .map(({ location, problems: found, warnings: warned }) => ({
       config: location.config,
       problems: found,
       projectId: location.id,
-      warnings: [],
+      warnings: warned,
     }));
   const every = [
     ...problems,

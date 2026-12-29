@@ -241,6 +241,23 @@ describe("check", () => {
     expect(JSON.parse((await run(workspace, "check", CHIBI)).out).warnings).toEqual([]);
   });
 
+  it("warns of a tracked path that the gate refuses, and passes", async () => {
+    const { repos, workspace } = makeFixture();
+    const repo = repos[CHIBI];
+    writeFileSync(join(repo, "AGENTS.md"), "");
+    expect(JSON.parse((await run(workspace, "check", CHIBI)).out).projects[0].warnings).toEqual([]);
+    commitFile(repo, "AGENTS.md", "");
+    const result = await run(workspace, "check", CHIBI);
+    expect(result).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(JSON.parse(result.out).projects[0].warnings).toEqual([
+      {
+        code: "tracked-path-forbidden",
+        message: "is tracked on main; the gate refuses every commit that has it",
+        path: join(repo, "AGENTS.md"),
+      },
+    ]);
+  });
+
   it("ignores listed projects without delivery-kit.json unless named", async () => {
     const { repos, workspace } = makeFixture();
     rmSync(join(repos[PROJECT], "delivery-kit.json"));

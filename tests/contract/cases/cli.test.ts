@@ -30,7 +30,7 @@ suite("cli", () => {
     },
   );
 
-  contract("check reads only Git settings and the project list, nothing remote", async () => {
+  contract("check reads only the local checkout and the project list, nothing remote", async () => {
     const ws = workspace();
     ws.config = { schema: 1, cron: "0 * * * *", gate: ["true"] };
     const result = await execute(projectCommand(ws, ["check"]));

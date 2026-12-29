@@ -130,9 +130,12 @@ previous configuration.
 of `{code, message, path?, subject?}`. `code` is stable kebab-case, `message` is text for
 people, `path` is the absolute file or directory concerned and `subject` the project ID when the
 list spans projects. A problem fails the command or blocks the runner; a warning does not.
-The one warning is `project-folder-missing`, from `check` without a `PROJECT`: the folder of a listed project,
-its `subject`, does not exist, so Delivery Kit cannot tell whether it is a delivery project. A warning changes
-no exit code.
+A warning changes no exit code. Both come from `check`:
+
+- `project-folder-missing`, without a `PROJECT`: the folder of a listed project, its `subject`, does not exist, so
+  Delivery Kit cannot tell whether it is a delivery project.
+- `tracked-path-forbidden`, of a project: the local delivered branch tracks a path (`path`) that the
+  [gate](runner.md#gate) refuses, so no delivery that runs the gate succeeds. It names the first such path.
 
 As text, a problem is one line, `error: SUBJECT: MESSAGE (CODE)`, and a warning
 `warning: SUBJECT: MESSAGE (CODE)`. `SUBJECT` starts with the project ID, else the name of the workspace's

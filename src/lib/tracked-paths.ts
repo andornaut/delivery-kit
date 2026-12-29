@@ -3,7 +3,9 @@
 // source. Tracked submodule metadata and the root agent skill trees are admitted.
 const FORBIDDEN_NAMES = [
   /^(?:\.git|\.gitconfig|\.git-credentials|\.ssh|\.private|\.aws|\.gnupg)$/iu,
-  /^(?:\.npmrc|\.netrc|\.claude|\.codex|agents\.md|gemini\.md|claude(?:\.local)?\.md)$/iu,
+  /^(?:\.npmrc|\.netrc|\.claude|\.codex)$/iu,
+  // In the case that agents read: claude.md is an ordinary name, such as of the notes of a role.
+  /^(?:AGENTS|GEMINI|CLAUDE(?:\.local)?)\.md$/u,
   /^\.env(?:\..+)?$/iu,
   /^(?:credentials?|secrets?)(?:\.(?:json|ya?ml|toml|ini|env|conf|cfg|txt|xml))?$/iu,
   /^id_(?:rsa|ed25519|ecdsa)(?:\.|$)/iu,

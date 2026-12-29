@@ -236,7 +236,7 @@ export class Workspace {
     return tool ? rows.filter((row) => row.tool === tool) : rows;
   }
 
-  /** Every call except the read-only lookups of the checkout's Git settings. */
+  /** Every call except the read-only lookups in the checkout. */
   effects(): Call[] {
     return this.calls().filter((call) => {
       if (call.tool !== "git") return true;
@@ -246,6 +246,7 @@ export class Workspace {
         (verb === "remote" && rest.length === 0) ||
         verb === "symbolic-ref" ||
         verb === "rev-parse" ||
+        verb === "ls-tree" ||
         (verb === "config" && rest[0] === "--get");
       return !lookup;
     });

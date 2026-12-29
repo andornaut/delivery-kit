@@ -34,7 +34,8 @@ has the rules, and [state](../reference/state.md) the logs and records.
 - Names are refused when they match real secret files, Git metadata, credential directories or agent
   files, and not when they only contain such a word: `secret-room.ts` is ordinary source. `.env` and
   `.env.*` are refused except `.env.example` (dk-0121,
-  [tracked paths](../../src/lib/tracked-paths.ts)).
+  [tracked paths](../../src/lib/tracked-paths.ts)). Agent instruction files are refused in the case that agents
+  read, so a role file `claude.md` is not. `check` warns of a refused path (dk-0177).
 - Tracked symbolic links and gitlinks are admitted as they are (dk-0123), and so are `.gitmodules` and
   the root `.claude/skills` and `.codex/skills` trees, except for forbidden names inside them (dk-0125).
 
