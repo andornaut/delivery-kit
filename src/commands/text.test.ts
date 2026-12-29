@@ -84,7 +84,7 @@ describe("renderText", () => {
     );
   });
 
-  it("adds no line to a healthy status and one line per exception", () => {
+  describe("status", () => {
     const digest = (letter: string) => letter.repeat(64);
     const project = {
       projectId: "a",
@@ -123,105 +123,131 @@ describe("renderText", () => {
       expect(first).toBe("Status of ws");
       return rest;
     };
-    expect(text({ projects: [project], runner, schema: 1 })).toEqual([
-      "runner: running, idle, notify ops, b/lead",
-      "a: running, delivery enabled, mode one-off, idle",
-    ]);
-    const missing = { ...project, control: { desired: null, mismatchReason: "control_missing" } };
-    expect(text({ projects: [missing], runner }).slice(2)).toEqual([
-      "  if control stays missing, run delivery pause or delivery resume",
-    ]);
-    const incompatible = { code: "runner-incompatible", message: "another protocol" };
-    const managed = { ...runner, problems: [incompatible], service: "delivery-kit@ck.service" };
-    expect(text({ projects: [], runner: managed, schema: 1 }).slice(0, 2)).toEqual([
-      "runner: running, idle, notify ops, b/lead, service delivery-kit@ck.service",
-      "  error: /srv/ws: another protocol (runner-incompatible)",
-    ]);
-    const next = (headSkipped: string | null, nextDelivery: string | null) =>
-      text({ projects: [{ ...project, headSkipped, nextDelivery }], runner, schema: 1 }).slice(2);
-    expect(next("gate-failed", null)).toEqual([
-      "  nothing to deliver: the gate failed for the local HEAD; merge a fix, or gate it again with delivery ship",
-    ]);
-    const failed = (headSkipped: string | null, sha: string | null) => {
-      const control = { ...project.control, observed: { sha, state: "failed" } };
-      return text({ projects: [{ ...project, control, headSkipped }], runner, schema: 1 }).slice(2);
-    };
-    expect(failed(null, "a".repeat(40))).toEqual([
-      "  last delivery of aaaaaaaaaaaa failed; the runner log has the cause",
-    ]);
-    expect(failed(null, null)).toEqual(["  last delivery failed; the runner log has the cause"]);
-    expect(failed("gate-failed", "a".repeat(40))).toEqual(next("gate-failed", null));
-    const settled = (deployment: string | null, pushSha = "a".repeat(40)) => {
-      const control = { ...project.control, observed: { sha: "a".repeat(40), state: "failed" } };
-      const delivery = { ci: "success", deployment, pushSha };
-      return text({ projects: [{ ...project, control, delivery }], runner }).slice(3);
-    };
-    expect(settled("success")).toEqual([]);
-    expect(settled("skipped")).toEqual([]);
-    for (const lines of [settled(null), settled("failure"), settled("success", "b".repeat(40))]) {
-      expect(lines).toEqual(failed(null, "a".repeat(40)));
-    }
-    const interrupted = (nextDelivery: string | null) =>
-      text({
-        projects: [{ ...project, interruptedPush: "c".repeat(40), nextDelivery }],
-        runner,
-      })[2];
-    expect(interrupted(null)).toBe(
-      "  push of cccccccccccc was interrupted; delivery ship finishes it",
-    );
-    expect(interrupted("2027-01-15T08:00:00Z")).toBe(
-      "  push of cccccccccccc was interrupted; the next delivery finishes it",
-    );
-    expect(next("pushed", null)).toEqual([
-      "  nothing to deliver: the local HEAD is already pushed",
-    ]);
-    expect(next(null, "2027-01-15T08:00:00Z")).toEqual([
-      expect.stringMatching(/^ {2}next delivery /u),
-    ]);
-    const stopped = {
-      ...runner,
-      identityStatus: "stale",
-      notify: null,
-      provenance: { ...runner.provenance, resident: {}, residentStatus: "unknown" },
-      runnerLockHeld: false,
-      status: "not running",
-    };
-    expect(text({ projects: [], runner: stopped, schema: 1 })).toEqual([
-      "runner: not running, idle",
-      "no delivery projects",
-    ]);
-    const firstRun = { ...missing, status: "not running" };
-    expect(text({ projects: [firstRun], runner: stopped }).slice(2)).toEqual([
-      "  initial delivery enabled",
-    ]);
-    const unhealthy = {
-      projects: [
-        {
-          ...project,
-          control: { desired: null, mismatchReason: "control_invalid" },
-          outboxParked: null,
-        },
-      ],
-      runner: {
+    const details = (fields: object) =>
+      text({ projects: [{ ...project, ...fields }], runner, schema: 1 }).slice(2);
+
+    it("shows only the runner and project summaries when both are healthy", () => {
+      expect(text({ projects: [project], runner, schema: 1 })).toEqual([
+        "runner: running, idle, notify ops, b/lead",
+        "a: running, delivery enabled, mode one-off, idle",
+      ]);
+    });
+
+    it("reports missing control while running and the initial setting before startup", () => {
+      const missing = { ...project, control: { desired: null, mismatchReason: "control_missing" } };
+      expect(text({ projects: [missing], runner }).slice(2)).toEqual([
+        "  if control stays missing, run delivery pause or delivery resume",
+      ]);
+      const stopped = {
         ...runner,
-        identityStatus: "unreadable",
+        identityStatus: "stale",
         notify: null,
-        provenance: { ...runner.provenance, installed: build("b", "29.1.0") },
+        provenance: { ...runner.provenance, resident: {}, residentStatus: "unknown" },
+        runnerLockHeld: false,
+        status: "not running",
+      };
+      expect(text({ projects: [], runner: stopped, schema: 1 })).toEqual([
+        "runner: not running, idle",
+        "no delivery projects",
+      ]);
+      const firstRun = { ...missing, status: "not running" };
+      expect(text({ projects: [firstRun], runner: stopped }).slice(2)).toEqual([
+        "  initial delivery enabled",
+      ]);
+    });
+
+    it("names the service and the workspace of an incompatible runner", () => {
+      const incompatible = { code: "runner-incompatible", message: "another protocol" };
+      const managed = { ...runner, problems: [incompatible], service: "delivery-kit@ck.service" };
+      expect(text({ projects: [], runner: managed, schema: 1 }).slice(0, 2)).toEqual([
+        "runner: running, idle, notify ops, b/lead, service delivery-kit@ck.service",
+        "  error: /srv/ws: another protocol (runner-incompatible)",
+      ]);
+    });
+
+    const gateFailed =
+      "  nothing to deliver: the gate failed for the local HEAD; merge a fix, or gate it again with delivery ship";
+    const nextDelivery = "2027-01-15T08:00:00Z";
+
+    it("explains a skipped HEAD and prints the next scheduled delivery", () => {
+      expect(details({ headSkipped: "gate-failed" })).toEqual([gateFailed]);
+      expect(details({ headSkipped: "pushed" })).toEqual([
+        "  nothing to deliver: the local HEAD is already pushed",
+      ]);
+      expect(details({ nextDelivery })).toEqual([expect.stringMatching(/^ {2}next delivery /u)]);
+    });
+
+    const head = "a".repeat(40);
+    const failure = "  last delivery of aaaaaaaaaaaa failed; the runner log has the cause";
+    const failedControl = (sha: string | null) => ({
+      ...project.control,
+      observed: { sha, state: "failed" },
+    });
+
+    it("names the failed commit when known and avoids repeating a gate failure", () => {
+      const control = failedControl(head);
+      expect(details({ control })).toEqual([failure]);
+      expect(details({ control: failedControl(null) })).toEqual([
+        "  last delivery failed; the runner log has the cause",
+      ]);
+      expect(details({ control, headSkipped: "gate-failed" })).toEqual([gateFailed]);
+    });
+
+    it.each([
+      ["deployment succeeded", "success", "success", head, []],
+      ["deployment skipped", "success", "skipped", head, []],
+      ["no deployment recorded", "success", null, head, [failure]],
+      ["deployment failed", "success", "failure", head, [failure]],
+      ["CI failed", "failure", "pending", head, [failure]],
+      ["another commit deployed", "success", "success", "b".repeat(40), [failure]],
+    ] as const)(
+      "hides a failure only after the same push recovers: %s",
+      (_case, ci, deployment, pushSha, expected) => {
+        const delivery = { ci, deployment, pushSha };
+        expect(details({ control: failedControl(head), delivery }).slice(1)).toEqual(expected);
       },
-      schema: 1,
-    };
-    const unattested = { ...runner, identityStatus: "unattested", notify: null };
-    expect(text({ projects: [project], runner: unattested, schema: 1 })[1]).toBe(
-      "  identity unattested",
     );
-    expect(text(unhealthy)).toEqual([
-      "runner: running, idle",
-      "  identity unreadable",
-      "  runs 29.0.0 (aaaaaaaaaaaa), installed is 29.1.0 (bbbbbbbbbbbb); replace the runner to apply it",
-      "a: running, delivery unknown, mode one-off, idle",
-      "  control record invalid",
-      "  outbox unreadable",
-    ]);
+
+    it("says what finishes an interrupted push with and without a schedule", () => {
+      const interruptedPush = "c".repeat(40);
+      expect(details({ interruptedPush })[0]).toBe(
+        "  push of cccccccccccc was interrupted; delivery ship finishes it",
+      );
+      expect(details({ interruptedPush, nextDelivery })[0]).toBe(
+        "  push of cccccccccccc was interrupted; the next delivery finishes it",
+      );
+    });
+
+    it("reports identity problems, a replaced package and unreadable project state", () => {
+      const unhealthy = {
+        projects: [
+          {
+            ...project,
+            control: { desired: null, mismatchReason: "control_invalid" },
+            outboxParked: null,
+          },
+        ],
+        runner: {
+          ...runner,
+          identityStatus: "unreadable",
+          notify: null,
+          provenance: { ...runner.provenance, installed: build("b", "29.1.0") },
+        },
+        schema: 1,
+      };
+      const unattested = { ...runner, identityStatus: "unattested", notify: null };
+      expect(text({ projects: [project], runner: unattested, schema: 1 })[1]).toBe(
+        "  identity unattested",
+      );
+      expect(text(unhealthy)).toEqual([
+        "runner: running, idle",
+        "  identity unreadable",
+        "  runs 29.0.0 (aaaaaaaaaaaa), installed is 29.1.0 (bbbbbbbbbbbb); replace the runner to apply it",
+        "a: running, delivery unknown, mode one-off, idle",
+        "  control record invalid",
+        "  outbox unreadable",
+      ]);
+    });
   });
 
   it("states a commit's progress and the push that shipped it", () => {

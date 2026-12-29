@@ -209,7 +209,7 @@ test("the workflow admits first, gates every later step and gives only the deplo
     const admission = steps.findIndex(({ id }) => id === "admission");
     assert.ok(admission > 0 && steps[admission].run.endsWith("workflow.mjs admit"));
     assert.ok(steps.slice(0, admission + 1).every((step) => step.if === undefined));
-    const gated = steps.slice(admission + 1, -1);
+    const gated = steps.slice(admission + 1, steps === deploy.steps ? -1 : undefined);
     assert.ok(gated.length > 0 && gated.every((step) => step.if === gate));
   }
   const step = (run) => build.steps.findIndex((item) => item.run?.endsWith(run));

@@ -15,7 +15,7 @@ import { busPaths, ciStatusFile } from "./state/paths.ts";
 import { invokeWith, runAt as run } from "./testing/cli.ts";
 import { installFakeCoordinationKit } from "./testing/coordination.ts";
 import { makeFixture, projectConfig, writeFixtureJson } from "./testing/fixtures.ts";
-import { commitFile } from "./testing/project.ts";
+import { commitFile, gitSync } from "./testing/project.ts";
 
 const PROJECT = "archies-dog-walks";
 const CHIBI = "chibis-way-home";
@@ -241,18 +241,22 @@ describe("check", () => {
     expect(JSON.parse((await run(workspace, "check", CHIBI)).out).warnings).toEqual([]);
   });
 
-  it("warns of a tracked path that the gate refuses, and passes", async () => {
+  it("warns only for forbidden paths tracked on the delivered branch, and passes", async () => {
     const { repos, workspace } = makeFixture();
     const repo = repos[CHIBI];
+    commitFile(repo, "README.md", "");
+    gitSync(repo, "switch", "-c", "release");
+    gitSync(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release");
     writeFileSync(join(repo, "AGENTS.md"), "");
     expect(JSON.parse((await run(workspace, "check", CHIBI)).out).projects[0].warnings).toEqual([]);
     commitFile(repo, "AGENTS.md", "");
+    gitSync(repo, "switch", "main");
     const result = await run(workspace, "check", CHIBI);
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(JSON.parse(result.out).projects[0].warnings).toEqual([
       {
         code: "tracked-path-forbidden",
-        message: "is tracked on main; the gate refuses every commit that has it",
+        message: "is tracked on release; the gate refuses every commit that has it",
         path: join(repo, "AGENTS.md"),
       },
     ]);
