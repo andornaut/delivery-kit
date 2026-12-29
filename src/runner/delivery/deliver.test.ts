@@ -951,6 +951,30 @@ describe("push intent", () => {
     expect(existsSync(intent(test))).toBe(false);
   });
 
+  it("reports the skipped deployment when CI passed before push recovery", async () => {
+    const { context, kinds, started, test } = setup();
+    const sha = originMain(test);
+    writePushIntent(context.paths, { deploy: false, gated: false, key: "1", sha });
+    writeLines(context.paths.lastPushSha, sha);
+    ciStatus(test, sha, "success");
+    expect(await deliver(context)).toBe(0);
+    expect(kinds()).toEqual(["gate_skipped", "push", "deploy_skipped"]);
+    expect(started).toEqual([]);
+    expect(existsSync(intent(test))).toBe(false);
+  });
+
+  it("preserves an invalid intent and holds the next push", async () => {
+    const { context, events, kinds, test } = setup();
+    const before = originMain(test);
+    mergeFastForward(test, "feature");
+    writeFileSync(intent(test), "invalid");
+    expect(await deliver(context)).toBe(1);
+    expect(kinds()).toEqual(["delivery_error"]);
+    expect(events.list[0]?.[2]).toContain(intent(test));
+    expect(readFileSync(intent(test), "utf8")).toBe("invalid");
+    expect(originMain(test)).toBe(before);
+  });
+
   it("discards an intent whose SHA the remote main does not hold", async () => {
     const { context, kinds, started, test } = setup();
     writeFileSync(

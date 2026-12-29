@@ -53,10 +53,10 @@ export function recordIdentity(paths: BusPaths, input: IdentityInput): Record<st
     tool_root: input.toolRoot,
     version: input.version,
   };
-  writeDurable(paths.runnerJson, `${JSON.stringify(identity, null, 2)}\n`, { mode: 0o644 });
-  // O_TRUNC keeps the lock inode, so the holder's lock stays valid while the token changes.
+  // Clear the previous token in place first. A failed record write must not attest the old PID.
   const fd = openSync(paths.runnerLock, constants.O_WRONLY | constants.O_TRUNC);
   try {
+    writeDurable(paths.runnerJson, `${JSON.stringify(identity, null, 2)}\n`, { mode: 0o644 });
     writeSync(fd, `${token}\n`);
     fsyncSync(fd);
   } finally {

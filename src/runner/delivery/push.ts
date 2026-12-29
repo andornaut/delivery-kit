@@ -2,7 +2,7 @@
 // skipped deployment and the CI watch. A push intent, written first, lets the next delivery record
 // a push that an interrupted one did not.
 import { assertNotInterrupted, rethrowInterrupted } from "../../lib/exec.ts";
-import { readTrimmed } from "../../lib/files.ts";
+import { readRecord } from "../../lib/files.ts";
 import { stamp } from "../../lib/time.ts";
 import { errorMessage } from "../../lib/values.ts";
 import { ciStatusFile, gateWorktreeDir } from "../../state/paths.ts";
@@ -14,7 +14,7 @@ import {
 } from "../../state/push-intent.ts";
 import type { BusContext } from "../context.ts";
 import { stageDeploy } from "../post-push/deploy.ts";
-import { recordSkipped } from "../post-push/final.ts";
+import { recordSkipped, reportUndeployed } from "../post-push/final.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
 import { updateDeliveryWork } from "../session.ts";
 import { DOCS_PREFIX, recordPush } from "../trunk.ts";
@@ -129,8 +129,12 @@ function reportPush(
 
 /** Watch the CI of a push, unless an interrupted delivery already started the watch. */
 function watchPush(context: BusContext, head: string, recovered: boolean): void {
-  if (!recovered || readTrimmed(ciStatusFile(context.paths, head)) === undefined) {
+  const status = recovered ? readRecord(ciStatusFile(context.paths, head)) : undefined;
+  if (status === undefined) {
     context.startCi(head);
+  } else if (status === "success") {
+    // A restarted watch can finish before recovery records the skipped deployment.
+    reportUndeployed(context, head);
   }
 }
 
@@ -206,17 +210,16 @@ export async function reconcilePushIntent(
   if (intent === undefined) {
     return;
   }
-  if (intent === "invalid" || intent.sha !== remote) {
+  if (intent === "invalid") {
+    throw new Error(`${paths.pushIntent}: invalid or unreadable push intent`);
+  }
+  if (intent.sha !== remote) {
     const main = `the remote main is ${remote ?? "absent"}`;
-    if (intent === "invalid") {
-      context.log(`unreadable record of an interrupted push discarded; ${main}`, "warning");
-    } else {
-      context.log(`interrupted push of ${intent.sha} did not land; ${main}`, "debug");
-    }
+    context.log(`interrupted push of ${intent.sha} did not land; ${main}`, "debug");
     clearPushIntent(paths);
     return;
   }
-  if (readTrimmed(paths.lastPushSha) !== intent.sha) {
+  if (readRecord(paths.lastPushSha) !== intent.sha) {
     recordPush(context, intent.sha);
   }
   if (intent.gated) {

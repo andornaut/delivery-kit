@@ -13,6 +13,23 @@ function bus() {
   return paths;
 }
 
+it("clears the old lock token even when the new runner record cannot be written", () => {
+  const paths = bus();
+  writeFileSync(paths.runnerLock, "previous\n");
+  const broken = { ...paths, runnerJson: join(paths.dir, "missing", "runner.json") };
+  expect(() =>
+    recordIdentity(broken, {
+      cliPath: "/t/dist/cli.js",
+      config: null,
+      pid: 42,
+      sourceCommit: null,
+      toolRoot: "/t",
+      version: "16.0.0",
+    }),
+  ).toThrow(/ENOENT/u);
+  expect(readFileSync(paths.runnerLock, "utf8")).toBe("");
+});
+
 it("writes one runner record and binds its token into runner.lock", () => {
   const paths = bus();
   recordIdentity(paths, {

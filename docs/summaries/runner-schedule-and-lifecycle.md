@@ -1,7 +1,7 @@
 ---
 title: Runner schedule and lifecycle
 read-when: You change the runner's clock, observer, locks, identity, start or stop, or how it calls Coordination Kit
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 ## Current state
@@ -29,7 +29,8 @@ reference](../reference/runner.md).
 
 - The runner's identity comes only from the record it writes at start, `runner.json`, whose token is
   also in `runner.lock`. A delivery does not depend on that record (dk-0026,
-  [runner record](../reference/runner.md#runner-record)).
+  [runner record](../reference/runner.md#runner-record)). The runner clears the old lock token before writing
+  its record, so a failed write cannot attest the previous PID (dk-0178).
 - `runner stop` signals a PID only while the held lock carries the token of the record that names it,
   so a stale `runner.json` never leads to a signal. If the runner is not idle by the timeout, it stays
   untouched (dk-0028).

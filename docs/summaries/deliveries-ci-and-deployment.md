@@ -1,7 +1,7 @@
 ---
 title: Deliveries, CI and deployment
 read-when: You change which commit is delivered, the push, the CI watch or recheck, a pending deployment or what a delivery event reports
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 ## Current state
@@ -36,7 +36,8 @@ one. A failed gate is recorded, and no schedule gates the commit while that reco
   required, its admission tag (dk-0173).
 - The runner writes `push-intent.json` before it pushes and removes it once the outcome is recorded.
   The next delivery settles one that is left, so a push that landed but was not recorded keeps its events and CI watch (dk-0121,
-  [deliveries](../reference/runner.md#deliveries)).
+  [deliveries](../reference/runner.md#deliveries)). An invalid or unreadable intent holds the next push until
+  repaired. If CI passed before recovery recorded a skipped deployment, recovery reports that result (dk-0178).
 - The read of the remote branch before the gate has a 25-second deadline that ends Git and its transport together,
   since a stalled SSH connection would otherwise hold the delivery. A timeout is reported as
   `fetch_blocked` before anything is gated (dk-0107).
