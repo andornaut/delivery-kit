@@ -14,7 +14,7 @@ import type { BusContext } from "../context.ts";
 import { deployNeeded, prepareDeploy } from "../post-push/deploy.ts";
 import { endAlerts } from "../session.ts";
 import { removeWorktree } from "../trunk.ts";
-import { type Attempt, blocked, REMEDY } from "./attempt.ts";
+import { type Attempt, blocked, REMEDY, unlisted } from "./attempt.ts";
 import { finishGatedPush, pushHead } from "./push.ts";
 
 type GateFailure = Extract<Awaited<ReturnType<typeof runGate>>, { readonly ok: false }>;
@@ -27,6 +27,9 @@ export async function gateAndPush(
   changed: readonly string[] | undefined,
 ): Promise<number> {
   const { config, paths, project } = context;
+  if (unlisted(context, head)) {
+    return 1;
+  }
   const needed = deployNeeded(config.deploy?.skipPattern, changed);
   const work = gateWorktreeDir(paths, head);
   // Deliveries are serialized, so an earlier one, such as one a crash ended, left any found here.
@@ -131,6 +134,11 @@ async function gateWorktree(
   context.events.emit("gate_passed", head, `Gate passed for ${head}.`);
   // A passing gate's logs have served their purpose; a failed gate keeps them for diagnosis.
   rmSync(logs, { force: true, recursive: true });
+  // The gate can take long.
+  if (unlisted(context, head)) {
+    await removeWorktree(context, work);
+    return 1;
+  }
   try {
     await prepareDeploy(context, { sha: head, work }, needed, attempt.key);
   } catch (error) {

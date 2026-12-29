@@ -11,7 +11,9 @@ control governs delivery admission.
 
 - **Project set:** the workspace runner reads `session list` once, at startup. Projects added to or removed from
   it, and new or removed `delivery-kit.json` files, take effect at the next workspace runner start;
-  there is no live reload.
+  there is no live reload. A running runner delivers no commit of a project that is gone from the list, has another path
+  there or has lost its `delivery-kit.json`: it reads the list again before each gate and before each push, and logs why
+  the commit is not delivered. When the list cannot be read, it delivers nothing and reports `delivery_error`.
 - **Isolation:** a project whose configuration fails to load or whose project lock is held is logged by the
   workspace runner as `PROJECT: not started: ...`, and one whose runner fails as `PROJECT: stopped: ...`,
   while the other projects keep running. `status` lists a configuration problem in that project's `problems`.

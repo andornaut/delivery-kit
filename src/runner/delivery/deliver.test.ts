@@ -840,6 +840,48 @@ describe("forbidden tracked paths", () => {
   });
 });
 
+describe("a project that the workspace no longer lists", () => {
+  it.each(["feature.txt", "docs/note.md"])("is not delivered, for a change of %s", async (file) => {
+    const { context, events, gates, test } = setup();
+    const before = originMain(test);
+    mkdirSync(join(test.repo, "docs"));
+    const head = mergeFastForward(test, "feature", file);
+    const lines: string[] = [];
+    const moved = { ...context, listed: () => false, log: (line: string) => lines.push(line) };
+    expect(await deliver(moved)).toBe(1);
+    expect(lines.filter((line) => line.includes("no longer lists"))).toEqual([
+      expect.stringContaining(`${head} not delivered`),
+    ]);
+    expect([gates(), originMain(test), events.list]).toEqual([0, before, []]);
+    // It delivers again once the workspace lists the project.
+    expect(await deliver(context)).toBe(0);
+    expect(originMain(test)).toBe(head);
+  });
+
+  it("is not pushed when it left during the gate", async () => {
+    const { context, gates, test } = setup();
+    const before = originMain(test);
+    const head = mergeFastForward(test, "feature");
+    expect(await deliver({ ...context, listed: () => gates() === 0 })).toBe(1);
+    expect([gates(), originMain(test)]).toEqual([1, before]);
+    expect(existsSync(join(test.project.busDir, `gate-${head}`))).toBe(false);
+    expect(existsSync(context.paths.pushIntent)).toBe(false);
+  });
+
+  it("is held and reported while the list cannot be read", async () => {
+    const { context, events, gates, test } = setup();
+    const before = originMain(test);
+    mergeFastForward(test, "feature");
+    const listed = () => {
+      throw new Error("invalid JSON");
+    };
+    expect(await deliver({ ...context, listed })).toBe(1);
+    expect([gates(), originMain(test)]).toEqual([0, before]);
+    expect(events.list.map(([type]) => type)).toEqual(["delivery_error"]);
+    expect(events.list[0]?.[2]).toContain("project list is unreadable: invalid JSON");
+  });
+});
+
 describe("push intent", () => {
   const intent = (test: TestProject): string => join(test.project.busDir, "push-intent.json");
 

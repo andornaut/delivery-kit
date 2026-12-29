@@ -119,6 +119,24 @@ suite("projects", () => {
     expectDelivery(ws, head, true);
   });
 
+  contract("a running runner stops delivering a project that left the workspace", async () => {
+    const ws = workspace();
+    configure(ws, "17 * * * *");
+    offer(ws, ["feature"]);
+    ws.holdClock(at(16, 59));
+    const runner = startRunner(ws);
+    try {
+      await runner.armed();
+      ws.listProjects({});
+      ws.setClock(at(16, 59), 60);
+      await runner.until(() => ws.logLines().some(({ text }) => text.includes("no longer lists")));
+      expect(pushes(ws)).toEqual([]);
+      expect(ws.events()).toEqual([]);
+    } finally {
+      await runner.stop();
+    }
+  });
+
   contract(
     "an initially paused one-off project resumes without restarting and preserves the override",
     async () => {

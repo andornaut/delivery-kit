@@ -92,6 +92,31 @@ export function blocked(
   return 1;
 }
 
+/**
+ * Whether the workspace no longer lists the project, which another workspace may deliver now; logged.
+ * The runner reads its projects at startup, so a delivery asks before its gate and before its push. It
+ * throws when the list cannot be read, which holds the delivery.
+ */
+export function unlisted(context: BusContext, head: string): boolean {
+  let listed: boolean;
+  try {
+    listed = context.listed();
+  } catch (error) {
+    throw new Error(`the workspace's project list is unreadable: ${errorMessage(error)}`, {
+      cause: error,
+    });
+  }
+  if (listed) {
+    context.repeats.end("unlisted");
+    return false;
+  }
+  context.log(
+    `${head} not delivered: the workspace no longer lists this delivery project; replace the runner to drop it`,
+    context.repeats.level("unlisted", ""),
+  );
+  return true;
+}
+
 /** An unexpected error ends this delivery only: it is reported as delivery_error, and its stack logged. */
 export function unexpected(
   context: BusContext,

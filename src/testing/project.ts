@@ -240,6 +240,8 @@ interface ContextParts {
   /** Defaults to recording events; "log" uses the runner's messages, logged to `lines`. */
   readonly events?: Events | "log";
   readonly startCi?: (sha: string) => void;
+  /** Defaults to a workspace that lists the project. */
+  readonly listed?: () => boolean;
 }
 
 export function testContext(
@@ -252,6 +254,7 @@ export function testContext(
       clock: parts.clock ?? manualClock(1_800_000_000),
       ...(parts.events === "log" ? {} : { events: parts.events ?? recordingEvents() }),
       exec: parts.exec ?? fakeExec(() => ok()),
+      listed: parts.listed ?? (() => true),
       log: recordingLog(lines),
       ...(parts.startCi === undefined ? {} : { startCi: parts.startCi }),
       // Unit expectations use America/Toronto stamps; the runner uses the system time zone.

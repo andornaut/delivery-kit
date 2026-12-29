@@ -70,6 +70,8 @@ reference](../reference/runner.md).
 
 ### Coordination Kit calls
 
+- The runner reads its projects at startup. Before each gate and each push it asks `session list` again, and delivers no
+  commit of a project that is gone from it. A list that it cannot read holds the delivery (dk-0177).
 - Every call of Coordination Kit, from the runner, a command or completion, uses `--format json`, and Delivery Kit
   reads only that. The fakes in the tests refuse any other call (dk-0174).
 - The runner starts the CLI installed in the workspace with its own Node binary, never through `npx`. A

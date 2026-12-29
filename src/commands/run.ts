@@ -10,7 +10,7 @@ import {
   type Io,
   UsageError,
 } from "../lib/cli.ts";
-import type { WorkspaceSearch } from "../lib/coordination.ts";
+import { listProjects, type WorkspaceSearch } from "../lib/coordination.ts";
 import { readRecord } from "../lib/files.ts";
 import { journalAttached, journalLog } from "../lib/log.ts";
 import { testOptions } from "../lib/overrides.ts";
@@ -107,6 +107,10 @@ async function runUntilSignal(
           {
             ...testOptions(io.env),
             env: io.env,
+            listed: () =>
+              deliveryProjects(listProjects(io.env, kit)).some(
+                ({ id, repo }) => id === project.id && repo === project.repo,
+              ),
             signal,
             startCi,
             ...(journal ? { log: journalLog(project.id) } : {}),

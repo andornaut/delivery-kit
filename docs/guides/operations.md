@@ -126,8 +126,8 @@ steps are the same with a [systemd unit](../reference/runner.md#systemd-unit) or
 
 ## Remove a project
 
-The runner keeps delivering a project with the configuration it loaded until it is replaced, even after
-the project's `delivery-kit.json` is deleted.
+The runner delivers no further commit of a project once its `delivery-kit.json` is deleted or the workspace no longer
+lists it, as after a move to another workspace. Until the runner is replaced, it still watches the last push.
 
 1. `delivery-kit delivery pause PROJECT --reason 'Leaving Delivery Kit'`, while the file still exists:
    the delivery commands refuse a project without it.

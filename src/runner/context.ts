@@ -43,6 +43,8 @@ export interface BusContext {
   readonly log: Log;
   /** The runs of failures that the log shows once. */
   readonly repeats: Repeats;
+  /** Whether the workspace still lists the project at its checkout. Throws when it cannot tell. */
+  readonly listed: () => boolean;
   /** The addresses that get failures. */
   readonly failuresTo: readonly string[];
   /** What delivers next, as the subject of a sentence: the schedule, or without one only a request. */
@@ -56,6 +58,7 @@ export interface BusContext {
 }
 
 interface ContextOptions {
+  readonly listed: () => boolean;
   readonly exec?: Exec;
   readonly clock?: Clock;
   /** The environment Coordination Kit children inherit, less session identity. */
@@ -98,6 +101,7 @@ export function busContext(
       }),
     exec: options.exec ?? spawnExec,
     failuresTo: failureRecipients(project.id, routing.notify),
+    listed: options.listed,
     log,
     nextDelivery,
     paths,

@@ -18,7 +18,7 @@ import { recordSkipped } from "../post-push/final.ts";
 import { admissionRef } from "../post-push/remote-deploy.ts";
 import { updateDeliveryWork } from "../session.ts";
 import { DOCS_PREFIX, recordPush } from "../trunk.ts";
-import { type Attempt, blocked, REMEDY, retried } from "./attempt.ts";
+import { type Attempt, blocked, REMEDY, retried, unlisted } from "./attempt.ts";
 
 export function nonFastForward(
   context: BusContext,
@@ -234,6 +234,9 @@ export async function pushDocs(
   attempt: Attempt,
   head: string,
 ): Promise<number> {
+  if (unlisted(context, head)) {
+    return 1;
+  }
   context.events.emit(
     "attempt_captured",
     attempt.key,
