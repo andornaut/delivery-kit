@@ -112,6 +112,10 @@ const SKIPPED: Readonly<Record<string, string>> = {
   pushed: "the local HEAD is already pushed",
 };
 
+/** Whether the last push passed CI and its deployment did not fail, as after a recheck or a retry. */
+const recovered = ({ ci, deployment }: Fields): boolean =>
+  ci === "success" && typeof deployment === "string" && deployment !== "failure";
+
 /** The status of one workspace, or why its Delivery Kit gave none. */
 function workspaceText(report: Fields): string[] {
   const workspace = word(report.workspace);
@@ -155,9 +159,20 @@ function workspaceText(report: Fields): string[] {
           `deployment ${word(delivery.deployment, "none")}${waited}${failed}`,
       );
     }
+    if (typeof project.interruptedPush === "string") {
+      const settle =
+        typeof project.nextDelivery === "string" ? "the next delivery" : "delivery ship";
+      lines.push(
+        `  push of ${project.interruptedPush.slice(0, 12)} was interrupted; ${settle} finishes it`,
+      );
+    }
     const observed = fields(control.observed);
-    // A failed gate has its own line below.
-    if (observed.state === "failed" && project.headSkipped !== "gate-failed") {
+    // A failed gate has its own line below, and a push that recovered since has its result above.
+    if (
+      observed.state === "failed" &&
+      project.headSkipped !== "gate-failed" &&
+      !(observed.sha === delivery.pushSha && recovered(delivery))
+    ) {
       const commit = typeof observed.sha === "string" ? ` of ${observed.sha.slice(0, 12)}` : "";
       lines.push(`  last delivery${commit} failed; the runner log has the cause`);
     }

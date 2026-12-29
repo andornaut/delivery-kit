@@ -20,6 +20,7 @@ import {
   pendingMessages,
 } from "../state/outbox.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
+import { writePushIntent } from "../state/push-intent.ts";
 import { makeProject } from "../testing/project.ts";
 import { deliverySummary } from "./delivery.ts";
 import { controlReport, identityStatus, runnerReport, statusReport } from "./status.ts";
@@ -268,11 +269,22 @@ describe("status report", () => {
       "control",
       "idle",
       "idleBlockers",
+      "interruptedPush",
       "outboxParked",
       "outboxPending",
       "pausedRequests",
       "status",
     ]);
+  });
+
+  it("names an interrupted push without letting it block drain", () => {
+    const bus = paths();
+    expect(statusReport(bus)).toMatchObject({ idle: true, interruptedPush: null });
+    const sha = "a".repeat(40);
+    writePushIntent(bus, { deploy: false, gated: true, key: "k", sha });
+    expect(statusReport(bus)).toMatchObject({ idle: true, interruptedPush: sha });
+    writeFileSync(bus.pushIntent, "{");
+    expect(statusReport(bus).interruptedPush).toBeNull();
   });
 
   it("reports pending and parked messages without letting them block drain", () => {

@@ -87,12 +87,15 @@ function inProgress(store: RequestStore, { state }: RequestRecord): boolean {
 }
 
 /**
- * Whether `head` is on the remote-tracking branch, which covers a push made without Delivery Kit.
- * After an interrupted push it is not asked, since the delivery must still record that push.
+ * Whether `head` was pushed; the remote-tracking branch covers a push made without Delivery Kit.
+ * After an interrupted push the answer is no, since only a delivery finishes recording that push.
  */
-async function onRemoteBranch(store: RequestStore, head: string): Promise<boolean> {
+async function alreadyPushed(store: RequestStore, head: string): Promise<boolean> {
   if (readPushIntent(store.paths) !== undefined) {
     return false;
+  }
+  if (skipReason(store.paths, head) === "pushed") {
+    return true;
   }
   const branch = `refs/remotes/${store.remote}/${store.main}`;
   const args = ["-C", store.repo, "merge-base", "--is-ancestor", head, branch];
@@ -110,7 +113,7 @@ export function captureRequest(store: RequestStore): Promise<string> {
   ensureDir(store.paths.dir);
   return withRequests(store, async () => {
     const head = await mainHead(store.exec, store.repo, store.main);
-    if (skipReason(store.paths, head) === "pushed" || (await onRemoteBranch(store, head))) {
+    if (await alreadyPushed(store, head)) {
       const reason = `main ${head} is already pushed; nothing new to deliver`;
       throw new Refusal("head-pushed", reason, { project: store.projectId, sha: head });
     }

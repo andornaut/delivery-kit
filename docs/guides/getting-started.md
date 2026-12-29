@@ -161,7 +161,7 @@ node node_modules/@andornaut/delivery-kit/dist/cli.js runner start
 ```
 
 The runner starts every configured project. On first claim it initializes missing control from
-`enabled` (default true). Use [`delivery pause PROJECT` or `delivery resume PROJECT`](operations.md#pause-and-resume)
+`enabled` (default true). Use [`delivery pause PROJECT --reason TEXT` or `delivery resume PROJECT`](operations.md#pause-and-resume)
 to override the default at runtime. Restart the workspace runner to change a cron schedule
 ([Replace the runner](operations.md#replace-the-runner)).
 

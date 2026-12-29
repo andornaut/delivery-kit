@@ -17,21 +17,22 @@ parked messages. It exits 1 when a source of the report could not be read. `--fo
 the full report as one JSON line, with these fields. Outside a workspace, it prints
 the report of every workspace with delivery projects:
 
-| Field                                                 | Shows                                                                                                            |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `workspace`                                           | The folder of the workspace                                                                                      |
-| `runner.identityStatus`, `runner.runnerLockHeld`      | Whether a current workspace runner holds the workspace lock                                                      |
-| `runner.service`                                      | The systemd unit or launchd agent that runs the workspace runner, or null for a detached one                     |
-| `runner.protocol`, `runner.problems`                  | Whether the running runner and the installed release [work together](../reference/runner.md#runner-protocol)     |
-| `projects[].control`                                  | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))     |
-| `projects[].delivery`                                 | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status))    |
-| `projects[].nextDelivery`                             | The next scheduled delivery, or null when none is due                                                            |
-| `projects[].headSkipped`                              | Why the local HEAD will not be delivered: `gate-failed` or `pushed`                                              |
-| `projects[].idle`, `projects[].idleBlockers`          | Whether `runner stop` can proceed, and what holds it ([Project status](../reference/commands.md#project-status)) |
-| `projects[].pausedRequests`                           | Requests waiting for delivery to resume. They do not prevent an idle stop.                                       |
-| `projects[].problems`                                 | Configuration [problems](../reference/commands.md#problems)                                                      |
-| `projects[].configStatus`                             | Whether the loaded `delivery-kit.json` still matches the file                                                    |
-| `projects[].outboxPending`, `projects[].outboxParked` | Delivery messages waiting to be sent, and messages Coordination Kit refused                                      |
+| Field                                                 | Shows                                                                                                                     |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `workspace`                                           | The folder of the workspace                                                                                               |
+| `runner.identityStatus`, `runner.runnerLockHeld`      | Whether a current workspace runner holds the workspace lock                                                               |
+| `runner.service`                                      | The systemd unit or launchd agent that runs the workspace runner, or null for a detached one                              |
+| `runner.protocol`, `runner.problems`                  | Whether the running runner and the installed release [work together](../reference/runner.md#runner-protocol)              |
+| `projects[].control`                                  | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))              |
+| `projects[].delivery`                                 | CI and deployment for the last push ([Recent delivery status](../reference/runner.md#recent-delivery-status))             |
+| `projects[].nextDelivery`                             | The next scheduled delivery, or null when none is due                                                                     |
+| `projects[].headSkipped`                              | Why the local HEAD will not be delivered: `gate-failed` or `pushed`                                                       |
+| `projects[].idle`, `projects[].idleBlockers`          | Whether `runner stop` can proceed, and what holds it ([Project status](../reference/commands.md#project-status))          |
+| `projects[].interruptedPush`                          | A push that ended before its result was recorded. The next delivery finishes it; without a schedule, run `delivery ship`. |
+| `projects[].pausedRequests`                           | Requests waiting for delivery to resume. They do not prevent an idle stop.                                                |
+| `projects[].problems`                                 | Configuration [problems](../reference/commands.md#problems)                                                               |
+| `projects[].configStatus`                             | Whether the loaded `delivery-kit.json` still matches the file                                                             |
+| `projects[].outboxPending`, `projects[].outboxParked` | Delivery messages waiting to be sent, and messages Coordination Kit refused                                               |
 
 ## Read the log
 

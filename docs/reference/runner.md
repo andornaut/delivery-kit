@@ -44,7 +44,7 @@ A bare project address reaches the project's default role
 ([Message recipients](commands.md#message-recipients)).
 
 The child inherits the runner's environment without the agent session variables
-`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_VIBE_ADDRESS`, `PI_ROAM_SESSION_ID`,
+`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_VIBE_SESSION_ID`, `PI_ROAM_SESSION_ID`,
 `PI_SESSION_ID` and `VIBE_SESSION`, so the store
 attributes each message to the `delivery-kit` sender alone.
 

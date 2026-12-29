@@ -54,10 +54,12 @@ describe("one-off requests", () => {
     const head = mergeFastForward(requests.test, "feature");
     await captureRequest(requests);
     execFileSync("git", ["-C", requests.repo, "push", "-q", "origin", "main"]);
-    const intent = { key: "attempt", schema: 1, sha: head };
+    writeFileSync(requests.paths.lastPushSha, `${head}\n`);
+    const intent = { deploy: false, gated: true, key: "attempt", schema: 1, sha: head };
     writeFileSync(requests.paths.pushIntent, JSON.stringify(intent));
     expect(JSON.parse(await captureRequest(requests))).toEqual({ head, state: "pending" });
     rmSync(requests.paths.pushIntent);
+    rmSync(requests.paths.lastPushSha);
     await expect(captureRequest(requests)).rejects.toThrow("nothing new to deliver");
   });
 

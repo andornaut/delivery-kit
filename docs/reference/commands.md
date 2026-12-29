@@ -274,7 +274,7 @@ in the caller's own records.
   receipts](state.md#delivery-request-receipts)). It joins a request for that commit that is
   `pending`, or `started` by the running runner, and makes one that ended without shipping the
   commit `pending` again. A new request for a HEAD whose gate failed removes that record, so the gate
-  runs again. A HEAD that is already pushed, also without Delivery Kit as far as the remote-tracking branch shows, is refused with `head-pushed` and `sha`. When the
+  runs again. A HEAD that is already pushed, also without Delivery Kit as far as the remote-tracking branch shows, is refused with `head-pushed` and `sha`, except after an interrupted push, which the delivery then finishes. When the
   project is paused, text output on stderr says that a pending request waits for `delivery resume`.
   A started request continues.
 - `delivery show PROJECT [REV]` reports one commit of the project's checkout from its branches and the
@@ -385,26 +385,27 @@ error and exits 0. Unknown options before `--` are a usage error.
 
 Each `projects[]` entry of `status` reports one project from its bus:
 
-| Field                                  | Content                                                                                                                                                                                   |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `projectId`, `config`, `repo`, `state` | The project ID, the absolute `delivery-kit.json` path, the checkout from `session list` and the project's bus directory.                                                                  |
-| `problems`, `warnings`                 | Configuration [problems](#problems), and warnings.                                                                                                                                        |
-| `status`                               | `running` or `not running`: whether the project runner holds the bus `runner.lock`.                                                                                                       |
-| `configStatus`                         | `loaded`, `changed`, `unknown` or null, described below.                                                                                                                                  |
-| `control`                              | Desired and observed delivery control ([State](state.md#desired-and-observed-delivery-control)).                                                                                          |
-| `delivery`                             | CI and deployment for the last push ([Recent delivery status](runner.md#recent-delivery-status)).                                                                                         |
-| `nextDelivery`                         | The next scheduled minute, in UTC; null without a `cron`, while the project is paused or its runner is not running, while `configStatus` is not `loaded`, and while `headSkipped` is set. |
-| `headSkipped`                          | Why the runner skips the delivered branch's local HEAD: `gate-failed`, `pushed`, or null when it does not or the HEAD is unknown.                                                         |
-| `outboxPending`, `outboxParked`        | [Messages](runner.md#delivery-messages) waiting to be sent, and messages Coordination Kit refused for good in `outbox/parked/`; null when unreadable.                                     |
-| `pausedRequests`                       | The commits of delivery requests that wait until the paused project is resumed. They do not hold back `idle`.                                                                             |
-| `idle`, `idleBlockers`                 | True when `idleBlockers`, listed below, is empty.                                                                                                                                         |
+| Field                                  | Content                                                                                                                                                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `projectId`, `config`, `repo`, `state` | The project ID, the absolute `delivery-kit.json` path, the checkout from `session list` and the project's bus directory.                                                                                     |
+| `problems`, `warnings`                 | Configuration [problems](#problems), and warnings.                                                                                                                                                           |
+| `status`                               | `running` or `not running`: whether the project runner holds the bus `runner.lock`.                                                                                                                          |
+| `configStatus`                         | `loaded`, `changed`, `unknown` or null, described below.                                                                                                                                                     |
+| `control`                              | Desired and observed delivery control ([State](state.md#desired-and-observed-delivery-control)).                                                                                                             |
+| `delivery`                             | CI and deployment for the last push ([Recent delivery status](runner.md#recent-delivery-status)).                                                                                                            |
+| `nextDelivery`                         | The next scheduled minute, in UTC; null without a `cron`, while the project is paused or its runner is not running, while `configStatus` is not `loaded`, and while `headSkipped` is set.                    |
+| `headSkipped`                          | Why the runner skips the delivered branch's local HEAD: `gate-failed`, `pushed`, or null when it does not or the HEAD is unknown.                                                                            |
+| `interruptedPush`                      | The commit of a push that ended before its result was recorded, as when the runner is killed, or null. The next delivery finishes it; without a schedule, run `delivery ship`. It does not hold back `idle`. |
+| `outboxPending`, `outboxParked`        | [Messages](runner.md#delivery-messages) waiting to be sent, and messages Coordination Kit refused for good in `outbox/parked/`; null when unreadable.                                                        |
+| `pausedRequests`                       | The commits of delivery requests that wait until the paused project is resumed. They do not hold back `idle`.                                                                                                |
+| `idle`, `idleBlockers`                 | True when `idleBlockers`, listed below, is empty.                                                                                                                                                            |
 
 The project runner runs in the workspace runner's process, whose report holds the PID and identity. It loads
 `delivery-kit.json` once at startup; `configStatus` is `loaded` while the file still matches,
 `changed` when it differs (the runner keeps the loaded copy until an idle restart), `unknown` when
 either digest is unavailable, and null without a current runner.
 
-In text, `status` says when the last delivery failed (`control.observed.state` is `failed`); the runner log has
+In text, `status` says when the last delivery failed (`control.observed.state` is `failed`), unless that push has passed CI since and its deployment did not fail; the runner log has
 the cause.
 
 Each idle blocker is local delivery state. Pending and parked messages never hold back `idle`,

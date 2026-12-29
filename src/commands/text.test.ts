@@ -151,6 +151,27 @@ describe("renderText", () => {
     ]);
     expect(failed(null, null)).toEqual(["  last delivery failed; the runner log has the cause"]);
     expect(failed("gate-failed", "a".repeat(40))).toEqual(next("gate-failed", null));
+    const settled = (deployment: string | null, pushSha = "a".repeat(40)) => {
+      const control = { ...project.control, observed: { sha: "a".repeat(40), state: "failed" } };
+      const delivery = { ci: "success", deployment, pushSha };
+      return text({ projects: [{ ...project, control, delivery }], runner }).slice(3);
+    };
+    expect(settled("success")).toEqual([]);
+    expect(settled("skipped")).toEqual([]);
+    for (const lines of [settled(null), settled("failure"), settled("success", "b".repeat(40))]) {
+      expect(lines).toEqual(failed(null, "a".repeat(40)));
+    }
+    const interrupted = (nextDelivery: string | null) =>
+      text({
+        projects: [{ ...project, interruptedPush: "c".repeat(40), nextDelivery }],
+        runner,
+      })[2];
+    expect(interrupted(null)).toBe(
+      "  push of cccccccccccc was interrupted; delivery ship finishes it",
+    );
+    expect(interrupted("2027-01-15T08:00:00Z")).toBe(
+      "  push of cccccccccccc was interrupted; the next delivery finishes it",
+    );
     expect(next("pushed", null)).toEqual([
       "  nothing to deliver: the local HEAD is already pushed",
     ]);

@@ -19,6 +19,7 @@ import {
 } from "../state/identity.ts";
 import { parkedCount, pendingCount } from "../state/outbox.ts";
 import { type BusPaths, ciStatusFile } from "../state/paths.ts";
+import { readPushIntent } from "../state/push-intent.ts";
 import { parseRequestReceipt } from "../state/request-receipts.ts";
 import { type ProvenanceReport, provenanceReport } from "./provenance.ts";
 
@@ -31,6 +32,12 @@ function namesEnding(directory: string, suffix: string): string[] | null {
   } catch (error) {
     return errnoCode(error) === "ENOENT" ? [] : null;
   }
+}
+
+/** The commit of a push intent that no running delivery holds; an unusable one names none. */
+function interruptedPush(paths: BusPaths, delivering: boolean): string | null {
+  const intent = delivering ? undefined : readPushIntent(paths);
+  return typeof intent === "object" ? intent.sha : null;
 }
 
 /**
@@ -54,6 +61,8 @@ interface StatusReport {
   readonly control: ControlReport;
   readonly idle: boolean;
   readonly idleBlockers: string[];
+  /** The commit of a push that was interrupted before its result was recorded, else null. */
+  readonly interruptedPush: string | null;
   /** The message counts; null when the outbox cannot be read. */
   readonly outboxParked: number | null;
   /** The commits of delivery requests that wait until the project is resumed. */
@@ -364,6 +373,7 @@ export function statusReport(paths: BusPaths): StatusReport {
     control: controlReport(attestation, control),
     idle: blockers.length === 0,
     idleBlockers: blockers,
+    interruptedPush: interruptedPush(paths, running && blockers.includes("active_delivery")),
     outboxParked: parkedCount(paths),
     outboxPending: pendingCount(paths),
     pausedRequests,
