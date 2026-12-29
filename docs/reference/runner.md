@@ -9,11 +9,11 @@ Use `delivery ship PROJECT` for an authorized one-off against the exact local HE
 Omit `cron` for one-off-only delivery. Initially paused projects still host the runner and observer; runtime
 control governs delivery admission.
 
-- **Project set:** the workspace runner reads `session list` once, at startup. Projects added to or removed from
-  it, and new or removed `delivery-kit.json` files, take effect at the next workspace runner start;
-  there is no live reload. A running runner delivers no commit of a project that is gone from the list, has another path
-  there or has lost its `delivery-kit.json`: it reads the list again before each gate and before each push, and logs why
-  the commit is not delivered. When the list cannot be read, it delivers nothing and reports `delivery_error`.
+- **Project set:** the workspace runner selects projects and loads their configurations at startup.
+  [Replace the runner](../guides/operations.md#replace-the-runner) to add a project, stop watching one
+  or load a changed configuration. Before each gate and push, the runner reads `session list` again.
+  If the project is missing, has moved or no longer has `delivery-kit.json`, the runner skips delivery
+  and logs why. If it cannot read the list, it delivers nothing and reports `delivery_error`.
 - **Isolation:** a project whose configuration fails to load or whose project lock is held is logged by the
   workspace runner as `PROJECT: not started: ...`, and one whose runner fails as `PROJECT: stopped: ...`,
   while the other projects keep running. `status` lists a configuration problem in that project's `problems`.
@@ -33,9 +33,8 @@ The runner logs every delivery event and sends two kinds as Coordination Kit mes
 that needs no action goes to the project with `--fyi`, which wakes nobody: the project reads it at its next
 inbox check. A failure that needs action goes to the project and every `--notify` address, and wakes
 them. A [repeated failure](#repeated-failures) of a delivery goes at most to the project, with `--fyi`.
-The [event table](#events) names the recipients of each type. It sends through the
-Coordination Kit installed in the workspace. It runs the running Node binary with the CLI file and
-an argument array, without a shell:
+The [event table](#events) names the recipients of each type. The runner calls the workspace's
+Coordination Kit CLI with its own Node binary and an argument array, without a shell:
 
 ```sh
 node <workspace>/node_modules/@andornaut/coordination-kit/dist/cli.js --workspace <workspace> \
@@ -294,8 +293,9 @@ works across protocols.
 
 ## Runner record
 
-At startup, while holding its `runner.lock`, the workspace runner, and each project runner in its bus, writes
-one record, `runner.json`, then writes its `token` into `runner.lock`:
+At startup, the workspace runner and each project runner hold their own `runner.lock`. Each clears
+its previous lock token, writes `runner.json`, then writes the new `token` into `runner.lock`.
+This prevents a failed record write from identifying the previous PID as current.
 
 | Field                                 | Content                                                                                        |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -387,14 +387,16 @@ scheduled or requested delivery, under `delivery.lock`:
 The runner leaves the checked-out files and local branch untouched. Git updates worktree
 metadata when adding or removing a gate worktree and can update the remote-tracking ref on push.
 
-- **Push intent:** the runner removes `push-intent.json` once the push, its events, deployment
-  staging and CI watch are recorded. A delivery that stops after pushing, or whose push reports a
-  failure, times out or is stopped by a shutdown, leaves it. The next delivery, after reading the
-  remote branch in step 3, records a push whose SHA the remote branch holds as if it had just
-  completed: it updates `last-push.sha`, reports `push` (and `gate_skipped` for a docs-only range),
-  stages the deployment or records that it is skipped, and watches CI. Otherwise it discards the
-  intent. A hosted Cloudflare deployment is recovered by its prepared deployment record, which
-  verifies the admission ref.
+- **Push intent:** the runner removes `push-intent.json` once it records the push, its events,
+  deployment staging and CI watch. An interruption, failed push or timeout can leave the file in
+  place. After reading the remote branch in step 3, the next delivery handles the intent as follows:
+  - An invalid or unreadable intent blocks the next push until repaired. The runner reports `delivery_error`.
+  - The runner discards a valid intent only if its SHA is not the head of the remote delivered branch.
+  - If the SHA matches, the runner records the push as if it had just completed. It updates
+    `last-push.sha`, reports `push` (and `gate_skipped` for a docs-only range) and starts the CI
+    watch if needed. For a skipped deployment it records the reason and reports `deploy_skipped`
+    if CI has already passed. Hosted Cloudflare recovery uses the prepared deployment record and
+    verifies the admission ref.
 - **Fix forward:** a red gate (a gate command that exits nonzero, ends by a signal or times out)
   reports `gate_failed` naming the step and command, leaves the SHA unpushed and records
   `gate-failed/<sha>`, so no scheduled delivery gates that SHA while the record exists. When the
@@ -474,9 +476,11 @@ metadata when adding or removing a gate worktree and can update the remote-track
   `deploy/<sha>.superseded` and reports `deploy_superseded`. Missing or ambiguous observations
   stay pending. The runner never uploads locally.
 - **`delivery ship`:** a user-authorized one-off delivery of the delivered branch's current local
-  HEAD with the same rules and receipts as a scheduled one. A HEAD that is the last pushed SHA or on the remote-tracking branch is refused with `head-pushed`. A request
-  removes the HEAD's `gate-failed` record, so its gate runs again. At delivery, the runner compares the captured SHA with the
-  local ref and uses that exact SHA for gate and push. A changed ref rejects the request with `request_rejected`. An
+  HEAD with the same rules and receipts as a scheduled one. The command refuses a HEAD that is the
+  last pushed SHA or is on the remote-tracking branch (`head-pushed`), unless a push intent remains
+  for the runner to resolve. A new request removes the HEAD's `gate-failed` record so its gate runs
+  again. At delivery, the runner compares the captured SHA with the local ref and uses that exact
+  SHA for gate and push. A changed ref rejects the request with `request_rejected`. An
   unavailable ref reports `main_blocked`. Only a request for the current HEAD is delivered, so
   pending requests start in no set order. Each attempt's capture, failure and rejection events use the key
   `request-SHA-TIME`, with its start in epoch seconds, so a retry reports its own outcome. The

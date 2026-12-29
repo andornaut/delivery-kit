@@ -22,27 +22,31 @@ Delivery Kit adds scheduled, gated delivery for each project whose checkout hold
 
 1. The project maintainer merges reviewed work into the project's local delivered branch and never
    pushes.
-2. At a scheduled minute, or for a `delivery ship` request, the project runner gates the exact local HEAD.
-3. A passing commit is pushed by fast-forward. A commit whose gate fails is recorded, and
-   no schedule gates it again while the [record](../reference/state.md#retention) exists; the next
-   commit fixes forward, or `delivery ship` retries the same one.
+2. At a scheduled minute or for a `delivery ship` request, the project runner gates the exact local
+   HEAD. A [docs-only range](../reference/runner.md#deliveries) skips the gate and deployment
+   unless a deployment is pending.
+3. The runner pushes by fast-forward. If the gate fails, it records the failure instead. Scheduled
+   deliveries skip that commit while the [record](../reference/state.md#retention) exists. Merge a
+   fix or use `delivery ship` to retry the same commit.
 4. For the pushed commit, the runner watches the newest run of each push workflow on the delivered
    branch, excluding the hosted delivery workflow. For Cloudflare projects, it separately observes
    the [protected GitHub deployment](../reference/cloudflare-delivery.md), which builds
    and deploys the admitted commit in GitHub Actions.
-5. The final result goes through the project's outbox to its default role, and a failure also to any
-   `--notify` recipients.
+5. The final result goes through the project's outbox to its default role. Failures that need action
+   also go to `--notify` recipients, except for [repeated failures](../reference/runner.md#repeated-failures).
 
 ## Coordination Kit boundary
 
-Delivery Kit never imports Coordination Kit. It runs the workspace's installed Coordination Kit CLI as
-a child process:
+Delivery Kit never imports Coordination Kit. It calls the CLI with `--format json`:
 
-| Call                 | Use                                                              |
-| -------------------- | ---------------------------------------------------------------- |
-| `session list`       | Find the workspace, its projects and their checkouts.            |
-| `completion suggest` | Complete projects and addresses at a Tab.                        |
-| `msg send`           | Send final results and failures as messages from `delivery-kit`. |
+| Call           | Use                                                              |
+| -------------- | ---------------------------------------------------------------- |
+| `--version`    | Check the Coordination Kit interface.                            |
+| `session list` | Find workspaces, projects, checkouts and role addresses.         |
+| `msg send`     | Send final results and failures as messages from `delivery-kit`. |
+
+The runner uses the workspace's own Coordination Kit. [Completion](../reference/commands.md#completion)
+gets names with one `session list` call from `/`, using only the `coordination-kit` on `PATH`.
 
 Coordination Kit owns the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/design/registry.md),
 [messages and wakes](https://github.com/andornaut/coordination-kit/blob/main/docs/design/messages.md)

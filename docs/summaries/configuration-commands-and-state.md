@@ -1,7 +1,7 @@
 ---
 title: Configuration, commands and state
 read-when: You add or change a configuration key, command, option, output field, refusal code or state file
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 ## Current state
@@ -44,15 +44,17 @@ and their paths, and the checkout supplies the Git settings. All state is in `<w
   checkout (dk-0174).
 - The option is `--workspace`, as in Coordination Kit. Coordination Kit alone decides
   [which workspace](../reference/commands.md#workspace) a command is about, so both kits agree (dk-0174).
-- Outside a workspace, `status` shows all of them, each reported by the version that it pins. A command that
-  changes something is refused instead of choosing one (dk-0174).
+- Without a named workspace, a project command can find the workspace that lists the project. Outside
+  a workspace, `status` without a project reports all workspaces with delivery projects, each using
+  its pinned version. `runner start` and `runner stop` require a workspace instead of choosing one (dk-0174).
 - Every output names its project or workspace, so that no caller has to guess (dk-0174).
 - Printed JSON uses camelCase keys. State files and events keep their own field names, some of them
   snake_case (dk-0131).
 - A problem is an object with a code, a message and, where known, a path or subject (dk-0131).
 - On a paused project, `delivery ship` warns about a pending request. A request that already
   started continues through a pause (dk-0173).
-- `check` makes no network call (dk-0130).
+- `check` makes no network call (dk-0130). It warns of a forbidden tracked path rather than blocking
+  startup for every project in the workspace (dk-0177).
 - Trusted local access to the workspace and the checkouts authorizes every command; Delivery Kit does not
   check who calls it (dk-0112, [architecture](../design/architecture.md#coordination-kit-boundary)).
 

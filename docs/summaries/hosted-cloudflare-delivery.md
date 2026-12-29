@@ -1,7 +1,7 @@
 ---
 title: Hosted Cloudflare delivery
 read-when: You change the reusable Cloudflare workflow, its actions, admission, the Build Output checks, cf or the pins of callers
-updated: 2026-12-26
+updated: 2026-12-29
 ---
 
 ## Current state
@@ -41,9 +41,9 @@ interface and checks, and the [setup guide](../guides/cloudflare.md) the steps.
 
 ### Checks before the upload
 
-- The protected job waits for every other push run of the commit, by the same rules as the runner's
-  [CI watch](deliveries-ci-and-deployment.md#ci), so a later push that cancels those runs ends the
-  delivery as superseded (dk-0125, dk-0126).
+- The protected job waits for the newest push run of each eligible workflow for the commit. Like the
+  runner's [CI watch](deliveries-ci-and-deployment.md#ci), it treats a cancellation by a later push
+  as supersession (dk-0125, dk-0126).
 - A GitHub read in the build and deploy jobs is retried twice on a 5xx status, a network error or a
   timeout, and not on a 4xx (dk-0139). The admission action retries only a 404, while the tag may not
   be visible yet ([admission](../reference/cloudflare-delivery.md#admission-and-retry)).
@@ -57,6 +57,9 @@ interface and checks, and the [setup guide](../guides/cloudflare.md) the steps.
 
 ## Limits
 
+- The protected job ignores runs outside its [workflow filename pattern](../reference/cloudflare-delivery.md#caller-interface),
+  even if the local watch counts them. It requires a complete listing of at most 100 push runs
+  ([workflow](../../.github/cloudflare-delivery/workflow.mjs)).
 - GitHub and Cloudflare cannot make the last branch check and the upload one transaction
   ([admission](../reference/cloudflare-delivery.md#admission-and-retry)).
 - The supersession of a hosted run is tested with fixtures only; its first real run was still open when

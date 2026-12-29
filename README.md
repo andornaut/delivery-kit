@@ -4,9 +4,10 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/delivery-kit)](https://github.com/andornaut/delivery-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/delivery-kit)](LICENSE)
 
-Delivery Kit runs scheduled and one-off trunk-based Git delivery for the projects of a Coordination Kit
-workspace: it gates an exact commit with the project's own commands, pushes it by fast-forward and records
-hosted CI and deployment outcomes.
+Delivery Kit runs scheduled and one-off Git deliveries in a Coordination Kit workspace. It checks the
+exact commit with the project's own commands, pushes by fast-forward and records hosted CI and
+deployment outcomes. In this [trunk-based workflow](docs/design/architecture.md#delivery-flow),
+maintainers merge locally and leave pushes to the runner.
 
 ## Choose the kits
 
@@ -17,11 +18,10 @@ hosted CI and deployment outcomes.
 
 ## Get started
 
-Delivery Kit is an optional add-on to a workspace with Coordination Kit, of one project or several. Install it
-in the workspace's folder, commit a `delivery-kit.json` in the checkout of each project to deliver and
-start the [workspace runner](docs/reference/runner.md).
-[Getting started](docs/guides/getting-started.md) walks through each step, and
-[Remove Delivery Kit](docs/guides/operations.md#remove-delivery-kit) takes it out again.
+[Install Delivery Kit](docs/guides/getting-started.md) in the workspace's folder. Commit a
+[`delivery-kit.json`](docs/reference/configuration.md) in each project you want to deliver. Run
+[`check`](docs/reference/commands.md#problems) before [starting the workspace runner](docs/guides/getting-started.md#start).
+To uninstall it, see [Remove Delivery Kit](docs/guides/operations.md#remove-delivery-kit).
 
 To have an agent add Delivery Kit, give it this README. To have it set up a workspace first, use the
 [setup skill](https://github.com/andornaut/coordination-kit/blob/main/skills/coordination-kit/SKILL.md).

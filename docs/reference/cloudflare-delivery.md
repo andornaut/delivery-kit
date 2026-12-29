@@ -4,12 +4,17 @@ A project's caller workflow, `.github/workflows/delivery-artifact.yml`, builds a
 that Delivery Kit admits for deployment. [Set up Cloudflare delivery](../guides/cloudflare.md) lists the steps to
 add it. The caller pins the full commit of a Delivery Kit release that
 [`check`](commands.md#problems) accepts; the pin stays valid until a release changes the hosted
-code. The workflow calls .github/workflows/cloudflare-delivery.yml on pushes to the repository's
-default branch, which Delivery Kit delivers: list that branch in the caller's `push` filter. The
-callable accepts no other caller path, and the runner refuses a gated commit without that file. Keep
-the caller job name Protected delivery: the runner observes the qualified names of the callable's
-jobs, Protected delivery / Check delivery admission, Build delivery artifact and Deploy to
-Cloudflare.
+code. Call `.github/workflows/cloudflare-delivery.yml` only on pushes to the repository's default
+branch. The [example](https://github.com/andornaut/delivery-kit/tree/main/examples/cloudflare-delivery)
+checks `github.ref_name` against `github.event.repository.default_branch`.
+
+The reusable workflow accepts no other caller path. When a deployment is needed, the runner checks
+that the gated commit contains the caller file before pushing. Keep the caller job name
+`Protected delivery`. The runner looks for these exact job names:
+
+- `Protected delivery / Check delivery admission`
+- `Protected delivery / Build delivery artifact`
+- `Protected delivery / Deploy to Cloudflare`
 
 ## Caller interface
 
@@ -18,11 +23,16 @@ Cloudflare.
 | build_command | Locked install and release build, run in the exact project checkout without production credentials. It writes the Build Output to .cloudflare/output/v1 in the checkout. |
 | worker_name   | Optional Worker name, by default the caller repository's name. The Build Output must declare exactly this name.                                                          |
 
-Every other push run on the admitted commit must pass before upload: the newest exact-commit
-push run of each workflow in the repository, except the delivery caller and this callable
-workflow, completes with every job passed or skipped. The protected deploy waits for them. A
-commit with no other
-push run passes 2 minutes after the caller's run was created.
+Before upload, the protected job waits for the newest push run of each workflow for the exact
+commit on the delivered branch, excluding the delivery caller and the reusable workflow. Each run
+and its jobs must pass or be skipped. If there are no other push runs, the wait ends two minutes
+after the caller's run was created.
+
+Check workflow filenames before adopting the protected job. It considers only `.yml` and `.yaml`
+files whose base name contains only ASCII letters, digits, `_` or `-`. It ignores other names such
+as `ci.release.yml`, even though the local [CI watch](runner.md#deliveries) counts those runs. A
+failure in an ignored workflow does not block the upload. The protected job rejects an incomplete
+run listing or one with more than 100 runs.
 
 A later push can supersede the delivery. A run that did not pass only through cancellation (every
 job that did not pass was cancelled, and the run concluded `cancelled` or failed through those
@@ -94,8 +104,8 @@ environment wait, the deploy job checks admission and polls every 30 seconds unt
 runs pass. A queued or running run is waited for. Any other run or job conclusion fails the
 deploy, except a cancellation that a later push superseded. It binds each job to its GitHub Actions
 check in that run's check suite and lists the runs again to confirm that none changed meanwhile. A
-failed-jobs-only rerun keeps the jobs it did not rerun from earlier attempts of the same run. The
-runner should admit only commits for which deployment is needed.
+failed-jobs-only rerun keeps the newest result for each job name across the last ten attempts of
+the same run. The runner admits only commits that need deployment.
 
 The final branch and marker reads happen immediately before the credential-bearing
 step. GitHub and Cloudflare cannot make those reads and the upload one atomic
@@ -192,10 +202,10 @@ or `--dispatch-namespace`, and `--provision=false` keeps a deploy from
 creating resources. Without `--force`, cf refuses to replace an active
 traffic split or overwrite conflicting remote Worker changes.
 
-The checked-in example and local tests cover the caller shape and exercise admission, run attempts,
-check identity and deployed file layout with local data. GitHub documents the workflow identity
-fields and queue: max. Actionlint 1.7.12 reports these fields as unknown. Qualify real hosted runs
-and effective repository restrictions before adoption.
+The checked-in example and local tests cover the caller, admission, run attempts, check identity and
+deployed file layout with local data. Actionlint 1.7.12 reports the workflow identity fields and
+`queue: max` as unknown. See [GitHub capabilities](#github-capabilities) for the job context and
+concurrency documentation. Verify hosted runs and effective repository restrictions before adoption.
 
 ## GitHub capabilities
 

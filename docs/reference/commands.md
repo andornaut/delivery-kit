@@ -33,19 +33,21 @@ A verb without its noun, such as `stop` or `pause`, is an unknown command.
 
 ## Workspace
 
-A command is about one workspace, the folder in which Coordination Kit is installed:
+`--workspace DIR` selects the workspace. Otherwise, a nonempty `COORDINATION_KIT_WORKSPACE` selects it.
+With neither set, Delivery Kit asks Coordination Kit to find the workspace with
+`session list [PROJECT] --format json` in the working directory:
 
-1. The one that `--workspace DIR` names, else a nonempty `COORDINATION_KIT_WORKSPACE`.
-2. Else the current one, as Coordination Kit defines it: its folder, a folder below it or the checkout of one
-   of its projects is the working directory.
-3. Else, with a `PROJECT`, the workspace that has it.
+- The current workspace is the one whose folder, a folder below it or a project checkout is the
+  working directory.
+- If there is no current workspace or it lacks the first named `PROJECT`, Coordination Kit looks for
+  the workspace that has that project. All other named projects must belong to the same workspace.
 
-Coordination Kit finds the last two: Delivery Kit runs `session list [PROJECT]` in the working directory. It uses
-the Coordination Kit in the `node_modules` of the named folder or the working directory, else the
-`coordination-kit` on `PATH`; the runner takes only that of its workspace. A directory in a linked Git worktree means
-the same directory of the repository's primary checkout.
+Delivery Kit uses the Coordination Kit in the `node_modules` of the named folder or the working
+directory, otherwise the `coordination-kit` on `PATH`. The runner uses only the workspace's own
+Coordination Kit. A directory in a linked Git worktree means the same directory of the repository's
+primary checkout.
 
-Outside a workspace:
+Outside a workspace, with no workspace or project specified:
 
 - `status` reports on every workspace with delivery projects.
 - `check` without a `PROJECT`, `runner start`, `runner stop` and, on macOS, `runner service` are refused
@@ -65,7 +67,7 @@ These options go anywhere before the `--` option terminator, each at most once.
 | Option                | Effect                                                                                                                                                                                                                                                    |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--workspace DIR`     | The [workspace](#workspace), also `--workspace=DIR`.                                                                                                                                                                                                      |
-| `--format text\|json` | `text`, the default, prints a report for `status`, `check`, `delivery show` and `runner stop`, and `key: value` lines for the other commands. `json` prints the documented JSON, for tools. The text is not a stable interface. Exit codes do not change. |
+| `--format text\|json` | `text`, the default, prints reports for `status`, `check`, `delivery show`, `runner start` and `runner stop`, and `key: value` lines for other delivery commands. Use `json` for parsing tools. Text is not a stable interface. Exit codes do not change. |
 | `-h`, `--help`        | Print the help of the command given, or the general help, on stdout and exit 0. Nothing else runs, and other arguments are not checked.                                                                                                                   |
 | `--version`           | Print the version, with `--format json` as [JSON](#output).                                                                                                                                                                                               |
 
@@ -115,9 +117,9 @@ text about a project the project ID. JSON has the folder in `workspace` and, for
 the ID in `projectId`. A failure names the project, else the workspace.
 
 `--version --format json` prints `{"schema":1,"distSha256":HEX,"version":VERSION}`, where `HEX` is
-the sha256 of the bytes of the running `dist/cli.js`, the same digest `status` reports as the
-runner's `provenance.resident.cliSha256`. Run from source, `version` is `0.0.0-source` and
-`distSha256` is 64 zeros.
+the SHA-256 of the running `dist/cli.js`. For the same installation, `status` reports that digest in
+`runner.provenance.installed.cliSha256`. The [resident digest](runner.md#status-provenance) can differ
+after an install. Run from source, `version` is `0.0.0-source` and `distSha256` is 64 zeros.
 
 Each project entry in `status` reports `deliveryMode` (`scheduled` or `one-off`) and `initialEnabled`
 (the configured default). Both are null when configuration is invalid. `control.desired` holds the
@@ -174,11 +176,12 @@ absolute `config` path. The top-level `problems` holds workspace problems: a `sc
 each set of projects whose schedules share a minute of the week on some date, naming the first shared minute
 and the count, such as `schedule minute Mon 09:00 of the week is used by A, B (5 shared minutes of the week)`,
 and `projects-none` when the workspace lists no delivery projects. With `PROJECT`, it holds only those
-involving a named project. The text output is a line with the count, such as
-`2 problems in 3 projects of example` or, for one project, `No problems in demo of example`, and then one line
-per problem, the workspace's first. It exits 0 with no problems, 1 with any problem and 2 for a usage
-error. A configuration that cannot be read or fails validation is reported as a problem. `check` reads files,
-the checkout's local Git configuration and `session list`; it makes no network call.
+involving a named project.
+
+The text output starts with a count, such as `2 problems, 1 warning in 3 projects of example` or
+`No problems in demo of example`. Each problem or warning gets one line, the workspace's first.
+`check` exits 0 with no problems, 1 with any problem and 2 for a usage error. It reads local files,
+Git settings, tracked paths on the local delivered branch and `session list`. It makes no network call.
 
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition, an unavailable read or an
 unexpected runtime error, 2 for a usage error and 3 for a refusal. A refusal is one stderr line,
@@ -245,8 +248,8 @@ second send. Messaging cannot be turned off. See [Delivery messages](runner.md#d
 
 Trusted local access to the project checkout and the workspace authorizes operations.
 Use the account with access to the repository, its bus and existing Git and GitHub
-authentication. `delivery pause` and `delivery resume` record only a reason; attribute a change in the reason or
-in the caller's own records.
+authentication. `delivery pause` and `delivery resume` record a reason but no caller identity.
+Attribute a change in the reason or in the caller's own records.
 
 ## Command semantics
 
@@ -277,8 +280,10 @@ in the caller's own records.
   receipts](state.md#delivery-request-receipts)). It joins a request for that commit that is
   `pending`, or `started` by the running runner, and makes one that ended without shipping the
   commit `pending` again. A new request for a HEAD whose gate failed removes that record, so the gate
-  runs again. A HEAD that is already pushed, also without Delivery Kit as far as the remote-tracking branch shows, is refused with `head-pushed` and `sha`, except after an interrupted push, which the delivery then finishes. When the
-  project is paused, text output on stderr says that a pending request waits for `delivery resume`.
+  runs again. The command refuses an already pushed HEAD with `head-pushed` and `sha`, including a
+  push made without Delivery Kit that the remote-tracking branch shows. A remaining [push intent](runner.md#deliveries)
+  bypasses this refusal so the runner can resolve it. When the project is paused, text output on
+  stderr says that a pending request waits for `delivery resume`.
   A started request continues.
 - `delivery show PROJECT [REV]` reports one commit of the project's checkout from its branches and the
   runner's records. `REV` is a SHA, also abbreviated, a branch or a tag, by default the local HEAD
@@ -354,12 +359,13 @@ in the caller's own records.
   format, stderr shows what `systemctl` says although the start succeeded, such as that a changed unit
   file needs a `daemon-reload`.
 
-For `runner stop`, a project is idle with no active delivery, deploy retry, CI watch or pending
-delivery request; pending Coordination Kit messages never delay it, and a recycled PID is never
-signalled. A detached `runner start` spawns the running Node binary directly in its own session.
-Both kinds create `<workspace>/.delivery-kit/` if needed and attest the workspace lock, a current identity and
-a `runner.json` naming the new PID. Neither command changes desired delivery control. Repair a
-deployment receipt at the reported path before replacing the runner.
+For `runner stop`, a project is idle when it has no [idle blockers](#project-status). Pending requests
+on a paused project and pending Coordination Kit messages do not delay a stop. The command never
+signals a recycled PID. Repair a deployment receipt at the reported path before replacing the runner.
+
+A detached `runner start` spawns the running Node binary directly in its own session. Both detached
+and supervised starts create `<workspace>/.delivery-kit/` if needed and check the workspace lock,
+current identity and new PID in `runner.json`. Neither start nor stop changes existing delivery control.
 
 ### Completion
 
@@ -375,9 +381,10 @@ complete. It prints one suggestion per line, each the whole word, or the line `<
 name goes, which bash completes.
 
 - Commands, options and the values of `--format` are those of the help, without `completion suggest`.
-- `PROJECT` is a delivery project, and `ADDRESS` a project or role of a workspace with delivery projects. They
-  are of any workspace, or of the one that `--workspace` among the words names. The names come from the
-  `coordination-kit` on `PATH`.
+- `PROJECT` is a delivery project. `ADDRESS` is a project or role in a workspace with delivery projects.
+  One call to `coordination-kit session list --format json` from `/` gets the names from all workspaces,
+  using only the CLI on `PATH`. A `--workspace` in the words being completed, or otherwise a nonempty
+  `COORDINATION_KIT_WORKSPACE`, limits suggestions to that workspace.
 - `REV` gets no suggestions.
 - What is already typed, or does not fit there, is not suggested.
 

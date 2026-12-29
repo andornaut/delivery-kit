@@ -1,26 +1,28 @@
 # Set up Cloudflare delivery
 
-These steps add Cloudflare deployment to a project that Delivery Kit already
-[delivers](getting-started.md). The project's GitHub workflow builds and deploys commits that
-Delivery Kit admits for deployment. [Protected Cloudflare delivery](../reference/cloudflare-delivery.md) defines the
-workflow's interface, checks and limits. Run the `gh` commands in the project's checkout, and check
-first that the repository's GitHub plan has [environments and
-rulesets](../reference/cloudflare-delivery.md#github-capabilities).
+Start with a [configured project](getting-started.md#configure-a-project). The project's GitHub
+workflow builds and deploys commits that Delivery Kit admits for deployment.
+[Protected Cloudflare delivery](../reference/cloudflare-delivery.md) defines the workflow's interface,
+checks and limits. Run `gh` in the project's checkout and `delivery-kit` in the workspace's folder
+(as in [Operations](operations.md)). First check that the repository's GitHub plan has
+[environments and rulesets](../reference/cloudflare-delivery.md#github-capabilities).
 
 1. **Build output:** make the project's build write a [Build
    Output](../reference/cloudflare-delivery.md#deployable-data-and-tools) to
-   `.cloudflare/output/v1`, name the Worker after the GitHub repository, and keep the Node version
-   in `.nvmrc`.
+   `.cloudflare/output/v1` and keep the Node version in `.nvmrc`. The Worker name defaults to
+   the GitHub repository name.
 2. **Caller workflow:** copy `.github/workflows/delivery-artifact.yml` from the [Cloudflare
    example](https://github.com/andornaut/delivery-kit/tree/main/examples/cloudflare-delivery). Keep
-   its path and the job name `Protected delivery`. Set `build_command` to the project's locked install
-   and release build, and add `worker_name` only when the Worker has another name than the
-   repository.
+   its path and the job name `Protected delivery`. In `uses`, replace the zeros after `@` with the
+   full commit from `node_modules/@andornaut/delivery-kit/SOURCE_COMMIT` in the workspace's folder.
+   Set `build_command` to the project's locked install and release build. Add `worker_name` only
+   when the Worker's name differs from the repository's. Check the [filename limits](../reference/cloudflare-delivery.md#caller-interface)
+   for every push workflow whose failure must block deployment.
 3. **`deploy`:** set `"deploy": { "mode": "cloudflare" }` in the project's `delivery-kit.json`, with an
    optional [`skipPattern`](../reference/configuration.md#project-delivery-kitjson).
-4. **Pin:** run `delivery-kit check PROJECT`. It rejects the example's placeholder pin and prints the
-   commit to pin. Put that commit in the caller's `uses` line and run `check` again until it reports
-   no problems.
+4. **Validate:** run `delivery-kit check PROJECT` to check the configuration and workflow pin.
+   If you left the placeholder in `uses`, `check` rejects it and prints the commit to pin. Fix any
+   problems and repeat the check before continuing.
 5. **Actor variable:** set the repository variable `DELIVERY_ADMISSION_ACTOR_ID` to the numeric
    GitHub account ID that pushes the project's deliveries. With `gh` logged in as that account:
 
@@ -41,10 +43,13 @@ rulesets](../reference/cloudflare-delivery.md#github-capabilities).
    and one that restricts creating, updating and deleting tags that match
    `delivery-kit-admitted/*`. The account of step 5 must be able to push the branch and create those
    tags. Require review of changes to the workflow files.
-9. **First delivery:** commit the configuration and the workflow to the delivered branch, and
-   [replace the runner](operations.md#replace-the-runner) so that it loads `deploy`. Then deliver at
-   the next scheduled minute or with `delivery-kit delivery ship PROJECT`, and follow it with
-   `delivery-kit status PROJECT`. The project gets a message once the commit is deployed.
+9. **First delivery:** for a new workspace, continue at [Validate and commit the configuration](getting-started.md#validate-and-commit-the-configuration).
+   If the runner is already running, [replace it](operations.md#replace-the-runner). Commit the configuration
+   and workflow to the delivered branch while the runner is stopped. Otherwise the old runner can push
+   the commit without its admission tag.
+
+After startup, wait for the next scheduled minute or run `delivery-kit delivery ship PROJECT`. Follow the
+delivery with `delivery-kit status PROJECT`. The project gets a message once the commit is deployed.
 
 After an upgrade of Delivery Kit that changes the hosted workflow, `check` prints the new commit to
 pin.

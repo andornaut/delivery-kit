@@ -14,8 +14,8 @@ pending, next delivery or why the local HEAD will not be delivered, blockers and
 added only for an exception: a runner identity that is not current, a runner that runs another build
 than the installed one, a changed configuration, an invalid control record, an unreadable outbox or
 parked messages. It exits 1 when a source of the report could not be read. `--format json` prints
-the full report as one JSON line, with these fields. Outside a workspace, it prints
-the report of every workspace with delivery projects:
+the full report as one JSON line. Outside a workspace, `status` without a project lists every
+workspace with delivery projects under `workspaces`. Each workspace report includes these fields:
 
 | Field                                                 | Shows                                                                                                                     |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -94,33 +94,43 @@ runner start. Explicit control changes survive restarts.
 delivery-kit delivery ship PROJECT
 ```
 
-The runner delivers the delivered branch's current local HEAD with the same gate, push and CI rules
-as a scheduled delivery. It also gates a HEAD again whose gate failed, for a failure that the commit
-did not cause. A HEAD that is already pushed is refused (`head-pushed`). Run it again to join a request in progress for that commit, or to retry one that
-ended without shipping it ([Delivery request
-receipts](../reference/state.md#delivery-request-receipts)). A commit merged before the delivery
-starts rejects the request, and the project gets a message: run it again for the new HEAD.
+`delivery ship` requests the local HEAD of the delivered branch. The runner applies the same gate,
+push and CI rules as for a scheduled delivery. Run the command again to join a request in progress
+or retry one that ended without shipping the commit, including a failed gate
+([Delivery request receipts](../reference/state.md#delivery-request-receipts)). If the branch moves
+before delivery starts, the runner rejects the request and notifies the project. Request the new HEAD.
+
+The command refuses an already pushed HEAD (`head-pushed`) unless a [push intent](../reference/runner.md#deliveries)
+remains. For a project without a schedule, run `delivery ship PROJECT` to resolve an interrupted push.
+If the runner reports an invalid or unreadable `push-intent.json`, repair it before retrying.
 
 ## Replace the runner
 
 Replace the workspace runner in a quiet window to apply a changed `delivery-kit.json`, to add or
-remove a project, or to change the installed release. The runner reads `session list` and each project's
-configuration once, at startup. Each project's bus and control state stay in place. A running runner
-keeps working after an install until you replace it, unless `status` reports `runner-incompatible`. The
-steps are the same with a [systemd unit](../reference/runner.md#systemd-unit) or a
-[launchd agent](../reference/runner.md#launchd-agent).
+remove a project, or to change the installed release. The runner loads projects and configuration at
+startup. Before each gate and push it checks that the workspace still lists the project for delivery.
+Installing a new build leaves the current runner on its loaded build. If `status` reports
+[`runner-incompatible`](../reference/runner.md#runner-protocol), `delivery ship`, `delivery pause`,
+`delivery resume` and `delivery recheck` refuse to write until you replace the runner. `runner stop`
+still works.
+Each project's bus and control state stay in place. The steps are the same with a
+[systemd unit](../reference/runner.md#systemd-unit) or a [launchd agent](../reference/runner.md#launchd-agent).
+
+Before stopping, note any addresses after `notify` on the `runner:` line of `delivery-kit status`.
+The next `runner start` replaces the list, even if you omit `--notify`.
 
 1. `delivery-kit runner stop` waits until every project is idle (`--timeout 15m` by default), then
    stops the workspace runner. When it fails, stderr gives the cause, such as the blockers of a
    runner that did not become idle.
-2. To change the release, change the workspace's pin and lockfile and run `npm ci`, or repeat the
+2. While the runner is stopped, commit any project configuration and workflow changes.
+   To change the release, change the workspace's pin and lockfile and run `npm ci`, or repeat the
    [install without npm](getting-started.md#install-without-npm) with the new version. Change
    Coordination Kit in the same step when the release requires another [Coordination Kit
    release](getting-started.md#prerequisites), and apply any configuration changes its release
    notes list. If `status` says the installed service file differs, rewrite the
    [systemd unit](getting-started.md#run-under-systemd) or
-   [launchd agent](getting-started.md#run-under-launchd).
-3. `delivery-kit check`, then `delivery-kit runner start` with the same `--notify` addresses.
+   [launchd agent](getting-started.md#run-under-launchd). Stop before the guide's `runner start` line.
+3. Run `delivery-kit check`, then `delivery-kit runner start` with `--notify ADDRESS` for each address you noted.
 4. Verify with `status` that the runner and each project are `running`, with no exception line
    ([Read the state](#read-the-state)). Observe the next scheduled delivery where configured.
 

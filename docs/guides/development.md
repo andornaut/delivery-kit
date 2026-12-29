@@ -9,7 +9,7 @@ npm ci --ignore-scripts && npm run prepare
 ```
 
 `prepare` installs the pre-commit hook, which formats staged files with Prettier and fixes staged
-scripts with ESLint. The `make` targets need only Docker, except `make macos`.
+scripts with ESLint. The container targets require Docker and Git. `make macos` is for GitHub Actions.
 
 The root `package-lock.json` may not contain Coordination Kit.
 
@@ -104,9 +104,11 @@ layers, type-only imports and re-exports included. A group is a folder or a modu
 `src/testing/` holds the fixtures. Shipped code never imports it, `scripts/` or `tests/`. The
 contract suite is in `tests/contract/`, and every other test is next to its module.
 
-Source imports only Node.js builtins and its own modules, and never Coordination Kit. ESLint enforces
-this, the layers, and no runtime import cycles in `src/`, `scripts/` and `tests/`. Imports of only
-types are written `import type`, so the cycle rule sees every runtime import. The
+Shipped source imports only Node.js built-ins and local modules, except for the `yaml` parser in
+`src/commands/hosted-pins.ts`. The build bundles that parser. Delivery Kit calls Coordination Kit
+through its CLI and never imports it. ESLint enforces the import restrictions, the layers and the
+ban on runtime import cycles in `src/`, `scripts/` and `tests/`. Use `import type` for type-only
+imports so the cycle rule sees every runtime import. The
 [package, source structure and checks summary](https://github.com/andornaut/delivery-kit/blob/main/docs/summaries/package-source-structure-and-checks.md)
 has the reasons.
 
@@ -148,6 +150,6 @@ source epoch and writes three files:
 - `SOURCE_COMMIT`, the exact commit it was built from, also inside the archive;
 - `SHA256SUMS`, covering the archive and `SOURCE_COMMIT`.
 
-`HOSTED_COMMITS` lists the release tags since the hosted workflows and actions last changed, then the
-commit itself. `scripts/hosted-commits.mjs` derives it from the Git history. Releases use the archive
-that CI built.
+`HOSTED_COMMITS` lists the full commit SHAs of releases since the last change to the hosted workflow,
+actions or Cloudflare tooling, then the build commit itself. `scripts/hosted-commits.mjs` derives the
+list from Git history and release tags, excluding changes to `*.test.mjs`.
