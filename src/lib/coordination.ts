@@ -231,7 +231,7 @@ export const listProjects = (env: NodeJS.ProcessEnv, kit: CoordinationKit): Proj
   listingOf(sessionList(env, callerOf(kit)));
 
 /** A workspace that Coordination Kit cannot read: its folder, and the code and reason of the refusal. */
-export interface UnreadWorkspace {
+interface UnreadWorkspace {
   readonly workspace: string;
   readonly error: string;
   readonly reason: string;

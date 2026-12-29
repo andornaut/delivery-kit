@@ -8,7 +8,6 @@ import { printable } from "../lib/values.ts";
 import { captureRequest } from "../runner/delivery/requests.ts";
 import { readDeliveryControl } from "../state/control.ts";
 import { busPaths } from "../state/paths.ts";
-import type { RequestRecord } from "../state/request-receipts.ts";
 import { assertRunner, resolveProject } from "./project.ts";
 
 /** Why the project is paused, or undefined when it is not or its control cannot tell. */
@@ -33,7 +32,7 @@ export const ship: Handler = async (io, search, args) => {
     remote: config.git.remote,
     repo: deliveryProject.repo,
   };
-  const receipt = JSON.parse(await captureRequest(store)) as RequestRecord;
+  const receipt = await captureRequest(store);
   const about = { projectId: project, schema: 1, workspace: listing.workspace };
   io.out(`${sortedJson({ ...receipt, ...about })}\n`);
   const paused = io.format === "text" ? pauseReason(deliveryProject.busDir) : undefined;

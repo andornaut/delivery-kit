@@ -8,14 +8,9 @@ import { join } from "node:path";
 import { checkoutGit } from "./checkout.ts";
 import type { ListedProject, ProjectListing } from "./coordination.ts";
 import { nameOf, type Problem, ProblemsError, Refusal } from "./problems.ts";
-import {
-  loadProjectConfig,
-  PROJECT_ID,
-  type ProjectConfig,
-  type ProjectSettings,
-} from "./project-config.ts";
+import { loadProjectConfig, type ProjectConfig, type ProjectSettings } from "./project-config.ts";
 import { ValidationError } from "./validate.ts";
-import { compareText, errorMessage } from "./values.ts";
+import { compareText, errorMessage, PROJECT_ID } from "./values.ts";
 
 export const CONFIG_FILE = "delivery-kit.json";
 

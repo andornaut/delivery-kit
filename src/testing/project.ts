@@ -10,12 +10,9 @@ import { type Log, logText } from "../lib/log.ts";
 import { CONFIG_FILE, type DeliveryProject, loadProject } from "../lib/project.ts";
 import type { ProjectConfig } from "../lib/project-config.ts";
 import { type BusContext, busContext, type Events } from "../runner/context.ts";
+import { DELIVERY_WORKFLOW_PATH } from "../runner/hosted-workflow.ts";
 import type { EventAbout } from "../runner/messages.ts";
-import {
-  DELIVERY_JOB,
-  DELIVERY_WORKFLOW_PATH,
-  DEPLOY_STEP,
-} from "../runner/post-push/remote-deploy.ts";
+import { DELIVERY_JOB, DEPLOY_STEP } from "../runner/post-push/remote-deploy.ts";
 import { bindDeliveryRunner } from "../runner/session.ts";
 import { setDesiredDelivery } from "../state/control.ts";
 import { TEST_KIT_VERSION } from "./coordination.ts";

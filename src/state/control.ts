@@ -1,7 +1,14 @@
 // Desired control and token-bound runner activities share one short atomic update lock.
 import { readJsonIfExists, writeJsonDurable } from "../lib/durable.ts";
 import { withLock } from "../lib/lock.ts";
-import { compareText, errorMessage, isRecord, SHA_PATTERN } from "../lib/values.ts";
+import {
+  compareText,
+  errorMessage,
+  isControlReason,
+  isRecord,
+  positiveInteger,
+  SHA_PATTERN,
+} from "../lib/values.ts";
 import { busPaths } from "./paths.ts";
 
 type DesiredDeliveryState = "enabled" | "paused";
@@ -74,20 +81,12 @@ export class ControlInvalid extends Error {
   }
 }
 
-function text(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0 && value.length <= 4096;
-}
-
 function timestamp(value: unknown): boolean {
   return (
     typeof value === "string" &&
     Number.isFinite(Date.parse(value)) &&
     new Date(value).toISOString() === value
   );
-}
-
-function revision(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) > 0;
 }
 
 /** Whether `value` has exactly the `required` keys, plus any of the `optional` ones. */
@@ -142,13 +141,13 @@ function validateDeliveryControl(store: ControlStore, value: unknown): DeliveryC
     !isRecord(value) ||
     !keys(value, ["activities", "desired", "observed", "revision", "schema"], ["lastFailure"]) ||
     value.schema !== 1 ||
-    !revision(value.revision) ||
+    !positiveInteger(value.revision) ||
     !isRecord(value.desired) ||
     !keys(value.desired, ["reason", "revision", "state", "updatedAt"]) ||
-    !revision(value.desired.revision) ||
+    !positiveInteger(value.desired.revision) ||
     value.desired.revision > value.revision ||
     !timestamp(value.desired.updatedAt) ||
-    !text(value.desired.reason) ||
+    !isControlReason(value.desired.reason) ||
     (value.desired.state !== "enabled" && value.desired.state !== "paused") ||
     !isRecord(value.activities)
   ) {

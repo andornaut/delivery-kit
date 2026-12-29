@@ -13,8 +13,9 @@ import {
   recordingEvents,
   testContext,
 } from "../../testing/project.ts";
+import { DELIVERY_WORKFLOW_PATH } from "../hosted-workflow.ts";
 import { CiTasks } from "./ci-tasks.ts";
-import { DELIVERY_JOB, DELIVERY_WORKFLOW_PATH, DEPLOY_STEP } from "./remote-deploy.ts";
+import { DELIVERY_JOB, DEPLOY_STEP } from "./remote-deploy.ts";
 
 const SHA = "f".repeat(40);
 const RUN_ID = 63;

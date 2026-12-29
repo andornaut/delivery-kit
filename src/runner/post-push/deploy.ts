@@ -18,16 +18,12 @@ import {
 } from "../../state/deployment-receipts.ts";
 import { type BusPaths, ciStatusFile, gateWorktreeDir } from "../../state/paths.ts";
 import type { BusContext } from "../context.ts";
+import { admissionRef, DELIVERY_WORKFLOW_PATH } from "../hosted-workflow.ts";
 import { type DeploymentAttempt, type PendingLifecycle, withPendingLifecycle } from "../session.ts";
 import { recordPush, remoteMain, remoteRead, removeWorktree } from "../trunk.ts";
 import { resumeStoppedCi } from "./ci.ts";
 import { recordSkipped } from "./final.ts";
-import {
-  admissionRef,
-  DELIVERY_WORKFLOW_PATH,
-  GitHubLimit,
-  observeRemoteDeployment,
-} from "./remote-deploy.ts";
+import { GitHubLimit, observeRemoteDeployment } from "./remote-deploy.ts";
 
 function movePending(
   context: BusContext,

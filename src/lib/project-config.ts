@@ -50,8 +50,6 @@ export interface ProjectConfig extends ProjectSettings {
 /** The CI watch settings a project may omit. */
 const CI_DEFAULTS = { pollSeconds: 60, timeoutSeconds: 1800 } as const;
 
-/** A project ID: lowercase letters, digits, hyphens and underscores, 1 to 64 characters. */
-export const PROJECT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
 // An inline assignment of secret-like material in a command, such as `TOKEN=x npm ci`.
 const INLINE_SECRET_PATTERN =
   /(^|\s)[A-Za-z_]*(SECRET|TOKEN|PASSW|API_?KEY|CREDENTIAL)[A-Za-z_]*=/i;

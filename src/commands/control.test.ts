@@ -3,11 +3,11 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { isControlReason } from "../lib/values.ts";
 import { readDeliveryControl } from "../state/control.ts";
 import { runAt as run } from "../testing/cli.ts";
 import { fixtureProject, makeFixture } from "../testing/fixtures.ts";
 import { DEFAULT_RESUME_REASON } from "./control.ts";
-import { isControlReason } from "./spec.ts";
 
 const PROJECT = "archies-dog-walks";
 

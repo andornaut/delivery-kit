@@ -22,8 +22,8 @@ import {
   testContext,
   type TestProject,
 } from "../../testing/project.ts";
+import { admissionRef } from "../hosted-workflow.ts";
 import { deployAfterCi } from "../post-push/deploy.ts";
-import { admissionRef } from "../post-push/remote-deploy.ts";
 import { reportDeliveryError } from "./attempt.ts";
 import { deliver } from "./deliver.ts";
 import { captureRequest, claimRequest, finishRequest, requestStore } from "./requests.ts";
@@ -312,7 +312,7 @@ describe("trunk-based deliveries", () => {
     const { context, events, kinds, test } = setup();
     const head = mergeFastForward(test, "feature");
     const receipt = await captureRequest(requestStore(context));
-    expect(receipt).toBe(`{"head":"${head}","state":"pending"}\n`);
+    expect(receipt).toEqual({ head, state: "pending" });
     expect(await deliver(context, { requested: head })).toBe(0);
     expect(originMain(test)).toBe(head);
     const completed = ["attempt_captured", "gate_passed", "push"];
@@ -380,7 +380,7 @@ describe("trunk-based deliveries", () => {
       // A new context has no memory of sent events, as after a restart: only the keys differ.
       const context = testContext(test, { clock, events: "log", exec: fakeExec(gate) });
       const store = requestStore(context);
-      expect(JSON.parse(await captureRequest(store))).toEqual({ head, state: "pending" });
+      expect(await captureRequest(store)).toEqual({ head, state: "pending" });
       expect(await claimRequest(store)).toBe(head);
       const result = await deliver(context, { requested: head });
       await finishRequest(store, head, result);

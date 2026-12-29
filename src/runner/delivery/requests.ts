@@ -44,10 +44,9 @@ function recordPath(store: RequestStore, sha: string): string {
   return join(store.paths.requestsDir, `${sha}.json`);
 }
 
-function writeRecord(path: string, record: RequestRecord): string {
-  const text = `${sortedJson(record)}\n`;
-  writeDurable(path, text, { mode: 0o644 });
-  return text;
+function writeRecord(path: string, record: RequestRecord): RequestRecord {
+  writeDurable(path, `${sortedJson(record)}\n`, { mode: 0o644 });
+  return record;
 }
 
 /** The receipt at `path`. The error of an invalid one names the file, which nothing replaces. */
@@ -109,7 +108,7 @@ async function alreadyPushed(store: RequestStore, head: string): Promise<boolean
  * new request removes the commit's gate-failed record, so its gate runs again. A HEAD that is already
  * pushed is refused with `head-pushed`.
  */
-export function captureRequest(store: RequestStore): Promise<string> {
+export function captureRequest(store: RequestStore): Promise<RequestRecord> {
   ensureDir(store.paths.dir);
   return withRequests(store, async () => {
     const head = await mainHead(store.exec, store.repo, store.main);
@@ -121,7 +120,7 @@ export function captureRequest(store: RequestStore): Promise<string> {
     try {
       const record = readReceipt(path);
       if (inProgress(store, record)) {
-        return `${sortedJson(record)}\n`;
+        return record;
       }
     } catch (error) {
       if (errnoCode(error) !== "ENOENT") {

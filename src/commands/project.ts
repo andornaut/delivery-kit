@@ -18,8 +18,8 @@ import {
   namedProject,
   type ProjectLocation,
 } from "../lib/project.ts";
-import { PROJECT_ID, type ProjectConfig } from "../lib/project-config.ts";
-import { compareText, MESSAGE_ADDRESS } from "../lib/values.ts";
+import type { ProjectConfig } from "../lib/project-config.ts";
+import { compareText, MESSAGE_ADDRESS, PROJECT_ID } from "../lib/values.ts";
 import { busPaths } from "../state/paths.ts";
 import { toolRootOf } from "../state/pin.ts";
 import { assertRunnerProtocol } from "../status/status.ts";
@@ -41,7 +41,7 @@ interface ParsedArgs {
 }
 
 /** A REV positional: a commit SHA, branch or tag that Git cannot read as an option. */
-export const REVISION = /^[^-\s]\S*$/u;
+const REVISION = /^[^-\s]\S*$/u;
 
 /** The `--notify` addresses, once each. */
 export function notifyAddresses(values: Values): readonly string[] {

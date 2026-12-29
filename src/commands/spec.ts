@@ -1,6 +1,7 @@
 // Command options and forms shared by the argument parser and help text.
 import type { ParseArgsConfig } from "node:util";
 
+import { isControlReason } from "../lib/values.ts";
 import { STOP_TIMEOUT_SECONDS } from "../supervision/lifecycle.ts";
 
 /** The global option that names the workspace. */
@@ -26,11 +27,6 @@ type ProjectArity = "many" | "none" | "required";
 
 /** An option value check: the problem with a given value, or undefined when it is valid. */
 export type OptionCheck = (value: string) => string | undefined;
-
-/** A valid control reason: 1 to 4096 characters and not blank. */
-export function isControlReason(value: string): boolean {
-  return value.trim() !== "" && value.length <= 4096;
-}
 
 /** A `--timeout` DURATION: 1 to 9999999 without leading zeros, then `s`, `m` or `h`. */
 const DURATION = /^([1-9]\d{0,6})([hms])$/u;

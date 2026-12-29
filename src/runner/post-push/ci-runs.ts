@@ -2,7 +2,7 @@
 // or were cancelled, the decision that follows and the text that reports it.
 import { duration } from "../../lib/time.ts";
 import { compareText, isRecord, positiveInteger, SHA_PATTERN } from "../../lib/values.ts";
-import { DELIVERY_WORKFLOW_PATH } from "./remote-deploy.ts";
+import { DELIVERY_WORKFLOW_PATH } from "../hosted-workflow.ts";
 
 /** How a finished watch ended. */
 export type CiOutcome = "failure" | "success" | "superseded" | "timeout" | "unauthenticated";

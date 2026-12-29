@@ -3,9 +3,8 @@ import { assertNotInterrupted } from "../../lib/exec.ts";
 import { isRecord, positiveInteger, SHA_PATTERN } from "../../lib/values.ts";
 import type { RemoteDeploymentReceipt } from "../../state/deployment-receipts.ts";
 import type { BusContext } from "../context.ts";
+import { DELIVERY_WORKFLOW, DELIVERY_WORKFLOW_PATH } from "../hosted-workflow.ts";
 
-const DELIVERY_WORKFLOW = "delivery-artifact.yml";
-export const DELIVERY_WORKFLOW_PATH = `.github/workflows/${DELIVERY_WORKFLOW}`;
 export const DELIVERY_JOB = "Protected delivery / Deploy to Cloudflare";
 /** The credential-bearing step of the protected job, skipped when a later push superseded it. */
 export const DEPLOY_STEP = "Deploy the validated Build Output";
@@ -20,14 +19,6 @@ const FAILED = new Set<unknown>([
   "startup_failure",
   "timed_out",
 ]);
-
-/** The protected, lightweight ref pushed atomically with a gated main update. */
-export function admissionRef(sha: string): string {
-  if (!SHA_PATTERN.test(sha)) {
-    throw new Error("invalid delivery admission SHA");
-  }
-  return `refs/tags/delivery-kit-admitted/${sha}`;
-}
 
 type Phase = "admission" | "build" | "deployment";
 

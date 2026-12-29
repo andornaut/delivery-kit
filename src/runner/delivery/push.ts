@@ -13,9 +13,9 @@ import {
   writePushIntent,
 } from "../../state/push-intent.ts";
 import type { BusContext } from "../context.ts";
+import { admissionRef } from "../hosted-workflow.ts";
 import { stageDeploy } from "../post-push/deploy.ts";
 import { recordSkipped, reportUndeployed } from "../post-push/final.ts";
-import { admissionRef } from "../post-push/remote-deploy.ts";
 import { updateDeliveryWork } from "../session.ts";
 import { DOCS_PREFIX, recordPush } from "../trunk.ts";
 import { type Attempt, blocked, REMEDY, retried, unlisted } from "./attempt.ts";

@@ -40,7 +40,7 @@ describe("one-off requests", () => {
     const requests = store();
     const head = mergeFastForward(requests.test, "feature");
     const expected = `{"head":"${head}","state":"pending"}\n`;
-    expect(await captureRequest(requests)).toBe(expected);
+    expect(await captureRequest(requests)).toEqual({ head, state: "pending" });
     expect(readFileSync(requests.file(head), "utf8")).toBe(expected);
     writeFileSync(requests.paths.lastPushSha, `${head}\n`);
     const reason = `main ${head} is already pushed; nothing new to deliver`;
@@ -57,7 +57,7 @@ describe("one-off requests", () => {
     writeFileSync(requests.paths.lastPushSha, `${head}\n`);
     const intent = { deploy: false, gated: true, key: "attempt", schema: 1, sha: head };
     writeFileSync(requests.paths.pushIntent, JSON.stringify(intent));
-    expect(JSON.parse(await captureRequest(requests))).toEqual({ head, state: "pending" });
+    expect(await captureRequest(requests)).toEqual({ head, state: "pending" });
     rmSync(requests.paths.pushIntent);
     rmSync(requests.paths.lastPushSha);
     await expect(captureRequest(requests)).rejects.toThrow("nothing new to deliver");
@@ -67,7 +67,7 @@ describe("one-off requests", () => {
     const requests = store();
     const head = mergeFastForward(requests.test, "feature");
     const [first, second] = await Promise.all([captureRequest(requests), captureRequest(requests)]);
-    expect(second).toBe(first);
+    expect(second).toEqual(first);
     expect(readdirSync(requests.paths.requestsDir).sort()).toEqual([
       `${head}.json`,
       "requests.lock",
@@ -75,12 +75,12 @@ describe("one-off requests", () => {
     expect(await claimRequest(requests)).toBe(head);
     const runner = holdLock(requests.paths.runnerLock);
     try {
-      expect(JSON.parse(await captureRequest(requests))).toEqual({ head, state: "started" });
+      expect(await captureRequest(requests)).toEqual({ head, state: "started" });
     } finally {
       runner.release();
     }
     // A runner that is gone never resumes what it started.
-    expect(JSON.parse(await captureRequest(requests))).toEqual({ head, state: "pending" });
+    expect(await captureRequest(requests)).toEqual({ head, state: "pending" });
   });
 
   it.each(["finished", "interrupted", "rejected"] as const)(
@@ -98,7 +98,7 @@ describe("one-off requests", () => {
       expect(JSON.parse(readFileSync(requests.file(head), "utf8"))).toMatchObject({ state });
       expect(await claimRequest(requests)).toBeUndefined();
       // The earlier outcome is gone from the receipt.
-      expect(JSON.parse(await captureRequest(requests))).toEqual({ head, state: "pending" });
+      expect(await captureRequest(requests)).toEqual({ head, state: "pending" });
       expect(await claimRequest(requests)).toBe(head);
     },
   );
@@ -141,7 +141,7 @@ describe("one-off requests", () => {
     mkdirSync(requests.paths.gateFailedDir, { recursive: true });
     const failed = join(requests.paths.gateFailedDir, head);
     writeFileSync(failed, "failed\n");
-    expect(JSON.parse(await captureRequest(requests))).toEqual({ head, state: "pending" });
+    expect(await captureRequest(requests)).toEqual({ head, state: "pending" });
     expect(existsSync(failed)).toBe(false);
     writeFileSync(failed, "failed\n");
     await captureRequest(requests);
