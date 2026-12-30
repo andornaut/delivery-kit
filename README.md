@@ -4,24 +4,44 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/delivery-kit)](https://github.com/andornaut/delivery-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/delivery-kit)](LICENSE)
 
-Delivery Kit runs scheduled and one-off Git deliveries in a Coordination Kit workspace. It checks the
-exact commit with the project's own commands, pushes by fast-forward and records hosted CI and
-deployment outcomes. In this [trunk-based workflow](docs/design/architecture.md#delivery-flow),
-maintainers merge locally and leave pushes to the runner.
+Delivery Kit runs scheduled and one-off Git deliveries in a Coordination Kit workspace. In this
+[trunk-based workflow](docs/design/architecture.md#delivery-flow), maintainers merge locally and
+leave pushes to the runner.
+
+An agent normally operates Delivery Kit directly. The Bash examples in
+[Use cases](docs/guides/use-cases.md) are optional, read-only checks you can run to see what
+happened. Scheduled deliveries do not require these manual checks.
 
 ## When to use Delivery Kit
 
-- You want each scheduled delivery to pass your project's checks before it reaches the remote.
-- You need to know whether a commit passed CI and was deployed.
+- You want to run your project's checks on the exact commit before pushing it.
+- You need to track hosted CI for a push and see whether a commit was deployed.
 - You need to pause delivery during review or request a one-off delivery between scheduled runs.
 
-See [Use cases](docs/guides/use-cases.md) for read-only terminal examples.
+## How scheduled deliveries batch commits
+
+In the “delivery bus” metaphor, a scheduled delivery is a regular departure for one project's
+delivered branch. Each project has its own optional schedule. There is no workspace-wide batch or
+queue of work items.
+
+For a [scheduled delivery](docs/reference/runner.md#deliveries), the runner captures the branch's
+local HEAD and pushes it by fast-forward. One push can include all commits up to that HEAD that
+are not yet on the remote branch. The runner does not replay missed slots.
+
+A commit merged after capture normally waits for a later scheduled delivery. A one-off delivery
+can include it sooner. A one-off request captures the exact local HEAD when made. The runner
+rejects the request if the delivered branch moves before delivery starts.
+
+Less frequent scheduled deliveries can group commits into fewer, larger pushes. This can reduce
+GitHub API quota use, but savings are not guaranteed. The runner watches CI for every push.
+Both CI polling and deployment observation use the GitHub API.
 
 ## Choose the kits
 
 Use [Coordination Kit](https://github.com/andornaut/coordination-kit#readme) to assign a change to one
 agent and ask another to review it. After you merge, use Delivery Kit to deliver the change and
-check whether it went live.
+inspect the recorded CI and deployment results for the last push or a specific commit. These
+reports are not a complete history or a live service check.
 
 | You want                                                                        | Install                                                           |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
