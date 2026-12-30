@@ -1,19 +1,21 @@
 # Use cases
 
-These read-only examples assume a Coordination Kit workspace with Delivery Kit installed as in
-[Getting started](getting-started.md). Run them in the same terminal at the workspace root. Set
-`dk` once:
+These read-only examples assume a Coordination Kit workspace with Delivery Kit
+[installed with npm](getting-started.md#install-and-pin). Run them in the same interactive Bash
+shell at the workspace root. Set this alias first:
 
-```sh
-dk=node_modules/@andornaut/delivery-kit/dist/cli.js
+```bash
+alias DK='npx --no-install delivery-kit'
 ```
+
+The alias lasts until you exit that shell.
 
 ## Find out why a scheduled delivery is late
 
 You need a project with a delivery schedule in this workspace.
 
-```sh
-node "$dk" status
+```bash
+DK status
 ```
 
 The `runner:` line shows `running` or `not running`. Find the project by ID and look for a pause,
@@ -24,8 +26,8 @@ deployment status. See [Operations](operations.md#read-the-state) for details.
 
 You need a local checkout with `delivery-kit.json` for each project you want to check.
 
-```sh
-node "$dk" check
+```bash
+DK check
 ```
 
 The summary covers all delivery projects in the workspace. Look for `No problems` or review the
@@ -34,14 +36,18 @@ lines even when validation passes. This command does not run the projects' tests
 
 ## See whether the latest commit has shipped
 
-You need the project ID from `status` and a local checkout with a valid delivery configuration.
+You need the project ID from `DK status` and a local checkout with a valid delivery configuration.
 Enter the ID at the prompt.
 
-```sh
-printf 'Project ID: ' && IFS= read -r project && node "$dk" delivery show "$project"
+```bash
+printf 'Project ID: ' && IFS= read -r project && DK delivery show "$project"
 ```
 
 The first line shows the latest local commit on the project's delivered branch. `merged` means
 it is on that branch, `gate-failed` means it failed the project's checks, `pushed` means it reached
 the remote and `deployed` confirms deployment. The next line shows CI and deployment results when
 available. See [Operations](operations.md#see-whether-a-commit-has-shipped) to check another commit.
+
+If a check failed, follow the
+[Coordination Kit walkthrough](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/use-cases.md)
+to contact the agent working on the change or ask another agent to review the last commit.

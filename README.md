@@ -19,6 +19,10 @@ See [Use cases](docs/guides/use-cases.md) for read-only terminal examples.
 
 ## Choose the kits
 
+Use [Coordination Kit](https://github.com/andornaut/coordination-kit#readme) to assign a change to one
+agent and ask another to review it. After you merge, use Delivery Kit to deliver the change and
+check whether it went live.
+
 | You want                                                                        | Install                                                           |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | One or more projects whose agents run in tmux, track work and exchange messages | [Coordination Kit](https://github.com/andornaut/coordination-kit) |
