@@ -6,7 +6,7 @@ that Coordination Kit provides.
 
 | Section                                                                                   | Covers                                                               |
 | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| [Guides](guides/README.md)                                                                | Getting started, day-to-day operation and development                |
+| [Guides](guides/README.md)                                                                | Getting started, use cases, day-to-day operation and development     |
 | [Reference](reference/README.md)                                                          | Commands, configuration, the runner, state and Cloudflare delivery   |
 | [Design](design/README.md)                                                                | The delivery model, its Coordination Kit boundary and packaging      |
 | [Summaries](https://github.com/andornaut/delivery-kit/blob/main/docs/summaries/README.md) | Decisions, reasons and known gaps by topic, in the source repository |

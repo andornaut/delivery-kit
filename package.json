@@ -22,6 +22,7 @@
     "docs/guides/development.md",
     "docs/guides/getting-started.md",
     "docs/guides/operations.md",
+    "docs/guides/use-cases.md",
     "docs/reference/README.md",
     "docs/reference/cloudflare-delivery.md",
     "docs/reference/commands.md",

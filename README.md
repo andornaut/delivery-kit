@@ -9,6 +9,14 @@ exact commit with the project's own commands, pushes by fast-forward and records
 deployment outcomes. In this [trunk-based workflow](docs/design/architecture.md#delivery-flow),
 maintainers merge locally and leave pushes to the runner.
 
+## When to use Delivery Kit
+
+- You want each scheduled delivery to pass your project's checks before it reaches the remote.
+- You need to know whether a commit passed CI and was deployed.
+- You need to pause delivery during review or request a one-off delivery between scheduled runs.
+
+See [Use cases](docs/guides/use-cases.md) for read-only terminal examples.
+
 ## Choose the kits
 
 | You want                                                                        | Install                                                           |
@@ -30,7 +38,7 @@ To have an agent add Delivery Kit, give it this README. To have it set up a work
 
 | Section                               | Covers                                                             |
 | ------------------------------------- | ------------------------------------------------------------------ |
-| [Guides](docs/guides/README.md)       | Getting started, day-to-day operation and development              |
+| [Guides](docs/guides/README.md)       | Getting started, use cases, day-to-day operation and development   |
 | [Reference](docs/reference/README.md) | Commands, configuration, the runner, state and Cloudflare delivery |
 | [Design](docs/design/README.md)       | The delivery model, its Coordination Kit boundary and packaging    |
 
