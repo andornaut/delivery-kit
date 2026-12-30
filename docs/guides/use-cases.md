@@ -12,19 +12,19 @@ workspace root, set this alias first:
 alias DK='npx --no-install delivery-kit'
 ```
 
-The alias lasts until you exit that shell.
+The alias lasts until you exit that shell. Replace uppercase placeholders with the values described in
+each example.
 
 ## Delivery actions
 
 ### Request a one-off delivery before the next schedule
 
 You need the project ID from `DK status`, a local checkout with a valid delivery configuration, and an
-unpushed HEAD on its delivered branch. Enter the ID at the prompt. Run the command only when you
+unpushed HEAD on its delivered branch. Run the command only when you
 intend to authorize delivery of that HEAD.
 
 ```bash
-printf 'Project ID: ' && IFS= read -r project
-DK delivery ship "$project"
+DK delivery ship PROJECT
 ```
 
 The command records a user-authorized request and prints a receipt with `schema`, `head`,
@@ -37,7 +37,7 @@ does not bypass the normal checks.
 An already pushed HEAD is normally refused with `head-pushed` unless an interrupted push intent
 remains for the runner to resolve. See [Operations recovery](operations.md#request-a-one-off-delivery)
 for that case. If the branch moves before delivery starts, the runner rejects the request. On a
-paused project, the request waits for delivery resume. Later, `DK delivery show "$project"` inspects
+paused project, the request waits for delivery resume. Later, `DK delivery show PROJECT` inspects
 the current delivered-branch HEAD because `REV` is omitted. That HEAD may have moved. To inspect the
 exact requested commit, use `DK delivery show PROJECT REV`, with `PROJECT` as the project ID and
 `REV` as the receipt's `head` SHA.
@@ -48,21 +48,20 @@ See [Command semantics](../reference/commands.md#command-semantics) and
 ### Pause and resume delivery during a hold
 
 You need the project ID from `DK status` and an existing `delivery-kit.json` in the project's
-checkout. Enter the ID at the prompt.
+checkout.
 
 ```bash
-printf 'Project ID: ' && IFS= read -r project
-DK delivery pause "$project" --reason "Hold for the release review"
+DK delivery pause PROJECT --reason "Hold for the release review"
 ```
 
 Pause requires a reason and prevents admission of new scheduled and requested deliveries. It does
 not stop an admitted gate, CI watch or deployment, and it does not start or stop the runner. The
 expected output is the desired control record.
 
-Later, in the same shell, resume delivery:
+Later, resume delivery:
 
 ```bash
-DK delivery resume "$project"
+DK delivery resume PROJECT
 ```
 
 Resume admits deliveries again and prints the desired control record. See
@@ -71,13 +70,12 @@ Resume admits deliveries again and prints the desired control record. See
 ### Recheck failed CI after GitHub reruns
 
 You need the project ID, an existing `delivery-kit.json` in the project's checkout, and a last
-recorded push with CI `failure`. Enter the ID at the prompt. For a successful recheck, the
+recorded push with CI `failure`. For a successful recheck, the
 recommended timing is after the GitHub reruns of its failed jobs have passed, but the command does
 not require that timing.
 
 ```bash
-printf 'Project ID: ' && IFS= read -r project
-DK delivery recheck "$project"
+DK delivery recheck PROJECT
 ```
 
 The command asks the runner to re-read those runs once and waits up to 90 seconds. Success requires
@@ -131,10 +129,9 @@ lines even when validation passes. This command does not run the projects' tests
 ### See whether the latest commit has shipped
 
 You need the project ID from `DK status` and a local checkout with a valid delivery configuration.
-Enter the ID at the prompt.
 
 ```bash
-printf 'Project ID: ' && IFS= read -r project && DK delivery show "$project"
+DK delivery show PROJECT
 ```
 
 `DK delivery show PROJECT [REV]` reports on one commit from local branches and retained runner
