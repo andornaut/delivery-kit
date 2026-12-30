@@ -8,9 +8,9 @@ Delivery Kit runs scheduled and one-off Git deliveries in a Coordination Kit wor
 [trunk-based workflow](docs/design/architecture.md#delivery-flow), maintainers merge locally and
 leave pushes to the runner.
 
-An agent normally operates Delivery Kit directly. The Bash examples in
-[Use cases](docs/guides/use-cases.md) are optional, read-only checks you can run to see what
-happened. Scheduled deliveries do not require these manual checks.
+An agent normally operates Delivery Kit directly. The optional Bash examples in
+[Use cases](docs/guides/use-cases.md) include both read-only checks and intentional delivery
+actions. Scheduled deliveries do not require these manual steps.
 
 ## When to use Delivery Kit
 
