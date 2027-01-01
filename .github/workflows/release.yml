@@ -93,7 +93,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Trusted publishing needs npm 11.5.1 or later, which the pinned Node has.
@@ -119,7 +119,11 @@ jobs:
           version=${TAG#v}
           archive=./release/delivery-kit-$version.tgz
           integrity=sha512-$(openssl dgst -sha512 -binary "$archive" | base64 -w0)
-          published=$(npm view "@andornaut/delivery-kit@$version" dist.integrity || true)
+          if ! published=$(npm view "@andornaut/delivery-kit@$version" dist.integrity 2>npm-error); then
+            cat npm-error
+            # Only this answer means that npm lacks the version.
+            grep -q 'npm error code E404' npm-error
+          fi
           if [ -z "$published" ]; then
             npm publish "$archive" --access public --ignore-scripts
           elif [ "$published" != "$integrity" ]; then
