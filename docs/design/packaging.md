@@ -1,20 +1,22 @@
 # Packaging
 
-The package is `@andornaut/delivery-kit`. It exports only its CLI and `package.json`, and the CLI
-bundle imports only Node built-ins. Delivery Kit calls Coordination Kit only through its CLI
-([Coordination Kit boundary](architecture.md#coordination-kit-boundary)); contract cases use a
-fake CLI at that path. Public interfaces follow semver. Every Boolean that can be omitted (optional
-parameters, option-object keys, optional fields, configuration, CLI options and environment)
-defaults to false, so omitting it means false; the exception is `enabled` in `delivery-kit.json`. Where true is wanted, keep the name and pass true
-explicitly, name the other state with a positive word (`bare` instead of `config: true`) or use an
-enum; avoid `no`, `disable`, `skip` and `without` prefixes and double negatives. Required Booleans,
-computed values and external schemas are out of scope; stored records keep their names or are converted once,
-outside the product. See [Development](../guides/development.md) for package contents, checks and release
-procedure.
+`@andornaut/delivery-kit` provides one executable, `dist/cli.js`. The bundle imports only Node
+built-ins. The package exports only `package.json`. Public interfaces follow semver.
+Delivery Kit [calls Coordination Kit through its CLI](architecture.md#coordination-kit-boundary).
+Contract tests use a fake CLI at that path.
 
-A copy on `PATH` hands over to the one in the workspace's `node_modules`, in the same process, so two
-versions never write one workspace's state. Completion does not hand over: a Tab runs no code of the folder
-it is pressed in.
+The CLI normally runs the [workspace's pinned copy](../reference/commands.md#workspace) in the
+same process. `workspace move` and shell completion always use the copy you invoked.
+This keeps Tab from running code in the current folder.
+
+Optional Booleans default to false in parameters, option objects, fields, configuration,
+CLI options and the environment. The exception is `enabled` in `delivery-kit.json`, which
+defaults to true.
+
+- Pass true explicitly, name the other state with a positive word such as `bare` or use an enum.
+  Avoid double negatives and the prefixes `no`, `disable`, `skip` and `without`.
+- Required Booleans, computed values and external schemas are exempt. Keep existing names in
+  stored records or convert them once outside the product.
 
 The source is layered, so that each module imports only its own group and lower layers
 ([Source layout](../guides/development.md#source-layout)). ESLint resolves relative import and

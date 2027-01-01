@@ -1,25 +1,13 @@
 # Runner
 
-One workspace runner per workspace (`src/runner/workspace.ts`) hosts one project runner per delivery project
-in its process (`src/runner/run.ts`). The workspace `runner.lock` admits one workspace runner; each project
-runner holds its own, so a failure in one project leaves the others running. Each project runner runs its
-delivery loop, per-minute observer, daily record retention (`src/runner/retention.ts`) and CI watches
-in-process, so no timer outlives the process and a missed scheduled minute is never replayed. A background
-loop sends messages from a durable outbox. Deliveries and drain never wait for a message send.
+One process runs all delivery projects in a workspace. The workspace lock (`runner.lock`)
+prevents a second process from starting. Each project has its own lock and can stop without
+stopping the others.
 
-`src/supervision/lifecycle.ts` starts and stops the workspace runner, detached or through the `RunnerService` of
-`src/supervision/service.ts`. `systemd.ts` and `launchd.ts` beside it implement that service and print the file
-that installs it, and `platform.ts` chooses between them.
-
-`src/lib/coordination.ts` reads the workspace and the project checkouts through Coordination Kit
-`session list`, and `src/lib/project.ts` selects the delivery projects and locates their configuration and
-bus. `src/lib/project-config.ts` validates each project's `delivery-kit.json`. The runner loads the
-configuration at startup but checks project membership again before each gate and push.
-
-The gate lives in `src/gate/gate.ts`, which runs the project's gate commands on the host, and
-`src/gate/identity.ts`, which admits the exact-commit worktree before any command runs.
-`src/state/events.ts` owns the event schema and message keys, `src/state/outbox.ts` the pending
-and parked message files and `src/runner/messages.ts` sending, retries and parking.
+The delivery loop, CI watches, minute observer and daily [retention](../reference/state.md#retention)
+run in that process. When it stops, the timers stop too. A restart skips missed delivery times.
+A separate loop sends messages from a durable outbox so that deliveries and shutdown never wait
+for pending messages.
 
 Decisions and known gaps: [runner schedule and lifecycle](https://github.com/andornaut/delivery-kit/blob/main/docs/summaries/runner-schedule-and-lifecycle.md),
 [deliveries, CI and deployment](https://github.com/andornaut/delivery-kit/blob/main/docs/summaries/deliveries-ci-and-deployment.md).
@@ -28,14 +16,21 @@ Reference: [runner](../reference/runner.md), [configuration](../reference/config
 
 ## Source layout
 
-In `src/runner/`, `workspace.ts` hosts the project runners, and `run.ts` holds each project runner's
-lifecycle and wires the three parts together:
+In `src/runner/`, `workspace.ts` starts the project runners. For each project, `run.ts`
+coordinates `retention.ts` and three groups of modules.
 
-- `delivery/` owns scheduled and requested delivery admission, the gate and the exact-SHA push.
-- `post-push/` owns CI watches and rechecks, deployment and their recovery.
-- `observation/` owns the per-minute observer.
+- `delivery/` decides when a delivery can start, runs the gate and pushes the selected SHA.
+- `post-push/` watches CI, rechecks results, tracks deployment and recovers interrupted work.
+- `observation/` checks for updates every minute.
 
 The parts share the runner context and session state. `hosted-workflow.ts` defines the caller
-workflow path and the admission ref used for push and recovery. Command handlers call
-the named operation they need. Unit tests live beside the implementation,
-and the contract suite exercises the installed CLI.
+workflow path and the admission ref used for push and recovery.
+Unit tests sit beside the implementation. The contract suite exercises the installed CLI.
+
+| Task                      | Source under `src/`                                                                                                                                                                                                     |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Start and stop the runner | `supervision/lifecycle.ts` runs it detached or through `RunnerService` in `supervision/service.ts`. In the same directory, `platform.ts` selects `systemd.ts` or `launchd.ts` to manage the service and print its file. |
+| Find projects             | `lib/coordination.ts` calls `session list`. `lib/project.ts` selects delivery projects and locates each configuration and bus.                                                                                          |
+| Read configuration        | `lib/project-config.ts` validates `delivery-kit.json` at startup. The runner rechecks membership before each gate and push.                                                                                             |
+| Check a commit            | `gate/identity.ts` verifies the worktree before `gate/gate.ts` runs the project's commands on the host.                                                                                                                 |
+| Report results            | `state/events.ts` defines events and message keys. `state/outbox.ts` stores pending and parked messages. `runner/messages.ts` sends, retries and parks them.                                                            |

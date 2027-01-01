@@ -1,16 +1,16 @@
 ---
 title: Hosted Cloudflare delivery
 read-when: You change the reusable Cloudflare workflow, its actions, admission, the Build Output checks, cf or the pins of callers
-updated: 2026-12-29
+updated: 2027-01-01
 ---
 
 ## Current state
 
-For a project with `deploy`, the runner pushes the gated commit together with an admission tag. The
-project's caller workflow runs Delivery Kit's reusable workflow, which checks the admission, builds the
-commit without credentials and deploys the validated output from a protected job. The runner only
-observes the result. [Protected Cloudflare delivery](../reference/cloudflare-delivery.md) has the
-interface and checks, and the [setup guide](../guides/cloudflare.md) the steps.
+When a push needs deployment, the runner pushes the gated commit and its admission tag together.
+The project's caller invokes Delivery Kit's reusable workflow. It checks admission, builds without
+production credentials and deploys the validated output from a protected job. The runner observes
+the result. See the [setup guide](../guides/cloudflare.md) and
+[workflow reference](../reference/cloudflare-delivery.md).
 
 ## Decisions
 

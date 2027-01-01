@@ -1,9 +1,8 @@
 # Architecture
 
-Delivery Kit delivers the projects of a workspace from their local delivered branches. Coordination Kit
-defines the
-[workspace, projects and roles](https://github.com/andornaut/coordination-kit/blob/main/docs/README.md);
-Delivery Kit adds scheduled, gated delivery for each project whose checkout holds a `delivery-kit.json`.
+[Coordination Kit](https://github.com/andornaut/coordination-kit/blob/main/docs/README.md)
+defines the workspace, projects and roles. Delivery Kit reads that list and runs deliveries
+for projects with a `delivery-kit.json` in their checkout.
 
 ## Concepts
 
@@ -20,14 +19,16 @@ Delivery Kit adds scheduled, gated delivery for each project whose checkout hold
 
 ## Delivery flow
 
-1. The project maintainer merges reviewed work into the project's local delivered branch and never
-   pushes.
-2. At a scheduled minute or for a `delivery ship` request, the project runner gates the exact local
-   HEAD. A [docs-only range](../reference/runner.md#deliveries) skips the gate and deployment
-   unless a deployment is pending.
-3. The runner pushes by fast-forward. If the gate fails, it records the failure instead. Scheduled
-   deliveries skip that commit while the [record](../reference/state.md#retention) exists. Merge a
-   fix or use `delivery ship` to retry the same commit.
+1. Merge reviewed work into the [local delivered branch](../reference/configuration.md#git-settings).
+   Leave pushes to the runner.
+2. At the scheduled time, the runner selects the local branch tip. For `delivery ship`, it verifies
+   that the tip still matches the requested commit. It checks that exact commit in a separate worktree.
+   A [docs-only range](../reference/runner.md#deliveries) skips the gate and deployment unless a
+   deployment is pending.
+3. The runner pushes by fast-forward if the gate passes or the range qualifies to skip it.
+   A failed gate leaves the commit unpushed. Scheduled deliveries skip that commit while the
+   [failure record](../reference/state.md#retention) exists. Merge a fix or use `delivery ship`
+   to retry the same commit.
 4. For the pushed commit, the runner watches the newest run of each push workflow on the delivered
    branch, excluding the hosted delivery workflow. For Cloudflare projects, it separately observes
    the [protected GitHub deployment](../reference/cloudflare-delivery.md), which builds
@@ -51,8 +52,8 @@ gets names with one `session list` call from `/`, using only the `coordination-k
 Coordination Kit owns the [registry](https://github.com/andornaut/coordination-kit/blob/main/docs/design/registry.md),
 [messages and wakes](https://github.com/andornaut/coordination-kit/blob/main/docs/design/messages.md)
 and the [work protocol](https://github.com/andornaut/coordination-kit/blob/main/docs/design/work-protocol.md).
-Trusted local access to the project checkout and the workspace, not the registry, authorizes Delivery Kit
-operations.
+[Local access](../reference/commands.md#project-mode-authorization) to the checkout and workspace
+authorizes Delivery Kit operations.
 
 ## Design areas
 

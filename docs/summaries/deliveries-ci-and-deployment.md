@@ -1,21 +1,21 @@
 ---
 title: Deliveries, CI and deployment
 read-when: You change which commit is delivered, the push, the CI watch or recheck, a pending deployment or what a delivery event reports
-updated: 2026-12-29
+updated: 2027-01-01
 ---
 
 ## Current state
 
-At a scheduled minute, or for a `delivery ship` request, a project runner reads the local HEAD of the
-delivered branch, gates that exact commit in a detached worktree and pushes it by fast-forward. It
-then watches the other push workflow runs of the commit and observes its hosted deployment, if it has
-one. A failed gate is recorded, and no schedule gates the commit while that record is kept, for
-[30 days](../reference/state.md#retention); the next commit fixes forward, or
-`delivery ship` gates the same commit again. The
-[runner reference](../reference/runner.md#deliveries) has each step and
-[Cloudflare delivery](../reference/cloudflare-delivery.md) the hosted part. The rules of both are in
-[Gate and source admission](gate-and-source-admission.md) and
-[Hosted Cloudflare delivery](hosted-cloudflare-delivery.md).
+The runner selects one commit for each scheduled delivery or `delivery ship` request.
+It checks that commit in a detached worktree, pushes by fast-forward and watches CI and any
+hosted deployment. A docs-only range can [skip the gate](#docs-only-ranges).
+After a failed gate, schedules skip the commit while the
+[failure record](../reference/state.md#retention) exists. Merge a fix or request a retry
+with `delivery ship`.
+
+See the [runner](../reference/runner.md#deliveries) and [Cloudflare](../reference/cloudflare-delivery.md)
+references for the steps, and [Gate and source admission](gate-and-source-admission.md) and
+[Hosted Cloudflare delivery](hosted-cloudflare-delivery.md) for the reasons.
 
 ## Decisions
 
