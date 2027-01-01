@@ -22,10 +22,10 @@ The checkout path identifies the project. `check` reports shared paths. Delivery
 any `delivery-kit.json` outside the listed project roots.
 
 - `schema` (required): `1`.
-- `enabled` (optional, default `true`): initializes the desired control record on first claim.
-  Set to `false` to start paused. The project runner still observes CI and deployment, and
-  `delivery resume PROJECT` can enable it without a runner replacement. Existing desired control
-  survives restarts and takes precedence over this default.
+- `enabled` (optional, default `true`): set it to `false` to start with deliveries paused. It applies
+  only when the runner first claims a project that has no
+  [control record](state.md#desired-and-observed-delivery-control). From then on, `delivery pause` and
+  `delivery resume` decide, also after a restart. The runner observes CI and deployment while paused.
 - `cron` (optional) sets one 5-field schedule in the system time zone, such as `"0 * * * *"`
   for minute 00 of each hour. Omit it to deliver only on request with `delivery ship PROJECT`.
   The runner still observes CI and deployment.

@@ -20,8 +20,8 @@ the result. See the [setup guide](../guides/cloudflare.md) and
 - The branch and the tag `delivery-kit-admitted/<sha>` are pushed in one atomic operation, so a
   rejected push advances neither. Pushes without a gate and pushes that match `skipPattern` get no tag
   (dk-0071, [push](../../src/runner/delivery/push.ts)).
-- A tag that is confirmed missing skips the build and the deployment. Any other uncertain answer fails
-  the eligibility job instead of skipping (dk-0073).
+- A tag that is confirmed missing skips the build and the deployment. An uncertain answer fails the
+  eligibility job instead (dk-0073).
 - The admission check is also a read-only action for a project's own test workflow, which can then
   skip its build for an admitted push. Any result but `admitted` keeps that build
   (dk-0074, [admission action](../../.github/actions/delivery-admission/action.mjs)).
@@ -62,5 +62,5 @@ the result. See the [setup guide](../guides/cloudflare.md) and
   ([workflow](../../.github/cloudflare-delivery/workflow.mjs)).
 - GitHub and Cloudflare cannot make the last branch check and the upload one transaction
   ([admission](../reference/cloudflare-delivery.md#admission-and-retry)).
-- The supersession of a hosted run is tested with fixtures only; its first real run was still open when
-  it was released (dk-0126).
+- The supersession of a hosted run was tested only with fixtures when it was released, not with a real
+  hosted run (dk-0126).

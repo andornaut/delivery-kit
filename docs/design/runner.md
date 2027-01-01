@@ -21,11 +21,12 @@ coordinates `retention.ts` and three groups of modules.
 
 - `delivery/` decides when a delivery can start, runs the gate and pushes the selected SHA.
 - `post-push/` watches CI, rechecks results, tracks deployment and recovers interrupted work.
-- `observation/` checks for updates every minute.
+- `observation/` runs a pass every minute, which observes a pending deployment, handles a CI recheck
+  request and starts the daily retention.
 
 The parts share the runner context and session state. `hosted-workflow.ts` defines the caller
 workflow path and the admission ref used for push and recovery.
-Unit tests sit beside the implementation. The contract suite exercises the installed CLI.
+Unit tests sit beside the implementation. The contract suite exercises the built CLI.
 
 | Task                      | Source under `src/`                                                                                                                                                                                                     |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

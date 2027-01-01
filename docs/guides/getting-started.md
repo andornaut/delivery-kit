@@ -159,7 +159,8 @@ delivery is enabled unless you set `"enabled": false`.
 You can [pause or resume](operations.md#pause-and-resume) even before the first start.
 That choice survives restarts. [Replace the runner](operations.md#replace-the-runner) to apply a new schedule.
 
-Each project's default role gets final results and failures. Only a failure that needs action wakes it.
+Each project's default role gets final results and failures. Failures wake it, except
+[repeated ones](../reference/runner.md#repeated-failures).
 For [other recipients](../reference/commands.md#message-recipients) of failures, append `--notify ADDRESS`
 for each project or role, such as `--notify example/lead`. Repeat the full set on every explicit
 `runner start`, including the systemd and launchd examples below. Omitting `--notify` clears the list.

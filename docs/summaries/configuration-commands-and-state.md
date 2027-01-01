@@ -1,7 +1,7 @@
 ---
 title: Configuration, commands and state
 read-when: You add or change a configuration key, command, option, output field, refusal code or state file
-updated: 2026-12-29
+updated: 2027-01-01
 ---
 
 ## Current state
@@ -28,13 +28,15 @@ and their paths, and the checkout supplies the Git settings. All state is in `<w
 - Projects do not pin Delivery Kit: the version in the workspace is the only one (dk-0120). A project pins
   only its [hosted workflow](hosted-cloudflare-delivery.md#maintenance).
 - Every Boolean that may be omitted defaults to false (dk-0136,
-  [packaging](../design/packaging.md)), except `enabled` and the parameter that carries it, which default to true so that configurations
-  written before it stayed enabled (dk-0147).
+  [packaging](../design/packaging.md)), except `enabled` and the parameter that carries it, which
+  default to true so that configurations written before it stayed enabled (dk-0147).
 
 ### Commands and output
 
 - Per-project actions are verbs of `delivery`, runner actions are verbs of `runner`, and `status`,
-  `check` and `help` stand alone. `completion` serves the shell. A renamed command gets no alias and no hint (dk-0131, dk-0141, dk-0142).
+  `check` and `help` stand alone. `completion` serves the shell, and `workspace move` serves the
+  Coordination Kit command of that name (dk-0179). A renamed command gets no alias and no hint
+  (dk-0131, dk-0141, dk-0142).
 - The [completion](../reference/commands.md#completion) script for bash holds no command names, so it
   needs no update with the kit. Suggestions come from the table that parses arguments and prints help.
   Completion only reads, and is silent on an error (dk-0175).
@@ -70,9 +72,9 @@ and their paths, and the checkout supplies the Git settings. All state is in `<w
   written again, but only an explicit command replaces a deleted one (dk-0171).
 - A request receipt that cannot be read is kept and reported with its path, and holds back no other request
   (dk-0171).
-- `workspace move`, which Coordination Kit's command of that name runs, takes the state along, so that no pause or
-  unfinished delivery is lost. It refuses unless Coordination Kit says that the workspace left the old
-  folder, so that a call by hand cannot split a workspace (dk-0179).
+- `workspace move` takes the state along, so that no pause or unfinished delivery is lost. It refuses
+  unless Coordination Kit says that the workspace left the old folder, so that a call by hand cannot
+  split a workspace (dk-0179).
 - [Retention](../reference/state.md#retention) skips deletion when it cannot read the records that
   identify the latest and unfinished commits (dk-0151, dk-0173).
 - A project without a control record gets one from `enabled` when the runner first claims it.

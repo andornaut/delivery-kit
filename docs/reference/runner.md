@@ -31,8 +31,9 @@ A paused project still runs its observer.
 
 The runner logs every [event](#events). Only results and failures become Coordination Kit messages.
 
-- A result that needs no action goes to the project with `--fyi`. It wakes nobody.
-- A failure that needs action wakes the project and each `--notify` recipient.
+- A result goes to the project with `--fyi`. It wakes nobody.
+- A failure, or a CI result that the runner could not determine, wakes the project and each `--notify`
+  recipient.
 - A [repeated failure](#repeated-failures) goes only to the project with `--fyi` or only to the log.
 
 The runner calls the workspace's Coordination Kit CLI with its own Node binary and an argument
@@ -47,15 +48,15 @@ A bare project address reaches the project's default role
 ([Message recipients](commands.md#message-recipients)).
 
 The child inherits the runner's environment without the agent session variables
-`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_PI_SESSION_ID`, `COORDINATION_KIT_VIBE_SESSION_ID`, `PI_ROAM_SESSION_ID`,
-`PI_SESSION_ID` and `VIBE_SESSION`, so the store
+`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `COORDINATION_KIT_PI_SESSION_ID`,
+`COORDINATION_KIT_VIBE_SESSION_ID`, `PI_ROAM_SESSION_ID`, `PI_SESSION_ID` and `VIBE_SESSION`, so the store
 attributes each message to the `delivery-kit` sender alone.
 
 - **Startup:** messaging is always on. Before the workspace runner starts, the command checks that the
   CLI file exists and that `--workspace <workspace> --version --format json` reports a
   [supported release](../guides/getting-started.md#prerequisites): one whose
-  `interface` is 6. It then reads the projects with `session list`; otherwise it exits without
-  starting ([Commands](commands.md)). Each project runner names the
+  `interface` is 6. It then reads the projects with `session list`. If any of these steps fails, it
+  exits without starting the runner ([Commands](commands.md)). Each project runner names the
   recipients of failures in its `started` line.
 - **Recipients:** each address gets a message once, so a `--notify` address equal to the project ID
   adds no second send.
@@ -94,7 +95,7 @@ attributes each message to the `delivery-kit` sender alone.
 
 Each body is text under 4096 bytes: the project ID and what happened, then the event's `detail`, which
 includes any remedy. A result lists the work it completes, if any, and ends with
-`No action needed.`:
+`No action needed.`, except `request_rejected`, which asks for a new request:
 
 ```text
 demo: delivered 2c554cb3029f: CI passed, deployed.
@@ -172,8 +173,9 @@ delivery is sent that way or only logged.
 | `deploy_failure`                                          | `error`   | project and `--notify` |
 
 `gate_failed` is a failed gate: no scheduled delivery gates the SHA while its
-[record](state.md#retention) exists. It always wakes its recipients. `gate_blocked` is a gate that could not run, or a passing gate whose deployment intent could
-not be recorded; a forbidden tracked path refusal also records the SHA as failed.
+[record](state.md#retention) exists. It always wakes its recipients. `gate_blocked` is a gate that
+could not run, a passing gate that was discarded because files changed, or a passing gate whose deployment
+intent could not be recorded; a forbidden tracked path refusal also records the SHA as failed.
 `delivery_error` is an unexpected error that ended one delivery; the next delivery tries again.
 Without a schedule, messages and log lines name `delivery ship PROJECT` instead of the next delivery.
 `request_rejected` is a `delivery ship` request whose commit is no longer the local HEAD.
@@ -182,7 +184,8 @@ every changed path matches `deploy.skipPattern`, every changed path is under `do
 no `deploy`. `deploy_superseded` reports a commit that passed CI and whose deployment a later push
 replaced. `ci_superseded` reports a commit whose push runs a later push cancelled; the later
 commit's delivery decides. A `ci_success` after a `ci_failure` for the same SHA reports a [CI
-recheck](#deliveries) that found every rerun passing. A scheduled minute sends no event of its own; read the delivery state with `status`.
+recheck](#deliveries) that found every rerun passing. A scheduled minute sends no event of its own; read
+the delivery state with `status`.
 
 ## Supervision
 
@@ -317,13 +320,13 @@ no project pin: it runs only the package installed in the workspace.
 
 Each `projects[]` entry of the `status` response includes `delivery` for that project.
 
-| Field                    | Recorded value                                                                                             |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `pushSha`                | The last pushed commit.                                                                                    |
-| `ci`                     | The watch state for `pushSha`: pending, running, success, failure, superseded, timeout or unauthenticated. |
-| `deployment`             | The outcome for `pushSha`: pending, success, failure, superseded or skipped.                               |
-| `deploymentPendingSince` | When the runner recorded the push of `pushSha`, in UTC, while `deployment` is pending; otherwise null.     |
-| `lastDeployedSha`        | The latest successful deployment stamp, which may precede `pushSha`.                                       |
+| Field                    | Recorded value                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `pushSha`                | The last pushed commit.                                                                                |
+| `ci`                     | The watch state for `pushSha`: running, success, failure, superseded, timeout or unauthenticated.      |
+| `deployment`             | The outcome for `pushSha`: pending, success, failure, superseded or skipped.                           |
+| `deploymentPendingSince` | When the runner recorded the push of `pushSha`, in UTC, while `deployment` is pending; otherwise null. |
+| `lastDeployedSha`        | The latest successful deployment stamp, which may precede `pushSha`.                                   |
 
 Each value is null when its evidence is unavailable. An unreadable push or CI record is also an
 [idle blocker](commands.md#project-status). The text output states the time since
@@ -473,8 +476,8 @@ metadata when adding or removing a gate worktree and can update the remote-track
   `Deploy the validated Build Output` step to have succeeded. A hosted run that ended without
   deploying because a later push superseded the commit (the protected job skipped that step, or
   the build succeeded and the protected job was skipped) moves the receipt to
-  `deploy/<sha>.superseded` and reports `deploy_superseded`. Missing or ambiguous observations
-  stay pending. The runner never uploads locally.
+  `deploy/<sha>.superseded`. The runner reports `deploy_superseded` once CI has passed. Missing or
+  ambiguous observations stay pending. The runner never uploads locally.
 - **`delivery ship`:** a user-authorized one-off delivery of the delivered branch's current local
   HEAD with the same rules and receipts as a scheduled one. The command refuses a HEAD that is the
   last pushed SHA or is on the remote-tracking branch (`head-pushed`), unless a push intent remains
@@ -501,14 +504,15 @@ and run the project's own container.
   forbidden path has a component naming Git metadata (`.git`, `.gitconfig`,
   `.git-credentials`), a credential directory (`.ssh`, `.private`, `.aws`, `.gnupg`), `.npmrc`,
   `.netrc`, agent configuration (`.claude`, `.codex`) or instructions, or a secret file: `.env`
-  and `.env.*` except `.env.example`; `credentials` or `secrets` with no extension or a data
+  and `.env.*` except `.env.example`; `credential(s)` or `secret(s)` with no extension or a data
   extension such as `.json`; `id_rsa`, `id_ed25519` or `id_ecdsa` keys; and `.pem`, `.key`,
   `.p12`, `.pfx`, `.jks`, `.keystore`, `.crt` or `.cer` files. Source files such as
   `secret-room.ts` or `secrets.ts` are allowed. The gate admits `.gitmodules` and the
   `.claude/skills` and `.codex/skills` trees at the checkout root.
-  Other `.claude` and `.codex` content stays refused, as do agent instruction files (`AGENTS.md`,
-  `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, in this case only, so `docs/roles/claude.md` is allowed) and secret names inside those trees. Tracked
-  symbolic links and gitlinks are admitted as they are; a gitlink's directory is not inspected.
+  Other `.claude` and `.codex` content stays refused, as do secret names inside those trees and agent
+  instruction files (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md` and `GEMINI.md`). The names of instruction
+  files are case-sensitive, so `docs/roles/claude.md` is allowed. Tracked symbolic links and gitlinks are
+  admitted as they are; a gitlink's directory is not inspected.
   No command runs before admission passes. `check` warns of a forbidden path on the local delivered branch.
 - Each command then runs in list order with `sh -c` in that worktree, in its own process group,
   with the runner's environment. Delivery Kit sets no variables of its own; a command reads the
@@ -519,8 +523,8 @@ and run the project's own container.
   A command that times out or is stopped by the runner's shutdown gets `SIGTERM` to its process
   group, then `SIGKILL` 30 s later if any process in it remains, within the 150 s that `runner stop`
   waits. The same happens when the runner is gone without a shutdown, as after `SIGKILL`: a guard in the
-  command's process group sees it end. The report names the 1-based step and the command, cut to 120 characters, such as
-  `step 2 (make test) exited 2`. No later command runs.
+  command's process group sees it end. The report names the 1-based step and the command, cut to 120
+  characters, such as `step 2 (make test) exited 2`. No later command runs.
 - Delivery Kit does not check how busy the machine is. A command that refuses to start for that
   reason fails the gate like any other: make it wait, or retry with `delivery ship`.
 - A passing gate compares Git status and the contents of the files it reports with the

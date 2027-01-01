@@ -57,4 +57,4 @@ authorizes Delivery Kit operations.
 
 ## Design areas
 
-The [design index](README.md) lists each area with its rules and rationale.
+The [design index](README.md) links the design and reference pages of each area.

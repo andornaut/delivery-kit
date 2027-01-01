@@ -1,7 +1,7 @@
 ---
 title: Runner schedule and lifecycle
 read-when: You change the runner's clock, observer, locks, identity, start or stop, or how it calls Coordination Kit
-updated: 2026-12-29
+updated: 2027-01-01
 ---
 
 ## Current state
@@ -52,7 +52,8 @@ reference](../reference/runner.md).
   again. It is started with `systemctl restart`, since `start` waits for the restart delay of a unit that
   failed (dk-0165).
 - A stop also stops an installed service that waits to restart beside a detached runner, which it would replace
-  within 30 s. `status` tells when the installed file differs from what the release prints (dk-0169), and a start that does not come up in time leaves the runner running (dk-0170).
+  within 30 s. `status` tells when the installed file differs from what the release prints (dk-0169), and a
+  start that does not come up in time leaves the runner running (dk-0170).
 - Under the unit, the log goes to the journal, and to files otherwise.
   The runner decides by comparing its stderr with `JOURNAL_STREAM`, so any pair of unit and
   release works (dk-0166, [log](../reference/runner.md#log)).
@@ -81,7 +82,8 @@ reference](../reference/runner.md).
 - Each recipient of an event has its own key, derived from the event and the address, so a retry after a
   crash stores no second message (dk-0120).
 - A message that Coordination Kit refuses is parked with its cause and never retried by itself, because
-  the refusal is permanent, unless the installed interface is one the runner does not support (dk-0165). Transient failures are retried with a growing delay (dk-0120,
+  the refusal is permanent, unless the installed interface is one the runner does not support (dk-0165).
+  Transient failures are retried with a growing delay (dk-0120,
   [delivery messages](../reference/runner.md#delivery-messages)).
 - Delivery Kit assumes no role names: messages go to the project, and failures that need action
   also to the `--notify` addresses, except a repeated failure of a delivery other than a failed gate (dk-0054, dk-0151,

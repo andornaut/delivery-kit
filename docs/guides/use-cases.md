@@ -63,7 +63,7 @@ See [Operations](operations.md#see-whether-a-commit-has-shipped) to check anothe
 
 Old or missing records can leave the outcome unknown. The runner normally prunes finished
 per-commit records after 30 days but [retains the latest and pending records](../reference/state.md#retention).
-Both reports use local records. Neither checks the live service.
+`status` and `delivery show` use local records. Neither checks the live service.
 
 If a check failed, follow the
 [Coordination Kit walkthrough](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/use-cases.md)
@@ -88,8 +88,7 @@ A failed gate leaves the commit unpushed.
 - If the project is paused, the request waits for [resume](#pause-and-resume-delivery-during-a-hold).
 - If the branch moves before delivery starts, the runner rejects the request. Check the new tip
   before requesting it.
-- If you see `head-pushed`, the commit has already been pushed. An
-  [interrupted push](operations.md#request-a-one-off-delivery) can still need a request to finish recording the result.
+- If you see `head-pushed`, the commit has already been pushed and there is nothing to request.
 
 To follow the original commit even after another merge, replace `REV` with the receipt's `head`.
 

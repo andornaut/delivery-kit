@@ -118,11 +118,11 @@ report or watch the CI of a push whose record was deleted.
 
 Replace the workspace runner in a quiet window to apply a changed `delivery-kit.json`, to add or
 remove a project, or to change the installed release. The runner loads projects and configuration at
-startup. Before each gate and push it checks that the workspace still lists the project for delivery.
-Installing a new build leaves the current runner on its loaded build. If `status` reports
+startup, so installing a new build leaves the current runner on its loaded build. If `status` reports
 [`runner-incompatible`](../reference/runner.md#runner-protocol), `delivery ship`, `delivery pause`,
 `delivery resume` and `delivery recheck` refuse to write until you replace the runner. `runner stop`
 still works.
+
 Each project's bus and control state stay in place. The steps are the same with a
 [systemd unit](../reference/runner.md#systemd-unit) or a [launchd agent](../reference/runner.md#launchd-agent).
 
@@ -201,7 +201,7 @@ whether it goes on.
 | Message                                                            | Meaning                                                                                                   | Action                                                                                                |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | the gate failed; nothing was pushed.                               | Scheduled deliveries skip the SHA while its [gate failure record](../reference/state.md#retention) exists | Commit a fix to the delivered branch, or run `delivery ship PROJECT` when the commit is not the cause |
-| the gate could not run or finish; nothing was pushed.              | The gate could not run, or source admission refused a tracked path                                        | Fix the named cause; a refused path needs a new commit                                                |
+| the gate could not run or finish; nothing was pushed.              | The gate could not run, source admission refused a tracked path, or no deployment could be prepared       | Fix the named cause; a refused path needs a new commit                                                |
 | the push did not succeed.                                          | The remote branch's head is not an ancestor of the local HEAD, or the push failed or timed out            | Merge the remote branch into the local delivered branch, or repair push access                        |
 | the delivery stopped: the local branch could not be read.          | The local delivered branch is missing or Git failed                                                       | Repair the checkout; the next delivery retries                                                        |
 | the delivery stopped: the remote branch could not be read.         | The remote is unreachable or refused access                                                               | Repair remote access if it persists; the next delivery retries                                        |

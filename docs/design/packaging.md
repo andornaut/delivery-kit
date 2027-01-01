@@ -3,7 +3,7 @@
 `@andornaut/delivery-kit` provides one executable, `dist/cli.js`. The bundle imports only Node
 built-ins. The package exports only `package.json`. Public interfaces follow semver.
 Delivery Kit [calls Coordination Kit through its CLI](architecture.md#coordination-kit-boundary).
-Contract tests use a fake CLI at that path.
+Contract tests install a fake Coordination Kit CLI in the workspace's `node_modules`.
 
 The CLI normally runs the [workspace's pinned copy](../reference/commands.md#workspace) in the
 same process, so two versions never write one workspace's state. `workspace move` and shell

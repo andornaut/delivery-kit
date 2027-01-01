@@ -82,13 +82,13 @@ The read-only eligibility job checks the exact default-branch push, actor and li
 `refs/tags/delivery-kit-admitted/<sha>` tag. A confirmed missing tag skips both
 jobs. For the runner's actor, eligibility retries 404s for 30 seconds to
 allow for ref visibility after the atomic push. An unreadable ref or one
-with a wrong target fails eligibility. If visibility takes longer than the
-bounded wait, the runner must treat the skipped deploy as a failed
-admitted delivery. A subsequent full rerun can pick up the visible tag.
+with a wrong target fails eligibility. If the tag takes longer to become visible,
+both jobs are skipped and the runner reports `deploy_failure`. A full rerun can
+then find the tag.
 
 The admitted jobs check the original push actor, workflow identity, exact SHA, current
 default-branch head and marker. They rely on the operator's [branch, tag and environment
-protection](../guides/cloudflare.md). Marker retention stays with the operator and runner.
+protection](../guides/cloudflare.md). Delivery Kit never deletes admission tags.
 
 The build uploads the validated Build Output directory, including hidden assets, and a root
 manifest from the build checkout as one immutable artifact per producing attempt and run.
@@ -99,10 +99,10 @@ GitHub, then downloads the artifact with digest verification.
 - Include the build in the rerun to produce a new artifact.
 
 GitHub serializes production jobs within the caller repository. After the
-environment wait, the deploy job checks admission and polls every 30 seconds until those
-runs pass. A queued or running run is waited for. Any other run or job conclusion fails the
-deploy, except a cancellation that a later push superseded. It binds each job to its GitHub Actions
-check in that run's check suite and lists the runs again to confirm that none changed meanwhile. A
+environment wait, the deploy job checks admission and polls the other push runs every 30 seconds
+until they pass. A run or job conclusion other than `success` or `skipped` fails the deploy, except
+a cancellation that a later push superseded. The job binds each job of those runs to its GitHub Actions
+check in the run's check suite and lists the runs again to confirm that none changed meanwhile. A
 failed-jobs-only rerun keeps the newest result for each job name across the last ten attempts of
 the same run. The runner admits only commits that need deployment.
 
@@ -114,7 +114,6 @@ Each caller owns its Cloudflare Worker target.
 ## Job time limits
 
 - Admission has 3 minutes for the pinned action checkout and read-only ref check.
-  The check allows up to 30 seconds for the admission tag to become visible.
 - Build has 30 minutes for tool setup, the caller's locked install and build,
   and artifact preparation and upload.
 - Deploy has 40 minutes for tool setup, artifact validation and staging, the
@@ -150,7 +149,8 @@ same action, so tests and the delivery build use one toolchain:
 ## Deployable data and tools
 
 The uncredentialed build job runs [`setup-delivery-docker`](#docker-for-project-workflows) for capped
-project builds. The project's build_command runs its locked install and its Vite build with
+project builds and sets up the Node version in the project's `.nvmrc`, which must exist. The project's
+build_command runs its locked install and its Vite build with
 `@cloudflare/vite-plugin`, which writes a Build Output v1 tree. The build job validates that tree
 and packs it. It does not run `cf build`, which reads only `.cloudflare/output` at the repository
 root.
@@ -202,9 +202,8 @@ creating resources. Without `--force`, cf refuses to replace an active
 traffic split or overwrite conflicting remote Worker changes.
 
 The checked-in example and local tests cover the caller, admission, run attempts, check identity and
-deployed file layout with local data. Actionlint 1.7.12 reports the workflow identity fields and
-`queue: max` as unknown. See [GitHub capabilities](#github-capabilities) for the job context and
-concurrency documentation. Verify hosted runs and effective repository restrictions before adoption.
+deployed file layout with local data. Verify hosted runs and effective repository restrictions before
+adoption.
 
 ## GitHub capabilities
 

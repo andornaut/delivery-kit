@@ -22,8 +22,8 @@ The project bus holds:
 - `active-delivery`: the running delivery's start epoch, empty when none.
 - `gate-failed/<sha>`, disposable detached `gate-<sha>` worktrees and `gate-logs/`. The next gated
   delivery removes a worktree that a crash left.
-- `ci/` (`<sha>.status` and `<sha>.json` per watched commit), `deploy/` and `deploy-pending`.
-  A status is `running` while the watch runs, then `success`, `failure`,
+- `ci/` (`<sha>.status`, `<sha>.json` and the watch log `<sha>.log` per watched commit), `deploy/` and
+  `deploy-pending`. A status is `running` while the watch runs, then `success`, `failure`,
   `superseded`, `timeout` or `unauthenticated`. A [CI recheck](runner.md#deliveries) can change
   `failure` to `success`.
 - `ci/recheck.json` and `ci/recheck.lock`: the latest `delivery recheck` request, one JSON line with
@@ -43,7 +43,8 @@ The project bus holds:
 - `requests/`: [delivery request receipts](#delivery-request-receipts) and `requests.lock`.
 - `delivery-control.json` and `control.lock`
   ([delivery control](#desired-and-observed-delivery-control)).
-- `runner.log`: the project runner's log, unless it goes to the [journal](runner.md#log). A line that cannot be written, as on a full disk, goes to stderr.
+- `runner.log`: the project runner's log, unless it goes to the [journal](runner.md#log). A line that
+  cannot be written, as on a full disk, goes to stderr.
 
 For deployment, `deploy/prepared.json` and `deploy-pending` retain the source SHA and attempt. The
 runner records the observed hosted deployment by workflow run, attempt and job. Terminal
@@ -106,8 +107,8 @@ and blockers neither grant permission nor create another control file.
   `enabled on first claim` or `paused on first claim by configuration` as the reason.
   Explicit changes survive runner replacement.
 - **Pause.** With `paused`, no new scheduled or requested delivery starts. A gate, CI watch
-  or deployment already underway can finish. An existing CI watch can resume after a restart.
-  A pause still prevents a new delivery to retry deployment.
+  or deployment already underway can finish, and an unfinished CI watch resumes after a restart. A watch that
+  timed out or lost authentication waits for the next delivery, and so for `delivery resume`.
 - **Repair.** An invalid or unreadable record blocks delivery. The runner never overwrites it.
   To repair it, delete it and run `delivery pause` or `delivery resume`.
   An active runner claims the new record. Until then it delivers nothing, regardless of `enabled`.
