@@ -35,6 +35,7 @@ describe("githubRepository", () => {
 
   it.each([
     "https://gitlab.com/owner/game.git",
+    "git@gitlab.com:owner/game.git",
     "http://github.com/owner/game.git",
     "https://user:secret@github.com/owner/game.git",
     "git@github.com:owner/game/extra.git",

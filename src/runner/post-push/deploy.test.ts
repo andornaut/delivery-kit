@@ -204,6 +204,15 @@ describe("pending deployment lifecycle", () => {
   });
 });
 
+it("resumes the timed-out CI watch of the last push at a delivery", async () => {
+  const { context, pending } = setup();
+  writeLines(context.paths.lastPushSha, pending.sha);
+  writeLines(ciStatusFile(context.paths, pending.sha), "timeout");
+  const started: string[] = [];
+  await retryPendingDelivery({ ...context, startCi: (sha) => started.push(sha) });
+  expect(started).toEqual([pending.sha]);
+});
+
 describe("prepared deployment recovery", () => {
   it.each(["main", "admission ref"])(
     "keeps the prepared record when the remote read of the %s times out",

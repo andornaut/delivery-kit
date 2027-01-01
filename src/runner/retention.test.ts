@@ -73,10 +73,14 @@ it("keeps the latest and every unfinished record whatever its age", () => {
     record(join(paths.ciDir, `${sha(digit)}.status`), old, "success\n");
   }
   record(join(paths.ciDir, `${sha("7")}.status`), old, "running\n");
+  const logs = join(paths.gateLogsDir, `gate-${sha("1").slice(0, 12)}`);
+  mkdirSync(logs);
+  utimesSync(logs, NOW - old * DAY, NOW - old * DAY);
   const before = readdirSync(paths.ciDir);
   pruneRecords(context);
   expect(readdirSync(paths.ciDir)).toEqual(before);
   expect(existsSync(join(paths.deployDir, "prepared.json"))).toBe(true);
+  expect(existsSync(logs)).toBe(true);
   expect(context.lines).toEqual([]);
 });
 

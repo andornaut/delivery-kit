@@ -11,6 +11,7 @@ import {
   setDesiredDelivery,
   setObservedDelivery,
 } from "../state/control.ts";
+import { outcomeFile, preparedFile } from "../state/deployment-receipts.ts";
 import { eventId, messageKey } from "../state/events.ts";
 import { recordIdentity } from "../state/identity.ts";
 import {
@@ -101,6 +102,21 @@ describe("recent delivery", () => {
       deploymentPendingSince: "2027-01-15T08:00:00Z",
     });
   });
+
+  it("reads a prepared and a superseded deployment of the last push, and no receipt of another", () => {
+    const bus = paths();
+    const receipt = (sha: string) => JSON.stringify({ attempt: "fixture", schema: 2, sha });
+    const deployment = () => deliverySummary(bus).deployment;
+    mkdirSync(bus.deployDir, { recursive: true });
+    writeFileSync(bus.lastPushSha, current);
+    writeFileSync(preparedFile(bus), receipt(previous));
+    writeFileSync(bus.deployPending, receipt(previous));
+    expect(deployment()).toBeNull();
+    writeFileSync(outcomeFile(bus, current, "superseded"), "");
+    expect(deployment()).toBe("superseded");
+    writeFileSync(preparedFile(bus), receipt(current));
+    expect(deployment()).toBe("pending");
+  });
 });
 
 function controlledRunner() {
@@ -190,6 +206,15 @@ describe("status report", () => {
     });
   });
 
+  it.each([0, -1, 1.5])("gives no PID for the recorded %s, which would signal others", (pid) => {
+    const bus = paths();
+    const lock = holdLock(bus.runnerLock);
+    writeFileSync(bus.runnerLock, "t\n");
+    writeFileSync(bus.runnerJson, JSON.stringify({ pid, token: "t" }));
+    expect(runnerReport(bus, undefined)).toMatchObject({ identityStatus: "current", pid: null });
+    lock.release();
+  });
+
   it("reports a current workspace runner's --notify addresses", () => {
     const bus = paths();
     const lock = holdLock(bus.runnerLock);
@@ -241,10 +266,12 @@ describe("status report", () => {
     mkdirSync(bus.ciDir);
     writeFileSync(join(bus.ciDir, `${"b".repeat(40)}.status`), "running\n");
     mkdirSync(bus.requestsDir);
-    writeFileSync(
-      join(bus.requestsDir, `${"d".repeat(40)}.json`),
-      JSON.stringify({ head: "d".repeat(40), state: "pending" }),
-    );
+    for (const [head, state] of [
+      ["d".repeat(40), "pending"],
+      ["e".repeat(40), "started"],
+    ] as const) {
+      writeFileSync(join(bus.requestsDir, `${head}.json`), JSON.stringify({ head, state }));
+    }
     writeFileSync(join(bus.requestsDir, "r2.json"), '{"state": "finished"}\n');
     expect(statusReport(bus)).toMatchObject({
       idle: false,
@@ -254,6 +281,7 @@ describe("status report", () => {
         `ci_watch:${"b".repeat(40)}`,
         `ci_watch_unrecorded:${"a".repeat(40)}`,
         `request_pending:${"d".repeat(40)}`,
+        `request_started:${"e".repeat(40)}`,
         "request_unreadable:r2",
       ],
     });
@@ -263,9 +291,10 @@ describe("status report", () => {
       JSON.stringify({ attempt: "1", remote, schema: 2, sha: "a".repeat(40) }),
     );
     expect(statusReport(bus).idleBlockers).not.toContain("deploy_pending");
-    // A paused project keeps a pending request without starting it.
+    // A paused project keeps a pending request without starting it, and finishes a started one.
     setDesiredDelivery({ dir: bus.dir }, { reason: "hold", state: "paused" });
     expect(statusReport(bus).idleBlockers.filter((name) => name.startsWith("request_"))).toEqual([
+      `request_started:${"e".repeat(40)}`,
       "request_unreadable:r2",
     ]);
     expect(statusReport(bus).pausedRequests).toEqual(["d".repeat(40)]);
@@ -289,6 +318,12 @@ describe("status report", () => {
     const sha = "a".repeat(40);
     writePushIntent(bus, { deploy: false, gated: true, key: "k", sha });
     expect(statusReport(bus)).toMatchObject({ idle: true, interruptedPush: sha });
+    // The push of a delivery under way is not interrupted, and one that its runner left behind is.
+    writeFileSync(bus.activeDelivery, "1\n");
+    const runner = holdLock(bus.runnerLock);
+    expect(statusReport(bus).interruptedPush).toBeNull();
+    runner.release();
+    expect(statusReport(bus).interruptedPush).toBe(sha);
     writeFileSync(bus.pushIntent, "{");
     expect(statusReport(bus).interruptedPush).toBeNull();
   });
@@ -338,14 +373,21 @@ describe("status report", () => {
     }
   });
 
-  it("reports an unreadable ci/ directory and a corrupt identity as blockers", () => {
+  it("reports unreadable directories and a corrupt identity as blockers", () => {
     const bus = paths();
     // A file where a directory belongs cannot be listed, unlike a directory that is absent.
-    writeFileSync(bus.ciDir, "");
+    for (const directory of [bus.ciDir, bus.requestsDir, bus.gateFailedDir]) {
+      writeFileSync(directory, "");
+    }
     writeFileSync(bus.runnerJson, "{not json");
     expect(statusReport(bus)).toMatchObject({
       idle: false,
-      idleBlockers: ["identity_unreadable", "ci_dir_unreadable"],
+      idleBlockers: [
+        "identity_unreadable",
+        "ci_dir_unreadable",
+        "requests_dir_unreadable",
+        "gate_failed_dir_unreadable",
+      ],
     });
   });
 

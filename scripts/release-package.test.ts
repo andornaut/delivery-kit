@@ -67,7 +67,11 @@ describe("actual release package", () => {
     expect(readFileSync(join(pkg, "HOSTED_COMMITS"), "utf8")).toBe(
       `${"2".repeat(40)}\n${fixtureCommit}`,
     );
-    execFileSync("sha256sum", ["--check", "SHA256SUMS"], { cwd: test.output, stdio: "pipe" });
+    const checked = execFileSync("sha256sum", ["--check", "SHA256SUMS"], {
+      cwd: test.output,
+      encoding: "utf8",
+    });
+    expect(checked).toBe(`delivery-kit-${test.version}.tgz: OK\nSOURCE_COMMIT: OK\n`);
     execFileSync(
       process.execPath,
       [
@@ -80,6 +84,22 @@ describe("actual release package", () => {
       ],
       { cwd: pkg, stdio: "pipe" },
     );
+  });
+
+  it.each([
+    ["another version", "VERSION", "0.0.1\n", "differs from VERSION 0.0.1"],
+    ["no exact source commit", "SOURCE_COMMIT", "main\n", "must hold one exact commit"],
+    ["another hosted commit", "HOSTED_COMMITS", `${"2".repeat(40)}\n`, "end with SOURCE_COMMIT"],
+  ])("refuses a source with %s before emitting any release artifact", (_, file, text, message) => {
+    const test = fixture();
+    writeFileSync(join(test.source, file), text);
+    const result = spawnSync(process.execPath, [helper, test.staging, test.output], {
+      cwd: test.source,
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(message);
+    expect(readdirSync(test.output)).toEqual([]);
   });
 
   it("refuses a missing required guide before emitting any release artifact", () => {

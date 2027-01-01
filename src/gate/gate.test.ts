@@ -22,7 +22,7 @@ import {
   mergeWithCommit,
   testContext,
 } from "../testing/project.ts";
-import { changedFiles, runGate } from "./gate.ts";
+import { changedFiles, runGate, treeFingerprint } from "./gate.ts";
 
 /** A verification that keeps every passing gate. */
 const noVerification = (): Promise<undefined> => Promise.resolve(undefined);
@@ -49,7 +49,8 @@ describe("runGate", () => {
       "test -f README.md && pwd",
       'git rev-parse HEAD && echo "$0"',
     ]);
-    expect(await runGate(context, noVerification, input)).toEqual({
+    const { signal } = new AbortController();
+    expect(await runGate({ ...context, signal }, noVerification, input)).toEqual({
       ok: true,
       output: [
         "step 1 (test -f README.md && pwd) passed",
@@ -60,10 +61,14 @@ describe("runGate", () => {
       ["-c", "test -f README.md && pwd"],
       ["-c", 'git rev-parse HEAD && echo "$0"'],
     ]);
-    expect(exec.calls.map((call) => [call.cwd, call.processGroup, call.killGraceMs])).toEqual([
-      [work, true, 30_000],
-      [work, true, 30_000],
-    ]);
+    const bounds = {
+      cwd: work,
+      killGraceMs: 30_000,
+      processGroup: true,
+      signal,
+      timeoutMs: 14_400_000,
+    };
+    expect(exec.calls).toEqual([expect.objectContaining(bounds), expect.objectContaining(bounds)]);
     expect(readFileSync(join(logs, "1.log"), "utf8")).toBe(`${work}\n`);
     expect(readFileSync(join(logs, "2.log"), "utf8")).toBe(`${input.sha}\nsh\n`);
   });
@@ -274,6 +279,15 @@ describe("runGate", () => {
       reason: "tree changed",
     });
   });
+});
+
+it("sees a further change of a file that was already modified", async () => {
+  const { context, work } = setup([]);
+  writeFileSync(join(work, "README.md"), "modified\n");
+  const before = await treeFingerprint(context.exec, work);
+  expect(changedFiles(before, await treeFingerprint(context.exec, work))).toBeUndefined();
+  writeFileSync(join(work, "README.md"), "modified again\n");
+  expect(changedFiles(before, await treeFingerprint(context.exec, work))).toBe("README.md");
 });
 
 it("names at most five files that a gate changed", () => {

@@ -81,11 +81,25 @@ describe("validateProjectConfig", () => {
   it.each([
     [{ ci: null }, "/ci"],
     [{ ci: { pollSeconds: 0 } }, "/ci/pollSeconds"],
+    [{ ci: { pollSeconds: 1.5 } }, "/ci/pollSeconds"],
+    [{ ci: { pollSeconds: 3601 } }, "/ci/pollSeconds"],
+    [{ ci: { timeoutSeconds: 0 } }, "/ci/timeoutSeconds"],
     [{ ci: { timeoutSeconds: 86401 } }, "/ci/timeoutSeconds"],
     [{ ci: { names: ["Test"] } }, "/ci/names"],
   ])("rejects invalid ci input %j", (override, pointer) => {
     const issues = issuesFor((config) => Object.assign(config, override));
     expect(issues.some((issue) => issue.startsWith(`${pointer}:`))).toBe(true);
+  });
+
+  it.each([
+    "api_key=x ./deploy",
+    "make test DB_PASSWORD=x",
+    "CLIENT_SECRET=x make",
+    "AWS_CREDENTIALS=x make",
+  ])("rejects a gate command that assigns a secret: %s", (command) => {
+    expect(issuesFor((config) => (config.gate = [command]))).toEqual([
+      "/gate/0: must not assign secret-like values; use the operator's existing authentication",
+    ]);
   });
 
   it("rejects each invalid field at its JSON pointer", () => {
@@ -96,6 +110,7 @@ describe("validateProjectConfig", () => {
       ["an empty gate command", (c: Json) => (c.gate = ["make test", ""]), "/gate/1"],
       ["a gate command that is not a string", (c: Json) => (c.gate = [["make"]]), "/gate/0"],
       ["a multi-line gate command", (c: Json) => (c.gate = ["make\ntest"]), "/gate/0"],
+      ["another schema", (c: Json) => (c.schema = 2), "/schema"],
       ["unknown keys", (c: Json) => (c.repo = "../game"), "/repo"],
       [
         "unknown delivery keys",

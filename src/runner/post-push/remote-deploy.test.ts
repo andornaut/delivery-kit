@@ -22,6 +22,8 @@ const RUN_ID = 63;
 const ADMISSION = "Protected delivery / Check delivery admission";
 const BUILD = "Protected delivery / Build delivery artifact";
 
+type Row = Record<string, unknown>;
+
 function job(name: string, conclusion: string, id: number, attempt = 1, step = conclusion) {
   return {
     conclusion,
@@ -46,7 +48,9 @@ function setup() {
     conclusion: "failure",
     refusal: undefined as string | undefined,
     jobCount: undefined as number | undefined,
-    jobs: [] as ReturnType<typeof job>[],
+    jobs: [] as Row[],
+    /** The runs GitHub lists, by default the delivery run alone. */
+    runs: (run: Row): Row[] => [run],
     runSha: SHA,
     status: "completed",
   };
@@ -84,26 +88,20 @@ function setup() {
         );
       }
       const repository = { full_name: context.config.git.github, id: 9 };
-      return ok(
-        JSON.stringify({
-          total_count: 1,
-          workflow_runs: [
-            {
-              conclusion: github.conclusion,
-              event: "push",
-              head_branch: "main",
-              head_repository: repository,
-              head_sha: github.runSha,
-              id: RUN_ID,
-              path: DELIVERY_WORKFLOW_PATH,
-              repository,
-              run_attempt: github.attempt,
-              run_number: 5,
-              status: github.status,
-            },
-          ],
-        }),
-      );
+      const runs = github.runs({
+        conclusion: github.conclusion,
+        event: "push",
+        head_branch: "main",
+        head_repository: repository,
+        head_sha: github.runSha,
+        id: RUN_ID,
+        path: DELIVERY_WORKFLOW_PATH,
+        repository,
+        run_attempt: github.attempt,
+        run_number: 5,
+        status: github.status,
+      });
+      return ok(JSON.stringify({ total_count: runs.length, workflow_runs: runs }));
     },
   });
   writeLines(
@@ -127,13 +125,21 @@ describe("hosted deployment observer", () => {
       name: "primary quota reset",
       response:
         "HTTP/2.0 403 Forbidden\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Reset: 1800000120",
+      wait: "2 min",
     },
     {
       delay: 90,
       name: "secondary retry hint",
       response: "HTTP/2.0 429 Too Many Requests\r\nRetry-After: 90",
+      wait: "90 s",
     },
-  ])("waits for the $name and preserves the receipt", async ({ delay, response }) => {
+    {
+      delay: 60,
+      name: "default delay without a hint",
+      response: "HTTP/2.0 429 Too Many Requests",
+      wait: "60 s",
+    },
+  ])("waits for the $name and preserves the receipt", async ({ delay, response, wait }) => {
     const { clock, context, events, github, pass, requests } = setup();
     github.refusal = response;
     const pending = readPending(context.paths);
@@ -150,7 +156,7 @@ describe("hosted deployment observer", () => {
     expect(requests).toHaveLength(2);
     expect(context.lines).toEqual([
       `warning deployment of ${SHA.slice(0, 12)} not observed: GitHub limits the requests; ` +
-        `next try in ${delay === 90 ? "90 s" : "2 min"}`,
+        `next try in ${wait}`,
       "info observing the deployment works again after 1 failure",
     ]);
   });
@@ -172,10 +178,10 @@ describe("hosted deployment observer", () => {
   });
 
   it.each([
-    { jobId: 11, jobs: [job(ADMISSION, "failure", 11)], phase: "admission" },
+    { jobId: 11, jobs: [job(ADMISSION, "timed_out", 11)], phase: "admission" },
     {
       jobId: 12,
-      jobs: [job(ADMISSION, "success", 11), job(BUILD, "timed_out", 12)],
+      jobs: [job(ADMISSION, "success", 11), job(BUILD, "cancelled", 12)],
       phase: "build",
     },
   ])(
@@ -315,10 +321,34 @@ describe("hosted deployment observer", () => {
     expect(readPending(context.paths)?.remote).not.toHaveProperty("failedPhase");
   });
 
-  it("does not report success while the deploy step is missing", async () => {
+  const deployed = job(DELIVERY_JOB, "success", 13);
+  const fork = { full_name: "someone/game", id: 9 };
+
+  it.each<[string, { jobs?: Row[]; runs?: (run: Row) => Row[] }]>([
+    ["a run of another event", { runs: (run) => [{ ...run, event: "workflow_dispatch" }] }],
+    ["a run on another branch", { runs: (run) => [{ ...run, head_branch: "feature" }] }],
+    ["a run of another workflow", { runs: (run) => [{ ...run, path: ".github/workflows/x.yml" }] }],
+    [
+      "a run in another repository",
+      { runs: (run) => [{ ...run, head_repository: fork, repository: fork }] },
+    ],
+    [
+      "an older run while a newer one is in progress",
+      { runs: (run) => [run, { ...run, id: 64, run_number: 6, status: "in_progress" }] },
+    ],
+    ["a run that failed", { runs: (run) => [{ ...run, conclusion: "failure" }] }],
+    ["a run whose build failed", { jobs: [job(BUILD, "failure", 12), deployed] }],
+    ["a job of another run", { jobs: [{ ...deployed, run_id: 62 }] }],
+    ["a job of another commit", { jobs: [{ ...deployed, head_sha: "a".repeat(40) }] }],
+    ["a job that has not completed", { jobs: [{ ...deployed, status: "in_progress" }] }],
+    ["a job that GitHub lists twice", { jobs: [deployed, { ...deployed, id: 14 }] }],
+    ["a deploy step that failed", { jobs: [job(DELIVERY_JOB, "success", 13, 1, "failure")] }],
+    ["a job without its deploy step", { jobs: [{ ...deployed, steps: [] }] }],
+  ])("does not report success from %s", async (_, { jobs = [deployed], runs }) => {
     const { context, events, github, pass } = setup();
     github.conclusion = "success";
-    github.jobs = [{ ...job(DELIVERY_JOB, "success", 13), steps: [] }];
+    github.jobs = jobs;
+    github.runs = runs ?? github.runs;
     await pass();
     expect(readPending(context.paths)).not.toHaveProperty("remote");
     expect(existsSync(context.paths.lastDeploySha)).toBe(false);

@@ -1,15 +1,17 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { EXIT_INVALID, EXIT_REFUSED } from "../lib/cli.ts";
+import { pinnedCliPath } from "../compatibility.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED } from "../lib/cli.ts";
 import { sortedJson } from "../lib/json.ts";
 import { holdLock } from "../lib/lock.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
 import { agentPlist } from "../supervision/launchd.ts";
 import { unitText } from "../supervision/systemd.ts";
 import { invokeWith, runAt } from "../testing/cli.ts";
+import { makeFixture } from "../testing/fixtures.ts";
 import { makeProject } from "../testing/project.ts";
 import { parseCommandArgs } from "./project.ts";
 import { fileAddresses } from "./run.ts";
@@ -34,7 +36,6 @@ describe("run refusal", () => {
         err: `delivery-kit: workspace: ${reason} (runner-active)\n`,
         out: "",
       });
-      expect(EXIT_REFUSED).not.toBe(EXIT_INVALID);
     } finally {
       holder.release();
     }
@@ -94,6 +95,9 @@ describe("runner stop failure", () => {
     expect(stopFailureText({ failure: "identity", pid: null }, 900, [])).toBe(
       "the runner lock is held, but runner.json does not identify its holder; nothing was signalled",
     );
+    expect(stopFailureText({ ...outcome, failure: "service" }, 900, [])).toBe(
+      "the service manager did not stop the runner within 150 s",
+    );
     expect(stopFailureText({ ...outcome, failure: "lock" }, 900, [])).toBe(
       "PID 42 got SIGTERM but did not release the runner lock within 150 s",
     );
@@ -112,7 +116,14 @@ describe("runner stop failure", () => {
     const json = await runAt(test.workspace, "runner", "stop");
     expect(json).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(json.out)).toMatchObject({
-      problems: [{ code: "deploy-receipt-invalid", message: `${message} ${reason}`, path: file }],
+      problems: [
+        {
+          code: "deploy-receipt-invalid",
+          message: `${message} ${reason}`,
+          path: file,
+          subject: test.project.id,
+        },
+      ],
       stopped: false,
     });
     expect(await runAt(test.workspace, "runner", "stop", "--format=text")).toEqual({
@@ -122,7 +133,7 @@ describe("runner stop failure", () => {
     });
   });
 
-  it("names the idle blockers of each project after a timeout and leaves the runner running", async () => {
+  it("names in JSON only the idle blockers of each project after a timeout", async () => {
     const test = makeProject();
     const state = join(test.workspace, ".delivery-kit");
     const other = busPaths(join(state, "projects", "chibis-way-home", "bus"));
@@ -145,22 +156,20 @@ describe("runner stop failure", () => {
     }
   });
 
-  it("says once in text, and never in JSON, what the wait for an idle runner is for", async () => {
+  it("says once in text what the wait for an idle runner is for", async () => {
     const test = makeProject();
     const holder = holdLock(busPaths(join(test.workspace, ".delivery-kit")).runnerLock);
     writeFileSync(busPaths(test.project.busDir).activeDelivery, "1\n");
     const blockers = "(archies-dog-walks: active_delivery)";
     const cause = `not idle within 1 s ${blockers}; the runner was left running`;
     const failed = `delivery-kit: runner stop of workspace: ${cause}\n`;
-    const stop = (format: string) =>
-      runAt(test.workspace, "runner", "stop", "--timeout=1s", `--format=${format}`);
+    const argv = ["runner", "stop", "--timeout=1s", "--format=text"];
     try {
-      expect(await stop("text")).toEqual({
+      expect(await runAt(test.workspace, ...argv)).toEqual({
         code: EXIT_INVALID,
         err: `delivery-kit: runner stop of workspace: waiting up to 1 s until idle ${blockers}\n${failed}`,
         out: "",
       });
-      expect(await stop("json")).toMatchObject({ code: EXIT_INVALID, err: failed });
     } finally {
       holder.release();
     }
@@ -186,6 +195,59 @@ describe("runner stop failure", () => {
     } finally {
       holder.release();
     }
+  });
+});
+
+describe("an installed service", () => {
+  /** A workspace whose systemd unit waits to restart, until `systemctl` stops it or its runner ends at once. */
+  function waiting() {
+    const test = makeProject();
+    const [bin, runtime] = [join(test.base, "bin"), join(test.base, "run")];
+    const state = join(test.base, "active-state");
+    mkdirSync(bin);
+    mkdirSync(join(runtime, "systemd"), { recursive: true });
+    writeFileSync(state, "activating\n");
+    const tools = {
+      systemctl: `case "$*" in
+  *" show "*) read -r active <"${state}"; printf 'LoadState=loaded\\nActiveState=%s\\n' "$active" ;;
+  *" stop "* | *" restart "*) echo inactive >"${state}" ;;
+esac`,
+      "systemd-escape": "echo unit.service",
+    };
+    for (const [name, script] of Object.entries(tools)) {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
+      chmodSync(join(bin, name), 0o755);
+    }
+    const env = { HOME: test.base, PATH: bin, XDG_RUNTIME_DIR: runtime };
+    const invoke = (entry: string, ...argv: string[]) =>
+      invokeWith(
+        { entry, env, platform: "linux" },
+        ...["--workspace", test.workspace, "runner", ...argv],
+      );
+    return { activity: () => readFileSync(state, "utf8"), invoke, workspace: test.workspace };
+  }
+
+  it("is stopped with no runner running, so that it starts none later", async () => {
+    const { activity, invoke } = waiting();
+    expect(await invoke(process.execPath, "stop")).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(activity()).toBe("inactive\n");
+  });
+
+  it("starts the runner in place of a detached process", async () => {
+    const { invoke, workspace } = waiting();
+    const cli = pinnedCliPath(workspace);
+    mkdirSync(dirname(cli), { recursive: true });
+    writeFileSync(cli, "");
+    expect(await invoke(cli, "start", "--notify", "ops")).toEqual({
+      code: EXIT_INVALID,
+      err:
+        "delivery-kit: workspace: the runner exited during startup; " +
+        "see journalctl --user -u 'unit.service'\n",
+      out: "",
+    });
+    // The service passes this file to runner run.
+    const { runnerNotify } = busPaths(join(workspace, ".delivery-kit"));
+    expect(readFileSync(runnerNotify, "utf8")).toBe("ops\n");
   });
 });
 
@@ -274,6 +336,25 @@ describe("runner run --notify-file", () => {
   });
 });
 
+describe("the recipients of runner run", () => {
+  it("are the --notify addresses and those of the --notify-file", async () => {
+    const { repos, workspace } = makeFixture();
+    const file = join(workspace, "notify");
+    writeFileSync(file, "ops\n");
+    // Without a project that can start, the runner records its identity and ends.
+    for (const repo of Object.values(repos)) {
+      writeFileSync(join(repo, "delivery-kit.json"), "{");
+    }
+    const argv = ["runner", "run", "--notify", "b/lead", `--notify-file=${file}`];
+    expect(await runAt(workspace, ...argv)).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("no delivery project is running"),
+    });
+    const { runnerJson } = busPaths(join(workspace, ".delivery-kit"));
+    expect(JSON.parse(readFileSync(runnerJson, "utf8")).notify).toEqual(["b/lead", "ops"]);
+  });
+});
+
 describe("runner protocol", () => {
   it("refuses the commands that a runner of another protocol would misread", async () => {
     const test = makeProject();
@@ -313,7 +394,12 @@ describe("runner protocol", () => {
         problems: [],
         protocol: { installed: 1, resident: 1 },
       });
-      expect((await runAt(test.workspace, "delivery", "resume", test.project.id)).code).toBe(0);
+      const resume = () => runAt(test.workspace, "delivery", "resume", test.project.id);
+      expect((await resume()).code).toBe(0);
+      // What a stopped runner spoke does not matter.
+      record({ protocol: 2 });
+      holder.release();
+      expect((await resume()).code).toBe(0);
     } finally {
       holder.release();
     }

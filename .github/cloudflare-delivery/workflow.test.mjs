@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -11,9 +12,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { parse } from "yaml";
 
@@ -89,6 +92,46 @@ function run(overrides = {}) {
   };
 }
 
+/** The environment of a step of the workflow, whose files are in `temp`. */
+function stepEnv(temp, overrides = {}) {
+  return {
+    ADMISSION_ACTOR_ID: "9",
+    CALLABLE_PATH: callablePath,
+    CALLABLE_REPOSITORY: "org/kit",
+    CALLABLE_SHA: callableCommit,
+    GH_TOKEN: "token",
+    GITHUB_ACTOR_ID: "9",
+    GITHUB_ENV: join(temp, "env"),
+    GITHUB_EVENT_NAME: "push",
+    GITHUB_OUTPUT: join(temp, "output"),
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_REPOSITORY: repo,
+    GITHUB_REPOSITORY_ID: "4",
+    GITHUB_RUN_ATTEMPT: "2",
+    GITHUB_RUN_ID: "70",
+    GITHUB_SHA: sha,
+    GITHUB_WORKFLOW_REF: identity.callerRef,
+    PATH: process.env.PATH,
+    RUNNER_TEMP: temp,
+    ...overrides,
+  };
+}
+
+/** Run a step of the workflow to its end: its exit status, null when it did not end, stderr and outputs. */
+async function runStep(command, temp, overrides) {
+  const script = fileURLToPath(new URL("./workflow.mjs", import.meta.url));
+  const child = spawn(process.execPath, [script, command], {
+    env: stepEnv(temp, overrides),
+    stdio: ["ignore", "ignore", "pipe"],
+    timeout: 20_000,
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+  const [status] = await once(child, "close");
+  const output = join(temp, "output");
+  return { output: existsSync(output) ? readFileSync(output, "utf8") : "", status, stderr };
+}
+
 function ref(path, value = sha, type = "commit") {
   return { object: { sha: value, type }, ref: "refs/" + path };
 }
@@ -113,6 +156,81 @@ test("checks actor, reusable workflow commit, the branch head and the lightweigh
   facts.set(path, ref(marker));
   facts.set("git/ref/heads/main", ref("heads/main", before));
   await assert.rejects(verifyAdmission(api(facts), identity), /no longer the head of main/u);
+});
+
+test("admission refuses each single fact of another push, caller, actor or commit", async () => {
+  const other = "d".repeat(40);
+  const marker = "tags/delivery-kit-admitted/" + sha;
+  const paths = {
+    head: "git/ref/heads/main",
+    run: "actions/runs/70",
+    tag: "git/ref/" + marker,
+    workflow: "actions/workflows/delivery-artifact.yml",
+  };
+  const delivery = (overrides) =>
+    run({ id: 70, path: callerPath, run_attempt: 2, workflow_id: 6, ...overrides });
+  const rows = [
+    ["another event", { event: "workflow_dispatch" }, {}, /exact default-branch push/u],
+    [
+      "another caller workflow",
+      { callerRef: repo + "/.github/workflows/other.yml@refs/heads/main" },
+      {},
+      /exact default-branch push/u,
+    ],
+    [
+      "another reusable workflow",
+      { callablePath: ".github/workflows/other.yml" },
+      {},
+      /exact default-branch push/u,
+    ],
+    ["a run of another actor", {}, { run: delivery({ actor: { id: 7 } }) }, /workflow and actor/u],
+    ["another run attempt", {}, { run: delivery({ run_attempt: 1 }) }, /workflow and actor/u],
+    ["a run of another event", {}, { run: delivery({ event: "schedule" }) }, /workflow and actor/u],
+    ["a run of another commit", {}, { run: delivery({ head_sha: other }) }, /workflow and actor/u],
+    [
+      "a run from a fork",
+      {},
+      { run: delivery({ head_repository: { id: 5 } }) },
+      /workflow and actor/u,
+    ],
+    [
+      "a run of another workflow file",
+      {},
+      { run: delivery({ path: workflowPath }) },
+      /workflow and actor/u,
+    ],
+    [
+      "the callable commit from another repository",
+      {},
+      {
+        run: delivery({
+          referenced_workflows: [
+            { path: "org/other/" + callablePath + "@main", sha: callableCommit },
+          ],
+        }),
+      },
+      /workflow and actor/u,
+    ],
+    ["a tag of another commit", {}, { tag: ref(marker, other) }, /lightweight/u],
+    ["another tag", {}, { tag: ref("tags/other") }, /lightweight/u],
+    [
+      "a head that is no commit",
+      {},
+      { head: ref("heads/main", sha, "tag") },
+      /no longer the head/u,
+    ],
+  ];
+  for (const [name, claims, answers, message] of rows) {
+    const replies = {
+      head: ref("heads/main"),
+      run: delivery(),
+      tag: ref(marker),
+      workflow: { id: 6, path: callerPath },
+      ...answers,
+    };
+    const facts = new Map(Object.entries(paths).map(([key, path]) => [path, replies[key]]));
+    await assert.rejects(verifyAdmission(api(facts), { ...identity, ...claims }), message, name);
+  }
 });
 
 test("admission follows the repository's default branch", async () => {
@@ -256,50 +374,57 @@ test("the workflow admits first, gates every later step and gives only the deplo
   assert.match(missing.stdout, /::error::CLOUDFLARE_API_TOKEN is empty.*production environment/u);
 });
 
-test("a deploy retry consumes the successful prior attempt in its own run", async () => {
+test("a deploy retry consumes the successful prior attempt in its own run and nothing else", async () => {
   const digest = "d".repeat(64);
-  const artifact = {
-    digest: "sha256:" + digest,
-    expired: false,
-    id: 14,
-    name: "delivery-kit-70-1",
-    size_in_bytes: 5000,
-    workflow_run: {
-      head_branch: "main",
-      head_repository_id: 4,
-      head_sha: sha,
-      id: 70,
-      repository_id: 4,
-    },
+  const other = "e".repeat(40);
+  const build = {
+    conclusion: "success",
+    head_sha: sha,
+    name: "Protected delivery / Build delivery artifact",
+    run_id: 70,
+    status: "completed",
   };
-  const facts = new Map([
-    ["actions/artifacts/14", artifact],
-    [
-      "actions/runs/70/attempts/1/jobs?per_page=100",
-      {
-        jobs: [
-          {
-            conclusion: "success",
-            head_sha: sha,
-            name: "Protected delivery / Build delivery artifact",
-            run_id: 70,
-            status: "completed",
-          },
-        ],
-        total_count: 1,
-      },
-    ],
-  ]);
-  await verifyArtifact(api(facts), identity, { attempt: 1, digest, id: 14 });
-  await assert.rejects(
-    verifyArtifact(api(facts), identity, { attempt: 1, digest: "0".repeat(64), id: 14 }),
-    /immutable/u,
-  );
-  artifact.workflow_run.id = 71;
-  await assert.rejects(
-    verifyArtifact(api(facts), identity, { attempt: 1, digest, id: 14 }),
-    /immutable/u,
-  );
+  const source = {
+    head_branch: "main",
+    head_repository_id: 4,
+    head_sha: sha,
+    id: 70,
+    repository_id: 4,
+  };
+  const verify = ({ artifact = {}, claim = {}, jobs = [build], run: from = {} } = {}) => {
+    const facts = new Map([
+      [
+        "actions/artifacts/14",
+        {
+          digest: "sha256:" + digest,
+          expired: false,
+          id: 14,
+          name: "delivery-kit-70-1",
+          size_in_bytes: 5000,
+          workflow_run: { ...source, ...from },
+          ...artifact,
+        },
+      ],
+      ["actions/runs/70/attempts/1/jobs?per_page=100", { jobs, total_count: jobs.length }],
+    ]);
+    return verifyArtifact(api(facts), identity, { attempt: 1, digest, id: 14, ...claim });
+  };
+  await verify();
+  for (const [name, facts, message] of [
+    ["another digest", { claim: { digest: "0".repeat(64) } }, /does not match/u],
+    ["another attempt's name", { artifact: { name: "delivery-kit-70-2" } }, /does not match/u],
+    ["an expired artifact", { artifact: { expired: true } }, /does not match/u],
+    ["another run", { run: { id: 71 } }, /does not match/u],
+    ["another commit", { run: { head_sha: other } }, /does not match/u],
+    ["another branch", { run: { head_branch: "feature" } }, /does not match/u],
+    ["another repository", { run: { repository_id: 5 } }, /does not match/u],
+    ["a fork", { run: { head_repository_id: 5 } }, /does not match/u],
+    ["a failed build", { jobs: [{ ...build, conclusion: "failure" }] }, /successful build/u],
+    ["a build of another commit", { jobs: [{ ...build, head_sha: other }] }, /successful build/u],
+    ["two builds", { jobs: [build, build] }, /successful build/u],
+  ]) {
+    await assert.rejects(verify(facts), message, name);
+  }
 });
 
 const runsQuery = "runs?branch=main&event=push&head_sha=" + sha + "&per_page=100";
@@ -529,6 +654,65 @@ test("a moved branch supersedes admission only once the commit's runs were cance
   await assert.rejects(admissionOrSupersession(api(moved), { ...identity, actor: "7" }), /actor/u);
 });
 
+test("the admit and checks steps pass only the admitted head, and end a superseded delivery", async (t) => {
+  const marker = "git/ref/tags/delivery-kit-admitted/" + sha;
+  const head = "git/ref/heads/main";
+  const admission = (facts) =>
+    facts
+      .set("", { default_branch: "main" })
+      .set("actions/runs/70", run({ id: 70, path: callerPath, run_attempt: 2, workflow_id: 6 }))
+      .set("actions/workflows/delivery-artifact.yml", { id: 6, path: callerPath })
+      .set(head, ref("heads/main"))
+      .set(marker, ref("tags/delivery-kit-admitted/" + sha));
+  /** One step against a GitHub with these facts, where `moves` replaces the head on its later reads. */
+  const step = async (command, facts, { env, moves = false } = {}) => {
+    const temp = mkdtempSync(join(tmpdir(), "delivery-step-"));
+    let heads = 0;
+    const server = createServer((request, response) => {
+      const path = request.url.replace("/repos/" + repo, "").replace(/^\//u, "");
+      const moved = path === head && ++heads > 1 && moves;
+      const fact = moved ? ref("heads/main", laterSha) : facts.get(path);
+      response.statusCode = fact === undefined ? 404 : 200;
+      response.end(JSON.stringify(fact ?? {}));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => {
+      server.close();
+      rmSync(temp, { force: true, recursive: true });
+    });
+    const url = "http://127.0.0.1:" + server.address().port;
+    return runStep(command, temp, { GITHUB_API_URL: url, ...env });
+  };
+  const green = admission(greenFacts());
+  const superseded = admission(cancelledFacts()).set(head, ref("heads/main", laterSha));
+  const left = admission(greenFacts()).set(head, ref("heads/main", laterSha));
+
+  const admitted = await step("admit", green);
+  assert.deepEqual([admitted.status, admitted.output], [0, ""], admitted.stderr);
+  const passed = await step("checks", green);
+  assert.deepEqual([passed.status, passed.output], [0, "state=passed\n"], passed.stderr);
+  for (const command of ["admit", "checks"]) {
+    const ended = await step(command, superseded);
+    const output = "superseded=" + laterSha + "\n";
+    assert.deepEqual([ended.status, ended.output], [0, output], ended.stderr);
+    for (const refused of [
+      await step(command, left),
+      await step(command, green, { env: { GITHUB_ACTOR_ID: "7" } }),
+    ]) {
+      assert.deepEqual([refused.status, refused.output], [1, ""]);
+    }
+  }
+  // Until the push runs of a commit that is no longer the head have ended, nothing supersedes it.
+  const running = admission(pushFacts([run({ conclusion: null, status: "in_progress" }), caller]));
+  const early = await step("admit", running.set(head, ref("heads/main", laterSha)));
+  assert.deepEqual([early.status, early.output], [1, ""]);
+  // The head moves after the push runs passed and before the upload.
+  const overtaken = await step("checks", green, { moves: true });
+  assert.deepEqual([overtaken.status, overtaken.output], [1, ""]);
+  assert.match(overtaken.stderr, /no longer the head of main/u);
+});
+
 test("a commit with no other push runs passes once the settle time has elapsed", async () => {
   const facts = pushFacts([caller]);
   for (const [at, passed] of [
@@ -544,15 +728,30 @@ test("a commit with no other push runs passes once the settle time has elapsed",
 test("push runs, jobs and checks bind to the exact commit and GitHub Actions suite", async () => {
   const foreign = pushFacts([run({ head_sha: before })]);
   await assert.rejects(pushRunsState(api(foreign), identity, later), /ambiguous/u);
-  const stray = greenFacts({ 80: [job("AI attributions", { runId: 81 })] });
-  await assert.rejects(pushRunsState(api(stray), identity, later), /outside the exact/u);
+  const fromRun = job("AI attributions", { runId: 81 });
+  const ofCommit = { ...job("AI attributions", { runId: 80 }), head_sha: before };
+  for (const stray of [fromRun, ofCommit]) {
+    await assert.rejects(
+      pushRunsState(api(greenFacts({ 80: [stray] })), identity, later),
+      /outside the exact/u,
+    );
+  }
 
   const facts = greenFacts();
   const [path, check] = [...facts].find(([key]) => key.startsWith("check-runs/"));
-  facts.set(path, { ...check, app: { slug: "other-app" } });
-  await assert.rejects(pushRunsPassed(api(facts), identity, later), /GitHub Actions/u);
-  facts.set(path, { ...check, check_suite: { id: 99 } });
-  await assert.rejects(pushRunsPassed(api(facts), identity, later), /GitHub Actions/u);
+  for (const other of [
+    { app: { slug: "other-app" } },
+    { check_suite: { id: 99 } },
+    { conclusion: "failure" },
+    { head_sha: before },
+  ]) {
+    facts.set(path, { ...check, ...other });
+    await assert.rejects(
+      pushRunsPassed(api(facts), identity, later),
+      /GitHub Actions/u,
+      JSON.stringify(other),
+    );
+  }
 });
 
 test("a failed-jobs-only rerun keeps the earlier attempt's other jobs", async () => {
@@ -569,17 +768,22 @@ test("a failed-jobs-only rerun keeps the earlier attempt's other jobs", async ()
   );
 });
 
-test("a run that changes during verification is checked again", async () => {
-  const facts = greenFacts();
-  let listings = 0;
-  const get = async (url) => {
-    if (url === repositoryRuns && ++listings === 2) {
-      const retry = run({ conclusion: null, run_attempt: 2, status: "in_progress" });
-      return { total_count: 2, workflow_runs: [retry, attributions] };
-    }
-    return api(facts)(url);
-  };
-  assert.equal((await pushRunsPassed(get, identity, later)).passed, false);
+test("runs that change during verification are checked again", async () => {
+  const added = { ...attributions, id: 81, path: ".github/workflows/web.yml", workflow_id: 11 };
+  for (const [name, changed] of [
+    ["a completed rerun", [run({ conclusion: "failure", run_attempt: 2 }), attributions]],
+    ["a newer run", [run({ conclusion: "failure", id: 74, run_number: 4 }), attributions]],
+    ["a run that is going on again", [run({ status: "in_progress" }), attributions]],
+    ["a run of one more workflow", [run(), attributions, added]],
+  ]) {
+    const facts = greenFacts();
+    let listings = 0;
+    const get = async (url) =>
+      url === repositoryRuns && ++listings === 2
+        ? { total_count: changed.length, workflow_runs: changed }
+        : api(facts)(url);
+    assert.equal((await pushRunsPassed(get, identity, later)).passed, false, name);
+  }
 });
 
 test("an attempt with more than 100 jobs is read page by page and must add up", async () => {
@@ -837,11 +1041,16 @@ test("the protected job re-validates the artifact before staging it", (t) => {
   assert.throws(() => buildOutput(buildFixture(t).output, "other-game"), /Worker/u);
 });
 
-test("unexpected artifact files and unmatched attempts fail before staging", (t) => {
+test("unexpected artifact files and an unmatched commit, run or attempt fail before staging", (t) => {
   const { root } = buildFixture(t);
   const cwd = join(root, "protected");
   pack(root, identity, inputs);
-  assert.throws(() => prepare(root, cwd, { ...producing, buildAttempt: 1 }, inputs), /attempt/u);
+  for (const other of [{ buildAttempt: 1 }, { runId: 71 }, { sha: before }]) {
+    assert.throws(
+      () => prepare(root, cwd, { ...producing, ...other }, inputs),
+      /does not match the expected commit, run and build attempt/u,
+    );
+  }
   writeFileSync(join(root, ".env"), "X=1");
   assert.throws(() => prepare(root, cwd, producing, inputs), /Unexpected files/u);
   assert.equal(existsSync(cwd), false);
@@ -910,6 +1119,22 @@ test("the pinned cf accepts the staged output and ignores inherited overrides", 
     assert.doesNotMatch(result.stderr, /other|0{32}/u);
     writeFileSync(join(cwd, ".env"), "X=1");
     assert.throws(() => runCf(env, cwd, { dryRun: true, output: "pipe" }), /only the staged/u);
+  }
+});
+
+test("the dry-run step needs no token, and a step fails when cf fails", async (t) => {
+  const { root } = buildFixture(t);
+  const cwd = join(root, "delivery-cwd");
+  pack(root, identity, inputs);
+  prepare(root, cwd, producing, inputs);
+  const dryRun = await runStep("dry-run", root);
+  assert.equal(dryRun.status, 0, dryRun.stderr);
+  // cf refuses an output without a configuration before it reaches the network.
+  rmSync(join(cwd, outputPath, "config.json"));
+  for (const command of ["dry-run", "deploy"]) {
+    const failed = await runStep(command, root, { CLOUDFLARE_API_TOKEN: "token" });
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /no root config found/u);
   }
 });
 

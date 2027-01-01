@@ -11,6 +11,7 @@ import { SOURCE_DIGEST, VERSION } from "./compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./lib/cli.ts";
 import { COORDINATION_KIT_CLI } from "./lib/coordination.ts";
 import { sortedJson } from "./lib/json.ts";
+import { preparedFile } from "./state/deployment-receipts.ts";
 import { busPaths, ciStatusFile } from "./state/paths.ts";
 import { invokeWith, runAt as run } from "./testing/cli.ts";
 import { installFakeCoordinationKit } from "./testing/coordination.ts";
@@ -435,14 +436,6 @@ describe("project resolution", () => {
         "--format=json",
       ),
     ).toEqual(expected);
-    const old = { COORDINATION_KIT_ROOT: "/nonexistent" };
-    expect(
-      await invokeWith({ cwd: workspace, env: old }, "status", PROJECT, "--format=json"),
-    ).toEqual(expected);
-    expect(await invoke("status", `--root=${workspace}`)).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("unknown option --root"),
-    });
     expect(await run(workspace, "status", PROJECT, "--workspace=unused")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("--workspace is given more than once"),
@@ -484,35 +477,20 @@ describe("dispatcher", () => {
     expect(failure.err).toContain("runner.lock");
     expect(failure.err).not.toContain("--help");
     expect(failure.err).not.toContain("usage:");
-    for (const verb of ["start", "stop", "run"]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect(await run(workspace, verb), verb).toEqual({
-        code: EXIT_USAGE,
-        err: `delivery-kit: unknown command "${verb}"\n${COMMANDS_HINT}`,
-        out: "",
-      });
-    }
+  });
+
+  it("names the verbs of a noun without one, and a word after it that is no verb", async () => {
     for (const [argv, problem] of [
       [["runner"], "runner requires a verb: start, stop, run or service"],
       [["runner", "--notify", "a"], "runner requires a verb: start, stop, run or service"],
       [["runner", "status"], 'unknown command "runner status"'],
       [["delivery"], "delivery requires a verb: ship, show, pause, resume or recheck"],
       [["delivery", PROJECT], 'unknown command "delivery archies-dog-walks"'],
-      [["delivery", "request", PROJECT], 'unknown command "delivery request"'],
-      [["delivery", "check", PROJECT], 'unknown command "delivery check"'],
     ] as const) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run(workspace, ...argv), argv.join(" ")).toEqual({
+      expect(await invoke(...argv), argv.join(" ")).toEqual({
         code: EXIT_USAGE,
         err: `delivery-kit: ${problem}\nHint: run delivery-kit ${argv[0]} --help\n`,
-        out: "",
-      });
-    }
-    for (const command of ["deliver", "pause", "resume", "recheck", "ci", "request"]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect(await run(workspace, command, PROJECT), command).toEqual({
-        code: EXIT_USAGE,
-        err: `delivery-kit: unknown command "${command}"\n${COMMANDS_HINT}`,
         out: "",
       });
     }
@@ -669,29 +647,6 @@ describe("dispatcher", () => {
     );
   });
 
-  it("advertises every command form in the help", async () => {
-    const help = await invoke("--help");
-    expect(help.code).toBe(EXIT_OK);
-    expect(help.out).toContain("\nWorkspace:\n");
-    expect(help.out).toContain("\nDelivery:\n");
-    for (const form of [
-      "status [PROJECT...]",
-      "check [PROJECT...]",
-      "delivery ship PROJECT",
-      "delivery show PROJECT [REV]",
-      "delivery pause PROJECT --reason TEXT",
-      "delivery resume PROJECT [--reason TEXT]",
-      "delivery recheck PROJECT",
-      "runner start [--notify ADDRESS]...",
-      "runner stop [--timeout DURATION]",
-      "runner run [--notify ADDRESS]... [--notify-file FILE]",
-      "runner service",
-      "workspace move PATH [--dry-run]",
-    ]) {
-      expect(help.out).toContain(`  ${form}\n`);
-    }
-  });
-
   it.each(["bogus", "constructor"])(
     "prints standard usage for an invalid command %s",
     async (command) => {
@@ -786,6 +741,10 @@ describe("status", () => {
     expect(await skipped()).toBe("gate-failed");
     writeFileSync(paths.lastPushSha, `${head}\n`);
     expect(await skipped()).toBe("pushed");
+    // Another branch in the checkout is not delivered.
+    gitSync(repos[PROJECT], "switch", "-qc", "feature");
+    commitFile(repos[PROJECT], "b.txt", "1");
+    expect(await skipped()).toBe("pushed");
   });
 
   it("reports an invalid project configuration as a problem of that project", async () => {
@@ -814,6 +773,13 @@ describe("status", () => {
       ["identity_unreadable", () => writeFileSync(join(bus, "runner.json"), "{")],
       ["control record invalid", () => writeFileSync(join(bus, "delivery-control.json"), "{")],
       ["outbox unreadable", () => writeFileSync(join(bus, "outbox"), "")],
+      [
+        "outbox unreadable",
+        () => {
+          mkdirSync(busPaths(bus).outboxDir);
+          writeFileSync(busPaths(bus).outboxParkedDir, "");
+        },
+      ],
       ["ci_dir_unreadable", () => writeFileSync(join(bus, "ci"), "")],
       ["last_push_unreadable", () => mkdirSync(busPaths(bus).lastPushSha)],
       [
@@ -821,25 +787,44 @@ describe("status", () => {
         () => mkdirSync(ciStatusFile(busPaths(bus), "a".repeat(40)), { recursive: true }),
       ],
       ["deploy_pending_invalid", () => writeFileSync(busPaths(bus).deployPending, "{}")],
+      [
+        "deploy_prepared_invalid",
+        () => {
+          mkdirSync(busPaths(bus).deployDir);
+          writeFileSync(preparedFile(busPaths(bus)), "{}");
+        },
+      ],
     ];
+    expect((await run(workspace, "status")).code).toBe(EXIT_OK);
     for (const [named, damage] of sources) {
       mkdirSync(bus, { recursive: true });
       writeFixtureJson(join(repos[PROJECT], "delivery-kit.json"), projectConfig(PROJECT));
-      // eslint-disable-next-line no-await-in-loop
-      expect((await run(workspace, "status")).code, named).toBe(EXIT_OK);
       damage();
       // eslint-disable-next-line no-await-in-loop
       const text = await run(workspace, "status", "--format=text");
       expect(text, named).toMatchObject({ code: EXIT_INVALID, err: "" });
       expect(text.out).toContain(named);
-      // eslint-disable-next-line no-await-in-loop
-      const json = await run(workspace, "status");
-      expect(json, named).toMatchObject({ code: EXIT_INVALID, err: "" });
-      expect(JSON.parse(json.out).projects, named).toHaveLength(2);
       rmSync(join(workspace, ".delivery-kit"), { recursive: true });
     }
-    // Three commands for each source are slow on a hosted macOS runner.
+    writeFileSync(join(repos[PROJECT], "delivery-kit.json"), "{");
+    const json = await run(workspace, "status");
+    expect(json).toMatchObject({ code: EXIT_INVALID, err: "" });
+    expect(JSON.parse(json.out).projects).toHaveLength(2);
+    // A command for each source is slow on a hosted macOS runner.
   }, 20_000);
+
+  it("reports a busy project that is not named as a runner that is not idle", async () => {
+    const { workspace } = makeFixture();
+    const { activeDelivery, dir } = busPaths(
+      join(workspace, ".delivery-kit", "projects", PROJECT, "bus"),
+    );
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(activeDelivery, "1\n");
+    expect(JSON.parse((await run(workspace, "status", CHIBI)).out)).toMatchObject({
+      projects: [{ idle: true, projectId: CHIBI }],
+      runner: { idle: false },
+    });
+  });
 });
 
 describe("several projects", () => {

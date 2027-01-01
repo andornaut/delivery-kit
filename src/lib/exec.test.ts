@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { assertNotInterrupted, Interrupted, spawnExec } from "./exec.ts";
 import { errnoCode } from "./values.ts";
@@ -117,6 +117,11 @@ describe("spawnExec process groups", () => {
 });
 
 describe("spawnExec grace periods", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
   it("sends SIGTERM first on shutdown and returns once the group has exited", async () => {
     const abort = new AbortController();
     const started = Date.now();
@@ -189,28 +194,34 @@ describe("spawnExec grace periods", () => {
   }, 10_000);
 
   it("leaves what a finished command started, and gives the command no extra descriptor", async () => {
-    const result = await spawnExec({
-      args: [
-        "-c",
-        'sleep 1 >/dev/null 2>&1 & (: <&3) 2>/dev/null && echo open; kill -0 $! && echo "$# $0"',
-      ],
-      command: "sh",
-      killGraceMs: 300,
-      processGroup: true,
-    });
-    expect(result).toMatchObject({ status: 0, stdout: "0 sh\n" });
-  });
+    const cwd = mkdtempSync(join(tmpdir(), "exec-left-"));
+    try {
+      const result = await spawnExec({
+        args: [
+          "-c",
+          '(sleep 0.5; echo done > left) >/dev/null 2>&1 & (: <&3) 2>/dev/null && echo open; echo "$# $0"',
+        ],
+        command: "sh",
+        cwd,
+        killGraceMs: 300,
+        processGroup: true,
+      });
+      expect(result).toMatchObject({ status: 0, stdout: "0 sh\n" });
+      await vi.waitFor(() => expect(existsSync(join(cwd, "left"))).toBe(true), { timeout: 5_000 });
+    } finally {
+      rmSync(cwd, { force: true, recursive: true });
+    }
+  }, 10_000);
 
-  // The group reports processes for `lingerMs` after SIGKILL, as one in uninterruptible sleep
-  // would.
-  async function killedGroupLingers(lingerMs: number): Promise<{ elapsed: number; polls: number }> {
+  /** Have process groups report processes, as one in uninterruptible sleep would, while `lingers`. */
+  function groupLingers(lingers: (sinceKillMs: number) => boolean): { polls: number } {
     const kill = process.kill.bind(process);
+    const counted = { polls: 0 };
     let killedAt: number | undefined;
-    let polls = 0;
-    const spy = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-      if (pid < 0 && signal === 0 && killedAt !== undefined) {
-        polls++;
-        if (Date.now() - killedAt < lingerMs) {
+    vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      if (pid < 0 && signal === 0) {
+        counted.polls += killedAt === undefined ? 0 : 1;
+        if (killedAt === undefined || lingers(Date.now() - killedAt)) {
           return true;
         }
       }
@@ -219,35 +230,42 @@ describe("spawnExec grace periods", () => {
       }
       return kill(pid, signal);
     });
-    try {
-      const result = await spawnExec({
-        args: ["-c", '(trap "" TERM; exec sleep 30) >/dev/null 2>&1 & wait'],
-        command: "sh",
-        killGraceMs: 300,
-        processGroup: true,
-        timeoutMs: 200,
-      });
-      expect(result).toMatchObject({ signal: "SIGKILL", status: null, timedOut: true });
-      expect(killedAt).toBeDefined();
-      return { elapsed: Date.now() - (killedAt ?? 0), polls };
-    } finally {
-      spy.mockRestore();
-    }
+    return counted;
   }
 
+  const stubborn = {
+    args: ["-c", "sleep 30"],
+    command: "sh",
+    killGraceMs: 300,
+    processGroup: true,
+    timeoutMs: 200,
+  };
+
   it("returns after SIGKILL only once the group has exited", async () => {
-    const { elapsed, polls } = await killedGroupLingers(700);
-    expect(elapsed).toBeGreaterThanOrEqual(700);
-    expect(elapsed).toBeLessThan(2_000);
-    expect(polls).toBeGreaterThanOrEqual(7);
+    let exited = false;
+    groupLingers((sinceKillMs) => {
+      exited = sinceKillMs >= 700;
+      return !exited;
+    });
+    const result = await spawnExec(stubborn);
+    expect(result).toMatchObject({ signal: "SIGKILL", status: null, timedOut: true });
+    expect(exited).toBe(true);
   }, 10_000);
 
   it("returns 5 s after SIGKILL when processes remain in the group", async () => {
-    const { elapsed, polls } = await killedGroupLingers(Number.POSITIVE_INFINITY);
-    expect(elapsed).toBeGreaterThanOrEqual(5_000);
-    expect(elapsed).toBeLessThan(6_500);
-    expect(polls).toBeGreaterThanOrEqual(40);
-  }, 10_000);
+    vi.useFakeTimers({ toFake: ["clearTimeout", "Date", "setTimeout"] });
+    const counted = groupLingers(() => true);
+    const pending = spawnExec(stubborn);
+    await vi.advanceTimersByTimeAsync(200 + 300 + 5_000);
+    // The command's exit, which the result waits for too, is not on the fake clock.
+    await expect(pending).resolves.toMatchObject({ signal: "SIGKILL", timedOut: true });
+    expect(counted.polls).toBe(50);
+  });
+});
+
+it("kills a command without a group at its timeout and reports it as timed out", async () => {
+  const result = await spawnExec({ args: ["-c", "exec sleep 30"], command: "sh", timeoutMs: 300 });
+  expect(result).toMatchObject({ signal: "SIGKILL", status: null, timedOut: true });
 });
 
 describe("spawnExec allowed children", () => {

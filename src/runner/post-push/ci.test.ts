@@ -18,6 +18,7 @@ import {
 import { NO_RUNS_SETTLE_SECONDS, resumeStoppedCi, unfinishedCi, watchCi } from "./ci.ts";
 import { recheckCi } from "./ci-recheck.ts";
 import {
+  ciDecision,
   type CiOutcome,
   ciOutcomeCause,
   pushRuns,
@@ -25,7 +26,7 @@ import {
   type RunsState,
   runsState,
 } from "./ci-runs.ts";
-import { type CiSource, GitHubAuthError } from "./ci-source.ts";
+import type { CiSource } from "./ci-source.ts";
 import { recordSkipped } from "./final.ts";
 
 const SHA = "c".repeat(40);
@@ -322,21 +323,14 @@ describe("watchCi", () => {
     );
   });
 
-  it("reports lost GitHub authentication as its own cause, not as a timeout", async () => {
+  it.each([
+    ["exit 4", { status: 4, stderr: "To get started, run: gh auth login", stdout: "" }],
+    ["HTTP 401", { status: 1, stderr: "gh: Bad credentials (HTTP 401)", stdout: "" }],
+  ])("reports %s of gh as lost authentication, not as a timeout", async (_, refusal) => {
     const { context, events, status } = setup();
-    let polls = 0;
-    const result = await watchCi(context, SHA, {
-      source: {
-        ...NO_SUPERSESSION,
-        jobs: () => Promise.resolve([]),
-        runs: () => {
-          polls += 1;
-          return Promise.reject(new GitHubAuthError("the GitHub CLI is not authenticated"));
-        },
-      },
-    });
-    expect(result).toBe("unauthenticated");
-    expect(polls).toBe(1);
+    const exec = fakeExec(() => refusal);
+    expect(await watchCi({ ...context, exec }, SHA)).toBe("unauthenticated");
+    expect(exec.calls).toHaveLength(1);
     expect(status()).toBe("unauthenticated\n");
     expect(events.list.at(-1)?.[0]).toBe("ci_unauthenticated");
     expect(events.list.at(-1)?.[2]).toContain(
@@ -560,6 +554,32 @@ describe("recheckCi", () => {
     }
   });
 
+  it("reports a failed GitHub query, and reads GitHub again for the next request", async () => {
+    const test = recheckSetup();
+    const passing = source([[runRow(1, "Test", "completed", "success")]]);
+    const offline = () => Promise.reject(new Error("offline"));
+    await recheckCi(test.context, { source: { ...passing, runs: offline } });
+    expect(test.request()).toMatchObject({
+      reason: "the GitHub query failed: Error offline",
+      state: "unchanged",
+    });
+    expect(test.status()).toBe("failure\n");
+    writeRecheck(test.context.paths, { schema: 1, sha: SHA, state: "pending" });
+    await recheckCi(test.context, { source: passing });
+    expect(test.status()).toBe("success\n");
+  });
+
+  it("keeps the request pending when a shutdown cuts its query short", async () => {
+    const test = recheckSetup();
+    const shutdown = new AbortController();
+    const runs = () => {
+      shutdown.abort();
+      return Promise.reject(new Error("gh ended"));
+    };
+    await recheckCi(test.context, { signal: shutdown.signal, source: { ...source([]), runs } });
+    expect(test.request()?.state).toBe("pending");
+  });
+
   it("reads nothing from GitHub for a commit that is no longer the last push or did not fail", async () => {
     for (const [recorded, pushed, reason] of [
       ["failure", LATER, `${SHA} is no longer the last push`],
@@ -602,6 +622,13 @@ describe("pushRuns", () => {
       expect.objectContaining({ id: 2, name: "Lint", status: "in_progress" }),
       expect.objectContaining({ attempt: 2, conclusion: "success", id: 5, name: "Test" }),
     ]);
+  });
+
+  it("fails a completed run that neither succeeded nor was skipped", () => {
+    for (const conclusion of ["action_required", "neutral", "stale", "timed_out", null]) {
+      const runs = pushRuns(delivered, SHA, [runRow(1, "Test", "completed", conclusion)]);
+      expect(ciDecision(true, runsState(runs)), String(conclusion)).toBe("failure");
+    }
   });
 
   it("refuses a malformed run of the commit", () => {
@@ -671,6 +698,11 @@ describe("a cancelled push run", () => {
       [newer({ workflow_id: 6 })],
       "Test has no newer push run on main",
     ],
+    [
+      "with a newer run on the same commit",
+      [newer({ head_sha: SHA })],
+      "Test has no newer push run on main",
+    ],
     ["with only an older run", [newer({ id: 1 })], "Test has no newer push run on main"],
   ])("fails %s", async (_title, rows, reason) => {
     const { context, events, status } = setup();
@@ -706,12 +738,33 @@ describe("a cancelled push run", () => {
     );
   });
 
-  it("fails without a supersession check beside a run that failed otherwise", async () => {
+  it("leaves the watch running when a shutdown cuts the supersession check short", async () => {
+    const { context, events, status } = setup();
+    const shutdown = new AbortController();
+    const ci = source(
+      [[runRow(2, "Test", "completed", "cancelled")]],
+      {},
+      {
+        branchRuns: () => {
+          shutdown.abort();
+          return Promise.reject(new Error("gh ended"));
+        },
+      },
+    );
+    expect(await watchCi(context, SHA, { signal: shutdown.signal, source: ci })).toBe("busy");
+    expect(status()).toBe("running\n");
+    expect(events.list).toEqual([]);
+  });
+
+  it.each([
+    ["beside a run that failed otherwise", "failure", "cancelled"],
+    ["with a job that failed otherwise", "success", "failure"],
+  ])("fails without a supersession check %s", async (_, lint, unit) => {
     const { context } = setup();
     let listings = 0;
     const ci = source(
-      [[runRow(1, "Lint", "completed", "failure"), runRow(2, "Test", "completed", "cancelled")]],
-      { "2/1": [job("unit", "cancelled")] },
+      [[runRow(1, "Lint", "completed", lint), runRow(2, "Test", "completed", "cancelled")]],
+      { "2/1": [job("unit", unit)] },
       {
         branchRuns: () => {
           listings += 1;

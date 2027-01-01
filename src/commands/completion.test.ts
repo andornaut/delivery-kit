@@ -194,7 +194,7 @@ describe("completion suggest", () => {
     }
   });
 
-  it("never runs the copy that a workspace pins, also where other commands do", () => {
+  it("never runs the copy that a workspace pins, and neither does workspace move", () => {
     const workspace = scratch();
     const pinned = join(workspace, "node_modules/@andornaut/delivery-kit/dist/cli.js");
     mkdirSync(join(pinned, ".."), { recursive: true });
@@ -207,6 +207,7 @@ describe("completion suggest", () => {
     expect(cli("completion", "suggest", "--", "")).toBeUndefined();
     expect(cli("completion", "suggest", "--", "--workspace", workspace, "")).toBeUndefined();
     expect(cli("completion", "bash")).toBeUndefined();
+    expect(cli("workspace", "move", "/srv/next")).toBeUndefined();
   });
 
   it.each([

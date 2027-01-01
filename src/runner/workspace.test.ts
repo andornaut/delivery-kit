@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
-import { lockHeld } from "../lib/lock.ts";
+import { holdLock, lockHeld } from "../lib/lock.ts";
 import type { ProjectLocation } from "../lib/project.ts";
 import { busPaths } from "../state/paths.ts";
 import { makeProject, manualClock, recordingLog, testContext } from "../testing/project.ts";
@@ -75,6 +75,42 @@ it("hosts each loadable project, logs one that is not, and refuses a second work
   expect(lines.slice(-2)).toEqual(["info stopping: SIGTERM", "info stopped"]);
   expect(context.lines.at(-1)).toBe("info stopped");
   expect([lockHeld(paths.runnerLock), lockHeld(project.runnerLock)]).toEqual([false, false]);
+});
+
+it("keeps the other projects running when one project's runner fails", async () => {
+  const [good, other] = [makeProject(), makeProject()];
+  const paths = busPaths(join(good.workspace, ".delivery-kit"));
+  const location = (test: typeof good, id: string): ProjectLocation => ({
+    config: test.project.configFile,
+    id,
+    repo: test.repo,
+    sharedWith: [],
+    state: test.project.busDir,
+  });
+  const holder = holdLock(busPaths(other.project.busDir).runnerLock);
+  const lines: string[] = [];
+  const controller = new AbortController();
+  const contexts = { good: testContext(good), other: testContext(other) };
+  const running = runWorkspace(
+    {
+      log: (id) => recordingLog(lines, id),
+      signal: controller.signal,
+      workspace: good.workspace,
+    },
+    paths,
+    [location(good, "good"), location(other, "other")],
+    (project) => contexts[project.id as keyof typeof contexts],
+  );
+  try {
+    await until(() => lines.includes("error other: not started: a runner is already active"));
+    await until(() => contexts.good.lines.some((line) => line.startsWith("info started: ")));
+    expect(lockHeld(paths.runnerLock)).toBe(true);
+  } finally {
+    controller.abort("SIGTERM");
+    await running;
+    holder.release();
+  }
+  expect(contexts.good.lines.at(-1)).toBe("info stopped");
 });
 
 it("stops with every project's cause once no project runner is left", async () => {

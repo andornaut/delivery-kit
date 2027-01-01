@@ -34,6 +34,7 @@ function enabled(context: ControlStore): void {
   claimDeliveryRunner(context, TOKEN);
 }
 
+/** Run `source` in a process of its own, which starts at the same time as one other. */
 function child(context: ControlStore, source: string): Promise<string> {
   const module = fileURLToPath(new URL("./control.ts", import.meta.url));
   const process = spawn(
@@ -42,8 +43,13 @@ function child(context: ControlStore, source: string): Promise<string> {
       "--input-type=module",
       "-e",
       `
+    import { readdirSync, writeFileSync } from "node:fs";
     import * as control from ${JSON.stringify(module)};
     const store = {dir:${JSON.stringify(context.dir)}};
+    writeFileSync(store.dir + "/ready-" + process.pid, "");
+    const end = Date.now() + 10_000;
+    const ready = () => readdirSync(store.dir).filter((name) => name.startsWith("ready-")).length;
+    while (ready() < 2 && Date.now() < end);
     ${source}
   `,
     ],
@@ -193,6 +199,21 @@ describe("persistent delivery control", () => {
       activities: {},
       observed: { state: "failed", sha: SHA },
     });
+  });
+
+  it("keeps a failure while recorded work resumes and forgets it when new work begins", () => {
+    const context = store();
+    enabled(context);
+    const activity = { sha: SHA, state: "checking" } as const;
+    beginDeliveryActivity(context, TOKEN, { ...activity, id: "bad" });
+    updateDeliveryActivity(context, TOKEN, { id: "bad", state: "failed", sha: SHA });
+    endDeliveryActivity(context, TOKEN, "bad");
+    resumeDeliveryActivity(context, TOKEN, { ...activity, id: "ci" });
+    endDeliveryActivity(context, TOKEN, "ci");
+    expect(readDeliveryControl(context).observed?.state).toBe("failed");
+    beginDeliveryActivity(context, TOKEN, { ...activity, id: "new" });
+    endDeliveryActivity(context, TOKEN, "new");
+    expect(readDeliveryControl(context).observed?.state).toBe("idle");
   });
 
   it("rejects stale identities, preserves same-token activity, and replaces old activities on claim", () => {

@@ -34,6 +34,7 @@ describe("forbiddenPath", () => {
     "docs/CLAUDE.local.md",
     ".git/config",
     "keys/id_ed25519",
+    "certs/site.PEM",
   ])("refuses %s", (path) => {
     expect(forbiddenPath(["README.md", path, "z.md"])).toBe(path);
   });

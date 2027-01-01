@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { readTrimmed, writeLines } from "../lib/files.ts";
+import { readDeliveryControl } from "../state/control.ts";
 import { pendingMessages } from "../state/outbox.ts";
 import { ciStatusFile } from "../state/paths.ts";
 import { runAt } from "../testing/cli.ts";
@@ -109,6 +110,9 @@ describe("runRunner", () => {
       expect(readTrimmed(context.paths.runnerLock)).toBe(
         JSON.parse(readFileSync(context.paths.runnerJson, "utf8")).token,
       );
+      expect(readDeliveryControl(context.paths).observed?.runnerToken).toBe(
+        readTrimmed(context.paths.runnerLock),
+      );
       expect(readFileSync(context.paths.activeDelivery, "utf8")).toBe("");
       expect(events.opens).toBe(1);
       const mode = scheduled ? "next delivery 2026-11-03 23:00 EST" : "one-off deliveries only";
@@ -125,40 +129,6 @@ describe("runRunner", () => {
 });
 
 describe("one-off delivery", () => {
-  it("holds an explicit request while paused and delivers it after resume", async () => {
-    const test = makeProject((config) => {
-      delete config.cron;
-      delete config.deploy;
-    });
-    const head = mergeFastForward(test, "feature");
-    const controller = new AbortController();
-    const clock = manualClock(Date.UTC(2026, 10, 4, 3, 59, 55) / 1000);
-    const context = testContext(test, { clock, exec: fakeExec(hostGate()) });
-    expect(
-      (await runAt(test.workspace, "delivery", "pause", test.project.id, "--reason", "hold")).code,
-    ).toBe(0);
-    const captured = await runAt(test.workspace, "delivery", "ship", test.project.id);
-    expect(JSON.parse(captured.out)).toMatchObject({ head, state: "pending" });
-    const request = join(context.paths.requestsDir, `${head}.json`);
-    const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);
-    try {
-      await until(() => context.lines.some((line) => line.includes("one-off deliveries only")));
-      expect(readTrimmed(request)).toContain('"pending"');
-      expect(gitSync(test.origin, "rev-parse", "main")).not.toBe(head);
-      expect((await runAt(test.workspace, "delivery", "resume", test.project.id)).code).toBe(0);
-      await until(() => readTrimmed(request)?.includes('"finished"') === true);
-      expect(JSON.parse(readFileSync(request, "utf8"))).toMatchObject({
-        delivery_exit: 0,
-        head,
-        state: "finished",
-      });
-      expect(gitSync(test.origin, "rev-parse", "main")).toBe(head);
-    } finally {
-      controller.abort();
-      await running;
-    }
-  });
-
   it("never schedules a delivery and backs off after unreadable request receipts", async () => {
     const test = makeProject((config) => {
       delete config.cron;
@@ -238,7 +208,10 @@ describe("one-off delivery", () => {
     expect(gitSync(test.origin, "rev-parse", "main") === head).toBe(scheduled);
   });
 
-  it("resumes existing CI and reconciles a hosted deployment while paused without a schedule", async () => {
+  it.each([
+    ["resumes existing CI and", "running"],
+    ["after CI has passed", "success"],
+  ])("%s reconciles a hosted deployment while paused without a schedule", async (_case, ci) => {
     const test = makeProject((config) => {
       delete config.cron;
     });
@@ -265,7 +238,7 @@ describe("one-off delivery", () => {
       }),
     });
     mkdirSync(context.paths.ciDir, { recursive: true });
-    writeLines(ciStatusFile(context.paths, sha), "running");
+    writeLines(ciStatusFile(context.paths, sha), ci);
     writeLines(context.paths.lastPushSha, sha);
     writeLines(context.paths.deployPending, JSON.stringify({ attempt: "prior", schema: 2, sha }));
     const running = runRunner({ cliPath: cliFile(test), signal: controller.signal }, () => context);

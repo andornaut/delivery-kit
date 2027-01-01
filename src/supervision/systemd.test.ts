@@ -81,6 +81,15 @@ describe("the installed unit", () => {
     expect(() => systemdUnit(withManager(), "/srv/a-b", broken)).toThrow(
       `cannot load ${NAME}: LoadState is bad-setting`,
     );
+    const late = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
+    const loaded = tools("LoadState=loaded\n")();
+    const stuck = () => (command: string, args: readonly string[]) =>
+      args.includes("stop")
+        ? { error: late, status: null, stderr: "", stdout: "" }
+        : loaded(command, args);
+    const unit = systemdUnit(withManager(), "/srv/a-b", stuck)!;
+    expect(() => unit.stop()).toThrow("failed: timed out");
+    expect(() => unit.state()).toThrow(`shows no ActiveState for ${NAME}`);
   });
 
   it("names the workspace's instance and acts on it", () => {

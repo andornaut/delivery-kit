@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { COORDINATION_KIT_CLI } from "../lib/coordination.ts";
 import { eventId, messageKey } from "../state/events.ts";
@@ -40,7 +40,7 @@ const SESSION = { CLAUDE_CODE_SESSION_ID: "session", CODEX_THREAD_ID: "thread" }
 
 /** The fake CLI module; it finds its control and call log at the workspace. */
 const FAKE_CLI = [
-  'import { appendFileSync, readFileSync } from "node:fs";',
+  'import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";',
   'const workspace = new URL("../../../../", import.meta.url);',
   'const control = JSON.parse(readFileSync(new URL("fake.json", workspace), "utf8"));',
   "const args = process.argv.slice(2);",
@@ -56,7 +56,11 @@ const FAKE_CLI = [
   '  process.stderr.write(control.stderr ?? "refused\\n");',
   "  process.exit(control.exit);",
   "}",
-  'if (args.includes("slow:k")) await new Promise((resolve) => setTimeout(resolve, 5000));',
+  'if (args.includes("slow:k")) {',
+  '  for (let i = 0; i < 1000 && !existsSync(new URL("release", workspace)); i += 1)',
+  "    await new Promise((resolve) => setTimeout(resolve, 10));",
+  '  writeFileSync(new URL("finished", workspace), "");',
+  "}",
   'const duplicate = args.some((arg) => arg.startsWith("dup:"));',
   "console.log(JSON.stringify({ schema: 1, duplicate }));",
   "",
@@ -118,7 +122,7 @@ describe("cliSend", () => {
     "json",
   ];
 
-  it("sends a PROJECT/ROLE address as written, without session environment", async () => {
+  it("sends to the address as written, without session environment", async () => {
     const workspace = fakeWorkspace();
     const send = cliSend({ cli: join(workspace, COORDINATION_KIT_CLI), env: SESSION, workspace });
     const signal = new AbortController().signal;
@@ -129,20 +133,6 @@ describe("cliSend", () => {
     expect(call?.body).toBe('{"type":"push"}\n');
     // macOS adds a variable of its own.
     expect(Object.keys(call?.env ?? SESSION).filter((name) => name in SESSION)).toEqual([]);
-  });
-
-  it("sends a bare PROJECT address to the project's default role", async () => {
-    const workspace = fakeWorkspace();
-    const send = cliSend({ cli: join(workspace, COORDINATION_KIT_CLI), env: {}, workspace });
-    const signal = new AbortController().signal;
-    expect(await send(message(workspace, "k1", "demo"), signal)).toBe("stored");
-    expect(await send(message(workspace, "k2", "games-workspace"), signal)).toBe("stored");
-    expect(await send(message(workspace, "k3", "demo/art"), signal)).toBe("stored");
-    expect(calls(workspace).map((call) => call.args)).toEqual([
-      sendArgs(workspace, "demo", "k1"),
-      sendArgs(workspace, "games-workspace", "k2"),
-      sendArgs(workspace, "demo/art", "k3"),
-    ]);
   });
 
   it("sends an information-only message with --fyi", async () => {
@@ -157,22 +147,25 @@ describe("cliSend", () => {
     const workspace = fakeWorkspace();
     const send = cliSend({ cli: join(workspace, COORDINATION_KIT_CLI), env: {}, workspace });
     const stop = new AbortController();
-    const started = Date.now();
     const outcome = send(message(workspace, "slow:k"), stop.signal);
-    await new Promise((resolve) => {
-      setTimeout(resolve, 200);
-    });
+    await until(() => calls(workspace).length === 1);
     stop.abort();
     expect(await outcome).toBe("interrupted");
-    expect(Date.now() - started).toBeLessThan(4000);
+    writeFileSync(join(workspace, "release"), "");
+    await until(() => existsSync(join(workspace, "finished")));
   });
 
-  it("reports a failed send with its exit status and first stderr line", async () => {
-    const workspace = fakeWorkspace({ exit: 1 });
+  it("kills a send that takes a minute, and reports it as failed", async () => {
+    const workspace = fakeWorkspace();
     const send = cliSend({ cli: join(workspace, COORDINATION_KIT_CLI), env: {}, workspace });
-    expect(await send(message(workspace, "k1"), new AbortController().signal)).toEqual({
-      failed: "exit 1: refused",
-    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const outcome = send(message(workspace, "slow:k"), new AbortController().signal);
+      vi.advanceTimersByTime(60_000);
+      expect(await outcome).toEqual({ failed: "exit SIGKILL" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([
@@ -430,6 +423,78 @@ describe("DeliveryMessages", () => {
     await messages.delivering;
     const waits = h.lines.flatMap((line) => / next try in (.*)$/u.exec(line)?.[1] ?? []);
     expect(waits).toEqual(["5 s", "10 s", "20 s", "40 s", "80 s", "3 min", "5 min", "5 min"]);
+  });
+
+  it("sends an event that is recorded during another send, and each once", async () => {
+    const h = harness([]);
+    let finish: (outcome: SendOutcome) => void = () => undefined;
+    h.outcomes.push(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const stop = new AbortController();
+    const messages = h.messages({ signal: stop.signal });
+    messages.emit("ci_failure", SHA, "pushed");
+    await until(() => h.sent.length === 1);
+    messages.emit("deploy_success", SHA, "green");
+    finish("stored");
+    await until(() => pendingMessages(h.paths).length === 0);
+    stop.abort();
+    await messages.delivering;
+    expect(h.sent.map(({ key }) => key)).toEqual(
+      (["ci_failure", "deploy_success"] as const).map((type) =>
+        messageKey(eventId(PROJECT, type, SHA), PROJECT),
+      ),
+    );
+  });
+
+  it("goes on sending after the outbox could not be read", async () => {
+    const h = harness([]);
+    writeFileSync(h.paths.outboxDir, "");
+    const stop = new AbortController();
+    const messages = h.messages({ signal: stop.signal });
+    messages.open();
+    await until(() => h.lines.some((line) => line.startsWith("warning outbox unreadable: ")));
+    rmSync(h.paths.outboxDir);
+    messages.emit("ci_failure", SHA, "pushed");
+    await until(() => h.sent.length === 1 && pendingMessages(h.paths).length === 0);
+    stop.abort();
+    await messages.delivering;
+  });
+
+  it("goes on sending after a sent message could not be removed", async () => {
+    const h = harness([]);
+    const stuck = messageKey(eventId(PROJECT, "ci_failure", SHA), PROJECT);
+    // A directory with the name of a message cannot be unlinked.
+    mkdirSync(outboxFile(h.paths, stuck), { recursive: true });
+    const stop = new AbortController();
+    const messages = h.messages({ signal: stop.signal });
+    messages.open();
+    await until(() => h.lines.some((line) => line.includes("not removed from the outbox")));
+    messages.emit("deploy_success", SHA, "green");
+    await until(() => pendingMessages(h.paths).length === 1 && h.sent.length === 3);
+    stop.abort();
+    await messages.delivering;
+    expect(pendingMessages(h.paths).map(({ key }) => key)).toEqual([stuck]);
+  });
+
+  it("tries a refused message again when it could not be parked", async () => {
+    const h = harness([]);
+    const key = messageKey(eventId(PROJECT, "ci_failure", SHA), PROJECT);
+    enqueueMessage(h.paths, key, "CI failed\n");
+    writeFileSync(h.paths.outboxParkedDir, "");
+    h.outcomes.push({ refused: { error: "recipient-unknown", exit: 3, stderr: null } });
+    const stop = new AbortController();
+    const messages = h.messages({ signal: stop.signal });
+    messages.open();
+    await until(() => pendingMessages(h.paths).length === 0);
+    stop.abort();
+    await messages.delivering;
+    expect(h.sent.map((message) => message.key)).toEqual([key, key]);
+    expect(h.lines[0]).toMatch(
+      /^warning message \S+ to \S+ refused with recipient-unknown but not parked: .*; next try in 5 s$/u,
+    );
   });
 
   it("records an event again after its enqueue failed", () => {

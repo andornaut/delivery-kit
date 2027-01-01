@@ -24,6 +24,7 @@ describe("schedule arithmetic", () => {
   it("counts seconds to the next scheduled minute and wraps the hour", () => {
     expect(untilNext(TZ, cron("0 * * * *"), TEN_PM)).toBe(3600);
     expect(untilNext(TZ, cron("10 * * * *"), TEN_PM)).toBe(600);
+    expect(untilNext(TZ, cron("59 * * * *"), TEN_PM)).toBe(59 * 60);
     expect(untilNext(TZ, cron("10,40 * * * *"), TEN_PM + 15 * 60 + 30)).toBe(24 * 60 + 30);
     expect(untilNext(TZ, cron("10 * * * *"), TEN_PM + 15 * 60)).toBe(55 * 60);
   });
@@ -90,5 +91,14 @@ describe("daylight saving changes", () => {
     const everyMinute = minuteSlots(TZ, cron("* 1 * * *"), fallMidnight, fallMidnight + 4 * 3600);
     expect(everyMinute).toHaveLength(60);
     expect(everyMinute.at(-1)).toBe(utc(2026, 10, 1, 5, 59));
+  });
+
+  it("keeps the slots that follow a change: the next midnight and the hour after the repeated one", () => {
+    // Monday 2027-03-15 00:00 EDT is 04:00 UTC, 23 hours after Sunday's midnight.
+    const monday = springMidnight + untilNext(TZ, cron("0 0 * * 1"), springMidnight);
+    expect(monday).toBe(utc(2027, 2, 15, 4, 0));
+    // 02:30 EST on 2026-11-01 occurs once.
+    const afterRepeat = fallMidnight + untilNext(TZ, cron("30 2 * * *"), fallMidnight);
+    expect(afterRepeat).toBe(utc(2026, 10, 1, 7, 30));
   });
 });

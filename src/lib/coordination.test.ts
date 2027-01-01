@@ -161,7 +161,8 @@ describe("refusalOf", () => {
   it("reads the last refusal line and the workspaces to choose from", () => {
     const line = (value: unknown) => `${JSON.stringify(value)}\n`;
     const refused = { error: "workspace-required", reason: "in none", workspaces: ["/a", 1] };
-    expect(refusalOf(`warning\n${line(refused)}null\n`)).toEqual({
+    const earlier = line({ error: "earlier" });
+    expect(refusalOf(`${earlier}${line(refused)}warning\nnull\n`)).toEqual({
       code: "workspace-required",
       reason: "in none",
       workspaces: ["/a"],

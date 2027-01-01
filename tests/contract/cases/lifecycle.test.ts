@@ -49,18 +49,13 @@ function reap(ws: Workspace): void {
 suite("runner lifecycle", () => {
   const workspace = workspaces();
 
-  contract.each([
-    { bus: "an existing bus directory", deliveryState: "enabled", desiredState: "enabled" },
-    { bus: "no bus directory", deliveryState: null, desiredState: "enabled" },
-  ] as const)(
-    "start spawns one runner with $bus and stop stops it once idle",
-    async ({ deliveryState, desiredState }) => {
-      const ws = workspace({ deliveryState });
+  contract(
+    "start spawns one runner, which creates the bus, and stop stops it once idle",
+    async () => {
+      const ws = workspace({ deliveryState: null });
       quiet(ws);
-      if (deliveryState === null) {
-        rmSync(ws.state, { recursive: true });
-        expect(ws.exists()).toBe(false);
-      }
+      rmSync(ws.state, { recursive: true });
+      expect(ws.exists()).toBe(false);
       let stoppedCleanly = false;
       try {
         const started = await cli(ws, ["runner", "start"]);
@@ -119,11 +114,15 @@ suite("runner lifecycle", () => {
           running: false,
         });
         // Neither command touches desired delivery control; the runner enables a missing record.
-        expect(status.control).toMatchObject({ desired: { state: desiredState } });
+        expect(status.control).toMatchObject({ desired: { state: "enabled" } });
 
         const idle = await cli(ws, ["runner", "stop"]);
         expect(idle.code).toBe(0);
         expect(JSON.parse(idle.stdout)).toMatchObject({ pid: null, stopped: true });
+        // Only the project's own delivery-kit.json, which its maintainers commit, is new in the checkout.
+        expect(ws.git("status", "--porcelain", "--ignored", "--untracked-files=all")).toBe(
+          "?? delivery-kit.json",
+        );
       } finally {
         if (!stoppedCleanly) reap(ws);
       }
@@ -163,8 +162,8 @@ suite("runner lifecycle", () => {
         expect(refused.status).toBe(3);
       } finally {
         runner.kill("SIGTERM");
-        await exited;
       }
+      expect(await exited).toEqual([143, null]);
       const lines = readFileSync(path, "utf8").trimEnd().split("\n");
       expect(lines[0]).toMatch(
         new RegExp(`^<6>started \\S+ for workspace: projects ${ws.project}$`, "u"),

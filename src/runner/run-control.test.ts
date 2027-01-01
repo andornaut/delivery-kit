@@ -169,6 +169,39 @@ describe("paused resident runner", () => {
     expect(lockHeld(context.paths.runnerLock)).toBe(false);
   });
 
+  it("holds the singleton lock after a stop until its CI watches have ended", async () => {
+    const test = makeProject();
+    const context = testContext(test);
+    mkdirSync(context.paths.ciDir, { recursive: true });
+    const head = gitSync(test.repo, "rev-parse", "main");
+    writeFileSync(ciStatusFile(context.paths, head), "running\n");
+    let finish: (value: "success") => void = () => undefined;
+    vi.mocked(watchCi).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const stop = new AbortController();
+    const running = runRunner(
+      { cliPath: runnerFile(test.base), signal: stop.signal },
+      () => context,
+    );
+    try {
+      await until(() => context.lines.some((line) => line.startsWith("info started: ")));
+      stop.abort();
+      // Time in which a runner that does not wait for the watch would release the lock.
+      await new Promise((resolve) => {
+        setTimeout(resolve, 50);
+      });
+      expect(lockHeld(context.paths.runnerLock)).toBe(true);
+    } finally {
+      stop.abort();
+      finish("success");
+      await running;
+    }
+    expect(lockHeld(context.paths.runnerLock)).toBe(false);
+  });
+
   it("honours a reservation when pause occurs before the request is claimed", async () => {
     const test = makeProject((config) => {
       delete config.deploy;

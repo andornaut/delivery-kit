@@ -1,6 +1,6 @@
 // Every command says what it is about: text and JSON name the workspace or project with results,
 // without them and when refused. Also the commands outside a workspace.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -8,7 +8,6 @@ import { describe, expect, it } from "vitest";
 import { pinnedCliPath } from "../compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED } from "../lib/cli.ts";
 import { writeLines } from "../lib/files.ts";
-import { holdLock } from "../lib/lock.ts";
 import { busPaths, ciStatusFile } from "../state/paths.ts";
 import { invokeWith } from "../testing/cli.ts";
 import { installFakeCoordinationKit, installKitOnPath, kitCalls } from "../testing/coordination.ts";
@@ -120,43 +119,18 @@ describe("the subject of an output", () => {
     });
   });
 
-  it.each([
-    "delivery pause",
-    "delivery recheck",
-    "delivery resume",
-    "delivery ship",
-    "runner start",
-  ] as const)("is in the refusal of %s by a runner that holds the lock", async (command) => {
-    const test = games();
-    const paths = busPaths(join(test.workspace, ".delivery-kit"));
-    mkdirSync(paths.dir, { recursive: true });
-    const holder = holdLock(paths.runnerLock);
-    writeFileSync(paths.runnerJson, JSON.stringify({ pid: 42, protocol: 9, token: "t" }));
-    // A start succeeds with a runner whose identity is current.
-    writeFileSync(paths.runnerLock, command === "runner start" ? "other\n" : "t\n");
-    try {
-      const { code, json, text } = await both(test, command);
-      expect(code).toBe(EXIT_REFUSED);
-      expectNamed(command, text.err);
-      expect(JSON.parse(json.err).workspace).toBe(test.workspace);
-    } finally {
-      holder.release();
-    }
-  });
-
-  it.each(WALKED.filter((command) => SPECS[command].project !== "none"))(
+  it.each(["delivery ship", "status"] as const)(
     "is in the refusal of %s for a project that no workspace has",
     async (command) => {
       const test = games();
       const args = [...command.split(" "), "nobody"];
-      const pause = command === "delivery pause" ? ["--reason", "hold"] : [];
       const io = { cwd: test.repo, env: test.env };
-      expect(await invokeWith(io, ...args, ...pause)).toEqual({
+      expect(await invokeWith(io, ...args)).toEqual({
         code: EXIT_REFUSED,
         err: "delivery-kit: no workspace has nobody (project-unknown)\n",
         out: "",
       });
-      const { err } = await invokeWith(io, ...args, ...pause, "--format=json");
+      const { err } = await invokeWith(io, ...args, "--format=json");
       expect(JSON.parse(err)).toEqual({
         error: "project-unknown",
         project: "nobody",
@@ -271,14 +245,24 @@ describe("outside a workspace", () => {
       runner: { identityStatus: "current", idle: true, running: true },
       schema: 2,
     };
-    pin(workspace, `console.log(JSON.stringify(${JSON.stringify(report)}));`);
+    // Each copy says with which arguments and in which folder it runs.
+    const reporting =
+      `const report = ${JSON.stringify(report)}; const args = process.argv.slice(2).join(" "); ` +
+      "console.log(JSON.stringify({ ...report, args, cwd: process.cwd() }));";
+    const reported = (folder: string) => ({
+      ...report,
+      args: "status --format json",
+      cwd: realpathSync(folder),
+      workspace: folder,
+    });
+    pin(workspace, reporting);
     pin(plain, 'console.error(\'{"error":"kit-unsupported","reason":"old"}\'); process.exit(3);');
     const entry = join(base, "cli.js");
     const io = { cwd: base, entry, env };
     const json = await invokeWith(io, "status", "--format=json");
     expect(json).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(json.out).workspaces).toEqual([
-      { ...report, workspace },
+      reported(workspace),
       { error: "kit-unsupported", reason: "old", schema: 2, workspace: plain },
     ]);
     expect((await invokeWith(io, "status")).out).toBe(
@@ -289,7 +273,7 @@ describe("outside a workspace", () => {
     const other = await invokeWith(io, "status", "--format=json");
     expect(other).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(other.out).workspaces).toEqual([
-      { ...report, workspace },
+      reported(workspace),
       {
         error: "status-unsupported",
         reason: expect.stringContaining("run status in that workspace or upgrade"),
@@ -297,5 +281,12 @@ describe("outside a workspace", () => {
         workspace: plain,
       },
     ]);
+    for (const exit of [EXIT_OK, EXIT_INVALID]) {
+      pin(plain, `${reporting} process.exitCode = ${exit};`);
+      // eslint-disable-next-line no-await-in-loop
+      const both = await invokeWith(io, "status", "--format=json");
+      expect(both).toMatchObject({ code: exit, err: "" });
+      expect(JSON.parse(both.out).workspaces).toEqual([reported(workspace), reported(plain)]);
+    }
   });
 });

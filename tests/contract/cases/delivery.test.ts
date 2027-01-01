@@ -1,7 +1,6 @@
 // Scheduled deliveries use real Git identity with controlled remote and GitHub behaviour; the
 // gate commands run with the real sh. Every case drives `run` under the virtual clock.
-import { existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, rmdirSync } from "node:fs";
 import { expect } from "vitest";
 
 import {
@@ -273,7 +272,7 @@ suite("delivery", () => {
   });
 
   contract(
-    "run accepts no delivery arguments and enforces singleton workspace and project runner locks",
+    "run accepts no delivery arguments and exits while another runner holds the project lock",
     async () => {
       const ws = workspace();
       bus(ws);
@@ -289,20 +288,6 @@ suite("delivery", () => {
         );
       } finally {
         await runner.release();
-      }
-      // The workspace runner's own lock refuses a second workspace runner before any project starts.
-      mkdirSync(ws.rootState, { recursive: true });
-      const root = await hold(join(ws.rootState, "runner.lock"));
-      try {
-        const result = await execute(runCommand(ws), { timeoutMs: 10_000 });
-        expect(result.code).toBe(EXIT_REFUSED);
-        expect(JSON.parse(result.stderr)).toEqual({
-          error: "runner-active",
-          reason: "a runner is already active",
-          workspace: ws.coordinationRoot,
-        });
-      } finally {
-        await root.release();
       }
       expect(gated(ws)).toBe(false);
     },

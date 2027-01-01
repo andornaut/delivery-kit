@@ -1,6 +1,6 @@
 // Projects of a workspace: one workspace runner delivers each project at its configured minute with
-// its bus in <workspace>/.delivery-kit/projects/<id>/bus and writes nothing into the project checkout.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+// its bus in <workspace>/.delivery-kit/projects/<id>/bus.
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
@@ -116,7 +116,7 @@ suite("projects", () => {
     expectDelivery(ws, head, true);
   });
 
-  contract("a running runner stops delivering a project that left the workspace", async () => {
+  contract("a running runner does not deliver a checkout that its project left", async () => {
     const ws = workspace();
     configure(ws, "17 * * * *");
     offer(ws, ["feature"]);
@@ -124,9 +124,13 @@ suite("projects", () => {
     const runner = startRunner(ws);
     try {
       await runner.armed();
-      ws.listProjects({});
+      const moved = join(ws.root, "moved");
+      githubCheckout(moved, `fixture/${ws.project}`);
+      writeJson(join(moved, "delivery-kit.json"), deliveryConfig(ws));
+      ws.listProjects({ [ws.project]: moved });
       ws.setClock(at(16, 59), 60);
-      await runner.until(() => ws.logLines().some(({ text }) => text.includes("no longer lists")));
+      const refused = () => ws.logLines().some(({ text }) => text.includes("no longer lists"));
+      await runner.until(() => refused() || ws.events().length > 0);
       expect(pushes(ws)).toEqual([]);
       expect(ws.events()).toEqual([]);
     } finally {
@@ -164,6 +168,7 @@ suite("projects", () => {
         });
         ws.advanceClock(61);
         await sleep(100);
+        expect(ws.readJson(`requests/${SHA}.json`).state).toBe("pending");
         expect(pushes(ws)).toEqual([]);
         await enable(ws, "operator override");
         ws.setClock(at(1, 10, 1), 60);
@@ -195,47 +200,6 @@ suite("projects", () => {
         await replacement.stop();
       }
     },
-  );
-
-  contract(
-    "the workspace runner starts and stops without writing into the project checkout",
-    async () => {
-      const ws = workspace();
-      configure(ws, "0 * * * *");
-      ws.setClock(at(1), 1);
-      let stopped = false;
-      try {
-        const started = await cli(ws, ["runner", "start"]);
-        expect(started.code, started.stderr).toBe(0);
-        // The project runner logs its start once its state is in place.
-        const deadline = Date.now() + 60_000;
-        while (
-          !ws.logLines().some(({ text }) => text.startsWith("started: ")) &&
-          Date.now() < deadline
-        ) {
-          await sleep(100);
-        }
-        const stop = await cli(ws, ["runner", "stop", "--timeout", "2m"]);
-        expect(stop.code, stop.stdout + stop.stderr).toBe(0);
-        stopped = true;
-      } finally {
-        const identity = join(ws.rootState, "runner.json");
-        if (!stopped && existsSync(identity)) {
-          try {
-            process.kill(Number(JSON.parse(readFileSync(identity, "utf8")).pid), "SIGKILL");
-          } catch {
-            // Already gone.
-          }
-        }
-      }
-      expect(ws.exists("runner.json")).toBe(true);
-      expect(await status(ws)).toMatchObject({ state: ws.state });
-      // Only the project's own delivery-kit.json, which its maintainers commit, is new in the checkout.
-      expect(ws.git("status", "--porcelain", "--ignored", "--untracked-files=all")).toBe(
-        "?? delivery-kit.json",
-      );
-    },
-    CASE_TIMEOUT_MS,
   );
 
   contract(

@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -42,17 +43,19 @@ function listing() {
   };
 }
 
-/** A workspace whose two listed projects share one checkout path. */
+/** A workspace whose two listed projects share one checkout, which the second names by a link. */
 function sharedListing() {
   const workspace = scratch();
   const path = join(workspace, "shared");
   mkdirSync(path);
   initCheckout(path);
   writeFileSync(join(path, "delivery-kit.json"), `${JSON.stringify(projectConfig())}\n`);
+  const link = join(workspace, "link");
+  symlinkSync(path, link);
   return {
     projects: [
       { project: "one", path },
-      { project: "two", path: join(workspace, ".", "shared") },
+      { project: "two", path: link },
     ],
     roles: [],
     workspace,
@@ -120,6 +123,15 @@ describe("delivery projects", () => {
     ]);
   });
 
+  it("report a Git problem and keep the valid file settings, without a runnable configuration", () => {
+    const location = namedProject(listing(), "zeta_2");
+    execFileSync("git", ["-C", location.repo, "remote", "remove", "origin"]);
+    const { config, problems, settings } = projectProblems(location);
+    expect(problems.map(({ code }) => code)).toEqual(["git-remote-count"]);
+    expect(config).toBeUndefined();
+    expect(settings?.cron).toBe("0 * * * *");
+  });
+
   it("ignore a delivery-kit.json outside every listed project path", () => {
     const listed = listing();
     writeFileSync(
@@ -132,7 +144,7 @@ describe("delivery projects", () => {
     ]);
   });
 
-  it("refuse to load a project whose path another listed project shares", () => {
+  it("refuse to load a project whose checkout another listed project shares, by a link too", () => {
     const listed = sharedListing();
     const path = join(listed.workspace, "shared");
     expect(deliveryProjects(listed).map(({ id, sharedWith }) => [id, sharedWith])).toEqual([
