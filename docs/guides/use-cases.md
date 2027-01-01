@@ -80,7 +80,7 @@ The command waits up to 90 seconds.
   After a timeout, repeat the command to wait for the same request.
 
 See [Respond to a blocked delivery](operations.md#respond-to-a-blocked-delivery) for recovery and
-[Command semantics](../reference/commands.md#command-semantics) for the request outcomes.
+[Command semantics](../reference/commands.md#delivery-recheck) for the request outcomes.
 
 ## Read-only checks
 
@@ -124,7 +124,7 @@ commit, add its SHA, branch or tag. After a rebase or cherry-pick, use the SHA o
 - `deployed` means the last recorded successful deployment included the commit.
 
 The `push` line, when present, shows the CI result for the
-[push that shipped the commit](../reference/commands.md#command-semantics). A successful deployment
+[push that shipped the commit](../reference/commands.md#delivery-show). A successful deployment
 of a later push also counts if it included the commit.
 See [Operations](operations.md#see-whether-a-commit-has-shipped) to check another commit.
 

@@ -1,13 +1,13 @@
 # Configuration
 
-Each delivery project has one `delivery-kit.json`, in its checkout: the `path` that Coordination Kit
-`session list` reports for the project ([Commands](commands.md)). In a single-project workspace the checkout is
-the workspace, so the file is `<workspace>/delivery-kit.json`. Commit it with the project. Delivery Kit has no
-configuration of the workspace; its state lives in `<workspace>/.delivery-kit/` ([State](state.md)).
-Configuration contains paths and settings. Use existing local Git and GitHub authentication for
-credentials. The project runner loads this file and the checkout's [Git settings](#git-settings) once,
-when the workspace runner starts; [replace the runner](../guides/operations.md#replace-the-runner) to
-apply a change.
+Commit one `delivery-kit.json` per project, in the checkout that Coordination Kit's
+[`session list`](commands.md#workspace) reports as its `path`. In a single-project workspace,
+that's `<workspace>/delivery-kit.json`. There is no workspace configuration file for Delivery Kit.
+Its [state](state.md) is in `<workspace>/.delivery-kit/`.
+
+Use existing local Git and GitHub authentication. Keep credentials out of the configuration.
+[Replace the runner](../guides/operations.md#replace-the-runner) after changing the file or the
+checkout's [Git settings](#git-settings). It reads both at startup.
 
 ## Project `delivery-kit.json`
 
@@ -18,28 +18,28 @@ example](https://github.com/andornaut/delivery-kit/tree/main/examples/cloudflare
 has the configuration and its caller workflow ([Set up Cloudflare
 delivery](../guides/cloudflare.md)).
 
-The file names no project. Its project is the one that Coordination Kit `session list` reports with the
-directory holding the file as its `path`; each project path holds at most one project, and `check`
-reports projects that share a path. A `delivery-kit.json` outside every listed project path belongs to no
-project and is ignored.
+The checkout path identifies the project. `check` reports shared paths. Delivery Kit ignores
+any `delivery-kit.json` outside the listed project roots.
 
 - `schema` (required): `1`.
 - `enabled` (optional, default `true`): initializes the desired control record on first claim.
   Set to `false` to start paused. The project runner still observes CI and deployment, and
   `delivery resume PROJECT` can enable it without a runner replacement. Existing desired control
   survives restarts and takes precedence over this default.
-- `cron` (optional): one standard 5-field cron expression of scheduled deliveries in the system time
-  zone, such as `"0 * * * *"` for minute 00 of each hour. The fields are minute (0 to 59), hour (0
-  to 23), day of month (1 to 31), month (1 to 12) and day of week (0 to 7, where 0 and 7 are
-  Sunday). Each field takes numbers, `*`, ranges `a-b`, lists `a,b` and `/` steps on `*` or a range,
-  such as `*/15` or `9-17/2`; names such as `JAN` or `MON`, `@` nicknames and a seconds field are
-  rejected, as is an expression that matches no date. When both day fields are restricted, a day
-  matches if either matches. As in Vixie cron and cronie, a day field that starts with `*` (such as
-  `*/2`) is unrestricted for this rule, so `0 0 */2 * 1` runs on odd days of the month that are
-  Mondays. A local time that a daylight saving change skips does not run, and a matching minute of a
-  repeated hour runs once. Projects of one workspace with schedules must not share a minute of the week on
-  any date, including initially paused projects; `check` reports the first shared minute. Omit `cron`
-  for one-off-only delivery via `delivery ship PROJECT`; the runner still observes CI and deployment.
+- `cron` (optional) sets one 5-field schedule in the system time zone, such as `"0 * * * *"`
+  for minute 00 of each hour. Omit it to deliver only on request with `delivery ship PROJECT`.
+  The runner still observes CI and deployment.
+  - **Fields.** Use minute (0 to 59), hour (0 to 23), day of month (1 to 31), month (1 to 12)
+    and day of week (0 to 7, with 0 and 7 both Sunday).
+  - **Syntax.** Use numbers, `*`, ranges `a-b`, lists `a,b` and `/` steps on `*` or a range
+    (`*/15` or `9-17/2`). Names such as `JAN` or `MON`, `@` nicknames, a seconds field and
+    expressions that match no date are invalid.
+  - **Days.** When both day fields are restricted, either can match. As in Vixie cron and cronie,
+    a field starting with `*` counts as unrestricted for this rule. For example, `0 0 */2 * 1`
+    runs only on Mondays that fall on odd days of the month.
+  - **Clock changes.** A skipped local time doesn't run. A repeated minute runs only once.
+  - **Conflicts.** Two projects in a workspace must never share a scheduled minute on the same
+    date, even if initially paused. `check` reports the first shared minute of the week.
 - `gate` (required): a non-empty list of shell commands, such as `["make lint", "make test"]`. Each runs in
   list order with `sh -c` on the host in a detached worktree of the exact commit, after source
   admission, and the first failure stops the gate ([Gate](runner.md#gate)). Delivery Kit runs no

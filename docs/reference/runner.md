@@ -1,13 +1,13 @@
 # Resident runner
 
-Run one workspace runner per workspace with `delivery-kit runner run` in the foreground or
-`delivery-kit runner start` in the background, [under systemd](#systemd-unit), [under launchd](#launchd-agent)
-or detached. The workspace runner hosts one project runner per delivery project ([Commands](commands.md)) in
-its process. Each project runner loads its project's `delivery-kit.json` and uses its optional delivery
-schedule (`cron`, in the system time zone), with its own bus, locks, receipts, control, outbox and messages.
-Use `delivery ship PROJECT` for an authorized one-off against the exact local HEAD of the delivered branch.
-Omit `cron` for one-off-only delivery. Initially paused projects still host the runner and observer; runtime
-control governs delivery admission.
+One process runs all [delivery projects](commands.md) in a workspace. Use `delivery-kit runner run`
+for the foreground or `delivery-kit runner start` for the background
+([systemd](#systemd-unit), [launchd](#launchd-agent) or detached).
+
+Each project runner has its own [bus](state.md), locks, receipts, control, outbox and messages.
+It reads its schedule from `cron` in `delivery-kit.json`. Omit `cron` to deliver only on request.
+`delivery ship PROJECT` requests a one-off delivery of the delivered branch's exact local HEAD.
+A paused project still runs its observer.
 
 - **Project set:** the workspace runner selects projects and loads their configurations at startup.
   [Replace the runner](../guides/operations.md#replace-the-runner) to add a project, stop watching one
@@ -29,12 +29,14 @@ control governs delivery admission.
 
 ## Delivery messages
 
-The runner logs every delivery event and sends two kinds as Coordination Kit messages. A result
-that needs no action goes to the project with `--fyi`, which wakes nobody: the project reads it at its next
-inbox check. A failure that needs action goes to the project and every `--notify` address, and wakes
-them. A [repeated failure](#repeated-failures) of a delivery goes at most to the project, with `--fyi`.
-The [event table](#events) names the recipients of each type. The runner calls the workspace's
-Coordination Kit CLI with its own Node binary and an argument array, without a shell:
+The runner logs every [event](#events). Only results and failures become Coordination Kit messages.
+
+- A result that needs no action goes to the project with `--fyi`. It wakes nobody.
+- A failure that needs action wakes the project and each `--notify` recipient.
+- A [repeated failure](#repeated-failures) goes only to the project with `--fyi` or only to the log.
+
+The runner calls the workspace's Coordination Kit CLI with its own Node binary and an argument
+array, without a shell.
 
 ```sh
 node <workspace>/node_modules/@andornaut/coordination-kit/dist/cli.js --workspace <workspace> \
@@ -278,14 +280,13 @@ launchd](../guides/getting-started.md#run-under-launchd).
 
 ### Runner protocol
 
-The commands and a running runner exchange files: `runner.json`, `runner.lock`, delivery control,
-delivery requests and the CI recheck request ([State](state.md)). Their formats together have a number, the
-runner protocol, apart from the package version. A runner keeps working when its workspace installs another
-release, and needs no restart, while both use the same protocol. `status` then says which build runs.
+The runner protocol is the version of the [files](state.md) shared by the CLI and the runner.
+It covers `runner.json`, `runner.lock`, delivery control, delivery requests and the CI recheck request.
 
-With another protocol, the commands that write these files are refused with `runner-incompatible` and
-`status` reports that problem, until `runner stop` and `runner start` replace the runner. `runner stop`
-works across protocols.
+If the protocol stays the same after an upgrade, the existing runner can keep running its original
+build. Use `status` to compare builds. If the protocol changes, `status` reports `runner-incompatible`
+and the CLI refuses delivery commands that write state. Use `runner stop` and `runner start` to
+replace the runner. `runner stop` works across protocols.
 
 | Protocol | Used by                                    |
 | -------- | ------------------------------------------ |
@@ -357,32 +358,32 @@ runner replacement or scheduling action.
 
 ## Deliveries
 
-Delivery is trunk-based. The project maintainer merges each reviewed feature branch into the project's
-local delivered branch ([Git settings](configuration.md#git-settings)), as a real merge or a
-fast-forward, and never pushes. There is no queue, batch merge, cherry-pick, rewrite or revert. Each
-scheduled or requested delivery, under `delivery.lock`:
+Merge reviewed work into the [local delivered branch](configuration.md#git-settings) with a merge
+commit or a fast-forward. Leave pushes to the runner. It never queues branches, merges batches,
+cherry-picks, rewrites or reverts commits. For each scheduled or requested delivery, the runner
+holds `delivery.lock` while it works through these steps.
 
-1. Restarts timed-out or unauthenticated CI watches for the pending deployment and the last
-   push, then retries any pending deployment whose CI has passed. A requested delivery first
-   reads the local delivered branch, verifies its captured SHA and keeps that SHA.
-2. For a scheduled delivery, reads the local delivered branch in the canonical checkout. An
-   unreadable local branch reports `main_blocked`. Skips when HEAD is the last pushed SHA or has a
-   `gate-failed/<sha>` record, without reading the remote, unless a push intent is left.
-3. Reads the remote branch with `git ls-remote`, with a 25-second deadline that covers Git and its
-   transport. A failed or timed-out read reports `fetch_blocked`. Settles a push intent, then skips
-   when HEAD is the remote branch's head or meets a condition of step 2.
-4. Stops with `push_blocked` when the remote branch's head is known locally and is not an
-   ancestor of HEAD. Nothing is gated or pushed; the project maintainer merges the remote branch into
-   the local one.
-5. Gates HEAD on a detached scratch worktree, so merge commits are gated as they are, and
-   records `gate_passed` for HEAD once the gate passes. A docs-only range skips this step.
-6. Pushes the checked SHA to the remote branch by fast-forward, after durably recording it in
-   `push-intent.json`. A deployable Cloudflare delivery also pushes its exact admission ref in the
-   same atomic operation. A rejected push advances neither ref. The push runs in its own process
-   group and is stopped after 10 minutes with `push_blocked`, or by a runner shutdown without a
-   report.
-7. Stages observation, then watches CI and any protected GitHub deployment for that exact SHA.
-   An eligible docs-only push writes no admission ref.
+1. **Recover pending work.** For a one-off request, the runner first reads the local branch
+   and verifies the captured SHA. It keeps that SHA for the rest of the delivery. For both kinds
+   of delivery, it restarts timed-out or unauthenticated CI watches for the pending deployment
+   and last push, then retries any pending deployment whose CI passed.
+2. **Check the local branch.** A scheduled delivery reads HEAD in the primary checkout now.
+   An unreadable branch gives `main_blocked`. If HEAD is the last pushed SHA or has a
+   `gate-failed/<sha>` record, the runner skips the remote read unless a push intent remains.
+3. **Check the remote.** The runner gives `git ls-remote` and its transport 25 seconds.
+   Failure or timeout gives `fetch_blocked`. It resolves any push intent, then skips delivery
+   if HEAD matches the remote tip or meets a condition in step 2.
+4. **Check ancestry.** If the remote tip is known locally and isn't an ancestor of HEAD, the
+   runner stops before the gate with `push_blocked`. Merge the remote branch into the local one.
+5. **Run the gate.** The runner checks HEAD in a detached worktree, including merge commits,
+   and records `gate_passed` on success. A range that changes only `docs/` skips this step
+   unless a deployment is pending.
+6. **Push.** The runner writes `push-intent.json` durably, then pushes the exact SHA by fast-forward.
+   For Cloudflare deployment it pushes the admission ref in the same atomic operation.
+   A rejected push advances neither ref. The push runs in its own process group.
+   The runner stops it after 10 minutes with `push_blocked`, or on shutdown without a report.
+7. **Watch the result.** The runner records what to observe, then watches CI and any protected
+   GitHub deployment for that SHA. A docs-only push that skipped the gate has no admission ref.
 
 The runner leaves the checked-out files and local branch untouched. Git updates worktree
 metadata when adding or removing a gate worktree and can update the remote-tracking ref on push.
@@ -397,7 +398,7 @@ metadata when adding or removing a gate worktree and can update the remote-track
     watch if needed. For a skipped deployment it records the reason and reports `deploy_skipped`
     if CI has already passed. Hosted Cloudflare recovery uses the prepared deployment record and
     verifies the admission ref.
-- **Fix forward:** a red gate (a gate command that exits nonzero, ends by a signal or times out)
+- **Gate failure.** If a gate command exits nonzero, ends by a signal or times out, the runner
   reports `gate_failed` naming the step and command, leaves the SHA unpushed and records
   `gate-failed/<sha>`, so no scheduled delivery gates that SHA while the record exists. When the
   commit is not the cause, `delivery ship` gates it again. After a CI failure, commit a fix or
@@ -439,29 +440,28 @@ metadata when adding or removing a gate worktree and can update the remote-track
   reaches `timeoutSeconds` reports the status as unknown (`ci_timeout`), and a refused GitHub
   authentication stops the watch with `ci_unauthenticated`. The next delivery restarts either watch,
   so a pending deployment still runs once CI passes.
-- **Superseded CI:** a run that did not pass only through cancellation (every job that did not
-  pass was cancelled, and the run concluded `cancelled` or failed through those jobs) is
-  superseded when its workflow (same workflow ID and path) has a newer push run on the delivered
-  branch for another commit that descends from the watched one, as when a later push cancels runs
-  in a `cancel-in-progress` concurrency group. The watch reads the first page of that workflow's
-  push runs on the branch and checks ancestry with `git merge-base --is-ancestor` in the project
-  checkout, or with the GitHub comparison when the checkout lacks a commit. When every run that
-  did not pass is superseded, the watch ends with `ci/<sha>.status` `superseded` and
-  `ci_superseded`, and the pending deployment of that commit moves to `deploy/<sha>.superseded`
-  without a deploy event, since `ci_superseded` is the final result. A cancelled run without such
-  a newer run, one whose newer run is on an unrelated commit, another branch or another workflow,
-  a failed lookup, or any other failed run beside it, fails the watch with `ci_failure`; the
-  detail names why the cancellation is not superseded. Delivery Kit never reruns a run.
-- **CI recheck:** [`delivery recheck PROJECT`](commands.md#command-semantics) records a request that the
-  project runner performs at its next observer minute. The runner re-reads, once, the push runs of
-  the last push whose `ci/<sha>.status` is `failure`, with the watch's rules: the newest run of
-  each workflow and its latest attempt, the delivered branch, the hosted delivery workflow left
-  out and the same listing limits. When every run has completed and passed, it rewrites
-  `ci/<sha>.json`, sets `ci/<sha>.status` to `success` and reports `ci_success`, and the pending
-  hosted deployment of that commit completes at the next observation. A failed or incomplete
-  run, no push run, a failed query, a commit that is no longer the last push, a result other than
-  `failure` or a running watch of the commit changes nothing; the request records why. A recheck
-  does not check supersession.
+- **Superseded CI.** A later push can cancel a run, for example in a `cancel-in-progress` group.
+  The watch checks whether the later push supersedes the cancelled run.
+  - Cancellation must be the only problem. Every job that didn't pass or skip must have been
+    cancelled. The run must conclude `cancelled`, or have cancelled jobs and conclude `failure`,
+    `success` or `skipped`.
+  - The same workflow (ID and path) must have a newer push run on the delivered branch for a
+    descendant of the watched commit. The watch reads the first page of that workflow's push runs
+    and checks ancestry with `git merge-base --is-ancestor` in the project checkout.
+    If a commit is missing locally, it uses the GitHub comparison.
+  - If every unsuccessful run qualifies, `ci/<sha>.status` becomes `superseded`. The runner moves
+    any pending deployment to `deploy/<sha>.superseded`. The final event is `ci_superseded`,
+    with no deploy event.
+  - A missing match, failed lookup or other failure gives `ci_failure`. The detail explains why.
+    Delivery Kit never reruns a workflow.
+- **CI recheck.** At the next observer minute the runner handles a
+  [`delivery recheck PROJECT`](commands.md#delivery-recheck) request. It reads the last push's runs
+  once, applying the watch's branch, workflow, attempt and listing rules without testing for supersession.
+  - If every run passed, it updates `ci/<sha>.json`, sets `ci/<sha>.status` to `success` and
+    reports `ci_success`. The next observation can complete a pending hosted deployment.
+  - The result stays unchanged if a run failed or is incomplete, no push run exists, the query
+    failed, a newer push arrived, CI is no longer `failure` or a watch is active for the commit.
+    The request records why.
 - **Deployment:** a deployable Cloudflare delivery records the deployment intent before pushing
   and atomically advances the remote delivered branch and the lightweight
   `refs/tags/delivery-kit-admitted/<sha>` ref. Recovery verifies both refs before promoting an

@@ -30,28 +30,32 @@ after the caller's run was created.
 
 The protected job rejects an incomplete run listing or one with more than 100 runs.
 
-A later push can supersede the delivery. A run that did not pass only through cancellation (every
-job that did not pass was cancelled, and the run concluded `cancelled` or failed through those
-jobs) is superseded when its
-workflow has a newer push run on the delivered branch for another commit that descends from the
-admitted one, which the GitHub comparison `compare/<admitted>...<later>` confirms with status
-`ahead`. This is the case when a later push cancels runs in a `cancel-in-progress` concurrency
-group. When every such run is superseded, the deciding step logs a `Delivery superseded`
-notice, sets `DELIVERY_SUPERSEDED` and its `superseded` output to the later commit, and ends the
-delivery without failing and without deploying. The rest of that job is skipped. A build
-superseded at admission skips the Deploy to Cloudflare job; a deploy superseded at
-admission or during the wait skips its deploy step, which runs only when the wait reports
-`passed`. An admission check that finds the branch moved past the admitted commit consults the
-same rule: superseded ends the delivery, still incomplete runs keep the wait polling but fail an
-admission step outside the wait, and anything else fails the delivery. A cancelled run without such
-a newer run, a newer run on an unrelated commit or another branch, or a failed lookup fails the
-delivery. Delivery Kit never reruns a run; the later commit's delivery decides.
+A later push can cancel an earlier run in a `cancel-in-progress` group. The workflow treats the
+earlier delivery as superseded only when every unsuccessful run meets both conditions.
 
-The caller grants contents, actions and checks read access. The workflow reads the caller
-repository's variable DELIVERY_ADMISSION_ACTOR_ID: the numeric GitHub account ID of the actor that
-atomically pushes the branch and the admission marker. Eligibility fails, naming the variable, when
-it is unset or not such an ID. The job that calls the workflow maps the production environment's
-secret by name:
+1. Cancellation was the only problem. Every job that didn't pass or skip was cancelled.
+   The run concluded `cancelled`, or it had cancelled jobs and concluded `failure`, `success` or `skipped`.
+2. The same workflow has a newer push run on the delivered branch for a descendant of the
+   admitted commit. GitHub must return `ahead` for `compare/<admitted>...<later>`.
+
+A missing match, an unrelated commit, a run on another branch or a failed lookup fails the delivery.
+Delivery Kit never reruns a workflow.
+
+On supersession, the deciding step logs `Delivery superseded`, sets `DELIVERY_SUPERSEDED` and its
+`superseded` output to the later commit, then skips the rest of the job without failing.
+
+- If this happens at build admission, the Deploy to Cloudflare job is skipped.
+- If it happens at deploy admission or during the wait, the deploy step is skipped. It runs only
+  when the wait reports `passed`.
+
+If the branch has advanced, admission uses the same rule. Incomplete runs keep the wait polling
+but fail admission outside the wait. Unless supersession explains the move, the delivery fails.
+
+Grant the caller read access to contents, actions and checks. Set the caller repository's
+`DELIVERY_ADMISSION_ACTOR_ID` to the numeric GitHub account ID that pushes the branch and admission
+tag together. Eligibility fails and names the variable if it's missing or invalid.
+
+Map the `production` environment secret by name in the calling job.
 
 ```yaml
 secrets:
@@ -65,13 +69,14 @@ cf starts. [GitHub reusable workflow secret bindings](https://docs.github.com/en
 
 ## Admission and retry
 
-The callable reads the repository's current default branch from GitHub for each check and
-verifies the push, its workflow runs and the branch head against it. The admission action takes
-it from the push event. Neither needs project configuration.
+The reusable workflow reads the current default branch from GitHub for each check. It verifies
+the push, workflow runs and branch head against that branch. The admission action takes the branch
+from the push event. Neither needs project configuration.
 
-Each GitHub API read by the callable retries twice, after 2 and 5 seconds, on a 5xx status, a
-network error or its 25-second timeout. A 4xx status fails at once. The admission action reads
-with a 10-second timeout and retries only a 404 for tag visibility.
+| GitHub API reader | Timeout per read | Retries                                                                                   |
+| ----------------- | ---------------- | ----------------------------------------------------------------------------------------- |
+| Reusable workflow | 25 seconds       | Twice, after 2 and 5 seconds, on 5xx, network errors or timeout. A 4xx fails immediately. |
+| Admission action  | 10 seconds       | Only a 404 while waiting for the tag to appear.                                           |
 
 The read-only eligibility job checks the exact default-branch push, actor and lightweight
 `refs/tags/delivery-kit-admitted/<sha>` tag. A confirmed missing tag skips both
@@ -85,15 +90,13 @@ The admitted jobs check the original push actor, workflow identity, exact SHA, c
 default-branch head and marker. They rely on the operator's [branch, tag and environment
 protection](../guides/cloudflare.md). Marker retention stays with the operator and runner.
 
-The build uploads the validated Build Output directory and a root manifest
-as one immutable artifact identified by the run and producing attempt.
-Hidden assets are retained. The upload reads the output from the build
-checkout.
-The deploy job validates the precise artifact ID and recorded SHA-256 against
-GitHub, verifies the successful producing job, and downloads with digest
-verification enabled. A rerun of Deploy to Cloudflare alone uses the retained
-build output and does not rerun the build. If the artifact expires, that rerun
-fails. A rerun that includes the build produces a new attempt's artifact.
+The build uploads the validated Build Output directory, including hidden assets, and a root
+manifest from the build checkout as one immutable artifact per producing attempt and run.
+The deploy job checks the artifact ID, recorded SHA-256 and successful producing job against
+GitHub, then downloads the artifact with digest verification.
+
+- Rerun Deploy to Cloudflare alone to reuse the artifact. This fails if the artifact has expired.
+- Include the build in the rerun to produce a new artifact.
 
 GitHub serializes production jobs within the caller repository. After the
 environment wait, the deploy job checks admission and polls every 30 seconds until those

@@ -23,7 +23,7 @@ need attention even when the command succeeds.
 
 Use `--format json` for scripts. Outside a workspace, with no project or workspace selected,
 `status` lists all workspaces with delivery projects under `workspaces`.
-Each [workspace report](../reference/commands.md#command-semantics) includes these fields.
+Each [workspace report](../reference/commands.md#status) includes these fields.
 
 | Field                                                 | Shows                                                                                                                     |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |

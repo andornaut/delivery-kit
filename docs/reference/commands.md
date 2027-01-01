@@ -1,37 +1,36 @@
 # Commands
 
-The `delivery-kit` CLI manages the workspace runner, configuration checks, status and delivery
-requests. `status` and `check` are top-level verbs, followed by any number of `PROJECT` positionals:
-each a Coordination Kit project ID. The per-project delivery actions are verbs of the `delivery` noun and
-take one `PROJECT`. The runner commands are verbs of the `runner` noun and take no `PROJECT`, nor does
-`workspace move`.
+Run `delivery-kit help` to list commands or `delivery-kit help runner stop` for one command.
+Use the full command name. A verb on its own, such as `stop` or `pause`, is unknown.
 
-Delivery Kit requires a [supported Coordination Kit release](../guides/getting-started.md#prerequisites). A
-delivery project is a project of the workspace with a valid project ID whose checkout, the `path` of its
-`projects[]` entry in `session list`, holds `delivery-kit.json`. Listed projects without that file, or with a
-null `path`, are ignored unless named as `PROJECT`. One workspace runner runs every delivery project of the
-workspace. See [Configuration](configuration.md) for `delivery-kit.json` and [State](state.md) for
-`<workspace>/.delivery-kit/`.
+## Find a task
 
-| Command                                                 | Purpose                                                                                                                                           |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `status [PROJECT...]`                                   | Read-only workspace runner and project report.                                                                                                    |
-| `check [PROJECT...]`                                    | Validate each project's `delivery-kit.json` and hosted workflow pins, with no network use or gate.                                                |
-| `delivery ship PROJECT`                                 | Record a user-authorized one-off delivery of the delivered branch's HEAD. The runner performs it.                                                 |
-| `delivery show PROJECT [REV]`                           | Print whether a commit is merged, failed its gate, is pushed, passed CI and deployed. Read-only, without network use.                             |
-| `delivery pause PROJECT --reason TEXT`                  | Persist paused delivery control with its reason.                                                                                                  |
-| `delivery resume PROJECT [--reason TEXT]`               | Persist enabled delivery control with its reason.                                                                                                 |
-| `delivery recheck PROJECT`                              | Ask the runner to re-read the last push's failed CI; it records success if every run passes.                                                      |
-| `runner start [--notify ADDRESS]...`                    | Start the workspace runner in the background: its [unit](runner.md#systemd-unit) or [agent](runner.md#launchd-agent) if installed, else detached. |
-| `runner stop [--timeout DURATION]`                      | Wait until every project is idle, then stop the workspace runner.                                                                                 |
-| `runner run [--notify ADDRESS]... [--notify-file FILE]` | The workspace runner, in the foreground.                                                                                                          |
-| `runner service`                                        | Print the workspace runner's [systemd unit](runner.md#systemd-unit) or [launchd agent](runner.md#launchd-agent). Installs nothing.                |
-| `workspace move PATH [--dry-run]`                       | [Move the state](#move-the-state-of-a-workspace) of the workspace that moved to `PATH`. `coordination-kit workspace move` runs it.                |
-| `completion bash`                                       | Print the script that [completes](#completion) commands in bash. Writes no file.                                                                  |
-| `completion suggest [-- WORD...]`                       | Run by that script on each Tab.                                                                                                                   |
-| `help [COMMAND]`                                        | Usage.                                                                                                                                            |
+| To                                                                                                                 | Run after `delivery-kit`                                |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| [Read the runner and project reports](../guides/operations.md#read-the-state)                                      | `status [PROJECT...]`                                   |
+| [Check configuration and hosted workflow pins](#problems) without running the gate or using the network            | `check [PROJECT...]`                                    |
+| [Request a one-off delivery](../guides/operations.md#request-a-one-off-delivery) of the local branch tip           | `delivery ship PROJECT`                                 |
+| [Check a commit](#delivery-show) from local records, including its gate, push, CI and deployment                   | `delivery show PROJECT [REV]`                           |
+| [Pause new deliveries](../guides/operations.md#pause-and-resume) and record why                                    | `delivery pause PROJECT --reason TEXT`                  |
+| Resume deliveries                                                                                                  | `delivery resume PROJECT [--reason TEXT]`               |
+| [Update failed CI after successful reruns](#delivery-recheck)                                                      | `delivery recheck PROJECT`                              |
+| [Start the runner](../guides/getting-started.md#start) in the background                                           | `runner start [--notify ADDRESS]...`                    |
+| [Wait for all projects to become idle and stop the runner](#runner-stop)                                           | `runner stop [--timeout DURATION]`                      |
+| Run the workspace runner in the foreground                                                                         | `runner run [--notify ADDRESS]... [--notify-file FILE]` |
+| Print the [systemd unit](runner.md#systemd-unit) or [launchd agent](runner.md#launchd-agent) without installing it | `runner service`                                        |
+| [Move the state](#move-the-state-of-a-workspace) (called by `coordination-kit workspace move`)                     | `workspace move PATH [--dry-run]`                       |
+| Print the [Bash completion script](#completion) without writing a file                                             | `completion bash`                                       |
+| Get suggestions (called by the script on Tab)                                                                      | `completion suggest [-- WORD...]`                       |
+| Read usage instructions                                                                                            | `help [COMMAND]`                                        |
 
-A verb without its noun, such as `stop` or `pause`, is an unknown command.
+`PROJECT` is a [Coordination Kit](../guides/getting-started.md#prerequisites) project ID.
+`delivery` commands take one project. `runner` commands and `workspace move` apply to the whole workspace.
+
+One runner serves all delivery projects. A delivery project has a valid ID and a checkout
+containing [`delivery-kit.json`](configuration.md). Coordination Kit's `session list` gives the
+checkout as `path` in each `projects[]` entry. Delivery Kit ignores projects with a null `path`
+or no configuration file unless you name them explicitly.
+See [State](state.md) for `<workspace>/.delivery-kit/`.
 
 ## Workspace
 
@@ -39,8 +38,7 @@ A verb without its noun, such as `stop` or `pause`, is an unknown command.
 With neither set, Delivery Kit asks Coordination Kit to find the workspace with
 `session list [PROJECT] --format json` in the working directory:
 
-- The current workspace is the one whose folder, a folder below it or a project checkout is the
-  working directory.
+- The current workspace is the one containing the working directory or listing it as a project checkout.
 - If there is no current workspace or it lacks the first named `PROJECT`, Coordination Kit looks for
   the workspace that has that project. All other named projects must belong to the same workspace.
 
@@ -73,30 +71,25 @@ These options go anywhere before the `--` option terminator, each at most once.
 | `-h`, `--help`        | Print the help of the command given, or the general help, on stdout and exit 0. Nothing else runs, and other arguments are not checked.                                                                                                                   |
 | `--version`           | Print the version, with `--format json` as [JSON](#output).                                                                                                                                                                                               |
 
-`help` prints the general help, `help runner` or `runner --help` the runner commands,
-`help delivery` or `delivery --help` the delivery commands, `help completion` or
-`completion --help` the completion commands, and `help COMMAND` the help of one
-command, such as `help runner stop`.
+For a group of commands, use `help runner` or `runner --help`, `help delivery` or `delivery --help`,
+or `help completion` or `completion --help`. Use `help COMMAND` for one command.
 
-`status` and `check` take any number of `PROJECT` positionals. Each named project counts once, and
-`projects` lists them in project ID order. With none, they cover every delivery project of the workspace.
+`status` and `check` accept any number of project IDs. With none, they cover all delivery projects
+in the workspace. Each project appears once in `projects`, sorted by ID.
 
 ## Output
 
-Commands print text by default. A tool that parses the output passes `--format json`. The rest of
-this page describes that output: one JSON line on stdout with camelCase keys,
-`schema` first and the other keys sorted.
+Commands print text by default. Use `--format json` for scripts. Unless noted below, the result
+is one JSON line on stdout with camelCase keys, `schema` first and the other keys sorted.
 
-Stdout carries the answer to what was asked, and stderr says why a command did not do it, with the
-exit codes below. Nothing is printed on both:
+Read stdout for results and stderr for diagnostics.
 
-- The problems that `check` and `status` report are their answer, on stdout.
-- A command that is asked to act and fails prints every cause on stderr: a problem as an
-  [`error:` line](#problems), anything else as `delivery-kit: CAUSE`. The text on stdout then holds
-  only what was done.
-- Stdout that cannot be written, as on a full disk, is reported on stderr with exit code 1. A reader that closes it early,
-  such as `head`, is no error.
-- With `--format json`, stderr does not repeat what the result object on stdout holds.
+- `check` and `status` report problems on stdout.
+- In text mode, a failed action prints only what it did on stdout. Each cause goes to stderr
+  as an [`error:` line](#problems) or `delivery-kit: CAUSE`.
+- With `--format json`, stderr omits details already in the result on stdout.
+- If writing stdout fails, the command reports the error on stderr and exits 1.
+  A reader such as `head` closing early is harmless.
 
 | Command                                             | Stdout                                                                                              |
 | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
@@ -108,7 +101,8 @@ exit codes below. Nothing is printed on both:
 | `delivery recheck PROJECT`                          | JSON: the CI recheck request `{schema, projectId, reason?, sha, state, workspace}`, also on exit 1. |
 | `runner start`                                      | JSON: `{schema, method, pid, started, status, workspace}`.                                          |
 | `runner stop`                                       | JSON: `{schema, method, pid, problems, stopped, warnings, workspace}`, also on exit 1.              |
-| `runner run`                                        | Nothing: the workspace runner writes text lines to its [log](runner.md#log).                        |
+| `runner run`                                        | Nothing. The workspace runner writes text lines to its [log](runner.md#log).                        |
+| `workspace move PATH [--dry-run]`                   | JSON: `{schema, dryRun, from, moved, warnings, workspace}`.                                         |
 | `runner service`                                    | Text in both formats: the file.                                                                     |
 | `completion bash`, `completion suggest`             | Text in both formats: the script; one suggestion per line.                                          |
 | `--version --format json`                           | JSON: `{schema, distSha256, version}`.                                                              |
@@ -164,7 +158,7 @@ error: /work/demo/delivery-kit.json/gate/0: must be a non-empty string (config-i
 | `workflow-pin-mismatch`                               | A hosted Delivery Kit workflow or action call names a revision outside the running package's `HOSTED_COMMITS`. |
 | `hosted-commits-missing`                              | The running Delivery Kit has no valid `HOSTED_COMMITS`, so hosted pins cannot be compared.                     |
 | `schedule-shared`                                     | Projects' schedules share a minute of the week (workspace problem).                                            |
-| `runner-incompatible`                                 | `status`, in `runner.problems`: the running runner uses another [runner protocol](runner.md#runner-protocol).  |
+| `runner-incompatible`                                 | `status`, in `runner.problems`: the active runner uses another [runner protocol](runner.md#runner-protocol).   |
 | `projects-none`                                       | The workspace lists no delivery projects (workspace problem, `path` is the workspace).                         |
 | `deploy-receipt-invalid`, `deploy-receipt-unreadable` | A deployment receipt (`path`) is invalid or unreadable. Blocks `runner start` and `runner stop`.               |
 
@@ -185,8 +179,16 @@ The text output starts with a count, such as `2 problems, 1 warning in 3 project
 `check` exits 0 with no problems, 1 with any problem and 2 for a usage error. It reads local files,
 Git settings, tracked paths on the local delivered branch and `session list`. It makes no network call.
 
-Exit status is 0 on success, 1 for invalid configuration, a failed precondition, an unavailable read or an
-unexpected runtime error, 2 for a usage error and 3 for a refusal. A refusal is one stderr line,
+### Exit status
+
+| Exit | Meaning                                                                                  |
+| ---- | ---------------------------------------------------------------------------------------- |
+| 0    | Success                                                                                  |
+| 1    | Invalid configuration, failed precondition, unavailable read or unexpected runtime error |
+| 2    | Usage error                                                                              |
+| 3    | Refusal                                                                                  |
+
+A refusal prints one stderr line,
 `delivery-kit: REASON (CODE)`, or `delivery-kit: CODE` without a reason. With `--format json` it is the last
 stderr line, as JSON: `{"error": CODE, "reason"?: TEXT, ...subject}`, with `project` when the command names
 exactly one and `workspace` once it is named or found, such as
@@ -229,7 +231,7 @@ problem. No error prints the usage.
 | `project-unknown`                                | `session list` does not list `PROJECT`.                                       |
 | `project-path-missing`                           | `session list` lists `PROJECT` with a null `path`.                            |
 | `runner-active`                                  | A workspace runner holds the workspace's lock.                                |
-| `runner-incompatible`                            | The running runner uses another runner protocol.                              |
+| `runner-incompatible`                            | The active runner uses another runner protocol.                               |
 | `head-pushed`                                    | The delivered branch's local HEAD is already pushed.                          |
 | `ci-not-failed`                                  | The last push has no recorded CI `failure`.                                   |
 | `workspace-unrelated`                            | The workspace in `PATH` did not leave the folder that `--workspace` names.    |
@@ -258,87 +260,134 @@ Attribute a change in the reason or in the caller's own records.
 
 ## Command semantics
 
-- `status [PROJECT...]` prints `{schema, projects, runner, workspace}` and creates no state. Outside a
-  workspace, it prints `{schema, workspaces}` with one such report for each workspace with delivery projects.
-  The Delivery Kit that a workspace pins makes its report, so its fields are those of that version. For a
-  workspace without a report, or that Coordination Kit cannot read, the entry is `{schema, error, reason, workspace}` and `status` exits 1. It exits 1 after
-  the report when a source of it could not be read or parsed: `runner.json`, the control record, the
-  outbox, a bus directory, the last push, a CI record, a request or deployment receipt, or a
-  project's `delivery-kit.json` or Git remotes. A stopped runner, state that does not exist yet and
-  any other configuration problem exit 0. `projects` holds the report of each `PROJECT`, or of every
-  delivery project ([Project status](#project-status)). `runner` is the workspace runner report:
-  `status`, `identity` (null or only the PID), `identityStatus`, `runnerLockHeld`, `notify` (the
-  `--notify` addresses of a `current` runner, otherwise null), `provenance` ([Status
-  provenance](runner.md#status-provenance)) and `state` (`<workspace>/.delivery-kit`), `service` (the
-  systemd unit or launchd agent that runs the current runner, otherwise null or when launchd does not
-  answer within a second), `serviceOutdated` (whether the workspace's installed unit or agent file differs from
-  what `runner service` prints, apart from the paths of Node and `PATH`, comments and spacing; null without
-  a file that can be read; drop-ins do not count; the text output names the file), `protocol` (`{installed, resident}`, the [runner
-  protocol](runner.md#runner-protocol) of this release and of a `current`
-  runner, otherwise null), `problems`, plus `idle` over every delivery project, also with `PROJECT`.
-  `identityStatus` is `current` when `runner.lock` is held with the identity record's token,
-  `unattested` when it is held with another token, `stale` when it is free, and `absent` or
-  `unreadable` for the record itself. Use it to assess whether the PID is current. Instance tokens
-  stay in the [runner records](runner.md#runner-record) for attestation.
-- `delivery ship PROJECT` requests the delivery of the delivered branch's local HEAD, whose SHA
-  identifies the request, and prints its receipt `{schema, head, projectId, state, workspace}` ([Delivery request
-  receipts](state.md#delivery-request-receipts)). It joins a request for that commit that is
-  `pending`, or `started` by the running runner, and makes one that ended without shipping the
-  commit `pending` again. A new request for a HEAD whose gate failed removes that record, so the gate
-  runs again. The command refuses an already pushed HEAD with `head-pushed` and `sha`, including a
-  push made without Delivery Kit that the remote-tracking branch shows. A remaining [push intent](runner.md#deliveries)
-  bypasses this refusal so the runner can resolve it. When the project is paused, text output on
-  stderr says that a pending request waits for `delivery resume`.
-  A started request continues.
-- `delivery show PROJECT [REV]` reports one commit of the project's checkout from its branches and the
-  runner's records. `REV` is a SHA, also abbreviated, a branch or a tag, by default the local HEAD
-  of the delivered branch; one that names no commit exits 1. `state` is the furthest the commit has
-  gone: `unmerged`, `merged` (on the local delivered branch), `gate-failed` (merged, and its own
-  gate failed), `pushed` or `deployed` (in the last deployed commit). A commit ships in the push of
-  a branch head that contains it: `push` is the first such push whose CI passed, else the last one,
-  and `ci` and `deployment` are its [recorded states](runner.md#recent-delivery-status), with
-  `deployment` `success` for a deployed commit. The three are null without a recorded push, as for a
-  push made without Delivery Kit or older than the [retention](state.md#retention), and `pushed`
-  then rests on the remote-tracking branch. A cherry-picked or rebased commit has a new SHA; look up
-  the one on the delivered branch. An unreadable push or CI record exits 1.
-- `delivery recheck PROJECT` asks the project runner to re-read, once, the push runs of the last push whose
-  recorded CI result is `failure`, as after GitHub reruns of its failed runs. With no recorded push,
-  or a result other than `failure` (`pending`, `running`, `success`, `superseded`, `timeout` or
-  `unauthenticated`), it is refused with `ci-not-failed`, plus `sha` when there is a push, and
-  records nothing. An unreadable push or CI record exits 1. Otherwise it writes a pending request in
-  `ci/recheck.json` ([State](state.md)), or joins the one already pending for that SHA, and waits up
-  to 90 s for the runner's outcome ([CI recheck](runner.md#deliveries)). Stdout is the request as
-  one JSON line with `state` `pending`, `success` or `unchanged`, and `reason` when unchanged, which
-  the text output prints on stderr. It exits 0 on `success` and 1 when CI is unchanged, when no project
-  runner holds the project's bus (the next runner start performs the request) or when the wait ends with
-  the request pending (run the command again to wait for the same request). It finds `PROJECT` in `session list`
-  without loading its `delivery-kit.json`, and paused delivery does not hold it back.
-- `delivery pause` and `delivery resume` persist the desired state approved for the project. Each changes admission
-  for subsequent deliveries without starting a runner or terminating an active batch. Each finds
-  `PROJECT` in `session list` without loading its `delivery-kit.json` or Git settings, so a
-  configuration or remote problem does not prevent a pause. `delivery pause` requires
-  `--reason`; `delivery resume` records `resumed` when `--reason` is omitted. A reason must be
-  non-blank and at most 4096 characters; another reason exits 2. Stdout is the desired record
-  as one JSON line. Without a control record, the runner initializes it from the configured
-  `enabled` default when it first claims the project ([State](state.md#desired-and-observed-delivery-control)).
-- `runner stop [--timeout DURATION]`: waits up to `DURATION` (default `15m`) until every project is idle, then
-  sends `SIGTERM` to the workspace `runner.json` PID while that PID holds the workspace runner identity token.
-  It stops the workspace's installed [systemd unit](runner.md#systemd-unit) or
-  [launchd agent](runner.md#launchd-agent) in any case, also one that waits to restart, so that no runner
-  starts again; the service manager then sends the signal to its own runner. It waits up to another 150 s for
-  the workspace `runner.lock` to be free and the unit or agent to be stopped. The result is one JSON line
-  `{schema, method, pid, problems, stopped, warnings, workspace}` with `method` `signal` when the signal was
-  sent, otherwise `none`. Exit 0 with `stopped` true when the lock is free or no workspace runner runs; 1 on a
-  timeout, a missing PID or one that does not hold the identity, or a runner that does not exit, leaving the
-  runner untouched in the first two cases. An unreadable or invalid deployment receipt of any project also
-  exits 1 before signalling, with its `deploy-receipt-*` problem and the project ID as `subject` in
-  `problems`, even if no runner runs. Any other failure prints its cause as one stderr line in both formats,
-  `delivery-kit: runner stop of WORKSPACE: CAUSE`; a timeout names the idle blockers of each project, cut
-  after 300 characters. The text output also names them on stderr when the wait begins, as
-  `delivery-kit: runner stop of WORKSPACE: waiting up to 900 s until idle (BLOCKERS)`. `DURATION` is a whole
-  number from 1 to 9999999 without leading zeros followed by `s`, `m` or `h`, such as `90s` or `15m`; a bare
-  number exits 2. See [Supervision](runner.md#supervision).
-- `runner run [--notify ADDRESS]... [--notify-file FILE]`: holds the workspace lock, then starts one
+### Status
+
+`status [PROJECT...]` creates no state. With `--format json` it prints
+`{schema, projects, runner, workspace}`. Outside a workspace with no project selected, it prints
+`{schema, workspaces}`. Each workspace with delivery projects supplies its own report using its
+pinned version. A missing or unreadable report has `{schema, error, reason, workspace}` and
+causes exit 1.
+
+`status` also exits 1 after printing the report if it couldn't read or parse `runner.json`,
+the control record, the outbox, a bus directory, the last push, a CI record, a request or deployment
+receipt, or a project's `delivery-kit.json` or Git remotes. A stopped runner, missing initial state
+or another configuration problem still allows exit 0.
+
+`projects` lists the [selected projects](#project-status). The `runner` object covers the workspace.
+
+| Field                        | Meaning                                                                                                                                                                                      |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`, `runnerLockHeld`   | Whether the workspace lock is held.                                                                                                                                                          |
+| `identity`, `identityStatus` | The PID alone or null, and whether the identity is current (below).                                                                                                                          |
+| `notify`                     | The `--notify` addresses of a `current` runner, otherwise null.                                                                                                                              |
+| `provenance`                 | [Installed and running builds](runner.md#status-provenance).                                                                                                                                 |
+| `state`                      | `<workspace>/.delivery-kit`.                                                                                                                                                                 |
+| `service`                    | The systemd unit or launchd agent running the current runner. Null otherwise, including when launchd doesn't answer within a second.                                                         |
+| `serviceOutdated`            | Whether the installed unit or agent differs from `runner service`, ignoring Node and `PATH` paths, comments, spacing and drop-ins. Null without a readable file. Text output names the file. |
+| `protocol`                   | `{installed, resident}` gives the [runner protocol](runner.md#runner-protocol) of this release and the current runner. `resident` is null without a current runner.                          |
+| `problems`                   | [Runner problems](#problems).                                                                                                                                                                |
+| `idle`                       | True when all delivery projects are idle, even if you specified only one `PROJECT`.                                                                                                          |
+
+Trust the PID only when `identityStatus` is `current`. Then `runner.lock` is held with the token
+from the identity record. Another token gives `unattested` and a free lock gives `stale`.
+`absent` and `unreadable` describe the record itself. Tokens stay in the [runner records](runner.md#runner-record).
+
+### Delivery ship
+
+`delivery ship PROJECT` requests a user-authorized delivery of the delivered branch's local HEAD.
+The SHA identifies the request. With `--format json` the [receipt](state.md#delivery-request-receipts)
+is `{schema, head, projectId, state, workspace}`.
+
+- If the request is `pending` or the current runner has `started` it, the command joins it.
+- If it ended without pushing the commit, the command makes it `pending` again.
+  A new request clears a previous gate failure so the gate can run again.
+- A push already recorded or visible on the remote-tracking branch causes a refusal with
+  `head-pushed` and `sha`, even for a push outside Delivery Kit. A remaining
+  [push intent](runner.md#deliveries) lets the runner resolve an interrupted push first.
+- On a paused project, text mode warns on stderr that a pending request waits for
+  `delivery resume`. A started request continues.
+
+### Delivery show
+
+`delivery show PROJECT [REV]` reads local branches and the runner's records without using the network.
+`REV` can be a full or abbreviated SHA, branch or tag. It defaults to the delivered branch's local HEAD.
+After a cherry-pick or rebase, use the new SHA on the delivered branch. An unknown revision or
+unreadable push or CI record exits 1.
+
+`state` shows how far the commit got. Possible values are `unmerged`, `merged` (on the local
+delivered branch), `gate-failed` (its own gate failed), `pushed` and `deployed` (included in the last
+recorded deployment).
+
+- `push` is the first recorded push containing the commit whose CI passed, or the last containing
+  it if none passed. `ci` gives that push's [recorded result](runner.md#recent-delivery-status).
+- Without a recorded push, `push` and `ci` are null. The remote-tracking branch can still establish
+  `pushed` after [pruning](state.md#retention) or a push outside Delivery Kit.
+- `deployment` is `success` if the last successful deployment included the commit, even via a later
+  push. Otherwise it gives the selected push's deployment result or null when unknown.
+
+### Delivery recheck
+
+`delivery recheck PROJECT` asks the project runner to read the last push's CI runs once more.
+It finds `PROJECT` in `session list` without loading `delivery-kit.json` and works while paused.
+
+The last push must have recorded CI `failure`. With no push or any other result (`pending`,
+`running`, `success`, `superseded`, `timeout` or `unauthenticated`), the command refuses with
+`ci-not-failed` and records nothing. The refusal includes `sha` when there is a push.
+An unreadable push or CI record exits 1.
+
+The command writes [`ci/recheck.json`](state.md) or joins the pending request for the same SHA.
+It waits up to 90 s for the [CI recheck](runner.md#deliveries). With `--format json`, stdout
+contains one JSON line.
+
+| `state`     | Exit | Outcome                                                                                                                                     |
+| ----------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `success`   | 0    | Every run passed.                                                                                                                           |
+| `unchanged` | 1    | Read `reason` in JSON or stderr in text mode.                                                                                               |
+| `pending`   | 1    | No runner holds the project's bus, or the wait expired. The next runner start performs a pending request. Repeat the command to wait again. |
+
+### Delivery pause and resume
+
+`delivery pause` and `delivery resume` save the desired state for subsequent deliveries.
+They leave the runner and active deliveries alone. Both look up `PROJECT` in `session list`
+without loading `delivery-kit.json` or Git settings, so you can pause even with a configuration
+or remote problem.
+
+`delivery pause` requires `--reason`. For `delivery resume` the default reason is `resumed`.
+A blank reason or one longer than 4096 characters causes exit 2.
+With `--format json`, stdout is the desired record on one JSON line.
+Without a [control record](state.md#desired-and-observed-delivery-control), the runner uses the
+configured `enabled` default when it first claims the project.
+
+### Runner stop
+
+`runner stop [--timeout DURATION]` waits for all projects to become [idle](#project-status).
+Pending requests on paused projects and pending Coordination Kit messages don't delay a stop.
+`DURATION` defaults to `15m`. Use a whole number from 1 to 9999999 without leading zeros,
+followed by `s`, `m` or `h`, such as `90s` or `15m`. A bare number exits 2.
+
+1. An invalid or unreadable deployment receipt exits 1 before signalling, even with no runner.
+   Look for the `deploy-receipt-*` problem and project ID (`subject`) in `problems`.
+   Repair the receipt at the reported path before replacing the runner.
+2. If the idle wait expires, or the PID in `runner.json` is missing or no longer holds the
+   workspace runner identity token while the lock is held, the command leaves the runner alone and exits 1.
+3. The command sends `SIGTERM` to the verified PID, through the service manager for its own runner.
+   It also stops an installed [systemd unit](runner.md#systemd-unit) or [launchd agent](runner.md#launchd-agent)
+   waiting to restart.
+4. It waits up to another 150 s for `runner.lock` to be free and the service to stop.
+   It exits 0 with `stopped` true when both conditions hold, including when nothing was running.
+   If the wait expires, it exits 1.
+
+With `--format json`, the result is `{schema, method, pid, problems, stopped, warnings, workspace}`.
+`method` is `signal` when the command sent the signal, otherwise `none`.
+Failures other than receipt problems print `delivery-kit: runner stop of WORKSPACE: CAUSE`
+on stderr in both formats. An idle timeout lists the projects' blockers, cut after 300 characters.
+Text mode also lists them when the wait begins, for example
+`delivery-kit: runner stop of WORKSPACE: waiting up to 900 s until idle (BLOCKERS)`.
+See [Supervision](runner.md#supervision).
+
+### Runner run, service and start
+
+- `runner run [--notify ADDRESS]... [--notify-file FILE]` holds the workspace lock, then starts one
   project runner per delivery project. A project whose configuration fails to load or whose lock is
   held is logged and left untouched while the other projects run. `--notify-file` adds the addresses
   in `FILE`, one per line. A `FILE` that does not exist adds none, which stderr says; one with
@@ -355,7 +404,7 @@ Attribute a change in the reason or in the caller's own records.
   the command stops the unit or agent again if the runner exits
   during startup. Otherwise it spawns the running Delivery Kit CLI as `runner run --workspace DIR`, with
   the absolute workspace and only the given `--notify` values, detached, in the workspace
-  directory, with output appended to `<workspace>/.delivery-kit/runner.out`. Stdout is one JSON line
+  directory, with output appended to `<workspace>/.delivery-kit/runner.out`. With `--format json`, stdout is
   `{schema, method, pid, started, status, workspace}` with `method` `spawn`, `started` true and `status`
   `{running, idle}`. After the launch, the command waits up to 30 s to
   attest startup. It exits 1 if attestation fails, with the runner left running, or if the workspace runner
@@ -363,10 +412,6 @@ Attribute a change in the reason or in the caller's own records.
   starts run at once, the later one is refused with `runner-active`. In text
   format, stderr shows what `systemctl` says although the start succeeded, such as that a changed unit
   file needs a `daemon-reload`.
-
-For `runner stop`, a project is idle when it has no [idle blockers](#project-status). Pending requests
-on a paused project and pending Coordination Kit messages do not delay a stop. The command never
-signals a recycled PID. Repair a deployment receipt at the reported path before replacing the runner.
 
 A detached `runner start` spawns the running Node binary directly in its own session. Both detached
 and supervised starts create `<workspace>/.delivery-kit/` if needed and check the workspace lock,
@@ -400,9 +445,8 @@ that call failed or an older release left the state behind. Stop the runner firs
 `completion bash` prints the script that completes `delivery-kit` in bash 3.2 or later.
 [Complete commands in bash](../guides/getting-started.md#complete-commands-in-bash) installs it. The
 script holds no command names, so a new version needs no new script. On each Tab it runs
-`completion suggest` with the `delivery-kit` that is typed. A Tab runs no code of the folder it is pressed in, so
-that copy never hands over to the one that the workspace pins. A version without that command suggests
-nothing.
+`completion suggest` with the `delivery-kit` that is typed. Completion never switches to the workspace's pinned copy, so pressing Tab won't run code
+from the current folder. A version without that command suggests nothing.
 
 `completion suggest -- WORD...` takes the words before the cursor. The last one, possibly empty, is the one to
 complete. It prints one suggestion per line, each the whole word, or the line `<FILE>` where a file

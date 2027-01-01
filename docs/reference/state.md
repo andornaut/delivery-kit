@@ -1,14 +1,10 @@
 # State
 
-Where delivery-kit keeps mutable state, how it writes it durably, and the persistent delivery control record.
-
-Coordination Kit owns its own state, such as the registry and messages; see the
-[Coordination Kit store reference](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md).
-Delivery Kit reads it only through the Coordination Kit CLI.
-
-Delivery Kit keeps all of its state in `<workspace>/.delivery-kit/`, where `<workspace>` is the `workspace`
-that Coordination Kit `session list` reports (a real path). Ignore it in the root repository with
-`.delivery-kit/`, or `/.*-kit/` for every kit's state.
+Delivery Kit keeps its state in `<workspace>/.delivery-kit/`. Use the real path that Coordination
+Kit's `session list` reports as `workspace`. Add `.delivery-kit/` to the root `.gitignore`,
+or `/.*-kit/` for all kits. Delivery Kit accesses the
+[Coordination Kit store](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md)
+only through its CLI.
 
 - The workspace runner keeps `runner.lock`, `runner.json`, `runner.log`, `runner.out` (the output of a
   workspace runner that is detached or under launchd) and `runner-notify` (the `--notify` addresses
@@ -62,14 +58,19 @@ interrupted gate keeps it for diagnosis.
 
 ## Retention
 
-At startup and then daily, each project runner checks each directory separately. It deletes a
-commit's finished records in that directory when the newest is more than 30 days old. This applies
-to `ci/<sha>.*`, the terminal `deploy/<sha>.*` records, `gate-failed/<sha>` and the commit's
-`gate-logs/` directory. It keeps, whatever their age, the records of the last
-push, deployment, skipped deployment and complete commit, and of every pending deployment, push
-intent, CI recheck and running CI watch. A commit whose `gate-failed` record is deleted can be
-gated again; `delivery ship` deletes it too. An unreadable record stops that day's deletion with a log line. Logs, request receipts
-and parked messages have no limit: the operator deletes them.
+At startup and daily, each project runner checks each directory separately. It deletes a commit's
+finished records there when the newest is more than 30 days old. This applies to `ci/<sha>.*`,
+terminal `deploy/<sha>.*` records, `gate-failed/<sha>` and the commit's `gate-logs/` directory.
+Once the gate failure record is gone, the schedule can retry the commit. A new `delivery ship`
+request also clears that record.
+
+The runner keeps the following commits' records regardless of age.
+
+- The last push, successful deployment, skipped deployment and complete commit.
+- Prepared and pending deployments, the push intent, the latest CI recheck and unfinished CI watches.
+
+If the runner can't read a record needed to identify those commits, it logs the error and skips
+that day's deletion. Runner log files, request receipts and parked messages have no automatic limit.
 
 ## Durability
 
@@ -98,15 +99,18 @@ Observed states are `idle`, `checking`, `deploying`, `stopped` and `failed`. Con
 deployment activities are aggregated into the observation. A SHA is a full 40-character commit
 ID or null; timestamps are ISO strings.
 
-`paused` prevents admission of new scheduled and requested deliveries. An already admitted gate,
-CI watch or deployment finishes. On restart, an existing CI watch can resume while paused;
-pause does not admit a new delivery to retry a deployment. When the runner first claims a project
-whose record is missing, it initializes desired control from `enabled` (default true),
-with reason `enabled on first claim` or `paused on first claim by configuration`. Explicit control
-changes survive runner replacements. An invalid or unreadable record fails closed until repaired; the runner
-never replaces it. To repair one, delete it and run `delivery pause` or `delivery resume`: a running runner
-claims the new record. While that runner has no record it delivers nothing, whatever `enabled` says. Readiness probes, candidates and blockers remain separate from desired
-control; none creates a competing control file or implies permission to deliver.
+The `desired` setting controls whether new deliveries can start. Readiness probes, candidates
+and blockers neither grant permission nor create another control file.
+
+- **First start.** If the record is missing, the runner uses `enabled` (default true). It records
+  `enabled on first claim` or `paused on first claim by configuration` as the reason.
+  Explicit changes survive runner replacement.
+- **Pause.** With `paused`, no new scheduled or requested delivery starts. A gate, CI watch
+  or deployment already underway can finish. An existing CI watch can resume after a restart.
+  A pause still prevents a new delivery to retry deployment.
+- **Repair.** An invalid or unreadable record blocks delivery. The runner never overwrites it.
+  To repair it, delete it and run `delivery pause` or `delivery resume`.
+  An active runner claims the new record. Until then it delivers nothing, regardless of `enabled`.
 
 Each `projects[]` entry of `status` includes a `control` object:
 
@@ -129,15 +133,20 @@ and its runner token matches the identity and lock token.
 
 ## Delivery request receipts
 
-`delivery ship PROJECT` writes `requests/<sha>.json`, one receipt per requested commit. The receipt is
-one JSON line with `head` (the captured full SHA) and `state` (`pending`, `started`, `finished`,
-`rejected` or `interrupted`). A rejected receipt adds `reason`; a finished one adds `delivery_exit`,
-0 when the delivery pushed the commit or found nothing new and 1 otherwise, not its CI or
-deployment. The runner marks a receipt `started` when its delivery begins and `finished` when that
-delivery ends. A shutdown or crash leaves it `started`, and the next runner start marks it
-`interrupted`; the runner never resumes it. Another `delivery ship` for the same HEAD replaces the
-receipt of a request that ended, or that a stopped runner left `started`, with a `pending` one, and
-leaves one in progress unchanged.
+`delivery ship PROJECT` writes one JSON line to `requests/<sha>.json` per requested commit.
+`head` is the full SHA captured at request time. Read `state` to see what happened.
+
+| `state`       | Meaning                                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `pending`     | Waiting for the runner to start the delivery.                                                                               |
+| `started`     | The runner began the delivery.                                                                                              |
+| `finished`    | `delivery_exit` is 0 if the runner pushed the commit or found nothing new, 1 otherwise. Check CI and deployment separately. |
+| `rejected`    | The branch moved. `reason` explains the rejection.                                                                          |
+| `interrupted` | After a shutdown or crash, the next runner marks a receipt left `started` as interrupted. It never resumes that request.    |
+
+Another `delivery ship` for the same HEAD joins an active request. If the command accepts a retry,
+it replaces a finished, rejected or interrupted receipt, or one a stopped runner left `started`,
+with a `pending` receipt.
 
 A receipt whose name is not its `head` is invalid. The runner keeps it, reports its path and handles the
 other requests; repair or delete it.
