@@ -937,7 +937,7 @@ describe("text format", () => {
     expect(paused).toEqual({
       code: EXIT_OK,
       err: "",
-      out: `paused delivery in ${PROJECT} of workspace, reason: hold\n`,
+      out: `${PROJECT} of workspace: delivery paused: hold\n`,
     });
     writeFixtureJson(join(repos[PROJECT], "delivery-kit.json"), {
       ...projectConfig(PROJECT),

@@ -104,7 +104,7 @@ describe("delivery recheck", () => {
       const out =
         format === "json"
           ? `${sortedJson({ schema: 1, sha: SHA, ...outcome, ...about })}\n`
-          : `CI recheck of ${SHA} in ${PROJECT} of ${basename(workspace)}, state unchanged\n`;
+          : `${PROJECT} of ${basename(workspace)}: CI recheck of ${SHA}, unchanged\n`;
       const runner = holdLock(paths.runnerLock);
       try {
         const result = run(workspace, "delivery", "recheck", PROJECT, "--format", format);

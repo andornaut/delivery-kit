@@ -334,16 +334,16 @@ describe("renderText", () => {
     const text = (command: Parameters<typeof renderText>[0], fields: object) =>
       renderText(command, JSON.stringify({ ...about, ...fields }));
     expect(text("delivery ship", { head: "abc", state: "pending" })).toBe(
-      "requested delivery of abc in a of ws, state pending",
+      "a of ws: requested delivery of abc, pending",
     );
     expect(text("delivery pause", { reason: "hold\nuntil Monday", state: "paused" })).toBe(
-      "paused delivery in a of ws, reason: hold\n  until Monday",
+      "a of ws: delivery paused: hold\n  until Monday",
     );
     expect(text("delivery resume", { reason: "resumed", state: "enabled" })).toBe(
-      "resumed delivery in a of ws, reason: resumed",
+      "a of ws: delivery resumed",
     );
     expect(text("delivery recheck", { reason: "no", sha: "abc", state: "unchanged" })).toBe(
-      "CI recheck of abc in a of ws, state unchanged",
+      "a of ws: CI recheck of abc, unchanged",
     );
   });
 

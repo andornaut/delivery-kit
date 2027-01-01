@@ -271,7 +271,7 @@ function moveText(result: Fields): string[] {
 
 /** The recheck request. The reason of an unchanged result is on stderr. */
 function recheckText({ sha, state, ...about }: Fields): string[] {
-  return [`CI recheck of ${word(sha)} in ${placeOf(about)}, state ${word(state)}`];
+  return [`${placeOf(about)}: CI recheck of ${word(sha)}, ${word(state)}`];
 }
 
 function showText(report: Fields): string[] {
@@ -291,13 +291,15 @@ function placeOf(report: Fields): string {
 }
 
 function shipText({ head, state, ...about }: Fields): string[] {
-  return [`requested delivery of ${word(head)} in ${placeOf(about)}, state ${word(state)}`];
+  return [`${placeOf(about)}: requested delivery of ${word(head)}, ${word(state)}`];
 }
 
 /** The desired control record that delivery pause or delivery resume saved. */
 function controlText({ reason, state, ...about }: Fields): string[] {
   const done = state === "paused" ? "paused" : "resumed";
-  return [item("", `${done} delivery in ${placeOf(about)}, reason`, reason)];
+  const line = `${placeOf(about)}: delivery ${done}`;
+  // Without a given reason, the record says only that delivery resumed.
+  return [reason === done ? line : item("", line, reason)];
 }
 
 /** Commands whose stdout is text in both formats. */

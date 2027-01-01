@@ -36,7 +36,7 @@ describe("delivery ship", () => {
     expect(text).toEqual({
       code: 0,
       err: `delivery-kit: ${PROJECT} is paused (hold); the request waits for \`delivery resume ${PROJECT}\`\n`,
-      out: `requested delivery of ${head} in ${PROJECT} of ${basename(test.workspace)}, state pending\n`,
+      out: `${PROJECT} of ${basename(test.workspace)}: requested delivery of ${head}, pending\n`,
     });
   });
 
@@ -52,7 +52,7 @@ describe("delivery ship", () => {
       setDesiredDelivery({ dir: paths.dir }, { reason: "hold", state: "paused" });
       const text = await invokeWith({}, "--workspace", test.workspace, "delivery", "ship", PROJECT);
       expect(text).toMatchObject({ code: 0, err: "" });
-      expect(text.out).toContain(`requested delivery of ${head} in `);
+      expect(text.out).toContain(`: requested delivery of ${head}, `);
       expect(text.out).toContain(", state started\n");
     } finally {
       runner.release();
