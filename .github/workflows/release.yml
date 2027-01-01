@@ -83,3 +83,46 @@ jobs:
           overwrite_files: false
           files: |
             ${{ runner.temp }}/release/*
+  # Skipped until the NPM_PUBLISH variable is true. npm trusts this workflow by its file name.
+  npm:
+    needs: release
+    if: vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      # Trusted publishing needs npm 11.5.1 or later, which the pinned Node has.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Download and verify the files of the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$TAG" --dir release
+          cd release
+          sha256sum --check --strict SHA256SUMS
+          diff SOURCE_COMMIT <(echo "$SHA")
+      - name: Publish the archive to npm, or compare the published one
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=${TAG#v}
+          archive=./release/delivery-kit-$version.tgz
+          integrity=sha512-$(openssl dgst -sha512 -binary "$archive" | base64 -w0)
+          published=$(npm view "@andornaut/delivery-kit@$version" dist.integrity || true)
+          if [ -z "$published" ]; then
+            npm publish "$archive" --access public --ignore-scripts
+          elif [ "$published" != "$integrity" ]; then
+            echo "::error::npm has other bytes for $version: $published, not $integrity"
+            exit 1
+          fi

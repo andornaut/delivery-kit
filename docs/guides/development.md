@@ -138,12 +138,18 @@ incompatible change needs a minor version.
 
 5. Wait for the `Release` workflow. It builds nothing: it takes the files that CI retained for the
    tagged commit, verifies them and publishes them as the latest GitHub release, with the notes of the
-   tag and GitHub's generated ones. A failed run publishes no release:
+   tag and GitHub's generated ones. Then it publishes the same archive to npm, once that is
+   [set up](#set-up-npm).
+
+   When the `release` job fails, nothing is published:
 
    - When a workflow of the commit on `main` has not passed yet, rerun `Release` once it has.
    - When the tag is not annotated, names another version than the files, or names a commit for which CI
      retained no files, such as one that changes only `docs/`, a rerun cannot succeed. Leave the tag and
      release the next version.
+
+   When only the `npm` job fails, the GitHub release stands. Run `gh run rerun RUN_ID --failed`: a
+   version that npm already has with the same bytes passes, and one with other bytes fails and stays.
 
 To inspect the files before tagging, run
 `gh run download RUN_ID -n delivery-kit-release-SHA-ATTEMPT -D DIR` and then
@@ -151,6 +157,31 @@ To inspect the files before tagging, run
 
 To test an unpacked archive against a workspace that pins Delivery Kit, mount it over
 `node_modules/@andornaut/delivery-kit` in a container. Otherwise the CLI runs the workspace's copy.
+
+### Set up npm
+
+The `npm` job is skipped until the repository variable `NPM_PUBLISH` is `true`. It uses
+[trusted publishing](https://docs.npmjs.com/trusted-publishers), so the repository holds no npm token.
+The trusted publisher is a setting of an existing package, so the owner of the npm scope publishes the
+first version by hand, with two-factor authentication on the npm account:
+
+1. Publish the archive of a GitHub release:
+
+   ```sh
+   gh release download vVERSION --repo andornaut/delivery-kit --dir /tmp/npm-VERSION
+   cd /tmp/npm-VERSION
+   sha256sum --check SHA256SUMS
+   npm login
+   npm publish ./delivery-kit-VERSION.tgz --access public --ignore-scripts
+   ```
+
+2. Shortly before the tag of the next version is pushed, open the package on npmjs.com, then
+   **Settings** and **Trusted publishing**, and add GitHub Actions with the owner `andornaut`, the
+   repository `delivery-kit`, the workflow `release.yml` and no environment. Allow `npm publish`. npm
+   drops the entry if nothing is published through it within two days; then add it again.
+3. Turn the job on: `gh variable set NPM_PUBLISH --body true --repo andornaut/delivery-kit`.
+4. After the workflow has published a version, open **Publishing access** in the package settings and
+   select "Require two-factor authentication and disallow tokens".
 
 ### Release archive
 
