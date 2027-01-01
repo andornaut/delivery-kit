@@ -15,9 +15,9 @@ The root `package-lock.json` may not contain Coordination Kit.
 
 ## Checks
 
-The `make` targets run in containers: ShellCheck in its pinned image, and the rest in the Node image
-that `.nvmrc` names. Before each check container starts, `tests/container/admit` refuses with exit
-status 75 unless the one-minute load is below twice the CPU count.
+Except for `make macos`, the checks run in containers. ShellCheck uses its pinned image.
+The other checks use the Node version in `.nvmrc`. If `tests/container/admit` exits 75,
+wait until the one-minute load drops below twice the CPU count and try again.
 
 | Target                         | Runs                                                                                                             |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
@@ -64,9 +64,8 @@ prints. The result always has `immutableCommitClaim: false` and names no commit.
 
 ## CI
 
-The CI workflow runs on pushes to `main` and `release-*` branches and on pull requests. The `lint`,
-`build`, `test` and `contract` jobs run the same `make` targets as local checks, in the same
-containers and admission. The `macos` job runs `make macos`, without a container.
+CI runs on pushes to `main` and `release-*` branches and on pull requests.
+The Linux checks use the same containers and load limit as the local checks.
 
 | Job               | Runs                                                                                                                             |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
@@ -78,9 +77,11 @@ containers and admission. The `macos` job runs `make macos`, without a container
 | `package`         | `make pack` for the exact commit, after `build` passes. On `main`, retains the three files as `delivery-kit-release-SHA-ATTEMPT` |
 | `hosted-producer` | The hosted delivery workflow without admission, on pushes to `main` that change more than `docs/`                                |
 
-A push or pull request that changes only `docs/` runs `lint` alone. An empty diff, a forced push, a
-new branch or a base that is not a verified ancestor runs `build`, `test`, `contract`, `macos` and
-`package` too. `scripts/launchd-check.ts` installs an agent for the current user, so it refuses to run outside GitHub Actions.
+For a change confined to `docs/`, only lint runs after the workflow checks the changed paths.
+A change to the root `README.md` runs the full checks. So do empty diffs, forced pushes, new branches
+and changes whose base isn't a verified ancestor.
+The `macos` job runs without a container. Its `scripts/launchd-check.ts` installs an agent for the
+current user, so it refuses to run outside GitHub Actions.
 The AI attributions workflow checks every push and pull request with
 [`andornaut/ai-attributions`](https://github.com/andornaut/ai-attributions).
 
@@ -135,8 +136,8 @@ restarted at 0.33.0.
    latest (`gh release create --latest`), since older releases have higher numbers. Tag every release,
    because `HOSTED_COMMITS` is derived from the tags. A published tag is never moved.
 
-An unpacked archive hands over to the copy that a workspace pins, so to test it against such a workspace, mount
-it over `node_modules/@andornaut/delivery-kit` in a container.
+To test an unpacked archive against a workspace that pins Delivery Kit, mount it over
+`node_modules/@andornaut/delivery-kit` in a container. Otherwise the CLI runs the workspace's copy.
 
 ### Release archive
 

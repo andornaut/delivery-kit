@@ -1,21 +1,29 @@
 # Operations
 
-Run these commands in the workspace's folder or in the checkout of one of its projects, with the account that
-has access to the repositories, the bus and the existing Git and GitHub authentication.
-[Commands](../reference/commands.md) defines their syntax, output and exit codes. The examples write
-`delivery-kit` for `node node_modules/@andornaut/delivery-kit/dist/cli.js`, which works only in the
-workspace's folder; elsewhere, [install it on `PATH`](getting-started.md#install-on-path).
+Use the runner's account so you have access to its state, repositories and GitHub authentication.
+Run the examples in the workspace or a project checkout with
+[`delivery-kit` on `PATH`](getting-started.md#install-on-path). In the workspace you can also use
+`node node_modules/@andornaut/delivery-kit/dist/cli.js` in place of `delivery-kit`.
 
 ## Read the state
 
-`delivery-kit status [PROJECT...]` prints the workspace runner and each project's report without changing
-anything: for each project its state, last pushed commit, CI, deployment and how long it has been
-pending, next delivery or why the local HEAD will not be delivered, blockers and problems. A line is
-added only for an exception: a runner identity that is not current, a runner that runs another build
-than the installed one, a changed configuration, an invalid control record, an unreadable outbox or
-parked messages. It exits 1 when a source of the report could not be read. `--format json` prints
-the full report as one JSON line. Outside a workspace, `status` without a project lists every
-workspace with delivery projects under `workspaces`. Each workspace report includes these fields:
+Run `delivery-kit status` for the workspace or `delivery-kit status PROJECT` for one project.
+This reads local records without changing them.
+
+1. Check the `runner:` line. Look for a stopped runner, a stale identity or a different build
+   from the one installed.
+2. Find the project. Check for a pause, a changed configuration or a blocker. Look for the next
+   delivery time or the reason the runner will skip the local HEAD.
+3. Read `last push` for CI, deployment and how long a deployment has been pending.
+   To investigate an earlier commit, [look it up by SHA](#see-whether-a-commit-has-shipped).
+
+If the command exits 1, it couldn't read part of the report. Check the diagnostics for problems
+such as an invalid control record or an unreadable outbox. [Parked messages](#retry-a-parked-message)
+need attention even when the command succeeds.
+
+Use `--format json` for scripts. Outside a workspace, with no project or workspace selected,
+`status` lists all workspaces with delivery projects under `workspaces`.
+Each [workspace report](../reference/commands.md#command-semantics) includes these fields.
 
 | Field                                                 | Shows                                                                                                                     |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -64,17 +72,16 @@ With either log, the output of a failed gate is in the `gate-logs` file that the
 delivery-kit delivery show PROJECT [REV]
 ```
 
-Prints whether the commit, by default the local HEAD of the delivered branch, is unmerged, merged,
-failed by its gate, pushed or deployed, with the CI and deployment of the push that shipped it
-([Command semantics](../reference/commands.md#command-semantics)). Any session can run it.
+Omit `REV` for the local tip of the delivered branch. To follow a specific commit, use its SHA
+on that branch. Any session can [read the result](use-cases.md#see-whether-the-latest-commit-has-shipped).
+A push can contain several commits, so its SHA may differ from the one you asked about.
 
 ## Work in the checkout during a delivery
 
-Sessions can commit and merge at any time, also at a project's scheduled minute. The runner never changes
-the checked-out files or the local branch: it takes the delivered branch's HEAD and gates that exact
-commit in a separate worktree ([Deliveries](../reference/runner.md#deliveries)). A later commit goes
-with the next delivery. Everything on the local delivered branch can ship, so merge only finished
-work there.
+You can commit and merge even during a delivery. The runner checks the
+[captured commit](../reference/runner.md#deliveries) in a separate worktree and leaves your
+checkout and local branch alone. Later commits wait for another delivery.
+Merge only finished work into the delivered branch.
 
 ## Pause and resume
 
@@ -83,10 +90,11 @@ delivery-kit delivery pause PROJECT --reason 'Hold for the release review'
 delivery-kit delivery resume PROJECT
 ```
 
-`delivery pause` stops admission of new scheduled and requested deliveries; an admitted gate, CI watch or
-deployment finishes. `delivery resume` admits deliveries again. Set `enabled: false` in
-`delivery-kit.json` to initialize missing control paused, or run `delivery pause` before the first
-runner start. Explicit control changes survive restarts.
+Pause prevents new scheduled and requested deliveries. Work already underway finishes.
+Resume lets the runner start deliveries again, including pending requests.
+
+To start paused, run `delivery pause` before the first start or set `"enabled": false` in
+`delivery-kit.json`. Once a control record exists, it takes precedence over `enabled` across restarts.
 
 ## Request a one-off delivery
 
@@ -179,9 +187,11 @@ the project is gone for good.
 
 ## Respond to a blocked delivery
 
-Merge a fix when the commit caused the failure. Otherwise, retry a failed gate with
-`delivery ship PROJECT`. If GitHub reruns pass for the last push, update its failed CI result with
-`delivery recheck PROJECT`.
+First check whether the push reached GitHub. If the commit caused the failure, merge a fix.
+
+- **Before the push**, use `delivery ship PROJECT` to retry a failed gate on the same HEAD.
+- **After the push**, rerun failed CI jobs on GitHub. Once they pass, use `delivery recheck PROJECT`
+  to update the result for the last push.
 
 The first line of each message is the project ID and one of the texts below, with the
 short commit SHA for `COMMIT`; the next line has the details. A [repeated

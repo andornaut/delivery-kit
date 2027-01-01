@@ -7,23 +7,20 @@ otherwise. To remove Delivery Kit, see
 
 ## Prerequisites
 
-- A workspace with a Coordination Kit whose `--version --format json` reports `interface` 6, installed in
-  `node_modules/@andornaut/coordination-kit/`. See
-  [Coordination Kit getting started](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md).
-  Commands that read the projects refuse any other interface with `kit-unsupported`.
+- [Set up Coordination Kit](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md)
+  in the workspace. Run `node node_modules/@andornaut/coordination-kit/dist/cli.js --version --format json`
+  and look for `"interface": 6`. Commands that read the projects report `kit-unsupported` for any other interface.
 - Linux or macOS, with Node.js 26.15.1 or later and Git. On Linux, also `flock`.
-- A project checkout with exactly one remote, whose URL is a GitHub repository, and a remote HEAD
-  (`git remote set-head origin --auto`). See
-  [Git settings](../reference/configuration.md#git-settings).
+- Each project needs exactly one [Git remote](../reference/configuration.md#git-settings) on GitHub.
+  Its HEAD determines which local branch the runner pushes. If HEAD is missing, run
+  `git remote set-head origin --auto` in the checkout, replacing `origin` with your remote's name.
 - Git push authentication for that remote in the account that starts the runner, and the GitHub
   CLI (`gh`) logged in to read CI and deployment runs.
 
 ## Install and pin
 
-The workspace runner uses the Delivery Kit installed in the workspace; projects do not pin
-it. Pin the release as a devDependency in the workspace and commit the manifest and lockfile. For
-[Delivery Kit 0.37.2](https://github.com/andornaut/delivery-kit/releases/tag/v0.37.2), install
-the release asset:
+Install [Delivery Kit 0.37.2](https://github.com/andornaut/delivery-kit/releases/tag/v0.37.2)
+once in the workspace. Commit `package.json` and `package-lock.json` there.
 
 ```bash
 npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v0.37.2/delivery-kit-0.37.2.tgz
@@ -98,11 +95,12 @@ message addresses, the last two with the `coordination-kit` on `PATH`.
 
 ## Configure a project
 
-Write a [`delivery-kit.json`](../reference/configuration.md) in the project's checkout. Set the gate
-commands, an optional `cron` schedule and, to deploy, `deploy` for the actual project. Coordination
-Kit `session list` names the project by the checkout path. Add `.delivery-kit/` (or `/.*-kit/` for every
-kit's state) to the workspace's `.gitignore`; the workspace runner and each project's bus live there
-([State](../reference/state.md)).
+Run `node node_modules/@andornaut/coordination-kit/dist/cli.js session list --format json` to find
+the `path` of each project. Create [`delivery-kit.json`](../reference/configuration.md) in each
+checkout you want to deliver.
+
+Add `.delivery-kit/` to the workspace's `.gitignore` (or `/.*-kit/` for all kits).
+The runner keeps its [state](../reference/state.md) there, including each project's records and logs.
 
 ### A workspace of one project
 
@@ -117,18 +115,21 @@ The project's checkout is the workspace, so its configuration is
 }
 ```
 
-Use the project's own commands in `gate`. For the pushed commit, Delivery Kit watches the newest
-run of each push workflow on the delivered branch, excluding the hosted delivery workflow.
-Without `deploy`, nothing is deployed. `ci.pollSeconds` and
-`ci.timeoutSeconds` default when omitted (see the [basic
-example](https://github.com/andornaut/delivery-kit/blob/main/examples/basic/delivery-kit.json)).
+This schedule runs on the hour in the system time zone. Replace `make lint` and `make test`
+with your own checks. They run in order in a separate worktree on the host.
+If a check needs a container, use a command that starts one.
+
+After a push, the runner watches the newest run of each push workflow on the delivered branch,
+excluding the hosted delivery workflow. By default it checks every minute for up to 30 minutes.
+See [`ci`](../reference/configuration.md#project-delivery-kitjson) to change `pollSeconds` or `timeoutSeconds`.
+The [basic example](https://github.com/andornaut/delivery-kit/blob/main/examples/basic/delivery-kit.json)
+omits `deploy`, so delivery ends with CI.
 
 ### A workspace
 
-Each project that `session list` reports with a path can have delivery. Write `delivery-kit.json` in
-that project's checkout. Scheduled projects must have distinct scheduled minutes. Omit `cron` for
-one-off-only delivery, or set `enabled: false` to initialize delivery paused. Delivery Kit writes
-nothing into the project checkout except gate and Git metadata.
+Give each scheduled project a different time. Even paused projects must have
+[non-overlapping schedules](../reference/configuration.md#project-delivery-kitjson).
+Omit `cron` to deliver only on request. Set `"enabled": false` to start a project paused.
 
 ### Cloudflare deployment
 
@@ -153,10 +154,10 @@ Commit `delivery-kit.json` and any workflow in the project's checkout.
 
 ## Start
 
-The runner starts every configured project. On first claim it initializes missing control from
-`enabled` (default true). Use [`delivery pause PROJECT --reason TEXT` or `delivery resume PROJECT`](operations.md#pause-and-resume)
-to override the default at runtime. Restart the workspace runner to change a cron schedule
-([Replace the runner](operations.md#replace-the-runner)).
+The runner loads all configured projects at startup. When it first creates a project's control record,
+delivery is enabled unless you set `"enabled": false`.
+You can [pause or resume](operations.md#pause-and-resume) even before the first start.
+That choice survives restarts. [Replace the runner](operations.md#replace-the-runner) to apply a new schedule.
 
 Each project's default role gets final results and failures. Only a failure that needs action wakes it.
 For [other recipients](../reference/commands.md#message-recipients) of failures, append `--notify ADDRESS`
@@ -244,9 +245,9 @@ workspace moves, also delete the file with the old label.
 Add a line such as this to the project's agent instruction file:
 
 ```markdown
-- Delivery Kit gates, pushes and deploys the local delivered branch on a schedule; do not push. Run
-  `node node_modules/@andornaut/delivery-kit/dist/cli.js COMMAND` in the workspace's folder;
-  `help` lists the commands, and `delivery show PROJECT [REV]` tells whether a commit has shipped.
+- Merge finished work locally. Leave pushes to Delivery Kit.
+  In the workspace's folder, run `node node_modules/@andornaut/delivery-kit/dist/cli.js COMMAND`.
+  Use `help` to list commands and `delivery show PROJECT [REV]` to check a commit.
 ```
 
 ## Next step
