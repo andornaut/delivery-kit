@@ -137,9 +137,12 @@ incompatible change needs a minor version.
 
 5. Wait for the `Release` workflow. It builds nothing: it takes the files that CI retained for the
    tagged commit, verifies them and publishes them as the latest GitHub release, with the notes of the
-   tag and GitHub's generated ones. It fails without a release when a workflow of the commit on `main`
-   has not passed, when CI retained no files, such as for a commit that changes only `docs/`, or when
-   the files do not match the tag. Rerun it after the cause is gone.
+   tag and GitHub's generated ones. A failed run publishes no release:
+
+   - When a workflow of the commit on `main` has not passed yet, rerun `Release` once it has.
+   - When the tag is not annotated, names another version than the files, or names a commit for which CI
+     retained no files, such as one that changes only `docs/`, a rerun cannot succeed. Leave the tag and
+     release the next version.
 
 To inspect the files before tagging, run
 `gh run download RUN_ID -n delivery-kit-release-SHA-ATTEMPT -D DIR` and then
