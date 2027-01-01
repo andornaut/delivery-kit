@@ -14,8 +14,8 @@ export const GLOBAL_OPTIONS: Readonly<Record<string, string | null>> = {
 
 const NOTIFY = { notify: { multiple: true, type: "string" } } as const;
 const NOTIFY_DETAILS =
-  "Results and failures go to each project's default role. Each --notify ADDRESS (PROJECT or PROJECT/ROLE)\n" +
-  "also gets every project's failures.";
+  "Each project's default role gets its results and failures. Each --notify ADDRESS (PROJECT or\n" +
+  "PROJECT/ROLE) also gets the failures of every project.";
 
 /** With `many`, omitting PROJECT selects every delivery project. */
 type ProjectArity = "many" | "none" | "required";
@@ -44,17 +44,17 @@ export const SPECS = {
   check: {
     arguments: "[PROJECT...]",
     details:
-      "With no PROJECT, check every delivery project of the workspace and the schedule across scheduled projects.\n" +
-      "Reads local files and Git settings only; makes no network call.",
+      "Without PROJECT, check every delivery project. Two projects must not share a scheduled minute.\n" +
+      "Reads local files and Git settings. It runs no gate and makes no network call.",
     options: {},
     project: "many",
-    summary: "validate delivery-kit.json and hosted workflow pins",
+    summary: "validate each delivery-kit.json and the pins of the hosted workflow",
   },
   "completion bash": {
     arguments: "",
     details:
-      'Add eval "$(delivery-kit completion bash)" to ~/.bashrc. Writes no file. The script holds no\n' +
-      "command names, so a new version needs no new script.",
+      'Add eval "$(delivery-kit completion bash)" to ~/.bashrc. The script needs no update when the\n' +
+      "commands change.",
     options: {},
     project: "none",
     summary: "print the script that completes commands, options and names in bash",
@@ -62,91 +62,91 @@ export const SPECS = {
   "completion suggest": {
     arguments: "[-- WORD...]",
     details:
-      "Takes the words before the cursor, of which the last is the one to complete. Prints one\n" +
-      "suggestion per line, or <FILE> for file names. Reads only.",
+      "WORD... is the line up to the cursor; the last word is the one to complete. Prints one suggestion\n" +
+      "per line, or <FILE> for file names.",
     options: {},
     project: "none",
-    summary: "run by that script on each Tab, not by hand",
+    summary: "print suggestions; the script of completion bash runs it on each Tab",
   },
   "delivery pause": {
     arguments: "PROJECT --reason TEXT",
     checks: { reason: REASON_CHECK },
     details:
-      "Admitted work finishes; the runner starts no new delivery for the project until delivery resume.",
+      "A delivery already underway finishes, and the runner keeps running. New requests wait until\n" +
+      "delivery resume. status shows the reason.",
     options: { reason: { type: "string" } },
     project: "required",
     required: ["reason"],
-    summary: "pause new deliveries for the project without stopping the runner",
+    summary: "stop new deliveries of the project",
   },
   "delivery recheck": {
     arguments: "PROJECT",
     details:
-      "Run it once GitHub reruns of the last push's failed CI have passed. The project runner\n" +
-      "re-reads the push runs once and records success only when every run now passes;\n" +
-      "otherwise CI stays failure and the output gives the reason.\n" +
-      `Waits up to ${RECHECK_WAIT_SECONDS} s for the runner; run it again to wait for the same request.`,
+      "First rerun the failed jobs on GitHub; this command reruns nothing. The runner reads the results\n" +
+      "once. Unless every run passed, CI stays failure and the command says why." +
+      `\nWaits up to ${RECHECK_WAIT_SECONDS} s for the runner. Run it again to wait for the same request.`,
     options: {},
     project: "required",
-    summary: "re-read the failed CI of the last push and record success if every run passes",
+    summary: "record success for the last push if its failed CI has since passed",
   },
   "delivery resume": {
     arguments: "PROJECT [--reason TEXT]",
     checks: { reason: REASON_CHECK },
     details:
-      "The runner admits deliveries for the project again, including a project initially paused by configuration.",
+      "Waiting requests start too. Also use it for a project that started paused because its\n" +
+      "delivery-kit.json sets enabled to false.",
     options: { reason: { type: "string" } },
     project: "required",
-    summary: "resume deliveries for the project",
+    summary: "allow deliveries of the project again",
   },
   "delivery ship": {
     arguments: "PROJECT",
     details:
-      "Run it again to join the request in progress for that commit, or to retry one that ended\n" +
-      "without shipping it. The gate of a HEAD that failed it runs again. A HEAD that is already\n" +
-      "pushed is refused.\n" +
-      "Omit cron for one-off-only delivery.",
+      "The gate runs as for a scheduled delivery. The request waits while the project is paused or no\n" +
+      "runner runs. Run the command again to retry a commit whose delivery failed; a request that is\n" +
+      "still waiting or running stays as it is. A commit that is already pushed is refused.",
     options: {},
     project: "required",
-    summary: "record a user-authorized one-off delivery of the delivered branch's local HEAD",
+    summary: "ask the runner to deliver the delivered branch's local HEAD now",
   },
   "delivery show": {
     arguments: "PROJECT [REV]",
     details:
       "REV is a commit SHA, branch or tag, by default the local HEAD of the delivered branch.\n" +
       "The state is unmerged, merged (on the local delivered branch), gate-failed, pushed or deployed.\n" +
-      "Reads the checkout and the runner's records only; makes no network call. A commit that was cherry-picked\n" +
-      "or rebased has a new SHA: give the one on the delivered branch.",
+      "After a cherry-pick or rebase, give the new SHA on the delivered branch.\n" +
+      "Reads the checkout and the runner's records. It makes no network call.",
     options: {},
     project: "required",
     revision: true,
-    summary: "print whether a commit is merged, pushed, passed CI and deployed",
+    summary: "show how far a commit got, with the CI and deployment of its push",
   },
   "runner run": {
     arguments: "[--notify ADDRESS]... [--notify-file FILE]",
-    details: `${NOTIFY_DETAILS}\n--notify-file adds the addresses in FILE, one per line; none while it does not exist.`,
+    details: `${NOTIFY_DETAILS}\n--notify-file adds the addresses in FILE, one per line. FILE need not exist.`,
     options: { ...NOTIFY, "notify-file": { type: "string" } },
     project: "none",
-    summary: "run the workspace runner for every delivery project in the foreground",
+    summary: "run the runner in the foreground",
   },
   "runner service": {
     arguments: "",
     details:
-      "Run it from a login shell: the file records this PATH and this Node. Installs nothing.\n" +
+      "Run it from a login shell, because the file records this PATH and this Node. Installs nothing.\n" +
       "Linux: a systemd unit for every workspace. Save it as ~/.config/systemd/user/delivery-kit@.service.\n" +
       "macOS: a launchd agent for this workspace. Save it as ~/Library/LaunchAgents/LABEL.plist, by its Label.",
     options: {},
     project: "none",
-    summary: "print the systemd unit or launchd agent of the workspace runner",
+    summary: "print the systemd unit or launchd agent that runs the runner",
   },
   "runner start": {
     arguments: "[--notify ADDRESS]...",
     details:
-      `${NOTIFY_DETAILS}\nWithout --notify, the runner has no other recipients.\n` +
-      "With the file of runner service installed, systemd or launchd runs it. Otherwise it is detached.\n" +
-      "Nothing starts while check reports a problem. A project with enabled false starts paused on first claim.",
+      `${NOTIFY_DETAILS}\n` +
+      "If the file of runner service is installed, systemd or launchd runs the runner. Otherwise it is\n" +
+      "a detached process. Nothing starts while check reports a problem.",
     options: NOTIFY,
     project: "none",
-    summary: "start the workspace runner, in the background",
+    summary: "start the runner in the background",
   },
   "runner stop": {
     arguments: "[--timeout DURATION]",
@@ -156,24 +156,26 @@ export const SPECS = {
           ? "must be a positive whole number followed by s, m or h, such as 15m"
           : undefined,
     },
-    details: `The default timeout is ${STOP_TIMEOUT_SECONDS / 60}m.`,
+    details: `Waits ${STOP_TIMEOUT_SECONDS / 60}m by default. If a project is still busy, the runner keeps running.`,
     options: { timeout: { type: "string" } },
     project: "none",
-    summary: "wait until every project is idle, then stop the workspace runner",
+    summary: "wait until every project is idle, then stop the runner",
   },
   status: {
     arguments: "[PROJECT...]",
-    details: "With no PROJECT, report every delivery project of the workspace.",
+    details:
+      "Without PROJECT, show every delivery project. Outside a workspace, show every workspace that has\n" +
+      "delivery projects. Reads local records. It does not check the live service.",
     options: {},
     project: "many",
-    summary: "print the read-only runner and delivery status",
+    summary: "show the runner, and each project's last push, CI, deployment and next delivery",
   },
   "workspace move": {
     arguments: "PATH [--dry-run]",
     details:
-      "Run by coordination-kit workspace move, after which .delivery-kit/ is in PATH. By hand, name the folder\n" +
-      "that the workspace left with --workspace. Run it again after an interruption.\n" +
-      "--dry-run changes nothing, and does not ask whether the workspace in PATH left that folder.",
+      "coordination-kit workspace move runs it. By hand, name the folder that the workspace left with\n" +
+      "--workspace, and run it again after an interruption. --dry-run changes nothing, and does not ask\n" +
+      "whether the workspace in PATH left that folder.",
     options: { "dry-run": { type: "boolean" } },
     path: true,
     project: "none",
@@ -187,7 +189,7 @@ export const SPECS = {
       readonly arguments: string;
       /** Value checks the parser applies to given options. */
       readonly checks?: Readonly<Record<string, OptionCheck>>;
-      readonly details?: string;
+      readonly details: string;
       readonly options: NonNullable<ParseArgsConfig["options"]>;
       /** Options the parser requires. */
       readonly required?: readonly string[];

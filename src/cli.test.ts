@@ -5,8 +5,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { USAGE } from "./cli.ts";
-import { commandUsage } from "./commands/spec.ts";
+import { USAGE } from "./commands/help.ts";
+import { COMMANDS, commandUsage, synopsis } from "./commands/spec.ts";
 import { SOURCE_DIGEST, VERSION } from "./compatibility.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./lib/cli.ts";
 import { COORDINATION_KIT_CLI } from "./lib/coordination.ts";
@@ -541,7 +541,9 @@ describe("dispatcher", () => {
     expect(await invoke("check", "--help")).toMatchObject({
       code: EXIT_OK,
       err: "",
-      out: expect.stringContaining("validate delivery-kit.json and hosted workflow pins"),
+      out: expect.stringContaining(
+        "validate each delivery-kit.json and the pins of the hosted workflow",
+      ),
     });
     expect(await invoke("runner", "stop", "--help")).toEqual({
       code: EXIT_OK,
@@ -549,9 +551,9 @@ describe("dispatcher", () => {
       out: [
         "usage: delivery-kit runner stop [--timeout DURATION]",
         "",
-        "wait until every project is idle, then stop the workspace runner",
+        "wait until every project is idle, then stop the runner",
         "",
-        "The default timeout is 15m.",
+        "Waits 15m by default. If a project is still busy, the runner keeps running.",
         "",
       ].join("\n"),
     });
@@ -595,6 +597,14 @@ describe("dispatcher", () => {
       err: expect.stringContaining("PROJECT must be a project ID"),
       out: "",
     });
+  });
+
+  it("lists every command once in the general help", () => {
+    const listed = USAGE.split("\n").filter((line) =>
+      COMMANDS.some((command) => line === `  ${synopsis(command)}`),
+    );
+    expect(listed).toHaveLength(COMMANDS.length);
+    expect(new Set(listed).size).toBe(COMMANDS.length);
   });
 
   it("prints help for -h or --help anywhere before --, and for help WORDS", async () => {
@@ -661,7 +671,7 @@ describe("dispatcher", () => {
   it("advertises every command form in the help", async () => {
     const help = await invoke("--help");
     expect(help.code).toBe(EXIT_OK);
-    expect(help.out).toContain("Project operations:");
+    expect(help.out).toContain("\nWorkspace:\n");
     expect(help.out).toContain("\nDelivery:\n");
     for (const form of [
       "status [PROJECT...]",
@@ -891,7 +901,7 @@ describe("several projects", () => {
 });
 
 describe("text format", () => {
-  it("renders status, check and runner stop briefly and other output as key: value lines", async () => {
+  it("renders status, check and runner stop briefly, and a pause in one sentence", async () => {
     const { repos, workspace } = makeFixture();
     const text = (...argv: string[]) => run(workspace, "--format", "text", ...argv);
     expect(await text("status", CHIBI)).toEqual({
@@ -900,7 +910,7 @@ describe("text format", () => {
       out: [
         "Status of workspace",
         "runner: not running, idle",
-        `${CHIBI}: not running, delivery unknown, mode scheduled, idle`,
+        `${CHIBI}: idle, delivery unknown`,
         "  initial delivery enabled",
         "",
       ].join("\n"),
@@ -924,10 +934,11 @@ describe("text format", () => {
       "hold",
       "--format=text",
     );
-    expect(paused).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(paused.out).toContain(`project: ${PROJECT}\nworkspace: ${workspace}\n`);
-    expect(paused.out).toContain("state: paused\n");
-    expect(paused.out).toContain("reason: hold\n");
+    expect(paused).toEqual({
+      code: EXIT_OK,
+      err: "",
+      out: `paused delivery in ${PROJECT} of workspace, reason: hold\n`,
+    });
     writeFixtureJson(join(repos[PROJECT], "delivery-kit.json"), {
       ...projectConfig(PROJECT),
       schema: 2,

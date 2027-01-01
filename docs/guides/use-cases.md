@@ -81,7 +81,7 @@ Only request delivery if you're ready to push **all** the unpushed commits up to
 DK delivery ship PROJECT
 ```
 
-Save the `head` SHA from the receipt. A new request is `pending`. If you join one in progress,
+Save the SHA that the command prints. A new request is `pending`. If you join one in progress,
 you may see `started`. The runner applies the usual [delivery rules](../reference/runner.md#deliveries).
 A failed gate leaves the commit unpushed.
 
@@ -90,7 +90,7 @@ A failed gate leaves the commit unpushed.
   before requesting it.
 - If you see `head-pushed`, the commit has already been pushed and there is nothing to request.
 
-To follow the original commit even after another merge, replace `REV` with the receipt's `head`.
+To follow the original commit even after another merge, replace `REV` with that SHA.
 
 ```bash
 DK delivery show PROJECT REV

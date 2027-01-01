@@ -4,18 +4,12 @@ import { recheck } from "./commands/ci.ts";
 import { completionBash, completionSuggest } from "./commands/completion.ts";
 import { pause, resume } from "./commands/control.ts";
 import { ship } from "./commands/deliver.ts";
+import { commandHelp, isNoun, nounHelp, USAGE, verbsOf } from "./commands/help.ts";
 import { move } from "./commands/move.ts";
 import { parseAndOpen, parseCommandArgs } from "./commands/project.ts";
 import { run } from "./commands/run.ts";
 import { show } from "./commands/show.ts";
-import {
-  type Command,
-  commandOf,
-  commandUsage,
-  SPECS,
-  synopsis,
-  WORKSPACE_OPTION,
-} from "./commands/spec.ts";
+import { type Command, commandOf, WORKSPACE_OPTION } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { service, start, stop } from "./commands/supervise.ts";
 import { renderText } from "./commands/text.ts";
@@ -34,68 +28,6 @@ import { WorkspaceSearch } from "./lib/coordination.ts";
 import { sortedJson } from "./lib/json.ts";
 import { naming, problemLine, ProblemsError, Refusal, refusalText } from "./lib/problems.ts";
 import { errorMessage } from "./lib/values.ts";
-const PROJECT_COMMANDS = ["status", "check"] as const;
-const DELIVERY_COMMANDS = [
-  "delivery ship",
-  "delivery show",
-  "delivery pause",
-  "delivery resume",
-  "delivery recheck",
-] as const;
-const RUNNER_COMMANDS = ["runner start", "runner stop", "runner run", "runner service"] as const;
-const WORKSPACE_COMMANDS = ["workspace move"] as const;
-const COMPLETION_COMMANDS = ["completion bash", "completion suggest"] as const;
-const NOUNS: Readonly<Record<string, { commands: readonly Command[]; verbs: string }>> = {
-  completion: { commands: COMPLETION_COMMANDS, verbs: "bash or suggest" },
-  delivery: { commands: DELIVERY_COMMANDS, verbs: "ship, show, pause, resume or recheck" },
-  runner: { commands: RUNNER_COMMANDS, verbs: "start, stop, run or service" },
-  workspace: { commands: WORKSPACE_COMMANDS, verbs: "move" },
-};
-
-function isNoun(word: string | undefined): word is string {
-  return word !== undefined && Object.hasOwn(NOUNS, word);
-}
-
-function commandLines(commands: readonly Command[]): string[] {
-  return commands.flatMap((command) => [
-    `  ${synopsis(command)}`,
-    `      ${SPECS[command].summary}`,
-  ]);
-}
-
-/** Help text, generated from each command's parser options. */
-export const USAGE = [
-  "usage: delivery-kit [GLOBAL] COMMAND [PROJECT...] [options]",
-  "",
-  "Project operations:",
-  ...commandLines(PROJECT_COMMANDS),
-  "",
-  "Delivery:",
-  ...commandLines(DELIVERY_COMMANDS),
-  "",
-  "Runner:",
-  ...commandLines(RUNNER_COMMANDS),
-  "",
-  "Workspace:",
-  ...commandLines(WORKSPACE_COMMANDS),
-  "",
-  "Shell completion:",
-  ...commandLines(COMPLETION_COMMANDS),
-  "",
-  "  help [COMMAND]      print this text, or command help",
-  "",
-  "Global options, anywhere before --:",
-  `  ${`--${WORKSPACE_OPTION} DIR`.padEnd(20)}The workspace; else COORDINATION_KIT_WORKSPACE, else the one of the`,
-  "                      working directory, else the one that has PROJECT. A linked worktree",
-  "                      means its repository's primary checkout.",
-  "  --format text|json  Text by default; JSON for programs.",
-  "  -h, --help          The help of the command or topic the other words name.",
-  "  --version           The version; with --format json, {schema, version, distSha256}.",
-  "",
-  "PROJECT is a Coordination Kit project ID whose checkout, from coordination-kit session list,",
-  "holds delivery-kit.json. One runner per workspace runs every such project.",
-  "",
-].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
   check,
   "completion bash": completionBash,
@@ -194,15 +126,9 @@ function unknownCommand(args: readonly string[]): string {
     return `unknown command ${JSON.stringify(first)}`;
   }
   return second === undefined || second.startsWith("-")
-    ? `${first} requires a verb: ${NOUNS[first]?.verbs ?? ""}`
+    ? `${first} requires a verb: ${verbsOf(first)}`
     : `unknown command ${JSON.stringify(`${first} ${second}`)}`;
 }
-function commandHelp(command: Command): string {
-  const spec = SPECS[command];
-  const details = "details" in spec ? `\n${spec.details}\n` : "";
-  return `${commandUsage(command)}\n\n${spec.summary}\n${details}`;
-}
-
 /** The one-line hint after a usage error: the command's or noun's help, or the general help. */
 function hint(command: string | undefined): string {
   return `Hint: run delivery-kit ${command === undefined ? "" : `${command} `}--help\n`;
@@ -225,8 +151,7 @@ function printHelp(io: Output, topic: readonly string[], verb: boolean): number 
   if (found === undefined) {
     const [noun] = topic;
     if (isNoun(noun) && (topic.length === 1 || !verb)) {
-      const lines = commandLines(NOUNS[noun]?.commands ?? []);
-      io.out(`usage: delivery-kit ${noun} VERB [options]\n\n${lines.join("\n")}\n`);
+      io.out(nounHelp(noun));
       return EXIT_OK;
     }
     return usageError(io, undefined, unknownCommand(topic));
@@ -312,7 +237,11 @@ export const searchOf = (
  * A Tab must not run a copy installed in the current directory. The folder that `workspace move` names is
  * the one that the workspace left, with the copy that it pinned there.
  */
-const NEVER_PINNED: ReadonlySet<Command> = new Set([...COMPLETION_COMMANDS, ...WORKSPACE_COMMANDS]);
+const NEVER_PINNED: ReadonlySet<Command> = new Set([
+  "completion bash",
+  "completion suggest",
+  "workspace move",
+]);
 
 /** The CLI to hand over to, and the folder of its workspace when the search found it. */
 interface PinnedCli {

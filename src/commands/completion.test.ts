@@ -13,13 +13,14 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { pinnedCli, searchOf, USAGE } from "../cli.ts";
+import { pinnedCli, searchOf } from "../cli.ts";
 import { EXIT_OK, EXIT_USAGE } from "../lib/cli.ts";
 import { invokeWith } from "../testing/cli.ts";
 import { installFakeCoordinationKit, installKitOnPath, kitCalls } from "../testing/coordination.ts";
 import { makeProject, PROJECT } from "../testing/project.ts";
 import { placeholdersOf, sourceOf } from "./completion.ts";
 import { BASH_SCRIPT } from "./completionScript.ts";
+import { USAGE } from "./help.ts";
 import { COMMANDS, GLOBAL_OPTIONS, SPECS } from "./spec.ts";
 
 const scratch = () => realpathSync(mkdtempSync(join(tmpdir(), "dk-completion-")));

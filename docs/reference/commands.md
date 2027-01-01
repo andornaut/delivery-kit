@@ -64,12 +64,12 @@ that copy only from the workspace that is named or is the working directory. [Co
 
 These options go anywhere before the `--` option terminator. Give `--workspace` and `--format` at most once.
 
-| Option                | Effect                                                                                                                                                                                                                                                                      |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--workspace DIR`     | The [workspace](#workspace), also `--workspace=DIR`.                                                                                                                                                                                                                        |
-| `--format text\|json` | `text`, the default, prints reports for `status`, `check`, `delivery show`, `runner start`, `runner stop` and `workspace move`, and `key: value` lines for other delivery commands. Use `json` for parsing tools. Text is not a stable interface. Exit codes do not change. |
-| `-h`, `--help`        | Print the help of the command given, or the general help, on stdout and exit 0. Nothing else runs, and arguments after the command are not checked. An unknown command exits 2.                                                                                             |
-| `--version`           | Print the version, with `--format json` as [JSON](#output).                                                                                                                                                                                                                 |
+| Option                | Effect                                                                                                                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--workspace DIR`     | The [workspace](#workspace), also `--workspace=DIR`.                                                                                                                                         |
+| `--format text\|json` | `text`, the default, prints a report for `status` and `check`, and a line or two for other commands. Use `json` for parsing tools. Text is not a stable interface. Exit codes do not change. |
+| `-h`, `--help`        | Print the help of the command given, or the general help, on stdout and exit 0. Nothing else runs, and arguments after the command are not checked. An unknown command exits 2.              |
+| `--version`           | Print the version, with `--format json` as [JSON](#output).                                                                                                                                  |
 
 For a group of commands (`delivery`, `runner`, `workspace` or `completion`), use `help GROUP` or
 `GROUP --help`.
@@ -291,7 +291,8 @@ from the identity record. Another token gives `unattested` and a free lock gives
 ### Delivery ship
 
 `delivery ship PROJECT` requests a user-authorized delivery of the delivered branch's local HEAD.
-The SHA identifies the request, and the output is its [receipt](state.md#delivery-request-receipts).
+The SHA identifies the request. The output has the SHA and the `state` of its
+[receipt](state.md#delivery-request-receipts).
 
 - If the request is `pending` or the current runner has `started` it, the command joins it.
 - If it ended without pushing the commit, the command makes it `pending` again.
@@ -479,7 +480,9 @@ The project runner runs in the workspace runner's process, whose report holds th
 `changed` when it differs (the runner keeps the loaded copy until an idle restart), `unknown` when
 either digest is unavailable, and null without a current runner.
 
-In text, `status` says when the last delivery failed (`control.observed.state` is `failed`), unless that
+In text, the line of a project says whether it is idle, then only what is not normal: that it does not run
+while the runner does, that delivery is paused or its control record unknown, and that it delivers only on
+request. `status` says when the last delivery failed (`control.observed.state` is `failed`), unless that
 push has since passed CI and its deployment did not fail. The runner log has the cause.
 
 Each idle blocker is local delivery state. Pending and parked messages never hold back `idle`,

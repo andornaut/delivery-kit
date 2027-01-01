@@ -26,7 +26,7 @@ describe("renderText", () => {
     expect(renderText("status", `${JSON.stringify(report)}\n`).split("\n")).toEqual([
       "Status of ws",
       "runner: running, not idle",
-      "a: running, delivery paused, mode unknown, not idle",
+      "a: not idle, delivery paused",
       "  paused: hold",
       "  last push 0123456789ab: CI success, deployment none",
       expect.stringMatching(/^ {2}next delivery 2027-01-1[45] \d\d:\d\d \S+$/u),
@@ -91,7 +91,7 @@ describe("renderText", () => {
       configStatus: "loaded",
       control: { desired: { reason: "resumed", state: "enabled" }, mismatchReason: null },
       delivery: { ci: null, deployment: null, pushSha: null },
-      deliveryMode: "one-off",
+      deliveryMode: "scheduled",
       idle: true,
       idleBlockers: [],
       initialEnabled: true,
@@ -129,8 +129,23 @@ describe("renderText", () => {
     it("shows only the runner and project summaries when both are healthy", () => {
       expect(text({ projects: [project], runner, schema: 1 })).toEqual([
         "runner: running, idle, notify ops, b/lead",
-        "a: running, delivery enabled, mode one-off, idle",
+        "a: idle",
       ]);
+    });
+
+    it.each([
+      [{ status: "not running" }, "a: idle, not running"],
+      [{ control: { desired: { reason: "hold", state: "paused" } } }, "a: idle, delivery paused"],
+      [{ control: { desired: null } }, "a: idle, delivery unknown"],
+      [{ deliveryMode: "one-off", idle: false }, "a: not idle, on request only"],
+    ])("adds to the project line what is not normal: %j", (changed, line) => {
+      expect(text({ projects: [{ ...project, ...changed }], runner })[1]).toBe(line);
+    });
+
+    it("leaves out that a project does not run when the runner does not", () => {
+      const stopped = { ...runner, status: "not running" };
+      const projects = [{ ...project, status: "not running" }];
+      expect(text({ projects, runner: stopped }).at(-1)).toBe("a: idle");
     });
 
     it("reports missing control while running and the initial setting before startup", () => {
@@ -243,7 +258,7 @@ describe("renderText", () => {
         "runner: running, idle",
         "  identity unreadable",
         "  runs 29.0.0 (aaaaaaaaaaaa), installed is 29.1.0 (bbbbbbbbbbbb); replace the runner to apply it",
-        "a: running, delivery unknown, mode one-off, idle",
+        "a: idle, delivery unknown",
         "  control record invalid",
         "  outbox unreadable",
       ]);
@@ -314,21 +329,26 @@ describe("renderText", () => {
     expect(text({ method: "none", stopped: false })).toBe("");
   });
 
-  it("prints other objects as key: value lines and passes other text through", () => {
-    const other = { empty: [], list: ["a", "b"], nested: { n: 1, z: null }, objects: [{}] };
-    expect(renderText("delivery ship", JSON.stringify(other)).split("\n")).toEqual([
-      "empty: none",
-      "list: a, b",
-      "nested.n: 1",
-      "nested.z: null",
-      "objects: [{}]",
-    ]);
-    expect(
-      renderText(
-        "delivery ship",
-        '{"schema": 1, "head": "abc", "projectId": "p", "workspace": "/srv/ws"}\n',
-      ),
-    ).toBe("project: p\nworkspace: /srv/ws\nhead: abc\n");
+  it("states a request, a pause, a resume and a recheck in one sentence", () => {
+    const about = { projectId: "a", schema: 1, workspace: "/srv/ws" };
+    const text = (command: Parameters<typeof renderText>[0], fields: object) =>
+      renderText(command, JSON.stringify({ ...about, ...fields }));
+    expect(text("delivery ship", { head: "abc", state: "pending" })).toBe(
+      "requested delivery of abc in a of ws, state pending",
+    );
+    expect(text("delivery pause", { reason: "hold\nuntil Monday", state: "paused" })).toBe(
+      "paused delivery in a of ws, reason: hold\n  until Monday",
+    );
+    expect(text("delivery resume", { reason: "resumed", state: "enabled" })).toBe(
+      "resumed delivery in a of ws, reason: resumed",
+    );
+    expect(text("delivery recheck", { reason: "no", sha: "abc", state: "unchanged" })).toBe(
+      "CI recheck of abc in a of ws, state unchanged",
+    );
+  });
+
+  it("passes other text through, and all text of a command that prints no result", () => {
     expect(renderText("delivery ship", "not json\n[1]\n")).toBe("not json\n[1]\n");
+    expect(renderText("runner run", '{"a":1}\n')).toBe('{"a":1}\n');
   });
 });

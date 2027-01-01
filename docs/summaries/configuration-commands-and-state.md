@@ -50,6 +50,8 @@ and their paths, and the checkout supplies the Git settings. All state is in `<w
   a workspace, `status` without a project reports all workspaces with delivery projects, each using
   its pinned version. `runner start` and `runner stop` require a workspace instead of choosing one (dk-0174).
 - Every output names its project or workspace, so that no caller has to guess (dk-0174).
+- Text output is a report or one sentence for each command, and `status` shows only what is not normal. The
+  general help lists the commands that only other programs run last (dk-0186).
 - Printed JSON uses camelCase keys. State files and events keep their own field names, some of them
   snake_case (dk-0131).
 - A problem is an object with a code, a message and, where known, a path or subject (dk-0131).

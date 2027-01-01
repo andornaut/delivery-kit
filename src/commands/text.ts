@@ -1,7 +1,6 @@
-// The default text rendering of a command's JSON stdout: a short report for status, check,
-// delivery show and runner stop, and `key: value` lines for the other commands' objects. The text
-// of a failed action holds only what was done; its cause is on stderr. Lines that are not a JSON
-// object pass through unchanged.
+// The default text rendering of a command's JSON stdout: a short report for status and check, and a
+// line or two for the other commands. The text of a failed action holds only what was done; its
+// cause is on stderr. Lines that are not a JSON object pass through unchanged.
 import { nameOf, type Problem, problemLine, problemPlace } from "../lib/problems.ts";
 import { stamp, systemTimeZone } from "../lib/time.ts";
 import { isRecord } from "../lib/values.ts";
@@ -116,6 +115,17 @@ const SKIPPED: Readonly<Record<string, string>> = {
 const recovered = ({ ci, deployment }: Fields): boolean =>
   ci === "success" && typeof deployment === "string" && deployment !== "failure";
 
+/** A project's idle state and whatever differs from a running project with scheduled deliveries. */
+function projectLine(project: Fields, runnerRuns: boolean): string {
+  const desired = fields(fields(project.control).desired).state;
+  return [
+    `${word(project.projectId)}: ${project.idle === true ? "idle" : "not idle"}`,
+    ...(runnerRuns && project.status !== "running" ? ["not running"] : []),
+    ...(desired === "enabled" ? [] : [`delivery ${word(desired)}`]),
+    ...(project.deliveryMode === "one-off" ? ["on request only"] : []),
+  ].join(", ");
+}
+
 /** The status of one workspace, or why its Delivery Kit gave none. */
 function workspaceText(report: Fields): string[] {
   const workspace = word(report.workspace);
@@ -123,7 +133,8 @@ function workspaceText(report: Fields): string[] {
   if (typeof report.error === "string") {
     return [heading, `  error: ${word(report.reason)} (${report.error})`];
   }
-  const lines = [heading, ...runnerText(fields(report.runner), workspace)];
+  const runner = fields(report.runner);
+  const lines = [heading, ...runnerText(runner, workspace)];
   const projects = list(report.projects).map(fields);
   if (projects.length === 0) {
     lines.push("no delivery projects");
@@ -131,10 +142,7 @@ function workspaceText(report: Fields): string[] {
   for (const project of projects) {
     const control = fields(project.control);
     const desired = fields(control.desired);
-    lines.push(
-      `${word(project.projectId)}: ${word(project.status)}, delivery ${word(desired.state)}, ` +
-        `mode ${word(project.deliveryMode)}, ${project.idle === true ? "idle" : "not idle"}`,
-    );
+    lines.push(projectLine(project, runner.status === "running"));
     if (desired.state === "paused") {
       lines.push(item("  ", "paused", desired.reason));
     }
@@ -261,11 +269,9 @@ function moveText(result: Fields): string[] {
   ];
 }
 
-/** The recheck request; a reason, which only a failure has, is on stderr. */
-function recheckText(record: Fields): string[] {
-  return keyValueText(
-    Object.fromEntries(Object.entries(record).filter(([key]) => key !== "reason")),
-  );
+/** The recheck request. The reason of an unchanged result is on stderr. */
+function recheckText({ sha, state, ...about }: Fields): string[] {
+  return [`CI recheck of ${word(sha)} in ${placeOf(about)}, state ${word(state)}`];
 }
 
 function showText(report: Fields): string[] {
@@ -279,40 +285,30 @@ function showText(report: Fields): string[] {
   return lines;
 }
 
-function scalar(value: unknown): string {
-  if (typeof value === "string") {
-    return value;
-  }
-  if (Array.isArray(value) && value.every((entry) => typeof entry === "string")) {
-    return value.length === 0 ? "none" : value.join(", ");
-  }
-  return JSON.stringify(value) ?? "null";
+/** `PROJECT of WORKSPACE`. */
+function placeOf(report: Fields): string {
+  return `${word(report.projectId)} of ${nameOf(word(report.workspace))}`;
 }
 
-function flattened(prefix: string, object: Fields): string[] {
-  return Object.entries(object).flatMap(([key, value]) =>
-    isRecord(value) && Object.keys(value).length > 0
-      ? flattened(`${prefix}${key}.`, value)
-      : [`${prefix}${key}: ${scalar(value)}`],
-  );
+function shipText({ head, state, ...about }: Fields): string[] {
+  return [`requested delivery of ${word(head)} in ${placeOf(about)}, state ${word(state)}`];
 }
 
-/**
- * One `key: value` line per field, the project and the workspace first, with nested objects flattened to
- * dotted keys and without the top-level `schema`.
- */
-function keyValueText(object: Fields): string[] {
-  const { projectId, workspace } = object;
-  const about = Object.entries({ project: projectId, workspace });
-  const shown = new Set(["projectId", "schema", "workspace"]);
-  const rest = Object.entries(object).filter(([key]) => !shown.has(key));
-  const given = about.filter(([, value]) => value !== undefined);
-  return flattened("", Object.fromEntries([...given, ...rest]));
+/** The desired control record that delivery pause or delivery resume saved. */
+function controlText({ reason, state, ...about }: Fields): string[] {
+  const done = state === "paused" ? "paused" : "resumed";
+  return [item("", `${done} delivery in ${placeOf(about)}, reason`, reason)];
 }
 
-const RENDERERS: Partial<Record<Command, (object: Fields) => string[]>> = {
+/** Commands whose stdout is text in both formats. */
+type TextCommand = "completion bash" | "completion suggest" | "runner run" | "runner service";
+
+const RENDERERS: Readonly<Record<Exclude<Command, TextCommand>, (object: Fields) => string[]>> = {
   check: checkText,
+  "delivery pause": controlText,
   "delivery recheck": recheckText,
+  "delivery resume": controlText,
+  "delivery ship": shipText,
   "delivery show": showText,
   "runner start": startText,
   "runner stop": stopText,
@@ -331,11 +327,15 @@ function parsedObject(line: string): Fields | undefined {
 
 /** Render each JSON object line of the stdout of a command as text. */
 export function renderText(command: Command, text: string): string {
+  const render = (RENDERERS as Partial<Record<Command, (object: Fields) => string[]>>)[command];
+  if (render === undefined) {
+    return text;
+  }
   return text
     .split("\n")
     .flatMap((line) => {
       const object = parsedObject(line);
-      return object === undefined ? [line] : (RENDERERS[command] ?? keyValueText)(object);
+      return object === undefined ? [line] : render(object);
     })
     .join("\n");
 }

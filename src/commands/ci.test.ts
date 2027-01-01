@@ -1,5 +1,5 @@
 import { mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -104,7 +104,7 @@ describe("delivery recheck", () => {
       const out =
         format === "json"
           ? `${sortedJson({ schema: 1, sha: SHA, ...outcome, ...about })}\n`
-          : `project: ${PROJECT}\nworkspace: ${workspace}\nsha: ${SHA}\nstate: unchanged\n`;
+          : `CI recheck of ${SHA} in ${PROJECT} of ${basename(workspace)}, state unchanged\n`;
       const runner = holdLock(paths.runnerLock);
       try {
         const result = run(workspace, "delivery", "recheck", PROJECT, "--format", format);
