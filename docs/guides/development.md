@@ -138,7 +138,7 @@ incompatible change needs a minor version.
 
 5. Wait for the `Release` workflow. It builds nothing: it takes the files that CI retained for the
    tagged commit, verifies them and publishes them as the latest GitHub release, with the notes of the
-   tag and GitHub's generated ones. Then it publishes the same archive to npm, once that is
+   tag and GitHub's generated ones. Then it stages the same archive on npm, once that is
    [set up](#set-up-npm).
 
    When the `release` job fails, nothing is published:
@@ -151,6 +151,17 @@ incompatible change needs a minor version.
    When only the `npm` job fails, the GitHub release stands. Run `gh run rerun RUN_ID --failed`: a
    version that npm already has with the same bytes passes, and one with other bytes fails and stays.
 
+6. Approve the staged version, which npm hides until then. The owner of the npm scope compares it with
+   the GitHub release and approves it with two-factor authentication:
+
+   ```sh
+   npm stage list @andornaut/delivery-kit
+   npm stage download STAGE_ID
+   npm stage approve STAGE_ID
+   ```
+
+   The downloaded file must have the SHA-256 that `SHA256SUMS` of the release gives for the archive.
+
 To inspect the files before tagging, run
 `gh run download RUN_ID -n delivery-kit-release-SHA-ATTEMPT -D DIR` and then
 `sha256sum -c SHA256SUMS` in `DIR`.
@@ -162,25 +173,32 @@ To test an unpacked archive against a workspace that pins Delivery Kit, mount it
 
 The `npm` job is skipped until the repository variable `NPM_PUBLISH` is `true`. It uses
 [trusted publishing](https://docs.npmjs.com/trusted-publishers), so the repository holds no npm token.
-The trusted publisher is a setting of an existing package, so the owner of the npm scope publishes the
-first version by hand, with two-factor authentication on the npm account:
+npm accepts a trusted publisher only for a package that exists. A
+[staged publication](https://docs.npmjs.com/staged-publishing) creates the package with the placeholder
+version `0.0.0-stage` and keeps the staged version hidden. The owner of the npm scope does the setup,
+with npm 11.15.0 or later and two-factor authentication on the npm account:
 
-1. Publish the archive of a GitHub release:
+1. Create the package by staging the archive of any GitHub release. Do not approve it:
 
    ```sh
    gh release download vVERSION --repo andornaut/delivery-kit --dir /tmp/npm-VERSION
    cd /tmp/npm-VERSION
    sha256sum --check SHA256SUMS
    npm login
-   npm publish ./delivery-kit-VERSION.tgz --access public --ignore-scripts
+   npm stage publish ./delivery-kit-VERSION.tgz --access public
    ```
 
-2. Shortly before the tag of the next version is pushed, open the package on npmjs.com, then
-   **Settings** and **Trusted publishing**, and add GitHub Actions with the owner `andornaut`, the
-   repository `delivery-kit`, the workflow `release.yml` and no environment. Allow `npm publish`. npm
-   drops the entry if nothing is published through it within two days; then add it again.
+2. Shortly before the tag of the next version is pushed, add the trusted publisher. npm drops it if
+   nothing is published through it within two days; then add it again:
+
+   ```sh
+   npm trust github @andornaut/delivery-kit --file release.yml \
+     --repository andornaut/delivery-kit --allow-stage-publish
+   ```
+
 3. Turn the job on: `gh variable set NPM_PUBLISH --body true --repo andornaut/delivery-kit`.
-4. After the workflow has published a version, open **Publishing access** in the package settings and
+4. After the first approved version, drop the staged one with `npm stage reject STAGE_ID`, whose
+   ID `npm stage list @andornaut/delivery-kit` prints. Then open **Publishing access** in the package settings and
    select "Require two-factor authentication and disallow tokens".
 
 ### Release archive

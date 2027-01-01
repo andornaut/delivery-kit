@@ -96,7 +96,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Trusted publishing needs npm 11.5.1 or later, which the pinned Node has.
+      # Staging through trusted publishing needs npm 11.15.0 or later, which the pinned Node has.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
@@ -112,7 +112,7 @@ jobs:
           cd release
           sha256sum --check --strict SHA256SUMS
           diff SOURCE_COMMIT <(echo "$SHA")
-      - name: Publish the archive to npm, or compare the published one
+      - name: Stage the archive on npm, or compare the published one
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -125,7 +125,8 @@ jobs:
             grep -q 'npm error code E404' npm-error
           fi
           if [ -z "$published" ]; then
-            npm publish "$archive" --access public --ignore-scripts
+            # The owner of the npm scope approves it with two-factor authentication.
+            npm stage publish "$archive" --access public
           elif [ "$published" != "$integrity" ]; then
             echo "::error::npm has other bytes for $version: $published, not $integrity"
             exit 1
