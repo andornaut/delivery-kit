@@ -34,7 +34,12 @@ const FILES = [
 const DOCS = {
   "README.md":
     "# Top\n\nSee [commands](docs/reference/commands.md#usage), [design](docs/design/) and [home](#top).\n",
-  "docs/reference/commands.md": `# Usage\n\nBack to [README](../../README.md); work items are [on GitHub](${WORK_URL}).\n`,
+  "docs/reference/commands.md": [
+    "# Usage",
+    "",
+    `Back to [README](../../README.md); work items are [on GitHub](${WORK_URL}).`,
+    "",
+  ].join("\n"),
   "docs/design/README.md": "Topic docs are in [docs/](..).\n",
   "docs/work/dk-0001.md": "---\nid: dk-0001\n---\n",
 };
