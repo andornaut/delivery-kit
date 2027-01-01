@@ -125,7 +125,8 @@ incompatible change needs a minor version.
 3. Push to `main` and wait for CI. The `package` job retains the release archive built from that
    commit.
 4. After every workflow passes on that commit, tag it with an annotated tag and push the tag. The
-   first line of the message is the title, and the rest are the release notes:
+   release is named after the tag. Its notes are the message without the first line, which stays only
+   in the tag:
 
    ```sh
    git tag -a vVERSION SHA --cleanup=whitespace -F NOTES_FILE
