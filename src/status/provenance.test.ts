@@ -111,21 +111,24 @@ describe("workspace runner provenance", () => {
     const test = fixture();
     try {
       expect(test.report()).toMatchObject({
-        identity: { pid: 42 },
+        pid: 42,
         provenance: { residentStatus: "attested" },
-        status: "running",
+        running: true,
+        version: "3.0.1",
       });
       writeFileSync(test.paths.runnerLock, "other-token\n");
       expect(test.report()).toMatchObject({
         identityStatus: "unattested",
+        pid: null,
         provenance: { resident: unknownEvidence, residentStatus: "unknown" },
-        runnerLockHeld: true,
+        running: true,
+        version: null,
       });
       test.release();
       expect(test.report()).toMatchObject({
         identityStatus: "stale",
         provenance: { residentStatus: "unknown" },
-        status: "not running",
+        running: false,
       });
     } finally {
       test.release();

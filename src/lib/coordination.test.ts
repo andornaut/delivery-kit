@@ -227,11 +227,10 @@ describe("openCoordinationKit", () => {
 });
 
 describe("listProjects", () => {
-  it("reads the workspace and each project's ID and path, resolving relative paths against the workspace", () => {
+  it("reads the workspace and each project's ID and path, and accepts no relative path", () => {
     const workspace = scratch();
     installFakeCoordinationKit(workspace, {
       "no-path": null,
-      relative: "games/relative",
       solo: "/s",
     });
     const kit = openCoordinationKit({}, workspace);
@@ -239,11 +238,12 @@ describe("listProjects", () => {
       roles: [],
       projects: [
         { project: "no-path", path: null },
-        { project: "relative", path: join(workspace, "games", "relative") },
         { project: "solo", path: "/s" },
       ],
       workspace,
     });
+    installFakeCoordinationKit(workspace, { relative: "games/relative" });
+    expect(() => listProjects({}, kit)).toThrow("reported no absolute path of relative");
   });
 
   it("passes on Coordination Kit's refusal code", () => {

@@ -30,17 +30,14 @@ describe("check", () => {
     const entry = (project: string) => ({
       projectId: project,
       config: join(repos[project as keyof typeof repos], "delivery-kit.json"),
-      problems: [],
-      warnings: [],
     });
     const result = await run(workspace, "check");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(result.out.startsWith('{"schema":1,')).toBe(true);
+    expect(result.out.startsWith('{"schema":2,')).toBe(true);
     expect(JSON.parse(result.out)).toEqual({
       projects: [entry(PROJECT), entry(CHIBI)],
-      ok: true,
       problems: [],
-      schema: 1,
+      schema: 2,
       warnings: [],
       workspace,
     });
@@ -61,9 +58,8 @@ describe("check", () => {
     expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(result.out)).toEqual({
       projects: [],
-      ok: false,
       problems: [{ code: "projects-none", message, path: workspace }],
-      schema: 1,
+      schema: 2,
       warnings: [],
       workspace,
     });
@@ -81,7 +77,7 @@ describe("check", () => {
     const problem = { code: "schedule-shared", message };
     const result = await run(workspace, "check");
     expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
-    expect(JSON.parse(result.out)).toMatchObject({ ok: false, problems: [problem] });
+    expect(JSON.parse(result.out)).toMatchObject({ problems: [problem] });
     expect(JSON.parse((await run(workspace, "check", CHIBI)).out).problems).toEqual([problem]);
     expect((await run(workspace, "check", CHIBI, "--format=text")).out).toBe(
       `1 problem in ${CHIBI} of workspace\nerror: ${workspace}: ${message} (schedule-shared)\n`,
@@ -100,8 +96,8 @@ describe("check", () => {
     const check = await run(workspace, "check");
     expect(check.code, check.err).toBe(EXIT_OK);
     expect(JSON.parse(check.out).projects).toMatchObject([
-      { projectId: PROJECT, problems: [] },
-      { projectId: CHIBI, problems: [] },
+      { projectId: PROJECT },
+      { projectId: CHIBI },
     ]);
     const report = await run(workspace, "status");
     expect(JSON.parse(report.out).projects).toMatchObject([
@@ -115,7 +111,9 @@ describe("check", () => {
     rmSync(join(repos[CHIBI], ".git"), { recursive: true });
     const invalid = await run(workspace, "check", CHIBI);
     expect(invalid.code).toBe(EXIT_INVALID);
-    expect(JSON.parse(invalid.out).projects[0].problems.length).toBeGreaterThan(0);
+    expect(JSON.parse(invalid.out).problems).toContainEqual(
+      expect.objectContaining({ subject: CHIBI }),
+    );
     expect(existsSync(join(workspace, ".delivery-kit"))).toBe(false);
   });
 
@@ -154,11 +152,12 @@ describe("check", () => {
     configure("v12.2.0");
     const refused = await check();
     expect(refused.code).toBe(EXIT_INVALID);
-    expect(JSON.parse(refused.out).projects[0].problems).toEqual([
+    expect(JSON.parse(refused.out).problems).toEqual([
       {
         code: "workflow-pin-mismatch",
         message: `Delivery Kit reference v12.2.0 has other hosted code than the installed release; pin ${source}`,
         path: workflow,
+        subject: CHIBI,
       },
     ]);
     for (const pin of [earlier, source]) {
@@ -184,8 +183,8 @@ describe("check", () => {
     const result = await run(workspace, "check", CHIBI);
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({
-      projects: [{ projectId: CHIBI, problems: [] }],
-      ok: true,
+      problems: [],
+      projects: [{ projectId: CHIBI }],
     });
   });
 
@@ -194,11 +193,12 @@ describe("check", () => {
     const repo = repos[PROJECT];
     execFileSync("git", ["-C", repo, "remote", "add", "upstream", "https://github.com/o/n.git"]);
     const message = "has Git remotes origin, upstream; delivery needs exactly one remote";
-    const several = { code: "git-remote-count", message, path: repo };
+    const several = { code: "git-remote-count", message, path: repo, subject: PROJECT };
     const result = await run(workspace, "check", PROJECT);
     expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({
-      projects: [{ projectId: PROJECT, problems: [several] }],
+      problems: [several],
+      projects: [{ projectId: PROJECT }],
     });
     expect(await run(workspace, "delivery", "ship", PROJECT)).toEqual({
       code: EXIT_INVALID,
@@ -210,11 +210,12 @@ describe("check", () => {
       EXIT_OK,
     );
     writeFixtureJson(join(repo, "delivery-kit.json"), { ...projectConfig(PROJECT), schema: 2 });
-    expect(JSON.parse((await run(workspace, "check", PROJECT)).out).projects[0].problems).toEqual([
+    expect(JSON.parse((await run(workspace, "check", PROJECT)).out).problems).toEqual([
       {
         code: "config-invalid",
         message: "/schema: must be 1",
         path: join(repo, "delivery-kit.json"),
+        subject: PROJECT,
       },
       several,
     ]);
@@ -226,7 +227,6 @@ describe("check", () => {
     const result = await run(workspace, "check");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(JSON.parse(result.out)).toMatchObject({
-      ok: true,
       problems: [],
       projects: [{ projectId: CHIBI }],
       warnings: [
@@ -248,16 +248,17 @@ describe("check", () => {
     gitSync(repo, "switch", "-c", "release");
     gitSync(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release");
     writeFileSync(join(repo, "AGENTS.md"), "");
-    expect(JSON.parse((await run(workspace, "check", CHIBI)).out).projects[0].warnings).toEqual([]);
+    expect(JSON.parse((await run(workspace, "check", CHIBI)).out).warnings).toEqual([]);
     commitFile(repo, "AGENTS.md", "");
     gitSync(repo, "switch", "main");
     const result = await run(workspace, "check", CHIBI);
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(JSON.parse(result.out).projects[0].warnings).toEqual([
+    expect(JSON.parse(result.out).warnings).toEqual([
       {
         code: "tracked-path-forbidden",
         message: "is tracked on release; the gate refuses every commit that has it",
         path: join(repo, "AGENTS.md"),
+        subject: CHIBI,
       },
     ]);
   });
@@ -743,14 +744,14 @@ describe("status", () => {
     const result = await run(workspace, "status");
     expect(result).toMatchObject({ code: EXIT_OK, err: "" });
     expect(result.out.trimEnd().split("\n")).toHaveLength(1);
-    expect(result.out.startsWith('{"schema":1,')).toBe(true);
+    expect(result.out.startsWith('{"schema":2,')).toBe(true);
     const report = JSON.parse(result.out);
     expect(report.runner).toMatchObject({
       idle: true,
-      identity: null,
-      runnerLockHeld: false,
+      pid: null,
+      running: false,
       state: join(workspace, ".delivery-kit"),
-      status: "not running",
+      version: null,
     });
     expect(report.projects).toMatchObject([
       {
@@ -758,8 +759,8 @@ describe("status", () => {
         config: join(repos[PROJECT], "delivery-kit.json"),
         problems: [],
         repo: repos[PROJECT],
+        running: false,
         state: state(PROJECT),
-        status: "not running",
       },
       { projectId: CHIBI, state: state(CHIBI) },
     ]);
@@ -923,7 +924,7 @@ describe("text format", () => {
     expect(await text("runner", "stop")).toEqual({
       code: EXIT_OK,
       err: "",
-      out: "stopped the runner of workspace, method none, pid none\n",
+      out: "the runner of workspace was not running\n",
     });
     const paused = await run(
       workspace,

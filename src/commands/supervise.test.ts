@@ -91,11 +91,8 @@ describe("runner stop failure", () => {
     expect(long).toBe(
       `not idle within 60 s (${"a".repeat(300)} [truncated]); the runner was left running`,
     );
-    expect(stopFailureText({ ...outcome, failure: "identity" }, 900, [])).toBe(
-      "PID 42 does not hold the runner identity; nothing was signalled",
-    );
-    expect(stopFailureText({ ...outcome, failure: "identity", pid: null }, 900, [])).toBe(
-      "runner.json records no PID; nothing was signalled",
+    expect(stopFailureText({ failure: "identity", pid: null }, 900, [])).toBe(
+      "the runner lock is held, but runner.json does not identify its holder; nothing was signalled",
     );
     expect(stopFailureText({ ...outcome, failure: "lock" }, 900, [])).toBe(
       "PID 42 got SIGTERM but did not release the runner lock within 150 s",
@@ -142,7 +139,7 @@ describe("runner stop failure", () => {
           "delivery-kit: runner stop of workspace: not idle within 1 s (archies-dog-walks: active_delivery, " +
           `chibis-way-home: ci_watch:${sha}); the runner was left running\n`,
       });
-      expect(JSON.parse(stopped.out)).toMatchObject({ method: "none", stopped: false });
+      expect(JSON.parse(stopped.out)).toMatchObject({ pid: null, stopped: false });
     } finally {
       holder.release();
     }
@@ -175,7 +172,8 @@ describe("runner stop failure", () => {
     mkdirSync(state, { recursive: true });
     const holder = holdLock(busPaths(state).runnerLock);
     const err =
-      "delivery-kit: runner stop of workspace: runner.json records no PID; nothing was signalled\n";
+      "delivery-kit: runner stop of workspace: the runner lock is held, but runner.json does not " +
+      "identify its holder; nothing was signalled\n";
     try {
       const json = await runAt(test.workspace, "runner", "stop");
       expect(json).toMatchObject({ code: EXIT_INVALID, err });

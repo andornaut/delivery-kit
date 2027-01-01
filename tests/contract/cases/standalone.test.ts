@@ -83,13 +83,10 @@ suite("projects", () => {
         {
           projectId: "catalog",
           config: join(ws.repo, "delivery-kit.json"),
-          problems: [],
-          warnings: [],
         },
       ],
-      ok: true,
       problems: [],
-      schema: 1,
+      schema: 2,
       warnings: [],
       workspace: ws.coordinationRoot,
     });
@@ -154,7 +151,7 @@ suite("projects", () => {
           deliveryMode: "one-off",
           initialEnabled: false,
           control: { desired: { state: "paused" } },
-          status: "running",
+          running: true,
         });
         const request = await cli(ws, ["delivery", "ship"]);
         expect(request.code, request.stderr).toBe(0);
@@ -260,11 +257,7 @@ suite("projects", () => {
       const check = await execute(bareCommand(ws, ["check", "--format", "json"]));
       expect(check.code).toBe(EXIT_INVALID);
       expect(JSON.parse(check.stdout)).toMatchObject({
-        projects: [
-          { projectId: ws.project, problems: [] },
-          { projectId: "second", problems: [] },
-        ],
-        ok: false,
+        projects: [{ projectId: ws.project }, { projectId: "second" }],
         problems: [{ code: "schedule-shared", message: shared }],
       });
 
@@ -285,9 +278,9 @@ suite("projects", () => {
           projects: Record<string, unknown>[];
           runner: Record<string, unknown>;
         };
-        expect(root).toMatchObject({ runnerLockHeld: true, state: ws.rootState });
+        expect(root).toMatchObject({ running: true, state: ws.rootState });
         expect(projects).toMatchObject([
-          { projectId: ws.project, problems: [], status: "running" },
+          { projectId: ws.project, problems: [], running: true },
           {
             projectId: "second",
             problems: expect.arrayContaining([

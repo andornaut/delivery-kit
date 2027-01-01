@@ -35,7 +35,7 @@ function skippedHead(project: ReportedProject, paths: BusPaths): Skip | null {
  * another commit is merged.
  */
 export function nextDelivery(
-  report: Pick<ReturnType<typeof statusReport>, "configStatus" | "control" | "status"> & {
+  report: Pick<ReturnType<typeof statusReport>, "configStatus" | "control" | "running"> & {
     readonly headSkipped: Skip | null;
   },
   cron: string | undefined,
@@ -44,7 +44,7 @@ export function nextDelivery(
   if (
     cron === undefined ||
     report.headSkipped !== null ||
-    report.status !== "running" ||
+    !report.running ||
     report.configStatus !== "loaded" ||
     report.control.desired?.state !== "enabled"
   ) {
@@ -75,7 +75,6 @@ export function projectReport(project: ReportedProject, now = Math.floor(Date.no
     projectId: location.id,
     repo: location.repo,
     state: location.state,
-    warnings: [],
   };
 }
 

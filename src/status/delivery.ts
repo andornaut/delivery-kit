@@ -11,7 +11,6 @@ import { type BusPaths, ciStatusFile } from "../state/paths.ts";
 
 const CI_STATES: ReadonlySet<string> = new Set([
   "failure",
-  "pending",
   "running",
   "success",
   "superseded",

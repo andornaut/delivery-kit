@@ -85,7 +85,8 @@ describe("the subject of an output", () => {
       expect(code).toBe(command === "delivery recheck" ? EXIT_INVALID : EXIT_OK);
       expectNamed(command, text.out);
       const report = JSON.parse(json.out);
-      expect(report).toMatchObject({ schema: 1, workspace: test.workspace });
+      const schema = ["check", "runner stop", "status"].includes(command) ? 2 : 1;
+      expect(report).toMatchObject({ schema, workspace: test.workspace });
       if (SPECS[command].project === "required") {
         expect(report.projectId).toBe(PROJECT);
       }
@@ -131,7 +132,8 @@ describe("the subject of an output", () => {
     mkdirSync(paths.dir, { recursive: true });
     const holder = holdLock(paths.runnerLock);
     writeFileSync(paths.runnerJson, JSON.stringify({ pid: 42, protocol: 9, token: "t" }));
-    writeFileSync(paths.runnerLock, "t\n");
+    // A start succeeds with a runner whose identity is current.
+    writeFileSync(paths.runnerLock, command === "runner start" ? "other\n" : "t\n");
     try {
       const { code, json, text } = await both(test, command);
       expect(code).toBe(EXIT_REFUSED);
@@ -224,14 +226,14 @@ describe("outside a workspace", () => {
     const one = await invokeWith({ cwd: workspace, env }, "status", "--format=json");
     const json = await invokeWith(io, "status", "--format=json");
     expect(json).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(JSON.parse(json.out)).toEqual({ schema: 1, workspaces: [JSON.parse(one.out)] });
+    expect(JSON.parse(json.out)).toEqual({ schema: 2, workspaces: [JSON.parse(one.out)] });
     expect(kitCalls(bin)).toEqual(["--version --format json", "session list --format json"]);
     const text = await invokeWith(io, "status");
     expect(text.out).toBe((await invokeWith({ cwd: workspace, env }, "status")).out);
     rmSync(join(repo, "delivery-kit.json"));
     expect((await invokeWith(io, "status")).out).toBe("No workspace has delivery projects\n");
     expect(JSON.parse((await invokeWith(io, "status", "--format=json")).out)).toEqual({
-      schema: 1,
+      schema: 2,
       workspaces: [],
     });
   });
@@ -244,7 +246,7 @@ describe("outside a workspace", () => {
     expect(json).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(json.out).workspaces).toMatchObject([
       { projects: [{ projectId: PROJECT }], workspace },
-      { error: "config-missing", reason: "no config", schema: 1, workspace: plain },
+      { error: "config-missing", reason: "no config", schema: 2, workspace: plain },
     ]);
     expect((await invokeWith(io, "status")).out).toContain(
       "\n\nStatus of plain\n  error: no config (config-missing)\n",
@@ -266,8 +268,8 @@ describe("outside a workspace", () => {
     };
     const report = {
       projects: [],
-      runner: { identityStatus: "current", idle: true, status: "running" },
-      schema: 1,
+      runner: { identityStatus: "current", idle: true, running: true },
+      schema: 2,
     };
     pin(workspace, `console.log(JSON.stringify(${JSON.stringify(report)}));`);
     pin(plain, 'console.error(\'{"error":"kit-unsupported","reason":"old"}\'); process.exit(3);');
@@ -277,11 +279,23 @@ describe("outside a workspace", () => {
     expect(json).toMatchObject({ code: EXIT_INVALID, err: "" });
     expect(JSON.parse(json.out).workspaces).toEqual([
       { ...report, workspace },
-      { error: "kit-unsupported", reason: "old", schema: 1, workspace: plain },
+      { error: "kit-unsupported", reason: "old", schema: 2, workspace: plain },
     ]);
     expect((await invokeWith(io, "status")).out).toBe(
       "Status of games\nrunner: running, idle\nno delivery projects\n\n" +
         "Status of plain\n  error: old (kit-unsupported)\n",
     );
+    pin(plain, 'console.log(\'{"schema":1,"projects":[],"runner":{}}\');');
+    const other = await invokeWith(io, "status", "--format=json");
+    expect(other).toMatchObject({ code: EXIT_INVALID, err: "" });
+    expect(JSON.parse(other.out).workspaces).toEqual([
+      { ...report, workspace },
+      {
+        error: "status-unsupported",
+        reason: expect.stringContaining("run status in that workspace or upgrade"),
+        schema: 2,
+        workspace: plain,
+      },
+    ]);
   });
 });

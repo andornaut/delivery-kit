@@ -49,17 +49,11 @@ function checkProject(hosted: ReadonlySet<string>, location: ProjectLocation): C
 }
 
 interface WorkspaceCheck {
-  readonly projects: readonly {
-    readonly projectId: string;
-    readonly config: string;
-    readonly problems: readonly Problem[];
-    readonly warnings: readonly Problem[];
-  }[];
+  readonly projects: readonly { readonly projectId: string; readonly config: string }[];
+  /** Those of the workspace first, then those of each project with the project as subject. */
   readonly problems: readonly Problem[];
-  /** A listed project without its folder, unless projects are named. It keeps no other project from running. */
+  /** In the same order. They keep no project from running. */
   readonly warnings: readonly Problem[];
-  /** Every problem, those of the workspace first, each project problem with its project as subject. */
-  readonly every: readonly Problem[];
 }
 
 /**
@@ -94,21 +88,7 @@ export function checkWorkspace(
       path: listing.workspace,
     });
   }
-  const projects = checked
-    .filter(({ location }) => ids.has(location.id))
-    .map(({ location, problems: found, warnings: warned }) => ({
-      config: location.config,
-      problems: found,
-      projectId: location.id,
-      warnings: warned,
-    }));
-  const every = [
-    ...problems,
-    ...projects.flatMap(({ problems: found, projectId }) =>
-      found.map((problem) => ({ ...problem, subject: projectId })),
-    ),
-  ];
-  const warnings = (named.length === 0 ? projectsWithoutFolder(listing) : []).map(
+  const warnings: Problem[] = (named.length === 0 ? projectsWithoutFolder(listing) : []).map(
     ({ path, project }) => ({
       code: "project-folder-missing",
       message: `the folder of the listed project ${project} does not exist, so it is not checked or delivered`,
@@ -116,15 +96,22 @@ export function checkWorkspace(
       subject: project,
     }),
   );
-  return { every, problems, projects, warnings };
+  const reported = checked.filter(({ location }) => ids.has(location.id));
+  for (const { location, problems: found, warnings: warned } of reported) {
+    const subject = location.id;
+    problems.push(...found.map((problem) => ({ ...problem, subject })));
+    warnings.push(...warned.map((warning) => ({ ...warning, subject })));
+  }
+  const projects = reported.map(({ location }) => ({
+    config: location.config,
+    projectId: location.id,
+  }));
+  return { problems, projects, warnings };
 }
 
 export const check: Handler = (io, search, args) => {
   const { listing, projects: named } = parseAndOpen(search, "check", args);
-  const { every, problems, projects, warnings } = checkWorkspace(io, listing, named);
-  const ok = every.length === 0;
-  io.out(
-    `${sortedJson({ ok, problems, projects, schema: 1, warnings, workspace: listing.workspace })}\n`,
-  );
-  return ok ? EXIT_OK : EXIT_INVALID;
+  const checked = checkWorkspace(io, listing, named);
+  io.out(`${sortedJson({ ...checked, schema: 2, workspace: listing.workspace })}\n`);
+  return checked.problems.length === 0 ? EXIT_OK : EXIT_INVALID;
 };

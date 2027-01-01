@@ -89,10 +89,10 @@ describe("delivery show", () => {
     writeLines(paths.lastPushSha, third);
     writeLines(paths.lastDeploySha, second);
     writeLines(ciStatusFile(paths, second), "success");
-    writeLines(ciStatusFile(paths, third), "pending");
+    writeLines(ciStatusFile(paths, third), "running");
     const deployed = { ci: "success", deployment: "success", push: second, state: "deployed" };
     expect(await show(first)).toMatchObject(deployed);
-    expect(await show(third)).toMatchObject({ ci: "pending", deployment: null, state: "pushed" });
+    expect(await show(third)).toMatchObject({ ci: "running", deployment: null, state: "pushed" });
   });
 
   it("exits 1 for an unreadable push or CI record instead of reporting the commit as unpushed", async () => {

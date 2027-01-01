@@ -74,11 +74,7 @@ export function stopFailureText(
     return `not idle within ${String(timeoutSeconds)} s${blockersText(blockers)}; the runner was left running`;
   }
   if (failure === "identity") {
-    const cause =
-      pid === null
-        ? "runner.json records no PID"
-        : `PID ${String(pid)} does not hold the runner identity`;
-    return `${cause}; nothing was signalled`;
+    return "the runner lock is held, but runner.json does not identify its holder; nothing was signalled";
   }
   if (failure === "service") {
     return `the service manager did not stop the runner within ${String(EXIT_WAIT_SECONDS)} s`;
@@ -172,12 +168,14 @@ export const start: Handler = async (io, search, args) => {
   if (io.entry === undefined) {
     throw new Error("the running CLI entry is unknown");
   }
-  // The runner takes only the Coordination Kit of the workspace itself.
-  openCoordinationKit(io.env, listing.workspace);
   const cliPath = realpathSync.native(io.entry);
   const notify = notifyAddresses(values);
   const result = await startRunner(systemLifecycle(runnerStatus(io, listing)), {
-    check: () => checkWorkspace(io, listing, []).every,
+    check: () => {
+      // The runner takes only the Coordination Kit of the workspace itself.
+      openCoordinationKit(io.env, listing.workspace);
+      return checkWorkspace(io, listing, []).problems;
+    },
     notify,
     paths: busPaths(kitStateDir(listing)),
     // The service runs the workspace's own copy, so it cannot start another one.

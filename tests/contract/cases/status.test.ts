@@ -9,7 +9,7 @@ import { at } from "../lib/time.ts";
 import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
 interface Report {
-  status: string;
+  running: boolean;
 }
 
 function kitVersion(): string {
@@ -58,11 +58,12 @@ suite("status", () => {
       expect(identity.state_dir).toBe(ws.state);
       expect(identity.started_at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
       const result = await rootReport(ws);
-      expect(result.projects[0]!.status).toBe("running");
+      expect(result.projects[0]!.running).toBe(true);
       expect(result.runner).toMatchObject({
-        identity: { pid: runner.child.pid },
         identityStatus: "current",
-        status: "running",
+        pid: runner.child.pid,
+        running: true,
+        version: kitVersion(),
       });
       expect(JSON.stringify(result)).not.toContain(identity.token);
       expect(ws.read("runner.lock").trim()).toBe(identity.token);

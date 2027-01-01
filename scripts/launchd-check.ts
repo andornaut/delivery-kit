@@ -40,8 +40,8 @@ function json(...args: string[]): Record<string, unknown> {
 }
 
 interface Runner {
-  readonly identity: { readonly pid: number } | null;
-  readonly status: string;
+  readonly pid: number | null;
+  readonly running: boolean;
   readonly service: string | null;
   readonly serviceOutdated: boolean | null;
 }
@@ -70,9 +70,9 @@ function assertUnloaded(): void {
 
 function start(): number {
   const result = json("runner", "start");
-  assert.deepEqual([result.method, result.started], ["spawn", true]);
-  const { identity, status, service: name } = runner();
-  assert.deepEqual([identity?.pid, status, name], [result.pid, "running", label]);
+  assert.equal(result.started, true);
+  const { pid, running, service: name } = runner();
+  assert.deepEqual([pid, running, name], [result.pid, true, label]);
   return result.pid as number;
 }
 
@@ -88,7 +88,7 @@ try {
   process.kill(first, "SIGKILL");
   const deadline = Date.now() + RESTART_WAIT_MS;
   let next = runner();
-  while (next.status !== "running" || next.identity?.pid === first) {
+  while (next.pid === null || next.pid === first) {
     assert.ok(Date.now() < deadline, "launchd did not start the runner again");
     await sleep(1000);
     next = runner();
@@ -97,12 +97,12 @@ try {
 
   step("stop");
   const stopped = json("runner", "stop");
-  assert.deepEqual([stopped.method, stopped.pid], ["signal", next.identity?.pid]);
+  assert.equal(stopped.pid, next.pid);
   assertUnloaded();
 
   step("start right after a stop, then stop while launchd waits to start it again");
   process.kill(start(), "SIGKILL");
-  assert.equal(json("runner", "stop").method, "none");
+  assert.equal(json("runner", "stop").pid, null);
   assertUnloaded();
 
   step("a start that fails");

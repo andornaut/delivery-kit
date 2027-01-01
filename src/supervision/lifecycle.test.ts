@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,19 +30,19 @@ const PID = 4242;
 
 const STOPPED: RunnerStatus = {
   receiptProblems: [],
-  identity: null,
-  identityStatus: "stale",
   idle: true,
-  runnerLockHeld: false,
+  notify: null,
+  pid: null,
+  running: false,
 };
 
 function runningStatus(fields: Partial<RunnerStatus> = {}): RunnerStatus {
   return {
     receiptProblems: [],
-    identity: { pid: PID, token: "t" },
-    identityStatus: "current",
     idle: true,
-    runnerLockHeld: true,
+    notify: [],
+    pid: PID,
+    running: true,
     ...fields,
   };
 }
@@ -87,13 +94,8 @@ function fake(
   return lifecycle;
 }
 
-function target(pid: number | null = PID): Target {
-  const base = mkdtempSync(join(tmpdir(), "lifecycle-"));
-  const paths = busPaths(base);
-  if (pid !== null) {
-    writeFileSync(paths.runnerJson, JSON.stringify({ pid, schema: 1 }));
-  }
-  return { paths, service: null };
+function target(): Target {
+  return { paths: busPaths(mkdtempSync(join(tmpdir(), "lifecycle-"))), service: null };
 }
 
 /** A fake service that records its calls in `calls`. */
@@ -119,16 +121,14 @@ function fakeService(
 }
 
 describe("runner stop", () => {
-  it("exits with method none when no runner runs", async () => {
+  it("succeeds without a PID when no runner runs", async () => {
     const lifecycle = fake();
     expect(await stopRunner(lifecycle, target())).toEqual({
       failure: null,
-      method: "none",
       pid: null,
       problems: [],
-      schema: 1,
+      schema: 2,
       stopped: true,
-      warnings: [],
     });
     expect(lifecycle.calls).toEqual([]);
   });
@@ -154,12 +154,10 @@ describe("runner stop", () => {
     const result = await stopRunner(lifecycle, target());
     expect(result).toEqual({
       failure: null,
-      method: "signal",
       pid: PID,
       problems: [],
-      schema: 1,
+      schema: 2,
       stopped: true,
-      warnings: [],
     });
     expect(lifecycle.calls).toEqual([`kill ${PID} SIGTERM`]);
     expect(polls).toBeGreaterThan(5);
@@ -170,43 +168,24 @@ describe("runner stop", () => {
     lifecycle.current = runningStatus({ idle: false });
     expect(await stopRunner(lifecycle, target(), 60)).toEqual({
       failure: "not-idle",
-      method: "none",
       pid: PID,
       problems: [],
-      schema: 1,
+      schema: 2,
       stopped: false,
-      warnings: [],
     });
     expect(lifecycle.calls).toEqual([]);
     expect(lifecycle.elapsed()).toBe(60);
   });
 
-  it("refuses to signal a PID that no longer holds the runner identity", async () => {
-    // runner.json names a PID the current identity does not: it may have been recycled.
-    for (const status of [
-      runningStatus({ identity: { pid: 9999, token: "t" } }),
-      runningStatus({ identityStatus: "unattested" }),
-    ]) {
-      const lifecycle = fake();
-      lifecycle.current = status;
-      // eslint-disable-next-line no-await-in-loop
-      expect(await stopRunner(lifecycle, target())).toMatchObject({
-        failure: "identity",
-        method: "none",
-        pid: PID,
-        stopped: false,
-      });
-      expect(lifecycle.calls).toEqual([]);
-    }
-    const missing = fake();
-    missing.current = runningStatus();
-    expect(await stopRunner(missing, target(null))).toMatchObject({
+  it("signals nothing when the holder of the lock is not identified", async () => {
+    const lifecycle = fake();
+    lifecycle.current = runningStatus({ notify: null, pid: null });
+    expect(await stopRunner(lifecycle, target())).toMatchObject({
       failure: "identity",
-      method: "none",
       pid: null,
       stopped: false,
     });
-    expect(missing.calls).toEqual([]);
+    expect(lifecycle.calls).toEqual([]);
   });
 
   it("stops the service that runs the runner, and one that waits beside a detached runner", async () => {
@@ -229,7 +208,6 @@ describe("runner stop", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await stopRunner(lifecycle, { ...target(), service })).toMatchObject({
         failure: null,
-        method: "signal",
         pid: PID,
         stopped: true,
       });
@@ -246,7 +224,7 @@ describe("runner stop", () => {
     const service = fakeService(lifecycle.calls, state, {
       stop: () => (state.activity = "stopped"),
     });
-    const stopped = { failure: null, method: "none", pid: null, stopped: true };
+    const stopped = { failure: null, pid: null, stopped: true };
     expect(await stopRunner(lifecycle, { ...target(), service })).toMatchObject(stopped);
     expect(lifecycle.calls).toEqual(["service stop"]);
     expect(await stopRunner(lifecycle, { ...target(), service })).toMatchObject(stopped);
@@ -263,7 +241,7 @@ describe("runner stop", () => {
     lifecycle.current = runningStatus();
     expect(await stopRunner(lifecycle, target())).toMatchObject({
       failure: "lock",
-      method: "signal",
+      pid: PID,
       stopped: false,
     });
     expect(lifecycle.elapsed()).toBe(EXIT_WAIT_SECONDS);
@@ -335,10 +313,8 @@ describe("deployment receipt drain", () => {
       lifecycle.current = runningStatus();
       expect(await stopRunner(lifecycle, t)).toMatchObject({
         failure: "receipts",
-        method: "none",
         problems: [problem],
         stopped: false,
-        warnings: [],
       });
       lifecycle.current = STOPPED;
       expect(await stopRunner(lifecycle, t)).toMatchObject({
@@ -374,15 +350,41 @@ describe("deployment receipt drain", () => {
 });
 
 describe("runner start", () => {
-  it("refuses while the runner lock is held and starts nothing", async () => {
-    for (const status of [runningStatus(), { ...STOPPED, runnerLockHeld: true }]) {
-      const t = startTarget();
-      const lifecycle = fake({ files: [t.spawn.cliPath] });
-      lifecycle.current = status;
-      // eslint-disable-next-line no-await-in-loop
-      await expect(startRunner(lifecycle, t)).rejects.toMatchObject({ code: "runner-active" });
-      expect(lifecycle.calls).toEqual([]);
-    }
+  it("reports the runner that already runs before any check, and starts nothing", async () => {
+    const shared = { code: "schedule-shared", message: "minute Mon 09:00 is shared" };
+    const t = startTarget(target(), [shared]);
+    const lifecycle = fake();
+    const start = (notify: readonly string[] | null) => {
+      lifecycle.current = runningStatus({ notify, receiptProblems: [shared] });
+      return startRunner(lifecycle, t);
+    };
+    const running = { pid: PID, schema: 2, started: false, warnings: [] };
+    expect(await start(["ops", "b/lead"])).toEqual(running);
+    expect(await start(["b/lead", "ops"])).toEqual(running);
+    const different = (notified: string) => ({
+      ...running,
+      warnings: [
+        {
+          code: "notify-different",
+          message:
+            `the running runner notifies ${notified}, not b/lead, ops; ` +
+            "to change it, run runner stop, then runner start",
+        },
+      ],
+    });
+    expect(await start(["ops"])).toEqual(different("ops"));
+    expect(await start([])).toEqual(different("nobody"));
+    expect(await start(null)).toEqual(different("nobody"));
+    expect(lifecycle.calls).toEqual([]);
+    expect(existsSync(t.paths.runnerNotify)).toBe(false);
+  });
+
+  it("refuses while an unidentified holder has the runner lock and starts nothing", async () => {
+    const t = startTarget();
+    const lifecycle = fake({ files: [t.spawn.cliPath] });
+    lifecycle.current = runningStatus({ notify: null, pid: null });
+    await expect(startRunner(lifecycle, t)).rejects.toMatchObject({ code: "runner-active" });
+    expect(lifecycle.calls).toEqual([]);
   });
 
   it("refuses with the workspace check's problems and starts nothing", async () => {
@@ -393,15 +395,10 @@ describe("runner start", () => {
     expect(refused).toBeInstanceOf(ProblemsError);
     expect(refused).toMatchObject({ problems: [shared] });
     expect(lifecycle.calls).toEqual([]);
-    // A running runner is still refused as running.
-    lifecycle.current = runningStatus();
-    await expect(startRunner(lifecycle, t)).rejects.toMatchObject({
-      code: "runner-active",
-    });
   });
 
   it("spawns the installed CLI detached and reports the runner's PID", async () => {
-    const t = startTarget(target(null));
+    const t = startTarget();
     const lifecycle = fake({
       files: [t.spawn.cliPath],
       spawnedPid: PID,
@@ -409,16 +406,14 @@ describe("runner start", () => {
         if (self.calls.length === 0 || self.elapsed() < 3) {
           return STOPPED;
         }
-        writeFileSync(t.paths.runnerJson, JSON.stringify({ pid: PID, schema: 1 }));
         return runningStatus({ idle: true });
       },
     });
     expect(await startRunner(lifecycle, t)).toEqual({
-      method: "spawn",
       pid: PID,
-      schema: 1,
+      schema: 2,
       started: true,
-      status: { idle: true, running: true },
+      warnings: [],
     });
     expect(lifecycle.calls).toEqual([
       `spawn /usr/bin/node ${t.spawn.cliPath} runner run --workspace /workspace /workspace`,
@@ -426,7 +421,7 @@ describe("runner start", () => {
   });
 
   it("starts the installed service instead, with the same result, and records the recipients", async () => {
-    const t = startTarget(target());
+    const t = startTarget();
     const lifecycle = fake({ files: [t.spawn.cliPath] });
     const service = fakeService(
       lifecycle.calls,
@@ -434,7 +429,6 @@ describe("runner start", () => {
       { start: () => (lifecycle.current = runningStatus()) },
     );
     expect(await startRunner(lifecycle, { ...t, service })).toMatchObject({
-      method: "spawn",
       pid: PID,
       started: true,
     });
@@ -453,14 +447,12 @@ describe("runner start", () => {
     expect(lifecycle.calls).toEqual(["service start", "service stop"]);
   });
 
-  it("does not accept a stale runner.json from an earlier runner", async () => {
-    // runner.json still names the previous PID; the spawned runner never records its own.
-    const t = startTarget(target(1111));
+  it("does not accept another runner than the one it spawned", async () => {
+    const t = startTarget();
     const lifecycle = fake({
       files: [t.spawn.cliPath],
       spawnedPid: PID,
-      status: (self) =>
-        self.calls.length === 0 ? STOPPED : runningStatus({ identity: { pid: 1111, token: "t" } }),
+      status: (self) => (self.calls.length === 0 ? STOPPED : runningStatus({ pid: 1111 })),
     });
     await expect(startRunner(lifecycle, t)).rejects.toThrow(
       `did not come up within ${START_WAIT_SECONDS} s and was left running`,

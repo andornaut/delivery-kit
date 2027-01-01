@@ -18,7 +18,7 @@ function report(state: "enabled" | "paused" = "enabled") {
     configStatus: "loaded",
     control: controlReport(attestation, control),
     headSkipped: null,
-    status: "running",
+    running: true,
   } as const;
 }
 
@@ -34,7 +34,7 @@ describe("nextDelivery", () => {
     expect(nextDelivery(report(), undefined, NOW)).toBeNull();
     expect(nextDelivery({ ...report(), headSkipped: "pushed" }, cron, NOW)).toBeNull();
     expect(nextDelivery(report("paused"), cron, NOW)).toBeNull();
-    expect(nextDelivery({ ...report(), status: "not running" }, cron, NOW)).toBeNull();
+    expect(nextDelivery({ ...report(), running: false }, cron, NOW)).toBeNull();
     expect(nextDelivery({ ...report(), configStatus: "changed" }, cron, NOW)).toBeNull();
   });
 });

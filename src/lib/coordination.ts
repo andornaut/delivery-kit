@@ -1,6 +1,6 @@
 // Coordination Kit selects the workspace. Read project IDs and checkout paths from its JSON.
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 import { primaryPath } from "./checkout.ts";
 import { isFile } from "./files.ts";
@@ -166,7 +166,7 @@ export interface ProjectListing {
   readonly roles: readonly string[];
 }
 
-/** One workspace's report, with each project path resolved against its folder when relative. */
+/** One workspace's report, in which each project path is absolute, or null for a project without one. */
 function listingOf(report: unknown): ProjectListing {
   if (
     !isRecord(report) ||
@@ -181,8 +181,11 @@ function listingOf(report: unknown): ProjectListing {
     if (typeof entry.project !== "string") {
       return [];
     }
-    const path = typeof entry.path === "string" && entry.path !== "" ? entry.path : null;
-    return [{ path: path === null ? null : resolve(workspace, path), project: entry.project }];
+    const { path, project } = entry;
+    if (path !== null && (typeof path !== "string" || !isAbsolute(path))) {
+      throw new Error(`Coordination Kit session list reported no absolute path of ${project}`);
+    }
+    return [{ path, project }];
   });
   const roles = (Array.isArray(report.roles) ? report.roles : [])
     .filter(isRecord)

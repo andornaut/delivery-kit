@@ -11,6 +11,9 @@ import { projectReport, sourceUnreadable, workspaceRunnerReport } from "../statu
 import { installedFile, serviceOfRunner } from "../supervision/platform.ts";
 import { host, parseAndFind, runningToolRoot, selectedProjects } from "./project.ts";
 
+/** The version of the status report, which a Delivery Kit of another workspace must have as well. */
+const STATUS_SCHEMA = 2;
+
 const OTHER_TIMEOUT_MS = 60_000;
 
 interface Reported {
@@ -27,22 +30,26 @@ function workspaceStatus(io: Io, listing: ProjectListing, named: readonly string
   // The runner is idle only when every delivery project is, whichever projects are selected.
   const all = named.length === 0 ? projects : selectedProjects(listing, []).map(reportOf);
   const report = workspaceRunnerReport(busPaths(kitStateDir(listing)), runningToolRoot(io), all);
-  const pid = report.identityStatus === "current" ? report.identity?.pid : undefined;
+  const { pid } = report;
   const file = installedFile(host(io), workspace);
   const runner = {
     ...report,
-    service: pid ? serviceOfRunner(host(io), workspace, pid) : null,
+    service: pid === null ? null : serviceOfRunner(host(io), workspace, pid),
     serviceOutdated: file && file.outdated,
     // For the text alone, which names the file.
     ...(io.format === "text" && file !== null ? { serviceFile: file.path } : {}),
   };
   return {
     complete: !sourceUnreadable(runner, projects),
-    report: { projects, runner, schema: 1, workspace },
+    report: { projects, runner, schema: STATUS_SCHEMA, workspace },
   };
 }
 
 function pinnedStatus(io: Io, cli: string, workspace: string): Reported {
+  const failed = (error: string, reason: string): Reported => ({
+    complete: false,
+    report: { error, reason, schema: STATUS_SCHEMA, workspace },
+  });
   // Use the working directory so the pinned CLI need not support --workspace.
   const result = spawnSync(process.execPath, [cli, "status", "--format", "json"], {
     cwd: workspace,
@@ -53,6 +60,13 @@ function pinnedStatus(io: Io, cli: string, workspace: string): Reported {
   });
   try {
     const report: unknown = JSON.parse(result.stdout);
+    if (isRecord(report) && report.schema !== STATUS_SCHEMA) {
+      return failed(
+        "status-unsupported",
+        "its Delivery Kit prints another status schema than this one reads; " +
+          "run status in that workspace or upgrade its Delivery Kit",
+      );
+    }
     if (isRecord(report)) {
       return { complete: result.status === EXIT_OK, report: { ...report, workspace } };
     }
@@ -61,7 +75,7 @@ function pinnedStatus(io: Io, cli: string, workspace: string): Reported {
   }
   const { code = "status-failed", reason = result.error?.message ?? firstLine(result.stderr) } =
     refusalOf(result.stderr) ?? {};
-  return { complete: false, report: { error: code, reason, schema: 1, workspace } };
+  return failed(code, reason);
 }
 
 export const status: Handler = (io, search, args) => {
@@ -75,13 +89,14 @@ export const status: Handler = (io, search, args) => {
     .filter((one) => "error" in one || deliveryProjects(one).length > 0)
     .map((listing): Reported => {
       if ("error" in listing) {
-        return { complete: false, report: { ...listing, schema: 1 } };
+        return { complete: false, report: { ...listing, schema: STATUS_SCHEMA } };
       }
       const cli = otherPinnedCli(io.entry, listing.workspace);
       return cli === undefined
         ? workspaceStatus(io, listing, [])
         : pinnedStatus(io, cli, listing.workspace);
     });
-  io.out(`${sortedJson({ schema: 1, workspaces: reported.map(({ report }) => report) })}\n`);
+  const workspaces = reported.map(({ report }) => report);
+  io.out(`${sortedJson({ schema: STATUS_SCHEMA, workspaces })}\n`);
   return reported.every(({ complete }) => complete) ? EXIT_OK : EXIT_INVALID;
 };

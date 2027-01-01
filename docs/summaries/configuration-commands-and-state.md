@@ -55,6 +55,9 @@ and their paths, and the checkout supplies the Git settings. All state is in `<w
 - Printed JSON uses camelCase keys. State files and events keep their own field names, some of them
   snake_case (dk-0131).
 - A problem is an object with a code, a message and, where known, a path or subject (dk-0131).
+- The JSON that Coordination Kit reads states each fact once: no field repeats another or the exit code, and a
+  list of problems is flat, with the project as subject. `status` takes the report of another workspace's
+  Delivery Kit only in its own schema (dk-0187).
 - On a paused project, `delivery ship` warns about a pending request. A request that already
   started continues through a pause (dk-0173).
 - `check` makes no network call (dk-0130). It warns of a forbidden tracked path rather than blocking

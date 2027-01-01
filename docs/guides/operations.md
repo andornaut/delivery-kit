@@ -28,7 +28,8 @@ Each [workspace report](../reference/commands.md#status) includes these fields.
 | Field                                                 | Shows                                                                                                                     |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `workspace`                                           | The folder of the workspace                                                                                               |
-| `runner.identityStatus`, `runner.runnerLockHeld`      | Whether a current workspace runner holds the workspace lock                                                               |
+| `runner.running`, `runner.identityStatus`             | Whether the workspace lock is held, and whether its holder is identified                                                  |
+| `runner.pid`, `runner.version`                        | The process and version of the identified runner                                                                          |
 | `runner.service`                                      | The systemd unit or launchd agent that runs the workspace runner, or null for a detached one                              |
 | `runner.protocol`, `runner.problems`                  | Whether the running runner and the installed release [work together](../reference/runner.md#runner-protocol)              |
 | `projects[].control`                                  | Desired and observed delivery control ([State](../reference/state.md#desired-and-observed-delivery-control))              |

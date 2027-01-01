@@ -154,7 +154,10 @@ describe("status report", () => {
     setObservedDelivery(test.store, test.token, { sha: null, state: "stopped" });
     test.lock.release();
     expect(statusReport(test.bus)).toMatchObject({
-      control: { mismatch: true, observedStatus: "current" },
+      control: {
+        mismatchReason: "desired_enabled_observed_stopped",
+        observedStatus: "current",
+      },
       idle: true,
     });
     writeFileSync(test.bus.runnerLock, "different-token\n");
@@ -173,15 +176,18 @@ describe("status report", () => {
       version: "1.0.0",
     });
     // The holder is another open file description of the same process, so the probe sees it.
-    expect(statusReport(bus)).toMatchObject({ configStatus: "unknown", status: "running" });
+    expect(statusReport(bus)).toMatchObject({ configStatus: "unknown", running: true });
     expect(runnerReport(bus, undefined)).toMatchObject({
-      identity: { pid: 42 },
       identityStatus: "current",
-      runnerLockHeld: true,
-      status: "running",
+      pid: 42,
+      running: true,
     });
     lock.release();
-    expect(runnerReport(bus, undefined).identityStatus).toBe("stale");
+    expect(runnerReport(bus, undefined)).toMatchObject({
+      identityStatus: "stale",
+      pid: null,
+      running: false,
+    });
   });
 
   it("reports a current workspace runner's --notify addresses", () => {
@@ -273,7 +279,7 @@ describe("status report", () => {
       "outboxParked",
       "outboxPending",
       "pausedRequests",
-      "status",
+      "running",
     ]);
   });
 
@@ -381,7 +387,7 @@ describe("status report", () => {
       holder.stdout.once("data", resolve);
     });
     try {
-      expect(statusReport(bus)).toMatchObject({ status: "running" });
+      expect(statusReport(bus)).toMatchObject({ running: true });
     } finally {
       holder.kill("SIGKILL");
     }
@@ -451,7 +457,6 @@ describe("controlReport", () => {
   it("attests an observation by the running runner's token", () => {
     expect(controlReport(live, control({ runnerToken: "t-1", state: "idle" }))).toMatchObject({
       desired: { state: "enabled" },
-      mismatch: false,
       mismatchReason: null,
       observedStatus: "current",
     });
@@ -465,11 +470,9 @@ describe("controlReport", () => {
     expect(controlReport(stopped, control(null)).observedStatus).toBe("missing");
   });
 
-  it("reports a pause no runner has observed as intent without a mismatch", () => {
+  it("reports a pause no runner has observed as intent that no observation confirms", () => {
     expect(controlReport(stopped, control(null, "paused"))).toMatchObject({
       desired: { state: "paused" },
-      draining: false,
-      mismatch: null,
       mismatchReason: "observation_missing",
       observed: null,
       observedStatus: "missing",
@@ -479,7 +482,6 @@ describe("controlReport", () => {
   it("proves a stopped observation after shutdown only with the lock's retained token", () => {
     const record = control({ runnerToken: "t-1", state: "stopped" });
     expect(controlReport(stopped, record)).toMatchObject({
-      mismatch: true,
       mismatchReason: "desired_enabled_observed_stopped",
       observedStatus: "current",
     });
@@ -488,13 +490,10 @@ describe("controlReport", () => {
     );
   });
 
-  it("drains while paused with work still active and never reports paused work a mismatch", () => {
+  it("never reports a mismatch of a paused project", () => {
     const record = control({ runnerToken: "t-1", state: "checking" }, "paused");
-    expect(controlReport(live, record)).toMatchObject({ draining: true, mismatch: false });
+    expect(controlReport(live, record).mismatchReason).toBeNull();
     const stoppedRecord = control({ runnerToken: "t-1", state: "stopped" }, "paused");
-    expect(controlReport(stopped, stoppedRecord)).toMatchObject({
-      draining: false,
-      mismatch: false,
-    });
+    expect(controlReport(stopped, stoppedRecord).mismatchReason).toBeNull();
   });
 });

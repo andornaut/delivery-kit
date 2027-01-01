@@ -67,7 +67,7 @@ interface StatusReport {
   /** The commits of delivery requests that wait until the project is resumed. */
   readonly pausedRequests: readonly string[];
   readonly outboxPending: number | null;
-  readonly status: "not running" | "running";
+  readonly running: boolean;
   readonly [key: string]: unknown;
 }
 
@@ -81,8 +81,6 @@ type MismatchReason =
 
 interface ControlReport {
   readonly desired: ControlRecord["desired"] | null;
-  readonly draining: boolean;
-  readonly mismatch: boolean | null;
   readonly mismatchReason: MismatchReason | null;
   readonly observed: Omit<NonNullable<ControlRecord["observed"]>, "runnerToken"> | null;
   readonly observedStatus: "current" | "stale" | "unattested" | "missing" | "invalid";
@@ -113,11 +111,9 @@ export function identityStatus(
     : "unattested";
 }
 
-/** What status reports of runner.json: only its PID, or null without a readable record. */
-function reportedIdentity(
-  identity: Record<string, unknown> | null,
-): { readonly pid: number | null } | null {
-  return identity === null ? null : { pid: typeof identity.pid === "number" ? identity.pid : null };
+/** The PID of an identity record, or null when it is not one. */
+function recordedPid({ pid }: Record<string, unknown>): number | null {
+  return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 ? pid : null;
 }
 
 /** A runner's lock and identity record, as the reports compare them. */
@@ -167,8 +163,6 @@ export function controlReport(
     const missing = control === "missing";
     return {
       desired: null,
-      draining: false,
-      mismatch: null,
       mismatchReason: missing ? "control_missing" : "control_invalid",
       observed: null,
       observedStatus: missing ? (running ? "unattested" : "missing") : "invalid",
@@ -190,8 +184,6 @@ export function controlReport(
   if (observed === null) {
     return {
       ...common,
-      draining: false,
-      mismatch: null,
       mismatchReason: running ? "observation_unattested" : "observation_missing",
       observedStatus: running ? "unattested" : "missing",
     };
@@ -206,21 +198,13 @@ export function controlReport(
   if (!live && !stopped) {
     return {
       ...common,
-      draining: false,
-      mismatch: null,
       mismatchReason: "observation_unattested",
       observedStatus: current && !matches ? "stale" : "unattested",
     };
   }
-  const active =
-    Object.keys(control.activities).length > 0 ||
-    observed.state === "checking" ||
-    observed.state === "deploying";
   const mismatch = desired.state === "enabled" && observed.state === "stopped";
   return {
     ...common,
-    draining: desired.state === "paused" && active,
-    mismatch,
     mismatchReason: mismatch ? "desired_enabled_observed_stopped" : null,
     observedStatus: "current",
   };
@@ -253,34 +237,36 @@ export function assertRunnerProtocol(paths: BusPaths): void {
 }
 
 /**
- * The workspace runner's singleton and identity report, with its provenance against `toolRoot` and
- * the `--notify` addresses and protocol of a current runner.
+ * The workspace runner's singleton and identity report, with its provenance against `toolRoot`. The PID,
+ * the `--notify` addresses and the protocol are those of a current runner, and the version that of an
+ * attested build.
  */
 export function runnerReport(
   paths: BusPaths,
   toolRoot: string | undefined,
 ): {
-  readonly identity: { readonly pid: number | null } | null;
   readonly identityStatus: IdentityStatus;
   readonly notify: readonly string[] | null;
+  readonly pid: number | null;
   readonly problems: readonly Problem[];
   readonly protocol: { readonly installed: number; readonly resident: number | null };
   readonly provenance: ProvenanceReport;
-  readonly runnerLockHeld: boolean;
-  readonly status: "not running" | "running";
+  readonly running: boolean;
+  readonly version: string | null;
 } {
   const attestation = readAttestation(paths);
   const { identity, identityStatus: status, running } = attestation;
   const resident = status === "current" ? identity : null;
+  const provenance = provenanceReport(toolRoot, attestation);
   return {
-    identity: reportedIdentity(identity),
     identityStatus: status,
     notify: resident && recordedNotify(resident),
+    pid: resident && recordedPid(resident),
     problems: resident === null ? [] : protocolProblems(resident),
     protocol: { installed: RUNNER_PROTOCOL, resident: resident && recordedProtocol(resident) },
-    provenance: provenanceReport(toolRoot, attestation),
-    runnerLockHeld: running,
-    status: running ? "running" : "not running",
+    provenance,
+    running,
+    version: provenance.resident.version,
   };
 }
 
@@ -375,6 +361,6 @@ export function statusReport(paths: BusPaths): StatusReport {
     outboxParked: parkedCount(paths),
     outboxPending: pendingCount(paths),
     pausedRequests,
-    status: running ? "running" : "not running",
+    running,
   };
 }

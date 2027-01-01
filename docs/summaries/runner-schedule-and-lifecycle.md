@@ -62,6 +62,8 @@ reference](../reference/runner.md).
   line and its message, with no JSON record; the runner's identity is only in `runner.json` (dk-0168,
   [log](../reference/runner.md#log)).
 - `runner start` records its complete `--notify` set for the starts that the service manager makes (dk-0165).
+- `runner start` with a runner that already runs succeeds and reports it, so that exit 0 alone means that an
+  identified runner holds the lock (dk-0187).
 - On macOS, launchd takes the place of systemd behind one interface, with the same commands and JSON. It has no
   templates, so each workspace has its own file, whose label has a digest of the workspace (dk-0167).
 - A stop unloads the launchd agent, since `KeepAlive` would start it again, and waits until launchd no longer

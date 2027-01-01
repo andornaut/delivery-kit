@@ -16,10 +16,10 @@ describe("renderText", () => {
           outboxParked: 1,
           nextDelivery: "2027-01-15T08:00:00Z",
           problems: [{ code: "config-invalid", message: "/gate: is required", path: "/c.json" }],
-          status: "running",
+          running: true,
         },
       ],
-      runner: { identityStatus: "current", idle: false, status: "running" },
+      runner: { identityStatus: "current", idle: false, running: true },
       schema: 1,
       workspace: "/srv/ws",
     };
@@ -99,7 +99,7 @@ describe("renderText", () => {
       outboxParked: 0,
       outboxPending: 0,
       problems: [],
-      status: "running",
+      running: true,
     };
     const build = (letter: string, version: string) => ({
       cliSha256: digest(letter),
@@ -115,7 +115,7 @@ describe("renderText", () => {
         resident: build("a", "29.0.0"),
         residentStatus: "attested",
       },
-      status: "running",
+      running: true,
     };
     const text = (report: object) => {
       const lines = renderText("status", JSON.stringify({ ...report, workspace: "/srv/ws" }));
@@ -134,7 +134,7 @@ describe("renderText", () => {
     });
 
     it.each([
-      [{ status: "not running" }, "a: idle, not running"],
+      [{ running: false }, "a: idle, not running"],
       [{ control: { desired: { reason: "hold", state: "paused" } } }, "a: idle, delivery paused"],
       [{ control: { desired: null } }, "a: idle, delivery unknown"],
       [{ deliveryMode: "one-off", idle: false }, "a: not idle, on request only"],
@@ -143,8 +143,8 @@ describe("renderText", () => {
     });
 
     it("leaves out that a project does not run when the runner does not", () => {
-      const stopped = { ...runner, status: "not running" };
-      const projects = [{ ...project, status: "not running" }];
+      const stopped = { ...runner, running: false };
+      const projects = [{ ...project, running: false }];
       expect(text({ projects, runner: stopped }).at(-1)).toBe("a: idle");
     });
 
@@ -158,14 +158,13 @@ describe("renderText", () => {
         identityStatus: "stale",
         notify: null,
         provenance: { ...runner.provenance, resident: {}, residentStatus: "unknown" },
-        runnerLockHeld: false,
-        status: "not running",
+        running: false,
       };
       expect(text({ projects: [], runner: stopped, schema: 1 })).toEqual([
         "runner: not running, idle",
         "no delivery projects",
       ]);
-      const firstRun = { ...missing, status: "not running" };
+      const firstRun = { ...missing, running: false };
       expect(text({ projects: [firstRun], runner: stopped }).slice(2)).toEqual([
         "  initial delivery enabled",
       ]);
@@ -282,51 +281,57 @@ describe("renderText", () => {
   });
 
   it("prints each check problem with its subject, then one count line", () => {
-    const passing = { projectId: "a", problems: [], warnings: [] };
-    const failing = {
-      projectId: "b",
-      problems: [
-        { code: "x", message: "x" },
-        { code: "y", message: "y", path: "/b" },
-      ],
-      warnings: [{ code: "z", message: "z" }],
-    };
-    const shared = { code: "schedule-shared", message: "shared" };
+    const [a, b] = [{ projectId: "a" }, { projectId: "b" }];
+    const problems = [
+      { code: "schedule-shared", message: "shared" },
+      { code: "w", message: "w", subject: "a" },
+      { code: "x", message: "x", subject: "b" },
+      { code: "y", message: "y", path: "/b", subject: "b" },
+    ];
+    const gone = { code: "gone", message: "gone", path: "/c", subject: "c" };
+    const ofA = { code: "v", message: "v", subject: "a" };
+    const warning = { code: "z", message: "z", subject: "b" };
     const text = (result: object) =>
       renderText("check", JSON.stringify({ ...result, workspace: "/srv/ws" }));
-    expect(text({ projects: [passing, failing], problems: [shared], warnings: [] })).toBe(
+    expect(text({ projects: [a, b], problems, warnings: [gone, ofA, warning] })).toBe(
       [
-        "3 problems, 1 warning in 2 projects of ws",
+        "4 problems, 3 warnings in 2 projects of ws",
         "error: /srv/ws: shared (schedule-shared)",
+        "warning: /c: gone (gone)",
+        "error: a: w (w)",
+        "warning: a: v (v)",
         "error: b: x (x)",
         "error: /b: y (y)",
         "warning: b: z (z)",
       ].join("\n"),
     );
-    expect(text({ projects: [passing], problems: [], warnings: [] })).toBe(
-      "No problems in a of ws",
-    );
-    expect(text({ projects: [{ ...passing, projectId: "ws" }], problems: [], warnings: [] })).toBe(
+    expect(text({ projects: [a], problems: [], warnings: [] })).toBe("No problems in a of ws");
+    expect(text({ projects: [{ projectId: "ws" }], problems: [], warnings: [] })).toBe(
       "No problems in ws",
     );
-    expect(text({ projects: [{ ...failing, problems: [] }], problems: [], warnings: [] })).toBe(
+    expect(text({ projects: [b], problems: [], warnings: [warning] })).toBe(
       "No problems, 1 warning in b of ws\nwarning: b: z (z)",
     );
   });
 
-  it("states a stop, and of a failed stop only the signal it sent", () => {
-    const result = {
-      method: "signal",
-      pid: 42,
-      problems: [],
-      stopped: true,
-      workspace: "/srv/ws",
-    };
+  it("states whether a start started the runner, with its warnings", () => {
+    const result = { pid: 42, schema: 2, started: true, warnings: [], workspace: "/srv/ws" };
+    const text = (fields: object) =>
+      renderText("runner start", JSON.stringify({ ...result, ...fields }));
+    expect(text({})).toBe("started the runner of ws, pid 42");
+    const warnings = [{ code: "notify-different", message: "other" }];
+    expect(text({ started: false, warnings })).toBe(
+      "the runner of ws already runs, pid 42\nwarning: /srv/ws: other (notify-different)",
+    );
+  });
+
+  it("states a stop, and nothing of a failed stop", () => {
+    const result = { pid: 42, problems: [], schema: 2, stopped: true, workspace: "/srv/ws" };
     const text = (fields: object) =>
       renderText("runner stop", `${JSON.stringify({ ...result, ...fields })}\n`);
-    expect(text({})).toBe("stopped the runner of ws, method signal, pid 42\n");
-    expect(text({ stopped: false })).toBe("sent SIGTERM to the runner of ws, PID 42\n");
-    expect(text({ method: "none", stopped: false })).toBe("");
+    expect(text({})).toBe("stopped the runner of ws, pid 42\n");
+    expect(text({ pid: null })).toBe("the runner of ws was not running\n");
+    expect(text({ stopped: false })).toBe("");
   });
 
   it("states a request, a pause, a resume and a recheck in one sentence", () => {

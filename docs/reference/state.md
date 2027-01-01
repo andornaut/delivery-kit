@@ -119,18 +119,16 @@ Each `projects[]` entry of `status` includes a `control` object:
 | ---------------------------- | ---------------------------------------------------------------------------------------- |
 | `desired`                    | The desired record, with `state` `enabled` or `paused`, or null when missing or invalid. |
 | `observed`, `observedStatus` | The observation or null, and `current`, `stale`, `unattested`, `missing` or `invalid`.   |
-| `mismatch`, `mismatchReason` | Boolean or null when comparison is unknown, plus a bounded reason code or null.          |
-| `draining`                   | Whether a current admitted batch is finishing while desired control is paused.           |
+| `mismatchReason`             | Why the observation does not confirm the desired record, or null when it does.           |
 
 `mismatchReason` is null or one of `control_missing`, `control_invalid` (repair the record),
 `observation_missing`, `observation_unattested` or `desired_enabled_observed_stopped`.
 
-The nested records keep their SHA, timestamps and revisions; `observed` omits the runner token. A
-paused runner draining a current batch has `mismatch: false`; an enabled runner attested as stopped
-has `mismatch: true`. Stale or unattested idle/checking observations do not prove a current phase:
-the comparison is unknown (`mismatch: null`). Status never fabricates a phase from old identity or
-treats missing data as clearance. A stopped observation is attested only when `runner.lock` is free
-and its runner token matches the identity and lock token.
+The nested records keep their SHA, timestamps and revisions; `observed` omits the runner token. Only
+`desired_enabled_observed_stopped` is a proven mismatch: an enabled runner attested as stopped. The other
+reasons mean that the comparison is unknown, as with a stale or unattested observation. Status never
+fabricates a phase from old identity or treats missing data as clearance. A stopped observation is
+attested only when `runner.lock` is free and its runner token matches the identity and lock token.
 
 ## Delivery request receipts
 

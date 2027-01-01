@@ -1,7 +1,7 @@
 // Start the workspace's one runner, or stop it once every project is idle: through the service manager when
 // its service is installed, else as a detached process.
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { sleepMs } from "../lib/clock.ts";
@@ -19,13 +19,14 @@ export const EXIT_WAIT_SECONDS = 150;
 const POLL_MS = 1000;
 
 /**
- * The summary each status poll needs: the workspace runner's lock and identity, and every project's
- * idleness and deployment receipt problems.
+ * The summary each status poll needs: whether the runner lock is held, the PID and recipients of the
+ * runner whose identity is current, and every project's idleness and deployment receipt problems.
  */
 export interface RunnerStatus {
-  readonly runnerLockHeld: boolean;
-  readonly identityStatus: string;
-  readonly identity: Record<string, unknown> | null;
+  readonly running: boolean;
+  /** Null unless runner.lock is held with the token that runner.json records beside this PID. */
+  readonly pid: number | null;
+  readonly notify: readonly string[] | null;
   readonly idle: boolean;
   readonly receiptProblems: readonly Problem[];
 }
@@ -70,39 +71,18 @@ export interface Target {
   readonly service: RunnerService | null;
 }
 
-/** The PID runner.json records, or null when it is absent or unreadable. */
-function recordedPid(paths: BusPaths): number | null {
-  try {
-    const value = JSON.parse(readFileSync(paths.runnerJson, "utf8")) as { pid?: unknown };
-    return Number.isSafeInteger(value.pid) && (value.pid as number) > 0
-      ? (value.pid as number)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Whether `pid` still holds the runner identity: runner.lock is held with the token
- * runner.json records (identityStatus `current`), and that identity names `pid`.
- */
-function holdsIdentity(report: RunnerStatus, pid: number): boolean {
-  return report.identityStatus === "current" && report.identity?.pid === pid;
-}
-
 interface StopResult {
-  readonly schema: 1;
+  readonly schema: 2;
+  /** Null when no runner ran, or when the one that holds the lock is not identified. */
   readonly pid: number | null;
-  readonly method: "signal" | "none";
   readonly stopped: boolean;
   /** The unreadable or invalid deployment receipts that refused the stop. */
   readonly problems: readonly Problem[];
-  readonly warnings: readonly Problem[];
 }
 
 /**
- * Why a stop failed: the runner was not idle before the timeout (`not-idle`), no recorded PID holds
- * the runner identity (`identity`), the signalled runner kept its lock (`lock`), a deployment
+ * Why a stop failed: the runner was not idle before the timeout (`not-idle`), the holder of
+ * the lock is not identified (`identity`), the signalled runner kept its lock (`lock`), a deployment
  * receipt is unreadable or invalid (`receipts`), or the service manager did not stop the service (`service`).
  */
 type StopFailure = "identity" | "lock" | "not-idle" | "receipts" | "service";
@@ -126,10 +106,10 @@ async function waitFor(lifecycle: Lifecycle, condition: () => boolean): Promise<
 }
 
 /**
- * Wait until the runner is idle, then send SIGTERM to the PID in runner.json, through the service
+ * Wait until the runner is idle, then send SIGTERM to the PID of its current identity, through the service
  * manager when its service runs that PID. A service that is not stopped is stopped in any case, since it
  * would start a runner again. Wait for the runner lock to be free and the service to be stopped. On a
- * timeout, or when the PID no longer holds the runner identity, the runner is left untouched. An unreadable or
+ * timeout, or when the holder of the lock is not identified, the runner is left untouched. An unreadable or
  * invalid deployment receipt refuses the stop immediately, also when no runner runs. `onBusy` is called
  * once, when the wait for an idle runner begins.
  */
@@ -139,35 +119,25 @@ export async function stopRunner(
   timeoutSeconds: number = STOP_TIMEOUT_SECONDS,
   onBusy: () => void = () => undefined,
 ): Promise<StopOutcome> {
-  const { paths, service } = target;
+  const { service } = target;
   const result = (
-    fields: Omit<StopOutcome, "failure" | "problems" | "schema" | "warnings"> &
-      Partial<Pick<StopOutcome, "failure" | "problems">>,
-  ): StopOutcome => ({ failure: null, problems: [], schema: 1, warnings: [], ...fields });
+    failure: StopFailure | null,
+    pid: number | null,
+    problems: readonly Problem[] = [],
+  ): StopOutcome => ({ failure, pid, problems, schema: 2, stopped: failure === null });
   const deadline = lifecycle.now() + timeoutSeconds * 1000;
   let report = lifecycle.status();
   let waiting = false;
   for (;;) {
     const blockers = report.receiptProblems;
     if (blockers.length > 0) {
-      return result({
-        failure: "receipts",
-        method: "none",
-        pid: report.runnerLockHeld ? recordedPid(paths) : null,
-        problems: blockers,
-        stopped: false,
-      });
+      return result("receipts", report.pid, blockers);
     }
-    if (!report.runnerLockHeld || report.idle) {
+    if (!report.running || report.idle) {
       break;
     }
     if (lifecycle.now() >= deadline) {
-      return result({
-        failure: "not-idle",
-        method: "none",
-        pid: recordedPid(paths),
-        stopped: false,
-      });
+      return result("not-idle", report.pid);
     }
     if (!waiting) {
       waiting = true;
@@ -177,10 +147,9 @@ export async function stopRunner(
     await lifecycle.sleep(POLL_MS);
     report = lifecycle.status();
   }
-  const held = report.runnerLockHeld;
-  const pid = held ? recordedPid(paths) : null;
-  if (held && (pid === null || !holdsIdentity(report, pid))) {
-    return result({ failure: "identity", method: "none", pid, stopped: false });
+  const { pid } = report;
+  if (report.running && pid === null) {
+    return result("identity", null);
   }
   const before = service?.state();
   if (before !== undefined && before.activity !== "stopped") {
@@ -194,17 +163,12 @@ export async function stopRunner(
       // It exited between the check and the signal; the lock check below decides.
     }
   }
-  const lockHeld = () => lifecycle.status().runnerLockHeld;
+  const lockHeld = () => lifecycle.status().running;
   const stopped = await waitFor(
     lifecycle,
     () => !lockHeld() && (service === null || service.state().activity === "stopped"),
   );
-  return result({
-    failure: stopped ? null : lockHeld() ? "lock" : "service",
-    method: held ? "signal" : "none",
-    pid,
-    stopped,
-  });
+  return result(stopped ? null : lockHeld() ? "lock" : "service", pid);
 }
 
 function startService(
@@ -224,18 +188,35 @@ function startService(
 }
 
 interface StartResult {
-  readonly schema: 1;
-  readonly started: true;
+  readonly schema: 2;
+  /** Whether this start started the runner; false when it already ran. */
+  readonly started: boolean;
+  /** The process that holds the runner lock under a current identity. */
   readonly pid: number;
-  readonly method: "spawn";
-  readonly status: {
-    readonly running: boolean;
-    readonly idle: boolean;
-  };
+  readonly warnings: readonly Problem[];
+}
+
+const recipients = (notify: readonly string[]): string =>
+  [...new Set(notify)].sort().join(", ") || "nobody";
+
+/** The warning that the running runner notifies other addresses than the `given` ones. */
+function notifyWarnings(recorded: readonly string[], given: readonly string[]): Problem[] {
+  const [notified, asked] = [recipients(recorded), recipients(given)];
+  return notified === asked
+    ? []
+    : [
+        {
+          code: "notify-different",
+          message:
+            `the running runner notifies ${notified}, not ${asked}; ` +
+            "to change it, run runner stop, then runner start",
+        },
+      ];
 }
 
 /**
- * Throw a Refusal while the workspace lock is held, and a ProblemsError when a deployment receipt is
+ * Report a runner that already runs under a current identity, before any check. Throw a Refusal while
+ * another holder has the workspace lock, and a ProblemsError when a deployment receipt is
  * unreadable or invalid or the workspace check reports a problem. Otherwise start the workspace's installed service,
  * or without one spawn the given CLI detached. Resolve once the held lock and a
  * current runner.json record attest startup, within START_WAIT_SECONDS.
@@ -254,8 +235,15 @@ export async function startRunner(
 ): Promise<StartResult> {
   const { paths, service } = target;
   const report = lifecycle.status();
-  if (report.runnerLockHeld) {
-    throw new Refusal("runner-active", "the runner is already running; nothing started");
+  if (report.pid !== null) {
+    const warnings = notifyWarnings(report.notify ?? [], target.notify);
+    return { pid: report.pid, schema: 2, started: false, warnings };
+  }
+  if (report.running) {
+    throw new Refusal(
+      "runner-active",
+      "the runner lock is held, but runner.json does not identify its holder; nothing started",
+    );
   }
   const blockers = report.receiptProblems;
   if (blockers.length > 0) {
@@ -278,22 +266,14 @@ export async function startRunner(
   const deadline = lifecycle.now() + START_WAIT_SECONDS * 1000;
   for (;;) {
     const report = lifecycle.status();
-    const pid = recordedPid(paths);
-    const up =
-      report.runnerLockHeld && pid !== null && holdsIdentity(report, pid) && child.pid() === pid;
-    if (up) {
-      return {
-        method: "spawn",
-        pid,
-        schema: 1,
-        started: true,
-        status: { idle: report.idle, running: true },
-      };
+    const { pid } = report;
+    if (pid !== null && child.pid() === pid) {
+      return { pid, schema: 2, started: true, warnings: [] };
     }
     if (child.exited()) {
       // eslint-disable-next-line no-await-in-loop
       await child.abandon();
-      if (report.runnerLockHeld) {
+      if (report.running) {
         // Another start got the lock first.
         throw new Refusal("runner-active", "another runner is already running");
       }

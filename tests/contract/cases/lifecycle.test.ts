@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { expect } from "vitest";
 
 import { cli, projectCommand } from "../lib/adapter.ts";
-import { CASE_TIMEOUT_MS, contract, EXIT_REFUSED, suite, workspaces } from "../lib/cases.ts";
+import { CASE_TIMEOUT_MS, contract, suite, workspaces } from "../lib/cases.ts";
 import { at } from "../lib/time.ts";
 import { KIT_ROOT, type Workspace } from "../lib/workspace.ts";
 
@@ -68,11 +68,10 @@ suite("runner lifecycle", () => {
         const start = JSON.parse(started.stdout) as Record<string, unknown>;
         const pid = rootRecord(ws, "runner.json").pid;
         expect(start).toEqual({
-          method: "spawn",
           pid,
-          schema: 1,
+          schema: 2,
           started: true,
-          status: { idle: true, running: true },
+          warnings: [],
           workspace: ws.coordinationRoot,
         });
         if (process.platform === "linux") {
@@ -90,23 +89,17 @@ suite("runner lifecycle", () => {
         expect(existsSync(join(ws.rootState, "runner.out"))).toBe(true);
 
         const again = await cli(ws, ["runner", "start"]);
-        expect([again.code, again.stdout]).toEqual([EXIT_REFUSED, ""]);
-        expect(JSON.parse(again.stderr)).toEqual({
-          error: "runner-active",
-          reason: "the runner is already running; nothing started",
-          workspace: ws.coordinationRoot,
-        });
+        expect([again.code, again.stderr]).toEqual([0, ""]);
+        expect(JSON.parse(again.stdout)).toEqual({ ...start, started: false });
         expect(rootRecord(ws, "runner.json").pid).toBe(pid);
 
         const stopped = await cli(ws, ["runner", "stop", "--timeout", "120s"]);
         expect(stopped.code, stopped.stdout + stopped.stderr).toBe(0);
         expect(JSON.parse(stopped.stdout)).toEqual({
-          method: "signal",
           pid,
           problems: [],
-          schema: 1,
+          schema: 2,
           stopped: true,
-          warnings: [],
           workspace: ws.coordinationRoot,
         });
         stoppedCleanly = true;
@@ -120,17 +113,17 @@ suite("runner lifecycle", () => {
           runner: Record<string, unknown>;
         };
         const status = report.projects[0]!;
-        expect(status.status).toBe("not running");
+        expect(status.running).toBe(false);
         expect(report.runner).toMatchObject({
-          runnerLockHeld: false,
-          status: "not running",
+          pid: null,
+          running: false,
         });
         // Neither command touches desired delivery control; the runner enables a missing record.
         expect(status.control).toMatchObject({ desired: { state: desiredState } });
 
         const idle = await cli(ws, ["runner", "stop"]);
         expect(idle.code).toBe(0);
-        expect(JSON.parse(idle.stdout)).toMatchObject({ method: "none", pid: null, stopped: true });
+        expect(JSON.parse(idle.stdout)).toMatchObject({ pid: null, stopped: true });
       } finally {
         if (!stoppedCleanly) reap(ws);
       }

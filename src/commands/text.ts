@@ -63,7 +63,7 @@ function identityText(report: Fields): string[] {
   const identity = report.identityStatus;
   // A stopped runner's identity is stale or absent by design.
   const exceptional =
-    identity === "unreadable" || (report.status === "running" && identity !== "current");
+    identity === "unreadable" || (report.running === true && identity !== "current");
   return exceptional ? [`  identity ${word(identity)}`] : [];
 }
 
@@ -75,9 +75,10 @@ function build(evidence: Fields): string {
 function runnerText(runner: Fields, workspace: string): string[] {
   const notify = list(runner.notify).map((address) => word(address));
   const recipients = notify.length === 0 ? "" : `, notify ${notify.join(", ")}`;
+  const running = runner.running === true ? "running" : "not running";
   const idle = runner.idle === true ? "idle" : "not idle";
   const service = typeof runner.service === "string" ? `, service ${runner.service}` : "";
-  const lines = [`runner: ${word(runner.status)}, ${idle}${recipients}${service}`];
+  const lines = [`runner: ${running}, ${idle}${recipients}${service}`];
   lines.push(...identityText(runner), ...nestedProblems(runner, workspace));
   if (runner.serviceOutdated === true) {
     // Only the Delivery Kit that prints the text gives the file.
@@ -120,7 +121,7 @@ function projectLine(project: Fields, runnerRuns: boolean): string {
   const desired = fields(fields(project.control).desired).state;
   return [
     `${word(project.projectId)}: ${project.idle === true ? "idle" : "not idle"}`,
-    ...(runnerRuns && project.status !== "running" ? ["not running"] : []),
+    ...(runnerRuns && project.running !== true ? ["not running"] : []),
     ...(desired === "enabled" ? [] : [`delivery ${word(desired)}`]),
     ...(project.deliveryMode === "one-off" ? ["on request only"] : []),
   ].join(", ");
@@ -142,13 +143,13 @@ function workspaceText(report: Fields): string[] {
   for (const project of projects) {
     const control = fields(project.control);
     const desired = fields(control.desired);
-    lines.push(projectLine(project, runner.status === "running"));
+    lines.push(projectLine(project, runner.running === true));
     if (desired.state === "paused") {
       lines.push(item("  ", "paused", desired.reason));
     }
     if (control.mismatchReason === "control_invalid") {
       lines.push("  control record invalid");
-    } else if (control.mismatchReason === "control_missing" && project.status === "running") {
+    } else if (control.mismatchReason === "control_missing" && project.running === true) {
       lines.push("  if control stays missing, run delivery pause or delivery resume");
     } else if (desired.state === undefined && typeof project.initialEnabled === "boolean") {
       // The configured default matters only until the project has a control record.
@@ -226,36 +227,46 @@ function checkText(result: Fields): string[] {
   const projects = list(result.projects).map(fields);
   const workspace = word(result.workspace);
   const name = nameOf(workspace);
-  const total = (key: "problems" | "warnings") =>
-    [result, ...projects].reduce((sum, holder) => sum + list(holder[key]).length, 0);
-  const problems = total("problems");
-  const warnings = total("warnings");
+  const problems = list(result.problems).map(fields);
+  const warnings = list(result.warnings).map(fields);
+  const ids = projects.map(({ projectId }) => projectId);
+  // Those of the workspace have no subject, or a listed project that is not checked.
+  const linesOf = (owner: string, concerns: (subject: unknown) => boolean) => {
+    const found = (all: readonly Fields[]) => all.filter(({ subject }) => concerns(subject));
+    return problemLines({ problems: found(problems), warnings: found(warnings) }, owner);
+  };
   const [only] = projects;
   const checked = projects.length === 1 ? word(only?.projectId) : count(projects.length, "project");
   // A workspace of one project with its name is named once.
   const where = checked === name ? name : `${checked} of ${name}`;
-  const found = problems === 0 ? "No problems" : count(problems, "problem");
+  const found = problems.length === 0 ? "No problems" : count(problems.length, "problem");
   return [
-    `${found}${warnings === 0 ? "" : `, ${count(warnings, "warning")}`} in ${where}`,
-    ...problemLines(result, workspace),
-    ...projects.flatMap((project) => problemLines(project, word(project.projectId))),
+    `${found}${warnings.length === 0 ? "" : `, ${count(warnings.length, "warning")}`} in ${where}`,
+    ...linesOf(workspace, (subject) => !ids.includes(subject)),
+    ...ids.flatMap((id) => linesOf(word(id), (subject) => subject === id)),
   ];
 }
 
 function startText(result: Fields): string[] {
-  const { method, pid, workspace } = result;
+  const workspace = word(result.workspace);
+  const runner = `the runner of ${nameOf(workspace)}`;
+  const pid = `pid ${word(result.pid)}`;
   return [
-    `started the runner of ${nameOf(word(workspace))}, method ${word(method)}, pid ${word(pid)}`,
+    result.started === true ? `started ${runner}, ${pid}` : `${runner} already runs, ${pid}`,
+    ...problemLines(result, workspace),
   ];
 }
 
 function stopText(result: Fields): string[] {
-  const pid = word(result.pid, "none");
   const runner = `the runner of ${nameOf(word(result.workspace))}`;
-  if (result.stopped === true) {
-    return [`stopped ${runner}, method ${word(result.method)}, pid ${pid}`];
+  if (result.stopped !== true) {
+    return [];
   }
-  return result.method === "signal" ? [`sent SIGTERM to ${runner}, PID ${pid}`] : [];
+  return [
+    result.pid === null
+      ? `${runner} was not running`
+      : `stopped ${runner}, pid ${word(result.pid)}`,
+  ];
 }
 
 function moveText(result: Fields): string[] {
