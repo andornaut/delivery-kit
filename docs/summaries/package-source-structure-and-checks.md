@@ -25,7 +25,8 @@ commands, the layer table and the release procedure.
 - The docs describe only the current version: no upgrade guide and no notes on earlier behaviour. Changes
   that need a step on upgrade are in the release notes (dk-0123,
   [operations](../guides/operations.md#replace-the-runner)).
-- A release from `main` publishes the archive that CI built from the tagged commit, not a local build (dk-0133,
+- A release from `main` publishes the archive that CI built from the tagged commit, not a local build. The
+  version tag starts the publication (dk-0133, dk-0188,
   [release](../guides/development.md#release)).
 
 ### Source structure

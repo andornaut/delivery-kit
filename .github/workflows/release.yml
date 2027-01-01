@@ -1,0 +1,85 @@
+name: Release
+# Publish the files that CI built on main from the commit that a version tag names. Nothing is built again.
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: read
+defaults:
+  run:
+    # With pipefail, unlike the default shell.
+    shell: bash
+# A published release cannot change, so runs for one tag never overlap.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.sha }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      # After a failure here, rerun this workflow once the checks of the commit have passed.
+      - name: Require the passed checks of the commit on main
+        run: |
+          runs=$(gh api --method GET "repos/$GH_REPO/actions/runs" \
+            -f head_sha="$SHA" -f branch=main -f event=push -F per_page=100 \
+            --jq '.workflow_runs[] | [.path, .conclusion // .status, .id] | @tsv')
+          echo "$runs"
+          if awk -F '\t' '$2 != "success" { bad = 1 } END { exit !bad }' <<<"$runs"; then
+            echo "::error::A check of $SHA on main has not passed."
+            exit 1
+          fi
+          read -r run < <(awk -F '\t' '$1 == ".github/workflows/ci.yml" { print $3; exit }' <<<"$runs") || {
+            echo "::error::CI has not run on $SHA on main."
+            exit 1
+          }
+          echo "CI_RUN=$run" >>"$GITHUB_ENV"
+      # The artifact is named after the attempt that built it, which a partial rerun of CI does not repeat.
+      - name: Download and verify the files that CI built
+        run: |
+          artifact=$(gh api --paginate "repos/$GH_REPO/actions/runs/$CI_RUN/artifacts" \
+            --jq ".artifacts[] | select(.name | startswith(\"delivery-kit-release-$SHA-\")) | [.created_at, .name] | @tsv" |
+            sort | tail -n 1 | cut -f 2)
+          if [ -z "$artifact" ]; then
+            echo "::error::CI run $CI_RUN retains no release files of $SHA."
+            exit 1
+          fi
+          gh run download "$CI_RUN" --name "$artifact" --dir "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          archive="delivery-kit-${TAG#v}.tgz"
+          diff <(printf '%s\n' SHA256SUMS SOURCE_COMMIT "$archive" | LC_ALL=C sort) <(LC_ALL=C ls)
+          diff <(printf '%s\n' SOURCE_COMMIT "$archive" | LC_ALL=C sort) <(awk '{ print $2 }' SHA256SUMS | LC_ALL=C sort)
+          sha256sum --check --strict SHA256SUMS
+          diff SOURCE_COMMIT <(echo "$SHA")
+          tar -xOzf "$archive" package/SOURCE_COMMIT | diff - <(echo "$SHA")
+      # An annotated tag describes the release: its message without the title line.
+      - name: Read the release notes from the tag
+        run: |
+          read -r type object < <(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object | .type + " " + .sha')
+          if [ "$type" != tag ]; then
+            echo "::error::$TAG is not an annotated tag."
+            exit 1
+          fi
+          tagged=$(gh api "repos/$GH_REPO/git/tags/$object" --jq .object.sha)
+          diff <(echo "$tagged") <(echo "$SHA")
+          gh api "repos/$GH_REPO/git/tags/$object" --jq .message | sed '1d' >"$RUNNER_TEMP/notes.md"
+      # The action uploads the files to a draft and then publishes it, as an immutable release needs.
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          body_path: ${{ runner.temp }}/notes.md
+          generate_release_notes: true
+          make_latest: true
+          fail_on_unmatched_files: true
+          overwrite_files: false
+          files: |
+            ${{ runner.temp }}/release/*

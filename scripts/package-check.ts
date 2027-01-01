@@ -56,6 +56,14 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
   };
   if (manifest.version !== readFileSync(join(root, "VERSION"), "utf8").trim())
     throw new Error("package version differs from VERSION");
+  const guide = "docs/guides/getting-started.md";
+  const pins = [
+    ...readFileSync(join(pkg, guide), "utf8").matchAll(
+      /(?:delivery-kit\/releases\/(?:tag|download)\/v|delivery-kit-|dk_version=)(\d+\.\d+\.\d+)/gu,
+    ),
+  ].map((match) => match[1]);
+  if (pins.length === 0 || pins.some((pin) => pin !== manifest.version))
+    throw new Error(`${guide} must pin version ${manifest.version}`);
   for (const doc of packagedDocs(root))
     if (!existsSync(join(pkg, doc))) throw new Error(`package ${doc} is missing`);
   if (existsSync(join(pkg, "docs", "work"))) throw new Error("package must not contain docs/work");
@@ -70,8 +78,10 @@ function inspectPackage(env: Readonly<Record<string, string | undefined>>, root:
     throw new Error("package must export only its metadata");
   const lockfile = "package-lock.json";
   const lock = JSON.parse(readFileSync(join(root, lockfile), "utf8")) as {
+    version: string;
     packages: Record<string, unknown>;
   };
+  if (lock.version !== manifest.version) throw new Error(`${lockfile} has another version`);
   if (Object.keys(lock.packages).some((path) => path.endsWith("/@andornaut/coordination-kit"))) {
     throw new Error(`${lockfile}: Delivery Kit must not depend on Coordination Kit`);
   }

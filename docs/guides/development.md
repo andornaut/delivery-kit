@@ -124,17 +124,26 @@ incompatible change needs a minor version.
 2. Update the Delivery Kit pins in [Install and pin](getting-started.md#install-and-pin).
 3. Push to `main` and wait for CI. The `package` job retains the release archive built from that
    commit.
-4. After every required workflow passes on that commit, download the retained artifact and verify it:
+4. After every workflow passes on that commit, tag it with an annotated tag and push the tag. The
+   first line of the message is the title, and the rest are the release notes:
 
    ```sh
-   gh run download RUN_ID -n delivery-kit-release-SHA-ATTEMPT -D DIR
-   cat DIR/SOURCE_COMMIT
-   (cd DIR && sha256sum -c SHA256SUMS)
+   git tag -a vVERSION SHA --cleanup=whitespace -F NOTES_FILE
+   git push origin vVERSION
    ```
 
-5. Tag that commit `vVERSION` and attach the three files to its GitHub release, marked as the
-   latest (`gh release create --latest`). Tag every release, because `HOSTED_COMMITS` is derived from
-   the tags. A published tag is never moved.
+   Tag every release, because `HOSTED_COMMITS` is derived from the tags. A published tag is never
+   moved.
+
+5. Wait for the `Release` workflow. It builds nothing: it takes the files that CI retained for the
+   tagged commit, verifies them and publishes them as the latest GitHub release, with the notes of the
+   tag and GitHub's generated ones. It fails without a release when a workflow of the commit on `main`
+   has not passed, when CI retained no files, such as for a commit that changes only `docs/`, or when
+   the files do not match the tag. Rerun it after the cause is gone.
+
+To inspect the files before tagging, run
+`gh run download RUN_ID -n delivery-kit-release-SHA-ATTEMPT -D DIR` and then
+`sha256sum -c SHA256SUMS` in `DIR`.
 
 To test an unpacked archive against a workspace that pins Delivery Kit, mount it over
 `node_modules/@andornaut/delivery-kit` in a container. Otherwise the CLI runs the workspace's copy.
