@@ -53,7 +53,7 @@ describe("delivery ship", () => {
       const text = await invokeWith({}, "--workspace", test.workspace, "delivery", "ship", PROJECT);
       expect(text).toMatchObject({ code: 0, err: "" });
       expect(text.out).toContain(`: requested delivery of ${head}, `);
-      expect(text.out).toContain(", state started\n");
+      expect(text.out).toContain(", started\n");
     } finally {
       runner.release();
     }
