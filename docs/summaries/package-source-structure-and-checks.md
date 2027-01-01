@@ -53,6 +53,8 @@ commands, the layer table and the release procedure.
 
 - Remove a test only when you can name what still covers the behaviour, or record the gap. There is no
   target number of tests, and required checks and timeouts stay (dk-0030).
+- Accepted gap: no test names the credential files and folders in `FORBIDDEN_NAMES` of
+  `src/lib/tracked-paths.ts`.
 - Test a public behaviour at one layer: a contract case does not repeat what a unit test covers
   (dk-0133). Tests that only show that a removed command, key or file stays absent are deleted
   (dk-0135).
