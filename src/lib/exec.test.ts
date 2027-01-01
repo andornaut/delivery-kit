@@ -227,6 +227,12 @@ describe("spawnExec grace periods", () => {
       }
       if (pid < 0 && signal === "SIGKILL") {
         killedAt = Date.now();
+        try {
+          kill(pid, signal);
+        } catch {
+          // The real group has exited, which macOS reports as EPERM until Node has reaped it.
+        }
+        return true;
       }
       return kill(pid, signal);
     });
