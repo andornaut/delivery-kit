@@ -148,7 +148,8 @@ incompatible change needs a minor version.
      retained no files, such as one that changes only `docs/`, a rerun cannot succeed. Leave the tag and
      release the next version.
 
-   When only the `npm` job fails, the GitHub release stands. Run `gh run rerun RUN_ID --failed`: a
+   When only the `npm` job fails, the GitHub release stands. If `npm stage list @andornaut/delivery-kit`
+   shows the version, go on with step 6. Otherwise run `gh run rerun RUN_ID --failed`: a
    version that npm already has with the same bytes passes, and one with other bytes fails and stays.
 
 6. Approve the staged version, which npm hides until then. The owner of the npm scope compares it with
@@ -178,7 +179,7 @@ npm accepts a trusted publisher only for a package that exists. A
 version `0.0.0-stage` and keeps the staged version hidden. The owner of the npm scope does the setup,
 with npm 11.15.0 or later and two-factor authentication on the npm account:
 
-1. Create the package by staging the archive of any GitHub release. Do not approve it:
+1. Create the package by staging the archive of the latest GitHub release, and approve it:
 
    ```sh
    gh release download vVERSION --repo andornaut/delivery-kit --dir /tmp/npm-VERSION
@@ -186,10 +187,13 @@ with npm 11.15.0 or later and two-factor authentication on the npm account:
    sha256sum --check SHA256SUMS
    npm login
    npm stage publish ./delivery-kit-VERSION.tgz --access public
+   npm stage list @andornaut/delivery-kit
+   npm stage approve STAGE_ID
    ```
 
 2. Shortly before the tag of the next version is pushed, add the trusted publisher. npm drops it if
-   nothing is published through it within two days; then add it again:
+   nothing is published through it within two days, and does not say whether staging counts. Approve the
+   version within that time, or add the publisher again:
 
    ```sh
    npm trust github @andornaut/delivery-kit --file release.yml \
@@ -197,8 +201,7 @@ with npm 11.15.0 or later and two-factor authentication on the npm account:
    ```
 
 3. Turn the job on: `gh variable set NPM_PUBLISH --body true --repo andornaut/delivery-kit`.
-4. After the first approved version, drop the staged one with `npm stage reject STAGE_ID`, whose
-   ID `npm stage list @andornaut/delivery-kit` prints. Then open **Publishing access** in the package settings and
+4. After the first version from the workflow is approved, open **Publishing access** in the package settings and
    select "Require two-factor authentication and disallow tokens".
 
 ### Release archive
