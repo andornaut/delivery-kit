@@ -41,7 +41,7 @@ const DOCS = {
     "",
   ].join("\n"),
   "docs/design/README.md": "Topic docs are in [docs/](..).\n",
-  "docs/work/dk-0001.md": "---\nid: dk-0001\n---\n",
+  "docs/work/dk-0001.md": "---\nid: dk-0001\n---\n\n## Scope\n",
 };
 
 describe("docsFindings", () => {
