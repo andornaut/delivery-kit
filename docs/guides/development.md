@@ -43,7 +43,8 @@ lifecycle scripts and tests its admission, provenance and Build Output contract 
 The docs check, `npm run lint:docs`, verifies the `package.json` `files` list. Each Markdown file at
 the docs root and in `docs/guides/`, `docs/reference/` and `docs/design/` must be listed or excluded
 with a `!` entry. A packaged doc links to files in the package by relative path, and to files outside
-it, such as `docs/work/`, by GitHub URL.
+it, such as `docs/work/`, by GitHub URL. A link to a heading, also from `docs/summaries/`, must name one
+that exists.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), because

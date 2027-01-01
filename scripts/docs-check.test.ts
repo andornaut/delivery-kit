@@ -15,6 +15,7 @@ function tree(files: string[], docs: Record<string, string>): string {
   mkdirSync(join(directory, "docs", "design"), { recursive: true });
   mkdirSync(join(directory, "docs", "guides"));
   mkdirSync(join(directory, "docs", "reference"));
+  mkdirSync(join(directory, "docs", "summaries"));
   mkdirSync(join(directory, "docs", "work"));
   writeFileSync(join(directory, "package.json"), JSON.stringify({ files }));
   for (const [path, text] of Object.entries(docs)) {
@@ -32,8 +33,8 @@ const FILES = [
 ];
 const DOCS = {
   "README.md":
-    "See [commands](docs/reference/commands.md#usage), [design](docs/design/) and [home](#top).\n",
-  "docs/reference/commands.md": `Back to [README](../../README.md); work items are [on GitHub](${WORK_URL}).\n`,
+    "# Top\n\nSee [commands](docs/reference/commands.md#usage), [design](docs/design/) and [home](#top).\n",
+  "docs/reference/commands.md": `# Usage\n\nBack to [README](../../README.md); work items are [on GitHub](${WORK_URL}).\n`,
   "docs/design/README.md": "Topic docs are in [docs/](..).\n",
   "docs/work/dk-0001.md": "---\nid: dk-0001\n---\n",
 };
@@ -87,6 +88,36 @@ describe("docsFindings", () => {
         path: "docs/design/README.md",
       },
       { line: 9, message: "links to a missing file: ../absent.md", path: "docs/design/README.md" },
+    ]);
+  });
+
+  it("reports a link to a heading that does not exist, from a packaged doc or a summary", () => {
+    const docs = {
+      ...DOCS,
+      "README.md": [
+        "# Top",
+        "",
+        "[a](#top) [b](#gone) [ok](docs/reference/commands.md#run-runner-stop-----now)",
+        "[c](docs/reference/commands.md#run-runner-stop---now)",
+        "[d](docs/reference/commands.md#usage-1) [e](docs/reference/commands.md#usage-2)",
+        "[f](docs/reference/commands.md#fenced)",
+        "",
+      ].join("\n"),
+      "docs/reference/commands.md":
+        "## Usage\n\n## Usage\n\n### Run `runner stop` - `--now`!\n\n```sh\n# Fenced\n```\n",
+      "docs/summaries/topic.md": "[g](../reference/commands.md#old)\n",
+    };
+    const missing = (line: number, target: string, path = "README.md") => ({
+      line,
+      message: `links to a missing heading: ${target}`,
+      path,
+    });
+    expect(docsFindings(tree(FILES, docs))).toEqual([
+      missing(3, "#gone"),
+      missing(4, "docs/reference/commands.md#run-runner-stop---now"),
+      missing(5, "docs/reference/commands.md#usage-2"),
+      missing(6, "docs/reference/commands.md#fenced"),
+      missing(1, "../reference/commands.md#old", "docs/summaries/topic.md"),
     ]);
   });
 });

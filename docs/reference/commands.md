@@ -283,7 +283,7 @@ or another configuration problem still allows exit 0.
 | `provenance`                 | [Installed and running builds](runner.md#status-provenance).                                                                                                                                 |
 | `state`                      | `<workspace>/.delivery-kit`.                                                                                                                                                                 |
 | `service`                    | The systemd unit or launchd agent running the current runner. Null otherwise, including when launchd doesn't answer within a second.                                                         |
-| `serviceOutdated`            | Whether the installed unit or agent differs from `runner service`, ignoring Node and `PATH` paths, comments, spacing and drop-ins. Null without a readable file. Text output names the file. |
+| `serviceOutdated`            | Whether the installed unit or agent differs from `runner service`, ignoring the Node path, `PATH`, comments, spacing and drop-ins. Null without a readable file. Text output names the file. |
 | `protocol`                   | `{installed, resident}` gives the [runner protocol](runner.md#runner-protocol) of this release and the current runner. `resident` is null without a current runner.                          |
 | `problems`                   | [Runner problems](#problems).                                                                                                                                                                |
 | `idle`                       | True when all delivery projects are idle, even if you specified only one `PROJECT`.                                                                                                          |
@@ -339,11 +339,11 @@ The command writes [`ci/recheck.json`](state.md) or joins the pending request fo
 It waits up to 90 s for the [CI recheck](runner.md#deliveries). With `--format json`, stdout
 contains one JSON line.
 
-| `state`     | Exit | Outcome                                                                                                                                     |
-| ----------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `success`   | 0    | Every run passed.                                                                                                                           |
-| `unchanged` | 1    | Read `reason` in JSON or stderr in text mode.                                                                                               |
-| `pending`   | 1    | No runner holds the project's bus, or the wait expired. The next runner start performs a pending request. Repeat the command to wait again. |
+| `state`     | Exit | Outcome                                                                                                                                  |
+| ----------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `success`   | 0    | Every run passed.                                                                                                                        |
+| `unchanged` | 1    | Read `reason` in JSON or stderr in text mode.                                                                                            |
+| `pending`   | 1    | The wait expired, or no runner holds the project's bus and the next runner start performs the request. Repeat the command to wait again. |
 
 ### Delivery pause and resume
 
@@ -445,8 +445,9 @@ that call failed or an older release left the state behind. Stop the runner firs
 `completion bash` prints the script that completes `delivery-kit` in bash 3.2 or later.
 [Complete commands in bash](../guides/getting-started.md#complete-commands-in-bash) installs it. The
 script holds no command names, so a new version needs no new script. On each Tab it runs
-`completion suggest` with the `delivery-kit` that is typed. Completion never switches to the workspace's pinned copy, so pressing Tab won't run code
-from the current folder. A version without that command suggests nothing.
+`completion suggest` with the `delivery-kit` that is typed. Completion never switches to the
+workspace's pinned copy, so pressing Tab won't run code from the current folder. A version without
+that command suggests nothing.
 
 `completion suggest -- WORD...` takes the words before the cursor. The last one, possibly empty, is the one to
 complete. It prints one suggestion per line, each the whole word, or the line `<FILE>` where a file

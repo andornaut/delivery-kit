@@ -15,6 +15,60 @@ DK status
 Replace `PROJECT` with the project ID from `DK status`. Each project needs a `delivery-kit.json`
 in its checkout.
 
+## Read-only checks
+
+### Find out why a scheduled delivery is late
+
+```bash
+DK status
+```
+
+The `runner:` line shows `running` or `not running`. Find the project by ID and look for a pause,
+a failed check or the next delivery time. The `last push` line shows CI and deployment status for
+that project's last recorded push, if any. `DK status` does not show a complete delivery history.
+See [Operations](operations.md#read-the-state) for details.
+
+If you merged during a delivery, your commit usually waits for the next one.
+The runner skips missed times. See [how scheduled deliveries batch commits](../../README.md#how-scheduled-deliveries-batch-commits).
+
+### Check for configuration errors before the next delivery
+
+```bash
+DK check
+```
+
+The summary covers all delivery projects in the workspace. Look for `No problems` or review the
+`error:` lines for issues such as two projects scheduled for the same minute. Read any `warning:`
+lines even when validation passes. This command does not run the projects' tests.
+
+### See whether the latest commit has shipped
+
+```bash
+DK delivery show PROJECT
+```
+
+The first line shows the local tip of the delivered branch and its state. To check another
+commit, add its SHA, branch or tag. After a rebase or cherry-pick, use the SHA on the delivered branch.
+
+- `unmerged` means the commit hasn't reached that local branch.
+- `merged` means the commit is on that branch.
+- `gate-failed` means the commit failed its delivery gate.
+- `pushed` means the commit reached the remote, not that it was deployed.
+- `deployed` means the last recorded successful deployment included the commit.
+
+The `push` line, when present, shows the CI result for the
+[push that shipped the commit](../reference/commands.md#delivery-show). A successful deployment
+of a later push also counts if it included the commit.
+See [Operations](operations.md#see-whether-a-commit-has-shipped) to check another commit.
+
+Old or missing records can leave the outcome unknown. The runner normally prunes finished
+per-commit records after 30 days but [retains the latest and pending records](../reference/state.md#retention).
+Both reports use local records. Neither checks the live service.
+
+If a check failed, follow the
+[Coordination Kit walkthrough](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/use-cases.md)
+to contact the agent working on the change or ask another agent to review the last commit.
+
 ## Delivery actions
 
 ### Request a one-off delivery before the next schedule
@@ -81,57 +135,3 @@ The command waits up to 90 seconds.
 
 See [Respond to a blocked delivery](operations.md#respond-to-a-blocked-delivery) for recovery and
 [Command semantics](../reference/commands.md#delivery-recheck) for the request outcomes.
-
-## Read-only checks
-
-### Find out why a scheduled delivery is late
-
-```bash
-DK status
-```
-
-The `runner:` line shows `running` or `not running`. Find the project by ID and look for a pause,
-a failed check or the next delivery time. The `last push` line shows CI and deployment status for
-that project's last recorded push, if any. `DK status` does not show a complete delivery history.
-See [Operations](operations.md#read-the-state) for details.
-
-If you merged during a delivery, your commit usually waits for the next one.
-The runner skips missed times. See [how scheduled deliveries batch commits](../../README.md#how-scheduled-deliveries-batch-commits).
-
-### Check for configuration errors before the next delivery
-
-```bash
-DK check
-```
-
-The summary covers all delivery projects in the workspace. Look for `No problems` or review the
-`error:` lines for issues such as two projects scheduled for the same minute. Read any `warning:`
-lines even when validation passes. This command does not run the projects' tests.
-
-### See whether the latest commit has shipped
-
-```bash
-DK delivery show PROJECT
-```
-
-The first line shows the local tip of the delivered branch and its state. To check another
-commit, add its SHA, branch or tag. After a rebase or cherry-pick, use the SHA on the delivered branch.
-
-- `unmerged` means the commit hasn't reached that local branch.
-- `merged` means the commit is on that branch.
-- `gate-failed` means the commit failed its delivery gate.
-- `pushed` means the commit reached the remote, not that it was deployed.
-- `deployed` means the last recorded successful deployment included the commit.
-
-The `push` line, when present, shows the CI result for the
-[push that shipped the commit](../reference/commands.md#delivery-show). A successful deployment
-of a later push also counts if it included the commit.
-See [Operations](operations.md#see-whether-a-commit-has-shipped) to check another commit.
-
-Old or missing records can leave the outcome unknown. The runner normally prunes finished
-per-commit records after 30 days but [retains the latest and pending records](../reference/state.md#retention).
-Both reports use local records. Neither checks the live service.
-
-If a check failed, follow the
-[Coordination Kit walkthrough](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/use-cases.md)
-to contact the agent working on the change or ask another agent to review the last commit.

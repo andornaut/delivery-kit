@@ -9,7 +9,7 @@ otherwise. To remove Delivery Kit, see
 
 - [Set up Coordination Kit](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/getting-started.md)
   in the workspace. Run `node node_modules/@andornaut/coordination-kit/dist/cli.js --version --format json`
-  and look for `"interface": 6`. Commands that read the projects report `kit-unsupported` for any other interface.
+  and look for `interface` 6. Commands that read the projects report `kit-unsupported` for any other interface.
 - Linux or macOS, with Node.js 26.15.1 or later and Git. On Linux, also `flock`.
 - Each project needs exactly one [Git remote](../reference/configuration.md#git-settings) on GitHub.
   Its HEAD determines which local branch the runner pushes. If HEAD is missing, run

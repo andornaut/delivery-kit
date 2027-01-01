@@ -6,8 +6,9 @@ Delivery Kit [calls Coordination Kit through its CLI](architecture.md#coordinati
 Contract tests use a fake CLI at that path.
 
 The CLI normally runs the [workspace's pinned copy](../reference/commands.md#workspace) in the
-same process. `workspace move` and shell completion always use the copy you invoked.
-This keeps Tab from running code in the current folder.
+same process, so two versions never write one workspace's state. `workspace move` and shell
+completion always use the copy you invoked. For completion, this keeps Tab from running code in
+the current folder.
 
 Optional Booleans default to false in parameters, option objects, fields, configuration,
 CLI options and the environment. The exception is `enabled` in `delivery-kit.json`, which
