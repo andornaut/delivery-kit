@@ -117,6 +117,14 @@ function stepEnv(temp, overrides = {}) {
   };
 }
 
+/** Node options that turn each pause of a step into a request for "paused", so that no step waits. */
+const reportPauses =
+  "--import=data:text/javascript," +
+  encodeURIComponent(
+    'import timers from "node:timers/promises"; import { syncBuiltinESMExports } from "node:module"; ' +
+      'timers.setTimeout = () => fetch(process.env.GITHUB_API_URL + "/paused"); syncBuiltinESMExports();',
+  );
+
 /** Run a step of the workflow to its end: its exit status, null when it did not end, stderr and outputs. */
 async function runStep(command, temp, overrides) {
   const script = fileURLToPath(new URL("./workflow.mjs", import.meta.url));
@@ -664,14 +672,19 @@ test("the admit and checks steps pass only the admitted head, and end a supersed
       .set("actions/workflows/delivery-artifact.yml", { id: 6, path: callerPath })
       .set(head, ref("heads/main"))
       .set(marker, ref("tags/delivery-kit-admitted/" + sha));
-  /** One step against a GitHub with these facts, where `moves` replaces the head on its later reads. */
-  const step = async (command, facts, { env, moves = false } = {}) => {
+  /**
+   * One step against a GitHub with these facts, where `moves` replaces the head on its later reads
+   * and `then` has the facts after the first pause.
+   */
+  const step = async (command, facts, { env, moves = false, then = facts } = {}) => {
     const temp = mkdtempSync(join(tmpdir(), "delivery-step-"));
     let heads = 0;
+    let current = facts;
     const server = createServer((request, response) => {
       const path = request.url.replace("/repos/" + repo, "").replace(/^\//u, "");
+      current = path === "paused" ? then : current;
       const moved = path === head && ++heads > 1 && moves;
-      const fact = moved ? ref("heads/main", laterSha) : facts.get(path);
+      const fact = moved ? ref("heads/main", laterSha) : current.get(path);
       response.statusCode = fact === undefined ? 404 : 200;
       response.end(JSON.stringify(fact ?? {}));
     });
@@ -682,7 +695,7 @@ test("the admit and checks steps pass only the admitted head, and end a supersed
       rmSync(temp, { force: true, recursive: true });
     });
     const url = "http://127.0.0.1:" + server.address().port;
-    return runStep(command, temp, { GITHUB_API_URL: url, ...env });
+    return runStep(command, temp, { GITHUB_API_URL: url, NODE_OPTIONS: reportPauses, ...env });
   };
   const green = admission(greenFacts());
   const superseded = admission(cancelledFacts()).set(head, ref("heads/main", laterSha));
@@ -707,6 +720,17 @@ test("the admit and checks steps pass only the admitted head, and end a supersed
   const running = admission(pushFacts([run({ conclusion: null, status: "in_progress" }), caller]));
   const early = await step("admit", running.set(head, ref("heads/main", laterSha)));
   assert.deepEqual([early.status, early.output], [1, ""]);
+  // The checks wait for a run in progress, and its result decides.
+  const going = run({ conclusion: null, status: "in_progress" });
+  const waiting = admission(
+    pushFacts([going, attributions, caller], { 80: [job("AI attributions", { runId: 80 })] }),
+  );
+  const waited = await step("checks", waiting, { then: green });
+  assert.deepEqual([waited.status, waited.output], [0, "state=passed\n"], waited.stderr);
+  const red = admission(greenFacts({ 72: [job("Lint", { conclusion: "failure" })] }));
+  const failed = await step("checks", waiting, { then: red });
+  assert.deepEqual([failed.status, failed.output], [1, ""]);
+  assert.match(failed.stderr, /Lint/u);
   // The head moves after the push runs passed and before the upload.
   const overtaken = await step("checks", green, { moves: true });
   assert.deepEqual([overtaken.status, overtaken.output], [1, ""]);
