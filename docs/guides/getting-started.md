@@ -19,17 +19,17 @@ otherwise. To remove Delivery Kit, see
 
 ## Install and pin
 
-Install [Delivery Kit 0.38.0](https://github.com/andornaut/delivery-kit/releases/tag/v0.38.0)
+Install [Delivery Kit 0.38.1](https://github.com/andornaut/delivery-kit/releases/tag/v0.38.1)
 once in the workspace. Commit `package.json` and `package-lock.json` there.
 
 ```bash
-npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v0.38.0/delivery-kit-0.38.0.tgz
+npm install --save-dev https://github.com/andornaut/delivery-kit/releases/download/v0.38.1/delivery-kit-0.38.1.tgz
 ```
 
 ### Install without npm
 
 In the workspace's folder, keep `node_modules/` ignored. This example installs the
-[Delivery Kit 0.38.0 archive](https://github.com/andornaut/delivery-kit/releases/tag/v0.38.0) and
+[Delivery Kit 0.38.1 archive](https://github.com/andornaut/delivery-kit/releases/tag/v0.38.1) and
 replaces any existing package directory; stop the workspace runner first when one is running
 ([Replace the runner](operations.md#replace-the-runner)). Retain the version and the SHA-256 and
 source commit it prints as the install pin.
@@ -37,7 +37,7 @@ source commit it prints as the install pin.
 ```bash
 (
   set -eu
-  dk_version=0.38.0
+  dk_version=0.38.1
   dk_tmp=$(mktemp -d)
   trap 'rm -r -- "$dk_tmp"' EXIT
   dk_archive="$dk_tmp/delivery-kit-$dk_version.tgz"
@@ -64,7 +64,7 @@ source commit it prints as the install pin.
 To call the kit by name in any folder, also install the release globally, with the same archive URL:
 
 ```bash
-npm install --global --ignore-scripts https://github.com/andornaut/delivery-kit/releases/download/v0.38.0/delivery-kit-0.38.0.tgz
+npm install --global --ignore-scripts https://github.com/andornaut/delivery-kit/releases/download/v0.38.1/delivery-kit-0.38.1.tgz
 cd /path/to/project && delivery-kit status
 delivery-kit status --workspace /path/to/workspace
 ```
