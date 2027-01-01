@@ -180,9 +180,12 @@ describe("openCoordinationKit", () => {
     const session = {
       CLAUDE_CODE_SESSION_ID: "s",
       CODEX_THREAD_ID: "t",
+      COORDINATION_KIT_GROK_SESSION_ID: "g",
       COORDINATION_KIT_PI_SESSION_ID: "q",
       COORDINATION_KIT_VIBE_SESSION_ID: "a",
+      GROK_SESSION_ID: "k",
       PI_ROAM_SESSION_ID: "r",
+      PI_SESSION_FILE: "/f",
       PI_SESSION_ID: "p",
       VIBE_SESSION: "1",
     };
